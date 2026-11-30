@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
             var dayProgress by remember { mutableFloatStateOf(0f) }
             var walkPhase by remember { mutableFloatStateOf(0f) }
             var reportOpen by remember { mutableStateOf(false) }
+            var insideHome by remember { mutableStateOf(false) }
             var dailyRevenue by remember { mutableDoubleStateOf(0.0) }
             var dailyCosts by remember { mutableDoubleStateOf(0.0) }
             var dailyRestock by remember { mutableDoubleStateOf(0.0) }
@@ -92,9 +93,7 @@ class MainActivity : ComponentActivity() {
                 dailyCosts = 0.0
                 dailyRestock = 0.0
                 customer = null
-                stock0 += 4
-                stock1 += 4
-                stock2 += 2
+                insideHome = false
                 rep = (rep + 2).coerceAtMost(100)
                 reportOpen = false
                 status = "Good morning! Your stand is open again."
@@ -122,7 +121,7 @@ class MainActivity : ComponentActivity() {
             }
 
             MaterialTheme(colorScheme = lightColorScheme(primary = rust, secondary = sage, background = cream, surface = cardWhite)) {
-                Column(Modifier.fillMaxSize().background(cream).verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                Column(Modifier.fillMaxSize().background(cream).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column {
                             Text("BABY BUCKS", fontSize = 27.sp, fontWeight = FontWeight.Black, color = rust)
@@ -135,130 +134,132 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    Card(colors = CardDefaults.cardColors(containerColor = cardWhite), shape = RoundedCornerShape(22.dp)) {
-                        Column(Modifier.padding(10.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("DAY $day", fontWeight = FontWeight.Black, color = ink)
-                                Text(when {
-                                    dayProgress < .25f -> "☀️ Morning"
-                                    dayProgress < .55f -> "🌤️ Afternoon"
-                                    dayProgress < .82f -> "🌇 Evening"
-                                    else -> "🌙 Almost closing"
-                                }, color = rust, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    if (!insideHome) {
+                        Card(colors = CardDefaults.cardColors(containerColor = cardWhite), shape = RoundedCornerShape(20.dp)) {
+                            Column(Modifier.padding(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("DAY $day", fontWeight = FontWeight.Black, color = ink)
+                                    Text(when {
+                                        dayProgress < .25f -> "☀️ Morning"
+                                        dayProgress < .55f -> "🌤️ Afternoon"
+                                        dayProgress < .82f -> "🌇 Evening"
+                                        else -> "🌙 Almost closing"
+                                    }, color = rust, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                                NeighborhoodScene(
+                                    Modifier.fillMaxWidth().height(178.dp),
+                                    dayProgress,
+                                    walkPhase,
+                                    customer?.mood
+                                )
+                                Text("Your neighborhood stand • Sunrise to sunset", fontSize = 10.sp, color = ink)
                             }
-                            NeighborhoodScene(
-                                Modifier.fillMaxWidth().height(285.dp),
-                                dayProgress,
-                                walkPhase,
-                                customer?.mood
-                            )
-                            Text("A little neighborhood hustle, from sunrise to sunset.", fontSize = 11.sp, color = ink)
                         }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        StatPill("📦 Sold", sold.toString(), Modifier.weight(1f))
-                        StatPill("⭐ Rep", "$rep/100", Modifier.weight(1f))
-                        StatPill("🧺 Stock", (stock0 + stock1 + stock2).toString(), Modifier.weight(1f))
-                    }
-                    Text("YOUR STAND", fontWeight = FontWeight.Black, color = rust, fontSize = 13.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        items.forEachIndexed { i, item ->
-                            val stock = when (i) { 0 -> stock0; 1 -> stock1; else -> stock2 }
-                            Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = cardWhite), shape = RoundedCornerShape(17.dp)) {
-                                Column(Modifier.padding(9.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(item.emoji, fontSize = 27.sp)
-                                    Text(item.name, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ink)
-                                    Text("Cost $%.2f".format(item.cost), fontSize = 10.sp, color = Color.Gray)
-                                    Text("Price $%.2f".format(item.price), fontSize = 11.sp, color = sage, fontWeight = FontWeight.Bold)
-                                    Surface(color = if (stock > 0) Color(0xFFE8EEDB) else Color(0xFFF8DDDA), shape = RoundedCornerShape(8.dp)) {
-                                        Text("Stock $stock", Modifier.padding(horizontal = 7.dp, vertical = 3.dp), fontSize = 10.sp, color = ink)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatPill("📦 Sold", sold.toString(), Modifier.weight(1f))
+                            StatPill("⭐ Rep", "$rep/100", Modifier.weight(1f))
+                            StatPill("🧺 Stock", (stock0 + stock1 + stock2).toString(), Modifier.weight(1f))
+                        }
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE9CC)), shape = RoundedCornerShape(18.dp)) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("🚶 CUSTOMER", fontWeight = FontWeight.Black, color = ink)
+                                    val mood = customer?.mood ?: "No customer"
+                                    val moodColor = when (mood) {
+                                        "CHEAP" -> Color(0xFFFFD34E)
+                                        "In a hurry" -> Color(0xFFFF9A42)
+                                        "Dramatic" -> Color(0xFFB58AD9)
+                                        "Suspicious" -> Color(0xFF7D9DCE)
+                                        "ANGRY" -> Color(0xFFE34B43)
+                                        "Friendly" -> Color(0xFF75B985)
+                                        else -> Color(0xFFE5D9CC)
+                                    }
+                                    Surface(color = moodColor, shape = RoundedCornerShape(20.dp)) {
+                                        Text(mood, Modifier.padding(horizontal = 9.dp, vertical = 4.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ink)
+                                    }
+                                }
+                                Text(customer?.let { it.name + ": “" + it.quote + "”" } ?: "People are strolling by. Someone may stop soon.", fontSize = 13.sp, color = ink)
+                                if (customer != null) {
+                                    val c = customer!!
+                                    val item = items[chosen]
+                                    Text("They offer  $%.2f".format(c.offer), fontSize = 17.sp, fontWeight = FontWeight.Black, color = rust)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Button(onClick = {
+                                            val available = when (chosen) { 0 -> stock0; 1 -> stock1; else -> stock2 }
+                                            if (available <= 0) status = "Sold out! Go inside tonight to order more."
+                                            else {
+                                                cash += c.offer
+                                                dailyRevenue += c.offer
+                                                dailyCosts += item.cost
+                                                when (chosen) { 0 -> stock0--; 1 -> stock1--; else -> stock2-- }
+                                                sold++
+                                                val belowCost = c.offer < item.cost
+                                                rep = (rep + if (belowCost) -4 else 2).coerceIn(0, 100)
+                                                status = if (belowCost) "Ouch! You sold below cost. They'll remember that deal!" else "Cha-ching! Sale complete."
+                                                customer = null
+                                                save()
+                                            }
+                                        }, Modifier.weight(1f), enabled = !reportOpen) { Text("Accept") }
+                                        OutlinedButton(onClick = {
+                                            val updated = c.copy(offer = (c.offer + .25).coerceAtMost(items[chosen].price), counters = c.counters + 1)
+                                            if (c.mood == "In a hurry" || c.mood == "ANGRY" || updated.counters >= 2) {
+                                                customer = null
+                                                rep = (rep - 2).coerceAtLeast(0)
+                                                status = if (c.mood == "In a hurry") "Too slow! They were in a hurry and walked off." else "They got fed up and stormed away!"
+                                                save()
+                                            } else {
+                                                customer = updated.copy(mood = if (updated.counters == 1 && c.mood == "CHEAP") "ANGRY" else c.mood)
+                                                status = "You countered. Watch their mood!"
+                                            }
+                                        }, Modifier.weight(1f), enabled = !reportOpen) { Text("+$0.25") }
+                                        OutlinedButton(onClick = {
+                                            customer = null
+                                            rep = (rep - 1).coerceAtLeast(0)
+                                            status = "No deal. Maybe the next customer is better."
+                                            save()
+                                        }, Modifier.weight(1f), enabled = !reportOpen) { Text("Pass") }
                                     }
                                 }
                             }
                         }
-                    }
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE9CC)), shape = RoundedCornerShape(20.dp)) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("🚶 CUSTOMER", fontWeight = FontWeight.Black, color = ink)
-                                val mood = customer?.mood ?: "No customer"
-                                val moodColor = when (mood) {
-                                    "CHEAP" -> Color(0xFFFFD34E)
-                                    "In a hurry" -> Color(0xFFFF9A42)
-                                    "Dramatic" -> Color(0xFFB58AD9)
-                                    "Suspicious" -> Color(0xFF7D9DCE)
-                                    "ANGRY" -> Color(0xFFE34B43)
-                                    "Friendly" -> Color(0xFF75B985)
-                                    else -> Color(0xFFE5D9CC)
-                                }
-                                Surface(color = moodColor, shape = RoundedCornerShape(20.dp)) {
-                                    Text(mood, Modifier.padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ink)
-                                }
-                            }
-                            Text(customer?.let { it.name + ": “" + it.quote + "”" } ?: "The sidewalk is quiet. Someone may stop by soon.", fontSize = 14.sp, color = ink)
-                            if (customer != null) {
-                                val c = customer!!
-                                val item = items[chosen]
-                                Text("They offer  $%.2f".format(c.offer), fontSize = 18.sp, fontWeight = FontWeight.Black, color = rust)
-                                Text("Your item cost: $%.2f".format(item.cost), fontSize = 11.sp, color = ink)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Button(onClick = {
-                                        val available = when (chosen) { 0 -> stock0; 1 -> stock1; else -> stock2 }
-                                        if (available <= 0) status = "Sold out! Restock first."
-                                        else {
-                                            cash += c.offer
-                                            dailyRevenue += c.offer
-                                            dailyCosts += item.cost
-                                            when (chosen) { 0 -> stock0--; 1 -> stock1--; else -> stock2-- }
-                                            sold++
-                                            val belowCost = c.offer < item.cost
-                                            rep = (rep + if (belowCost) -4 else 2).coerceIn(0, 100)
-                                            status = if (belowCost) "Ouch! You sold below cost. They'll remember that deal!" else "Cha-ching! Sale complete."
-                                            customer = null
-                                            save()
+                        Text(status, fontSize = 11.sp, color = ink)
+                        Button(onClick = { closeDay() }, Modifier.fillMaxWidth(), enabled = !reportOpen) { Text("🌙 Close shop for the day") }
+                    } else {
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE7DCCB)), shape = RoundedCornerShape(22.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Text("🏠 HOME • NIGHT", fontWeight = FontWeight.Black, color = rust, fontSize = 19.sp)
+                                Text("You made it home. Put your feet up and use the office computer to prepare tomorrow.", color = ink, fontSize = 12.sp)
+                                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF5B514C)), shape = RoundedCornerShape(14.dp)) {
+                                    Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("🖥️ BABY BUCKS SUPPLY CO.", color = Color(0xFFECE2D5), fontWeight = FontWeight.Black, fontSize = 13.sp)
+                                        Surface(color = Color(0xFFB9D8C0), shape = RoundedCornerShape(7.dp)) {
+                                            Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Text("ONLINE ORDER TERMINAL", color = Color(0xFF355D3B), fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                                Text("Wallet: $%.2f".format(cash), color = Color(0xFF355D3B), fontWeight = FontWeight.Black, fontSize = 17.sp)
+                                                Text("Choose supplies for tomorrow", color = Color(0xFF355D3B), fontSize = 10.sp)
+                                            }
                                         }
-                                    }, Modifier.weight(1f), enabled = !reportOpen) { Text("Accept") }
-                                    OutlinedButton(onClick = {
-                                        val updated = c.copy(offer = (c.offer + .25).coerceAtMost(items[chosen].price), counters = c.counters + 1)
-                                        if (c.mood == "In a hurry" || c.mood == "ANGRY" || updated.counters >= 2) {
-                                            customer = null
-                                            rep = (rep - 2).coerceAtLeast(0)
-                                            status = if (c.mood == "In a hurry") "Too slow! They were in a hurry and walked off." else "They got fed up and stormed away!"
-                                            save()
-                                        } else {
-                                            customer = updated.copy(mood = if (updated.counters == 1 && c.mood == "CHEAP") "ANGRY" else c.mood)
-                                            status = "You countered. Watch their mood!"
-                                        }
-                                    }, Modifier.weight(1f), enabled = !reportOpen) { Text("+$0.25") }
-                                    OutlinedButton(onClick = {
-                                        customer = null
-                                        rep = (rep - 1).coerceAtLeast(0)
-                                        status = "No deal. Maybe the next customer is better."
-                                        save()
-                                    }, Modifier.weight(1f), enabled = !reportOpen) { Text("Pass") }
+                                    }
                                 }
-                            } else {
-                                Text("🚶 People are strolling by... someone might stop at your stand soon.", fontSize = 12.sp, color = ink)
+                                Text("CURRENT INVENTORY", color = rust, fontWeight = FontWeight.Black, fontSize = 12.sp)
+                                Text("🍋 Lemonade: $stock0     🍫 Candy: $stock1     📀 DVDs: $stock2", color = ink, fontSize = 12.sp)
+                                Text("PLACE AN ORDER", color = rust, fontWeight = FontWeight.Black, fontSize = 12.sp)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(onClick = {
+                                        if (cash >= 2.50) { cash -= 2.50; stock0 += 10; status = "Ordered 10 lemonade supplies."; save() } else status = "Not enough cash for lemonade supplies."
+                                    }, Modifier.weight(1f)) { Text("🍋 10  $2.50", fontSize = 10.sp) }
+                                    OutlinedButton(onClick = {
+                                        if (cash >= 3.50) { cash -= 3.50; stock1 += 5; status = "Ordered 5 candy bars."; save() } else status = "Not enough cash for candy."
+                                    }, Modifier.weight(1f)) { Text("🍫 5  $3.50", fontSize = 10.sp) }
+                                    OutlinedButton(onClick = {
+                                        if (cash >= 4.50) { cash -= 4.50; stock2 += 3; status = "Ordered 3 mystery DVDs."; save() } else status = "Not enough cash for DVDs."
+                                    }, Modifier.weight(1f)) { Text("📀 3  $4.50", fontSize = 10.sp) }
+                                }
+                                Text(status, color = ink, fontSize = 11.sp)
+                                Button(onClick = { startNextDay() }, Modifier.fillMaxWidth()) { Text("🌅 Head outside & open Day ${day + 1}") }
                             }
                         }
                     }
-                    Text(status, fontSize = 12.sp, color = ink)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
-                            if (cash >= 2.0) {
-                                cash -= 2.0
-                                dailyRestock += 2.0
-                                stock0 += 5
-                                stock1 += 3
-                                stock2 += 1
-                                status = "Restocked the stand for $2.00."
-                                save()
-                            } else status = "Not enough cash to restock!"
-                        }, Modifier.weight(1f), enabled = !reportOpen) { Text("🛒 Restock $2") }
-                        Button(onClick = { closeDay() }, Modifier.weight(1f), enabled = !reportOpen) { Text("🌙 Close shop") }
-                    }
-                    Text("Tip: You can walk away from a bad deal. The best sale isn't always the biggest offer.", fontSize = 10.sp, color = Color.Gray)
-                    Spacer(Modifier.height(8.dp))
                 }
             }
             if (reportOpen) {
@@ -281,7 +282,7 @@ class MainActivity : ComponentActivity() {
                             Text("Total items sold: $sold")
                         }
                     },
-                    confirmButton = { Button(onClick = { startNextDay() }) { Text("🌅 Start next day") } },
+                    confirmButton = { Button(onClick = { reportOpen = false; insideHome = true }) { Text("🏠 Go inside to your computer") } },
                     shape = RoundedCornerShape(22.dp), containerColor = cardWhite
                 )
             }
