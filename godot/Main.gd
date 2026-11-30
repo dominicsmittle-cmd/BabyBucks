@@ -390,7 +390,8 @@ func _ready():
 	box(Vector3(.65,1.65,0),Vector3(.4,.45,.4),Color("#f7e6a0"))
 	for n in get_children().slice(canopy_start):
 		n.reparent(stand)
-	box(Vector3(0,-.03,4.7),Vector3(180,.15,4.4),Color("#515462"))
+	var main_asphalt := box(Vector3(0,-.03,4.7),Vector3(180,.15,4.4),Color("#515462"))
+	main_asphalt.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	for i in range(-49,50):
 		box(Vector3(i*1.8,.06,4.7),Vector3(.9,.025,.08),Color("#f4df9a"))
 	for x in [-9.5,9.5]:
@@ -459,6 +460,7 @@ func _ready():
 	build_office()
 	final_neighborhood()
 	build_neighborhood_part_one()
+	build_wild_edges()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -587,6 +589,7 @@ func _ready():
 
 func _process(delta):
 	clock += delta
+	update_wild_edges(delta)
 	for car in traffic:
 		advance_traffic(car,delta)
 	if rain_today:
@@ -1231,7 +1234,7 @@ func build_neighborhood_part_one():
 	access.add_point(Vector3(54,0,4.7),Vector3.ZERO,Vector3(3,0,0))
 	access.add_point(Vector3(59,0,11),Vector3(0,0,-3),Vector3(0,0,3))
 	access.add_point(Vector3(59,0,20))
-	town_strip(access.get_baked_points(),3.1,.045,Color("#b5ada0"))
+	town_strip(access.get_baked_points(),3.1,.046,Color("#b5ada0"))
 	town_strip(access.get_baked_points(),2.2,.065,Color("#515462"))
 	box(Vector3(53,.075,23),Vector3(16,.12,9),Color("#aaa9a2"))
 	box(Vector3(53,2,29),Vector3(10,4,6),Color("#d6c6ae"))
@@ -1284,3 +1287,66 @@ func update_local_residents(delta: float):
 		p.position = p.position.move_toward(target,delta*2.2)
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
+
+var wild_animals: Array[Node3D] = []
+var wild_rng := RandomNumberGenerator.new()
+
+func build_wild_edges():
+	wild_rng.randomize()
+	# Keep the main street, river and developed lots clear.
+	for i in range(94):
+		var x := wild_rng.randf_range(-85,85)
+		var z := wild_rng.randf_range(-65,65)
+		if absf(x) < 65 and z > -38 and z < 44:
+			continue
+		if absf(z-4.7)<6 or absf(z-(-27+sin(x*.065)*2))<7:
+			continue
+		imported_prop("tree-oak-dark",Vector3(x,0,z),wild_rng.randf_range(3.0,5.5),self)
+		for j in range(2):
+			ball(Vector3(x+j*1.2,.3,z+1.2),Vector3(1.2,.6,1.0),Color("#527a45"))
+	for i in range(8):
+		var a := Node3D.new()
+		add_child(a)
+		var duck := i < 3
+		var tint := Color("#e5d9b5") if duck else Color("#9a8067")
+		ball(Vector3(0,.24,0),Vector3(.62,.38,.38),tint,a)
+		ball(Vector3(0,.43,.24),Vector3(.26,.29,.26),Color("#58784d") if duck else tint,a)
+		if duck:
+			ball(Vector3(0,.4,.4),Vector3(.19,.09,.22),Color("#e5a340"),a)
+		else:
+			for side in [-1.0,1.0]:
+				ball(Vector3(side*.09,.65,.24),Vector3(.10,.34,.11),tint,a)
+			ball(Vector3(0,.24,-.34),Vector3(.2,.2,.2),Color("#e6d8c4"),a)
+		a.set_meta("duck",duck)
+		a.set_meta("wait",wild_rng.randf_range(2,25))
+		a.set_meta("life",0.0)
+		a.hide()
+		wild_animals.append(a)
+
+func update_wild_edges(delta: float):
+	for a in wild_animals:
+		var duck: bool = a.get_meta("duck")
+		if not a.visible:
+			var wait: float = a.get_meta("wait")
+			wait -= delta
+			a.set_meta("wait",wait)
+			if wait <= 0:
+				var x := wild_rng.randf_range(-72,72)
+				var z := -27+sin(x*.065)*2 if duck else (wild_rng.randf_range(44,55) if wild_rng.randf()<.5 else wild_rng.randf_range(-52,-39))
+				a.position = Vector3(x,.06,z)
+				a.set_meta("life",wild_rng.randf_range(18,40))
+				a.set_meta("dir",1.0 if wild_rng.randf()<.5 else -1.0)
+				a.show()
+			continue
+		var life: float = a.get_meta("life")
+		var direction: float = a.get_meta("dir")
+		a.set_meta("life",life-delta)
+		a.position.x += direction*delta*(.65 if duck else 1.1)
+		a.rotation.y = direction*PI/2
+		if duck:
+			a.position.z = -27+sin(a.position.x*.065)*2
+		else:
+			a.position.y = .06+absf(sin(clock*5+a.position.x))*.13
+		if life <= 0 or absf(a.position.x)>85:
+			a.hide()
+			a.set_meta("wait",wild_rng.randf_range(8,35))
