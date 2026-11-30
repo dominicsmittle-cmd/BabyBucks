@@ -509,6 +509,7 @@ func _ready():
 	improve_business_access()
 	build_wild_edges()
 	build_living_town()
+	build_main_crosswalks()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -701,7 +702,7 @@ func _process(delta):
 		return
 	for i in range(walkers.size()):
 		var p := walkers[i]
-		var dir := 1.0 if i%2==0 else -1.0
+		var dir: float = p.get_meta("walk_dir",1.0 if i%2==0 else -1.0)
 		if p == customer:
 			if phase == 1:
 				p.rotation.y = PI
@@ -742,16 +743,19 @@ func _process(delta):
 					customer = null
 					phase = 0
 			continue
+		if walk_crossing(p,delta,i): continue
 		var old_x := p.position.x
 		p.position.x += delta*float(p.get_meta("speed"))*dir
-		if phase == 0 and day_time < 150 and stock > 0 and old_x* p.position.x <= 0:
+		if phase == 0 and day_time < 150 and stock > 0 and p.position.z < 3 and old_x* p.position.x <= 0:
 			until_customer -= 1
 			if until_customer <= 0:
 				customer = p
 				phase = 1
 				until_customer = randi_range(1,5)
-		if p.position.x > 35: p.position.x = -35
-		if p.position.x < -35: p.position.x = 35
+		if absf(p.position.x) > 89:
+			p.position.x = -dir*89
+			p.position.z = 2.2 if randf()<.6 else 8.0
+			p.set_meta("crossed",false)
 		p.position.y = abs(sin(clock*9+i))*0.06
 		p.rotation.y = dir*PI/2
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
@@ -1011,6 +1015,9 @@ func advance_traffic(car: Node3D, delta: float):
 	var dir: float = car.get_meta("dir")
 	var lane: float = 5.8 if dir > 0 else 3.6
 	var mode: int = car.get_meta("route_mode",0)
+	if mode == 4:
+		advance_fuel_visit(car,delta)
+		return
 	var entry := -24.0 if dir > 0 else 24.0
 	var exit_x := -entry
 	var length := side_route.get_baked_length()
@@ -1023,6 +1030,10 @@ func advance_traffic(car: Node3D, delta: float):
 			var ahead := (other.position.x-car.position.x)*dir
 			if ahead > 0 and ahead < 5.5 and absf(other.position.z-car.position.z)<2.0:
 				return
+		for pedestrian in walkers:
+			if pedestrian.get_meta("crossing",false) and pedestrian.position.z>2.4 and pedestrian.position.z<7.8:
+				var gap := (pedestrian.position.x-car.position.x)*dir
+				if gap>0 and gap<5.5: return
 		car.position.x += dir*delta*6.0
 		if car.get_meta("tuner",false):
 			var cooldown: float = car.get_meta("drift_wait",45.0)-delta
@@ -1062,6 +1073,7 @@ func advance_traffic(car: Node3D, delta: float):
 			if other == car or int(other.get_meta("route_mode",0)) != 2: continue
 			var gap := (float(other.get_meta("route_distance",0.0))-d)*dir
 			if float(other.get_meta("dir")) == dir and gap > 0 and gap < 4.0: return
+		var previous_d := d
 		d = move_toward(d,end,delta*4.0)
 		var p := side_route.sample_baked(d)
 		var tangent := (side_route.sample_baked(minf(length,d+.4))-side_route.sample_baked(maxf(0,d-.4))).normalized()*dir
@@ -1071,6 +1083,16 @@ func advance_traffic(car: Node3D, delta: float):
 			car.rotation.y = lerp_angle(car.rotation.y,atan2(tangent.x,tangent.z),minf(1,delta*8))
 		car.position = Vector3(p.x,.20,p.z)
 		car.set_meta("route_distance",d)
+		var fuel_entry := side_route.get_closest_offset(Vector3(-12,0,26))
+		if dir > 0 and previous_d <= fuel_entry and d >= fuel_entry and fuel_active == null and randf()<.65:
+			fuel_active = car
+			car.set_meta("route_mode",4)
+			car.set_meta("fuel_index",0)
+			car.set_meta("fuel_pause",0.0)
+			fuel_return = side_route.get_closest_offset(Vector3(-4,0,28))
+			var exit_point := side_route.sample_baked(fuel_return)
+			fuel_path = PackedVector3Array([Vector3(-12,.18,23),Vector3(-12,.18,21.7),Vector3(-9,.18,21.7),Vector3(-4,.18,23),Vector3(exit_point.x,.20,exit_point.z+1.05)])
+			return
 		if absf(d-end)<.02:
 			car.set_meta("route_mode",3)
 			car.set_meta("stop_time",1.5)
@@ -1590,13 +1612,6 @@ var town_event := ""
 
 func build_living_town():
 	# Dedicated service vehicle stays inside the gas station forecourt.
-	fuel_car = Node3D.new()
-	add_child(fuel_car)
-	if imported_prop("sedan",Vector3.ZERO,2.8,fuel_car):
-		fuel_path = PackedVector3Array([Vector3(-12,.18,23),Vector3(-12,.18,20.8),Vector3(-10,.18,20.8),Vector3(-6,.18,20.8),Vector3(-4,.18,23)])
-		fuel_car.position = fuel_path[0]
-	fuel_car.hide()
-	fuel_wait = 12.0
 	add_local_resident(PackedVector3Array([Vector3(11,0,23),Vector3(11,0,20),Vector3(7,0,18),Vector3(11,0,20),Vector3(11,0,23)]),Color("#896b9c"))
 	add_local_resident(PackedVector3Array([Vector3(3,0,23),Vector3(3,0,20),Vector3(7,0,18),Vector3(3,0,20),Vector3(3,0,23)]),Color("#b49a65"))
 	# Reuse the existing postal worker rather than adding another character.
@@ -1619,24 +1634,6 @@ func build_living_town():
 func update_living_town(delta: float):
 	for lamp in town_lights:
 		lamp.visible = day_time > 100 or rain_today
-	if is_instance_valid(fuel_car) and fuel_path.size() > 0:
-		fuel_wait -= delta
-		if fuel_wait <= 0:
-			fuel_car.show()
-			var target := fuel_path[fuel_step]
-			var movement := target-fuel_car.position
-			if movement.length() < .08:
-				fuel_step += 1
-				if fuel_step == 3:
-					fuel_wait = randf_range(5,12)
-				if fuel_step >= fuel_path.size():
-					fuel_car.hide()
-					fuel_step = 0
-					fuel_car.position = fuel_path[0]
-					fuel_wait = randf_range(20,45)
-			else:
-				fuel_car.rotation.y = atan2(movement.x,movement.z)
-				fuel_car.position = fuel_car.position.move_toward(target,delta*1.8)
 	if not is_instance_valid(postal_worker): return
 	if postal_delivered and postal_step == 0: return
 	if day_time < 8: return
@@ -1659,3 +1656,59 @@ func update_living_town(delta: float):
 		postal_worker.position = postal_worker.position.move_toward(destination,delta*3.2)
 		postal_worker.get_node("LeftLeg").rotation.x = sin(clock*10)*.5
 		postal_worker.get_node("RightLeg").rotation.x = -sin(clock*10)*.5
+
+var fuel_active: Node3D
+var fuel_return := 0.0
+
+func advance_fuel_visit(car: Node3D, delta: float):
+	var pause: float = car.get_meta("fuel_pause",0.0)
+	if pause > 0:
+		car.set_meta("fuel_pause",pause-delta)
+		return
+	var idx: int = car.get_meta("fuel_index",0)
+	var target := fuel_path[idx]
+	if idx == fuel_path.size()-1:
+		for other in traffic:
+			if other != car and other.position.distance_to(target)<5.0: return
+	var movement := target-car.position
+	if movement.length()<.08:
+		idx += 1
+		if idx == 3: car.set_meta("fuel_pause",randf_range(5,10))
+		if idx >= fuel_path.size():
+			car.set_meta("route_distance",fuel_return)
+			car.set_meta("route_mode",2)
+			fuel_active = null
+		else:
+			car.set_meta("fuel_index",idx)
+		return
+	car.rotation.y = lerp_angle(car.rotation.y,atan2(movement.x,movement.z),minf(1.0,delta*5))
+	car.position = car.position.move_toward(target,delta*2.2)
+
+func build_main_crosswalks():
+	for x in [-32.0,44.0]:
+		for j in range(7):
+			box(Vector3(x,.10,2.85+j*.62),Vector3(1.5,.025,.32),Color("#f4eee0"))
+
+func walk_crossing(p: Node3D, delta: float, i: int) -> bool:
+	var crossing: bool = p.get_meta("crossing",false)
+	if not crossing:
+		if p.get_meta("crossed",false): return false
+		if absf(p.position.x+32)> .16 and absf(p.position.x-44)> .16: return false
+		if randf()>.35:
+			p.set_meta("crossed",true)
+			return false
+		p.set_meta("crossing",true)
+		p.set_meta("cross_target",8.0 if p.position.z<4 else 2.2)
+	var target: float = p.get_meta("cross_target")
+	if p.position.z<2.4 or p.position.z>7.8:
+		for car in traffic:
+			if absf(car.position.x-p.position.x)<9 and car.position.z>2.4 and car.position.z<7.8:
+				return true
+	p.rotation.y = 0.0 if target>p.position.z else PI
+	p.position.z = move_toward(p.position.z,target,delta*2.5)
+	p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
+	p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
+	if absf(p.position.z-target)<.02:
+		p.set_meta("crossing",false)
+		p.set_meta("crossed",true)
+	return true
