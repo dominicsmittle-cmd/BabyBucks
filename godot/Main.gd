@@ -197,12 +197,13 @@ func _ready():
 	roof.scale = Vector3(6.1,1.5,3.9)
 	roof_damage = Node3D.new()
 	add_child(roof_damage)
-	var hole := box(Vector3(-1.25,3.68,-4.1),Vector3(1.35,.035,.85),Color("#292725"))
-	hole.rotation_degrees.x = -35
+	var hole := box(Vector3(-.65,3.88,-4.15),Vector3(1.8,.08,1.25),Color("#292725"))
+	hole.rotation_degrees.x = 0
+	hole.rotation_degrees.z = -26
 	hole.reparent(roof_damage)
 	for j in range(4):
-		var broken := box(Vector3(-1.8+j*.34,3.72,-4.12),Vector3(.15,.12,.96),Color("#9a7958"))
-		broken.rotation_degrees = Vector3(-35,0,-12+j*8)
+		var broken := box(Vector3(-1.35+j*.42,3.94,-4.15),Vector3(.15,.12,.96),Color("#9a7958"))
+		broken.rotation_degrees = Vector3(0,0,-26+j*5)
 		broken.reparent(roof_damage)
 	# Lightweight instanced rain streaks.
 	rain_mesh = MultiMeshInstance3D.new()
@@ -283,10 +284,29 @@ func _ready():
 		box(Vector3(-1.12+j*.32,.65,.68),Vector3(.035,1.15,.04),Color("#76513e"))
 	for j in range(5):
 		ball(Vector3(-1.1+j*.55,2.86,.78),Vector3(.13,.13,.13),Color("#f7c66b"))
-	for i in range(5):
+	# Fill the opposite verge and add street furniture.
+	box(Vector3(0,.01,7.3),Vector3(90,.12,1.5),Color("#c8b9a7"))
+	for hx in range(-24,25,6):
+		box(Vector3(hx,.55,7.9),Vector3(.12,1.1,.12),Color("#65584a"))
+		box(Vector3(hx,1.15,7.9),Vector3(.55,.32,.36),Color("#547789"))
+		for j in range(3):
+			ball(Vector3(hx+j*.65,.28,9),Vector3(.9,.65,.8),Color("#557d49"))
+	for hx in [-17.0,-7.0,6.0,16.0]:
+		box(Vector3(hx,1.5,3.0),Vector3(.09,3,.09),Color("#48545b"))
+		box(Vector3(hx,3,3.35),Vector3(.28,.16,.8),Color("#48545b"))
+		box(Vector3(hx,2.89,3.6),Vector3(.24,.08,.35),Color("#ffe4a1"))
+	for hx in [-12.0,9.0,19.0]:
+		box(Vector3(hx, .18,-3.5),Vector3(2.4,.35,.9),Color("#b1a28e"))
+		for j in range(3):
+			box(Vector3(hx,.1+j*.1,-2.95-j*.22),Vector3(1.4,.15,.35),Color("#b1a28e"))
+		for dx in [-1.35,1.35]:
+			box(Vector3(hx+dx,1.35,-3.45),Vector3(.16,2.5,.16),Color("#f2e4ce"))
+		box(Vector3(hx,2.65,-3.4),Vector3(3.1,.18,1.35),Color("#637987"))
+	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
-		person.position = Vector3(-12+i*5,0,1.8+randf()*.8)
+		person.position = Vector3(-20+i*5.5+randf_range(-1,1),0,1.65+randf()*.9)
+		person.scale = Vector3.ONE*randf_range(.85,1.15)
 		person.set_meta("speed",randf_range(1.5,2.5))
 		var skin: Color = [Color("#dfb08b"),Color("#9b6545"),Color("#f1c8a3"),Color("#69452f")].pick_random()
 		person.set_meta("skin",skin)
@@ -301,6 +321,22 @@ func _ready():
 			leg.name = "LeftLeg" if x < 0 else "RightLeg"
 			ball(Vector3(0,-.44,.32),Vector3(.95,.32,1.3),Color("#34343c"),leg)
 			ball(Vector3(x*2.3,.85,0),Vector3(.18,.55,.18),skin,person)
+		var hat_color: Color = [Color("#b84e48"),Color("#386b9b"),Color("#d5a449"),Color("#78518c"),Color("#466e50")].pick_random()
+		match i % 5:
+			0:
+				ball(Vector3(0,1.65,0),Vector3(.69,.32,.69),hat_color,person)
+				ball(Vector3(0,1.57,.34),Vector3(.57,.075,.55),hat_color,person)
+			1:
+				ball(Vector3(0,1.67,0),Vector3(.68,.44,.68),hat_color,person)
+				ball(Vector3(0,1.91,0),Vector3(.18,.18,.18),Color("#f0d7b2"),person)
+			2:
+				ball(Vector3(0,1.6,0),Vector3(.96,.09,.96),hat_color,person)
+				ball(Vector3(0,1.74,0),Vector3(.56,.38,.56),hat_color,person)
+			3:
+				ball(Vector3(0,1.65,0),Vector3(.7,.32,.7),hat_color,person)
+				ball(Vector3(0,1.58,-.34),Vector3(.55,.075,.55),hat_color,person)
+		if i%3==0:
+			ball(Vector3(0,.86,-.28),Vector3(.48,.58,.28),hat_color,person)
 		walkers.append(person)
 	var hud := CanvasLayer.new()
 	add_child(hud)
