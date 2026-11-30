@@ -1,6 +1,7 @@
 extends Node3D
 
 var walkers: Array[Node3D] = []
+var traffic: Array[Node3D] = []
 var clock := 0.0
 var customer: Node3D
 var phase := 0
@@ -114,7 +115,7 @@ func water_damage():
 
 
 func refresh_offer():
-	request_label.text = "%s | %d left\nCustomer offer: $%.2f\nTotal inventory: %d | Asking: $%.2f\n%s • %s" % [items[item],inventory[item],offer,stock,prices[item],personalities[personality],mood]
+	request_label.text = "%s | %d left\nOffer: $%.2f\nStock: %d | Ask: $%.2f\n%s • %s" % [items[item],inventory[item],offer,stock,prices[item],personalities[personality],mood]
 
 func refresh_status():
 	status_label.text = "DAY %d • %s\nSold %d | Rep %d | Stock %d" % [day,"Morning" if day_time < 45 else ("Afternoon" if day_time < 100 else "Evening"),sold,reputation,stock]
@@ -144,8 +145,8 @@ func next_day():
 	sold = 0
 	daily_profit = 0
 	night_panel.hide()
-	view_camera.position = Vector3(8,32,42)
-	view_camera.look_at(Vector3(0,0,5))
+	view_camera.position = Vector3(12,30,43)
+	view_camera.look_at(Vector3(0,0,1))
 	refresh_status()
 
 func upgrade_house():
@@ -283,10 +284,10 @@ func _ready():
 	var camera := Camera3D.new()
 	view_camera = camera
 	add_child(camera)
-	camera.position = Vector3(8,32,42)
-	camera.look_at(Vector3(0,0,5))
+	camera.position = Vector3(12,30,43)
+	camera.look_at(Vector3(0,0,1))
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 36.0
+	camera.size = 35.0
 	camera.current = true
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	box(Vector3(0,-0.25,0),Vector3(180,.4,150),Color("#668c59"))
@@ -425,7 +426,7 @@ func _ready():
 			child.queue_free()
 	# Fill the opposite verge and add street furniture.
 	box(Vector3(0,.01,8.0),Vector3(110,.12,1.8),Color("#c8b9a7"))
-	for hx in range(-24,25,6):
+	for hx in range(-18,19,6):
 		box(Vector3(hx,.55,7.9),Vector3(.12,1.1,.12),Color("#65584a"))
 		box(Vector3(hx,1.15,7.9),Vector3(.55,.32,.36),Color("#547789"))
 		for j in range(3):
@@ -438,6 +439,7 @@ func _ready():
 	build_loop_road()
 	build_backyards()
 	blueprint_details()
+	visual_polish()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -494,8 +496,8 @@ func _ready():
 	sale_back = PanelContainer.new()
 	sale_back.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	sale_back.offset_left = 16
-	sale_back.offset_right = 350
-	sale_back.offset_top = -280
+	sale_back.offset_right = 270
+	sale_back.offset_top = -230
 	sale_back.offset_bottom = -16
 	var sale_style := StyleBoxFlat.new()
 	sale_style.bg_color = Color("#172b28f5")
@@ -505,10 +507,10 @@ func _ready():
 	hud.add_child(sale_back)
 	panel = VBoxContainer.new()
 	panel.add_theme_constant_override("separation",8)
-	panel.custom_minimum_size = Vector2(300,0)
+	panel.custom_minimum_size = Vector2(230,0)
 	sale_back.add_child(panel)
 	request_label = Label.new()
-	request_label.add_theme_font_size_override("font_size",19)
+	request_label.add_theme_font_size_override("font_size",16)
 	request_label.add_theme_color_override("font_color",Color("#fff6dc"))
 	request_label.add_theme_color_override("font_outline_color",Color("#24372d"))
 	request_label.add_theme_constant_override("outline_size",5)
@@ -516,7 +518,7 @@ func _ready():
 	for action in ["Accept offer","Counter +$0.15","Decline"]:
 		var button := Button.new()
 		button.text = action
-		button.add_theme_font_size_override("font_size",20)
+		button.add_theme_font_size_override("font_size",17)
 		button.add_theme_color_override("font_color",Color("#fff9ed"))
 		for state in ["normal","hover","pressed"]:
 			var style := StyleBoxFlat.new()
@@ -526,7 +528,7 @@ func _ready():
 			style.set_border_width_all(2)
 			style.border_color = Color("#ffffff55")
 			button.add_theme_stylebox_override(state,style)
-		button.custom_minimum_size = Vector2(300,43)
+		button.custom_minimum_size = Vector2(230,36)
 		panel.add_child(button)
 		if action == "Accept offer":
 			button.pressed.connect(func(): finish_sale(true))
@@ -557,6 +559,10 @@ func _ready():
 
 func _process(delta):
 	clock += delta
+	for car in traffic:
+		var dir: float = car.get_meta("dir")
+		car.position.x += dir * delta * 6.0
+		if absf(car.position.x) > 53.0: car.position.x = -dir * 53.0
 	if rain_today:
 		for j in range(180):
 			var pos := Vector3(float(j%30)*.85-12.0, fposmod(float(j)*1.73-clock*8.0,8.0),float(j/30)*2.0-6.0)
@@ -639,6 +645,13 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 	var found := false
 	for child in model.find_children("*","MeshInstance3D",true,false):
 		var mesh_node := child as MeshInstance3D
+		if asset.begins_with("tree") or asset == "plant-bush":
+			for surface in range(mesh_node.mesh.get_surface_count()):
+				var original := mesh_node.mesh.surface_get_material(surface) as StandardMaterial3D
+				if original != null:
+					var mat := original.duplicate() as StandardMaterial3D
+					mat.albedo_color = Color("#9fbd58")
+					mesh_node.set_surface_override_material(surface,mat)
 		var local_transform := model.global_transform.affine_inverse() * mesh_node.global_transform
 		var mesh_bounds: AABB = local_transform * mesh_node.get_aabb()
 		bounds = bounds.merge(mesh_bounds) if found else mesh_bounds
@@ -777,3 +790,34 @@ func blueprint_details():
 		sale.pixel_size = .005
 		sale.position = Vector3(x+4,1.35,23.08)
 		add_child(sale)
+
+func visual_polish():
+	for x in [-8.0,7.0]:
+		var tint := Color("#a84e40") if x < 0 else Color("#376c93")
+		box(Vector3(x,3.95,17.55),Vector3(7.8,.7,.22),tint)
+		var sign := Label3D.new()
+		sign.text = "GAS STATION" if x < 0 else "LAUNDROMAT"
+		sign.font_size = 72
+		sign.pixel_size = .012
+		sign.position = Vector3(x,3.95,17.69)
+		add_child(sign)
+		for j in range(8):
+			box(Vector3(x-3.5+j,.22,17.48),Vector3(.92,.24,.14),Color("#8d7765"))
+		box(Vector3(x,1.05,17.51),Vector3(.85,2.1,.13),Color("#514c43"))
+		for side in [-1.0,1.0]:
+			box(Vector3(x+side*2.6,2.35,17.52),Vector3(1.9,.12,.18),tint)
+	for x in [-12.0,12.0]:
+		for j in range(8):
+			ball(Vector3(x,.15,-2-j*1.9),Vector3(.55,.35,.65),Color("#527b3f"))
+			ball(Vector3(x,.36,-2-j*1.9),Vector3(.16,.16,.16),Color("#e7c56e"))
+	for i in range(4):
+		var car := Node3D.new()
+		add_child(car)
+		var dir := 1.0 if i%2==0 else -1.0
+		if imported_prop("sedan" if i%2==0 else "suv",Vector3.ZERO,3.1,car):
+			car.position = Vector3(-35+i*22,.18,3.6 if dir>0 else 5.8)
+			car.rotation.y = dir*PI/2
+			car.set_meta("dir",dir)
+			traffic.append(car)
+		else:
+			car.queue_free()
