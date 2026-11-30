@@ -306,31 +306,17 @@ func _ready():
 	sign_label.position = Vector3(0,2.65,.1)
 	add_child(sign_label)
 	group_since(stand,stand_start)
-	# Extract models and their shared external texture before loading.
-	var archive := ZIPReader.new()
-	var root := "user://suburban/"
-	var opened := archive.open("res://kenney_city-kit-suburban_20.zip") == OK
-	if opened:
-		DirAccess.make_dir_recursive_absolute(root + "Textures")
-		for entry in archive.get_files():
-			if entry.begins_with("Models/GLB format/") and not entry.ends_with("/"):
-				var relative := entry.trim_prefix("Models/GLB format/")
-				var target := root + relative
-				DirAccess.make_dir_recursive_absolute(target.get_base_dir())
-				var output := FileAccess.open(target, FileAccess.WRITE)
-				if output != null:
-					output.store_buffer(archive.read_file(entry))
-					output.close()
-		archive.close()
+	# Load pre-imported Godot scenes, not runtime GLTF files.
 	var variants := ["a","d","n"]
 	var locations := [-12.0,9.0,19.0]
 	for i in range(locations.size()):
 		var hx: float = locations[i]
-		var doc := GLTFDocument.new()
-		var state := GLTFState.new()
+		var path := "res://houses/building-type-%s.glb" % variants[i]
 		var model: Node3D = null
-		if opened and doc.append_from_file(root + "building-type-%s.glb" % variants[i],state) == OK:
-			model = doc.generate_scene(state) as Node3D
+		if ResourceLoader.exists(path, "PackedScene"):
+			var packed := load(path) as PackedScene
+			if packed != null:
+				model = packed.instantiate() as Node3D
 		if model != null:
 			add_child(model)
 			model.scale = Vector3.ONE * 4.8
