@@ -105,7 +105,7 @@ var rain_mesh: MultiMeshInstance3D
 var rain_loss := 0
 
 func choose_weather():
-	rain_today = day == 2 or randf() < .25
+	rain_today = randf() < .25
 	rain_mesh.visible = rain_today
 	rain_loss = 0
 
@@ -187,10 +187,11 @@ func next_day():
 	daily_cogs = 0
 	daily_overhead = 0
 	daily_purchases = 0
-	for i in range(3):
-		inventory[i] += pending_stock[i]
-		stock += pending_stock[i]
-		pending_stock[i] = 0
+	postal_delivered = false
+	postal_step = 0
+	if is_instance_valid(postal_worker):
+		postal_worker.position = postal_path[0]
+		postal_worker.hide()
 	management_screen.hide()
 	night_panel.hide()
 	reset_camera()
@@ -408,7 +409,7 @@ func _ready():
 	rain_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	streak.material = rain_mat
 	drops.mesh = streak
-	drops.instance_count = 180
+	drops.instance_count = 720
 	rain_mesh.multimesh = drops
 	add_child(rain_mesh)
 	rain_mesh.hide()
@@ -507,6 +508,7 @@ func _ready():
 	build_neighborhood_part_one()
 	improve_business_access()
 	build_wild_edges()
+	build_living_town()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -638,7 +640,7 @@ func _ready():
 	management_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	night_panel.add_child(management_summary)
 	var section := Label.new()
-	section.text = "SUPPLY ORDERS  •  Delivered next morning"
+	section.text = "SUPPLY ORDERS  •  Delivered by mail carrier next day"
 	night_panel.add_child(section)
 	for i in range(3):
 		var row := HBoxContainer.new()
@@ -673,14 +675,15 @@ func _process(delta):
 	for car in traffic:
 		advance_traffic(car,delta)
 	if rain_today:
-		for j in range(180):
-			var pos := Vector3(float(j%30)*.85-12.0, fposmod(float(j)*1.73-clock*8.0,8.0),float(j/30)*2.0-6.0)
+		for j in range(720):
+			var pos := Vector3(camera_focus.x + float(j%36)*2.0-35.0+sin(float(j)*7.1)*.7, fposmod(float(j)*1.73-clock*8.0,14.0),camera_focus.z+float(j/36)*2.7-26.0)
 			rain_mesh.multimesh.set_instance_transform(j,Transform3D(Basis.IDENTITY,pos))
 	if closed:
 		return
 	day_time += delta
 	update_office(delta)
 	update_local_residents(delta)
+	update_living_town(delta)
 	sunlight.light_energy = (.45 if rain_today else .65) if day_time < 100 else lerpf(.45 if rain_today else .65,.15,clampf((day_time-100)/50,0,1))
 	refresh_status()
 	if day_time >= 150 and phase == 0:
@@ -1573,3 +1576,86 @@ func improve_business_access():
 		box(Vector3(12,.23,23.0+j*.36),Vector3(.85,.025,.18),Color("#f5efdf"))
 	var laundry_walk := side_route.get_closest_point(Vector3(12,0,28))
 	add_local_resident(PackedVector3Array([Vector3(laundry_walk.x,0,laundry_walk.z-3.0),Vector3(12,0,23),Vector3(12,0,18.5),Vector3(7,0,18.5),Vector3(12,0,18.5),Vector3(12,0,23)]),Color("#758b9b"))
+
+var postal_delivered := false
+var postal_worker: Node3D
+var postal_path := PackedVector3Array()
+var postal_step := 0
+var fuel_car: Node3D
+var fuel_step := 0
+var fuel_wait := 0.0
+var fuel_path := PackedVector3Array()
+var town_lights: Array[MeshInstance3D] = []
+var town_event := ""
+
+func build_living_town():
+	# Dedicated service vehicle stays inside the gas station forecourt.
+	fuel_car = Node3D.new()
+	add_child(fuel_car)
+	if imported_prop("sedan",Vector3.ZERO,2.8,fuel_car):
+		fuel_path = PackedVector3Array([Vector3(-12,.18,23),Vector3(-12,.18,20.8),Vector3(-10,.18,20.8),Vector3(-6,.18,20.8),Vector3(-4,.18,23)])
+		fuel_car.position = fuel_path[0]
+	fuel_car.hide()
+	fuel_wait = 12.0
+	add_local_resident(PackedVector3Array([Vector3(11,0,23),Vector3(11,0,20),Vector3(7,0,18),Vector3(11,0,20),Vector3(11,0,23)]),Color("#896b9c"))
+	add_local_resident(PackedVector3Array([Vector3(3,0,23),Vector3(3,0,20),Vector3(7,0,18),Vector3(3,0,20),Vector3(3,0,23)]),Color("#b49a65"))
+	# Reuse the existing postal worker rather than adding another character.
+	if local_residents.size() >= 3:
+		var idx := local_residents.size()-3
+		postal_worker = local_residents[idx]
+		local_residents.remove_at(idx)
+		local_routes.remove_at(idx)
+		postal_path = PackedVector3Array([Vector3(53,0,25),Vector3(59,0,20),Vector3(59,0,10),Vector3(59,0,8),Vector3(24,0,8),Vector3(24,0,2),Vector3(0,0,2),Vector3(0,0,-2),Vector3(0,0,2),Vector3(24,0,2),Vector3(24,0,8),Vector3(59,0,8),Vector3(59,0,20),Vector3(53,0,25)])
+		postal_worker.position = postal_path[0]
+		postal_worker.hide()
+	for x in range(-30,35,10):
+		var lamp := box(Vector3(x,2.35,1.1),Vector3(.18,.12,.28),Color("#ffe6a3"))
+		lamp.material_override.emission_enabled = true
+		lamp.material_override.emission = Color("#ffe6a3")
+		lamp.material_override.emission_energy_multiplier = 1.2
+		lamp.hide()
+		town_lights.append(lamp)
+
+func update_living_town(delta: float):
+	for lamp in town_lights:
+		lamp.visible = day_time > 100 or rain_today
+	if is_instance_valid(fuel_car) and fuel_path.size() > 0:
+		fuel_wait -= delta
+		if fuel_wait <= 0:
+			fuel_car.show()
+			var target := fuel_path[fuel_step]
+			var movement := target-fuel_car.position
+			if movement.length() < .08:
+				fuel_step += 1
+				if fuel_step == 3:
+					fuel_wait = randf_range(5,12)
+				if fuel_step >= fuel_path.size():
+					fuel_car.hide()
+					fuel_step = 0
+					fuel_car.position = fuel_path[0]
+					fuel_wait = randf_range(20,45)
+			else:
+				fuel_car.rotation.y = atan2(movement.x,movement.z)
+				fuel_car.position = fuel_car.position.move_toward(target,delta*1.8)
+	if not is_instance_valid(postal_worker): return
+	if postal_delivered and postal_step == 0: return
+	if day_time < 8: return
+	postal_worker.show()
+	var destination := postal_path[postal_step]
+	var motion := destination-postal_worker.position
+	if motion.length() < .1:
+		if postal_step == 7 and not postal_delivered:
+			for i in range(3):
+				inventory[i] += pending_stock[i]
+				stock += pending_stock[i]
+				pending_stock[i] = 0
+			postal_delivered = true
+		postal_step += 1
+		if postal_step >= postal_path.size():
+			postal_step = 0
+			postal_worker.hide()
+	else:
+		postal_worker.rotation.y = atan2(motion.x,motion.z)
+		postal_worker.position = postal_worker.position.move_toward(destination,delta*3.2)
+		postal_worker.get_node("LeftLeg").rotation.x = sin(clock*10)*.5
+		postal_worker.get_node("RightLeg").rotation.x = -sin(clock*10)*.5
