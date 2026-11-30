@@ -135,12 +135,46 @@ func restock():
 		stock += 11
 		update_night()
 
+var management_screen: ColorRect
+var management_summary: Label
+var stock_buttons: Array[Button] = []
+var price_labels: Array[Label] = []
+var daily_revenue := 0.0
+var daily_cogs := 0.0
+var daily_overhead := 0.0
+var daily_purchases := 0.0
+var pending_stock := [0,0,0]
+
 func update_night():
-	night_panel.get_child(0).text = "PROPERTY MANAGEMENT • DAY %d\nWallet $%.2f | Trading margin $%.2f\nLemonade %d • Candy %d • DVD %d" % [day,wallet,daily_profit,inventory[0],inventory[1],inventory[2]]
-	night_panel.get_child(0).text += "\nRain damage: %d items lost" % rain_loss
-	night_panel.get_child(0).text += "\nProperty: " + ["Tent","Storage shed","Leaky shack"][property_tier-1]
-	upgrade_button.text = ["Buy shed $25","Buy shack $60","Repair roof $30"][property_tier-1] if not upgraded else "Roof repaired"
-	upgrade_button.disabled = upgraded or wallet < [25,60,30][property_tier-1]
+	management_summary.text = "DAY %d  |  Cash $%.2f  |  Reputation %d\nSales $%.2f  •  Product cost $%.2f  •  Operating fee $%.2f  •  Net $%.2f\nOrders $%.2f  •  Weather losses %d  •  %s" % [day,wallet,reputation,daily_revenue,daily_cogs,daily_overhead,daily_profit-daily_overhead,daily_purchases,rain_loss,["Tent","Storage shed","Leaky shack"][property_tier-1]]
+	for i in range(3):
+		stock_buttons[i].text = "%s: %d in stock | %d incoming | Buy 1 $%.2f" % [items[i],inventory[i],pending_stock[i],costs[i]]
+		stock_buttons[i].disabled = wallet < costs[i] or stock+int(pending_stock[0])+int(pending_stock[1])+int(pending_stock[2]) >= [24,40,65][property_tier-1]
+		price_labels[i].text = "$%.2f" % prices[i]
+	var price: int = [85,240,100][property_tier-1]
+	var required_day: int = [4,10,12][property_tier-1]
+	var required_rep: int = [58,75,80][property_tier-1]
+	upgrade_button.text = "Roof repaired" if upgraded else "%s $%d  |  Day %d+  |  Rep %d+" % [["Buy shed","Buy shack","Repair roof"][property_tier-1],price,required_day,required_rep]
+	upgrade_button.disabled = upgraded or wallet < price+10 or day < required_day or reputation < required_rep
+
+func order_product(i: int):
+	if stock_buttons[i].disabled: return
+	wallet -= costs[i]
+	daily_purchases += costs[i]
+	pending_stock[i] += 1
+	update_night()
+
+func change_price(i: int, amount: float):
+	prices[i] = snappedf(clampf(prices[i]+amount,.25,8.0),.01)
+	update_night()
+
+func management_button(label_text: String, parent: Control) -> Button:
+	var button := Button.new()
+	button.text = label_text
+	button.custom_minimum_size = Vector2(0,36)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(button)
+	return button
 
 func next_day():
 	closed = false
@@ -149,14 +183,23 @@ func next_day():
 	day_time = 0
 	sold = 0
 	daily_profit = 0
+	daily_revenue = 0
+	daily_cogs = 0
+	daily_overhead = 0
+	daily_purchases = 0
+	for i in range(3):
+		inventory[i] += pending_stock[i]
+		stock += pending_stock[i]
+		pending_stock[i] = 0
+	management_screen.hide()
 	night_panel.hide()
 	reset_camera()
 	camera_home.show()
 	refresh_status()
 
 func upgrade_house():
-	var price: int = [25,60,30][property_tier-1]
-	if wallet >= price and not upgraded:
+	var price: int = [85,240,100][property_tier-1]
+	if not upgrade_button.disabled and wallet >= price+10 and not upgraded:
 		wallet -= price
 		if property_tier < 3:
 			property_tier += 1
@@ -175,6 +218,8 @@ func finish_sale(accepted: bool):
 		stock -= 1
 		sold += 1
 		wallet += offer
+		daily_revenue += offer
+		daily_cogs += costs[item]
 		daily_profit += offer-costs[item]
 		reputation = mini(100,reputation+1)
 	refresh_status()
@@ -568,25 +613,59 @@ func _ready():
 		else:
 			button.pressed.connect(haggle)
 	sale_back.hide()
+	management_screen = ColorRect.new()
+	hud.add_child(management_screen)
+	management_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	management_screen.color = Color("#15251f")
+	var margin := MarginContainer.new()
+	management_screen.add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for edge in ["left","right","top","bottom"]:
+		margin.add_theme_constant_override("margin_"+edge,20)
+	var scroll := ScrollContainer.new()
+	margin.add_child(scroll)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	night_panel = VBoxContainer.new()
-	night_panel.position = Vector2(24,150)
-	hud.add_child(night_panel)
-	var summary := Label.new()
-	summary.add_theme_font_size_override("font_size",22)
-	summary.add_theme_color_override("font_outline_color",Color("#24372d"))
-	summary.add_theme_constant_override("outline_size",7)
-	night_panel.add_child(summary)
-	for action in ["Restock bundle $4.90","Repair roof $30","Start next day"]:
-		var b := Button.new()
-		b.text = action
-		b.custom_minimum_size = Vector2(320,52)
-		night_panel.add_child(b)
-		if action == "Start next day": b.pressed.connect(next_day)
-		elif action == "Repair roof $30":
-			upgrade_button = b
-			b.pressed.connect(upgrade_house)
-		else: b.pressed.connect(restock)
-	night_panel.hide()
+	night_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	night_panel.add_theme_constant_override("separation",8)
+	scroll.add_child(night_panel)
+	var heading := Label.new()
+	heading.text = "BABY BUCKS  /  BUSINESS DESK"
+	heading.add_theme_font_size_override("font_size",25)
+	night_panel.add_child(heading)
+	management_summary = Label.new()
+	management_summary.add_theme_font_size_override("font_size",17)
+	management_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	night_panel.add_child(management_summary)
+	var section := Label.new()
+	section.text = "SUPPLY ORDERS  •  Delivered next morning"
+	night_panel.add_child(section)
+	for i in range(3):
+		var row := HBoxContainer.new()
+		night_panel.add_child(row)
+		var buy := management_button("",row)
+		buy.pressed.connect(order_product.bind(i))
+		stock_buttons.append(buy)
+		var minus := management_button("-",row)
+		minus.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		minus.custom_minimum_size.x = 42
+		minus.pressed.connect(change_price.bind(i,-.10))
+		var price_label := Label.new()
+		price_label.custom_minimum_size.x = 65
+		row.add_child(price_label)
+		price_labels.append(price_label)
+		var plus := management_button("+",row)
+		plus.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		plus.custom_minimum_size.x = 42
+		plus.pressed.connect(change_price.bind(i,.10))
+	var upgrade_section := Label.new()
+	upgrade_section.text = "PROPERTY  •  Keep $10 in reserve after upgrades"
+	night_panel.add_child(upgrade_section)
+	upgrade_button = management_button("",night_panel)
+	upgrade_button.pressed.connect(upgrade_house)
+	var next := management_button("OPEN FOR BUSINESS  /  NEXT DAY",night_panel)
+	next.pressed.connect(next_day)
+	management_screen.hide()
 
 func _process(delta):
 	clock += delta
@@ -609,9 +688,12 @@ func _process(delta):
 		fingers.clear()
 		camera_home.hide()
 		water_damage()
+		daily_overhead = minf(wallet,1.25+float(property_tier-1)*.75)
+		wallet -= daily_overhead
 		view_camera.position = Vector3(3,6,4)
 		view_camera.look_at(Vector3(-2,1,-8))
 		update_night()
+		management_screen.show()
 		night_panel.show()
 		return
 	for i in range(walkers.size()):
