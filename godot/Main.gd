@@ -831,6 +831,13 @@ func visual_polish():
 			car.rotation.y = dir*PI/2
 			car.set_meta("dir",dir)
 			car.set_meta("take_loop", i == 0)
+			car.set_meta("tuner", i == 2)
+			car.set_meta("drift_wait",randf_range(35.0,75.0))
+			car.set_meta("drift_left",0.0)
+			if i == 2:
+				var spoiler := box(Vector3.ZERO,Vector3(.85,.08,.22),Color("#33343c"))
+				spoiler.reparent(car,false)
+				spoiler.position = Vector3(0,.85,-.65)
 			traffic.append(car)
 		else:
 			car.queue_free()
@@ -923,6 +930,8 @@ func advance_traffic(car: Node3D, delta: float):
 	var exit_x := -entry
 	var length := side_route.get_baked_length()
 	if mode == 0:
+		car.rotation.y = dir*PI/2
+		car.position.z = lane
 		var previous := car.position.x
 		for other in traffic:
 			if other == car: continue
@@ -930,6 +939,17 @@ func advance_traffic(car: Node3D, delta: float):
 			if ahead > 0 and ahead < 5.5 and absf(other.position.z-car.position.z)<2.0:
 				return
 		car.position.x += dir*delta*6.0
+		if car.get_meta("tuner",false):
+			var cooldown: float = car.get_meta("drift_wait",45.0)-delta
+			var remaining: float = car.get_meta("drift_left",0.0)
+			if cooldown <= 0.0 and absf(car.position.x)<17.0 and not car.get_meta("take_loop",false):
+				remaining = 1.5
+				cooldown = randf_range(45.0,95.0)
+			if remaining > 0.0:
+				remaining = maxf(0.0,remaining-delta)
+				car.rotation.y += sin(remaining/1.5*PI)*.55*dir
+			car.set_meta("drift_wait",cooldown)
+			car.set_meta("drift_left",remaining)
 		if car.get_meta("take_loop",false) and (previous-entry)*dir <= 0 and (car.position.x-entry)*dir >= 0:
 			var clear := true
 			for other in traffic:
@@ -946,7 +966,7 @@ func advance_traffic(car: Node3D, delta: float):
 			car.set_meta("take_loop",randf()<.25)
 	elif mode == 1:
 		car.position.z = move_toward(car.position.z,6.8,delta*3.0)
-		car.rotation.y = lerp_angle(car.rotation.y,0,delta*4)
+		car.rotation.y = lerp_angle(car.rotation.y,0,minf(1.0,delta*8.0))
 		if absf(car.position.z-6.8)<.02:
 			car.set_meta("route_mode",2)
 			car.set_meta("route_distance",0.0 if dir>0 else length)
@@ -981,6 +1001,7 @@ func advance_traffic(car: Node3D, delta: float):
 			car.rotation.y = lerp_angle(car.rotation.y,dir*PI/2,minf(1,delta*4))
 			if absf(car.position.z-lane)<.02:
 				car.position.x = exit_x+dir*.2
+				car.rotation.y = dir*PI/2
 				car.set_meta("route_mode",0)
 				car.set_meta("take_loop",false)
 
