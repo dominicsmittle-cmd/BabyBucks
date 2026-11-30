@@ -16,6 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -142,56 +146,12 @@ class MainActivity : ComponentActivity() {
                                     else -> "🌙 Almost closing"
                                 }, color = rust, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
-                            Canvas(Modifier.fillMaxWidth().height(190.dp)) {
-                                val p = dayProgress
-                                val sky = when {
-                                    p < .55f -> Color(0xFFB9D9E5)
-                                    p < .82f -> Color(0xFFE9B58F)
-                                    else -> Color(0xFF4D5878)
-                                }
-                                drawRect(sky, size = size)
-                                drawCircle(if (p > .82f) Color(0xFFFFE6A3) else Color(0xFFFFD36E), 23f, Offset(size.width * (.12f + .76f * p), size.height * (.25f + .17f * kotlin.math.sin(p * Math.PI).toFloat())))
-                                drawRect(Color(0xFFB8C98F), Offset(0f, size.height * .57f), Size(size.width, size.height * .25f))
-                                drawRect(Color(0xFF88827D), Offset(0f, size.height * .82f), Size(size.width, size.height * .18f))
-                                drawRect(Color(0xFFF8E9D8), Offset(size.width * .34f, size.height * .24f), Size(size.width * .34f, size.height * .39f))
-                                drawRect(Color(0xFF9B6558), Offset(size.width * .30f, size.height * .17f), Size(size.width * .42f, size.height * .10f))
-                                drawRect(Color(0xFF9B6558), Offset(size.width * .47f, size.height * .43f), Size(size.width * .08f, size.height * .20f))
-                                drawCircle(Color(0xFF789365), 28f, Offset(size.width * .87f, size.height * .42f))
-                                drawRect(Color(0xFF8B624A), Offset(size.width * .855f, size.height * .48f), Size(10f, 30f))
-                                drawRect(Color(0xFF986B4E), Offset(size.width * .06f, size.height * .65f), Size(size.width * .24f, size.height * .15f))
-                                for (i in 0..5) drawRect(if (i % 2 == 0) Color(0xFFD77D70) else Color.White, Offset(size.width * (.06f + i * .04f), size.height * .57f), Size(size.width * .021f, size.height * .09f))
-                                drawRect(Color(0xFFFFE7A3), Offset(size.width * .105f, size.height * .68f), Size(size.width * .15f, size.height * .045f))
-                                // Pedestrians continuously stroll along the sidewalk.
-                                val walkers = listOf(
-                                    Triple(0.02f, Color(0xFF547F91), Color(0xFFE2B18C)),
-                                    Triple(0.39f, Color(0xFFB8795F), Color(0xFF9B6D50)),
-                                    Triple(0.73f, Color(0xFF758B61), Color(0xFFD7A17E))
-                                )
-                                walkers.forEachIndexed { index, walker ->
-                                    val x = (((walkPhase + walker.first) % 1.2f) / 1.2f) * 1.18f - .08f
-                                    val baseY = size.height * (.80f + (index % 2) * .015f)
-                                    val px = size.width * x
-                                    drawCircle(walker.third, 8.5f, Offset(px, baseY - 31f))
-                                    drawRect(walker.second, Offset(px - 7f, baseY - 22f), Size(14f, 22f))
-                                    val step = if ((walkPhase * 30f).toInt() % 2 == 0) 4f else -4f
-                                    drawLine(Color(0xFF55463F), Offset(px - 4f, baseY), Offset(px - 6f + step, baseY + 9f), 3f)
-                                    drawLine(Color(0xFF55463F), Offset(px + 4f, baseY), Offset(px + 6f - step, baseY + 9f), 3f)
-                                }
-                                // A shopper pauses beside the stand; their head color shows their mood.
-                                if (customer != null) {
-                                    val head = when (customer?.mood) {
-                                        "CHEAP" -> Color(0xFFFFD34E)
-                                        "In a hurry" -> Color(0xFFFF9A42)
-                                        "Dramatic" -> Color(0xFFB58AD9)
-                                        "Suspicious" -> Color(0xFF7D9DCE)
-                                        "ANGRY" -> Color(0xFFE34B43)
-                                        "Friendly" -> Color(0xFF75B985)
-                                        else -> Color(0xFFD9A080)
-                                    }
-                                    drawCircle(head, 11f, Offset(size.width * .34f, size.height * .69f))
-                                    drawRect(Color(0xFF567B83), Offset(size.width * .34f - 8f, size.height * .75f), Size(16f, 25f))
-                                }
-                            }
+                            NeighborhoodScene(
+                                Modifier.fillMaxWidth().height(285.dp),
+                                dayProgress,
+                                walkPhase,
+                                customer?.mood
+                            )
                             Text("A little neighborhood hustle, from sunrise to sunset.", fontSize = 11.sp, color = ink)
                         }
                     }
@@ -235,7 +195,7 @@ class MainActivity : ComponentActivity() {
                                     Text(mood, Modifier.padding(horizontal = 10.dp, vertical = 5.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ink)
                                 }
                             }
-                            Text(customer?.let { it.name + ": “" + it.quote + "”" } ?: "The sidewalk is quiet. Call somebody over!", fontSize = 14.sp, color = ink)
+                            Text(customer?.let { it.name + ": “" + it.quote + "”" } ?: "The sidewalk is quiet. Someone may stop by soon.", fontSize = 14.sp, color = ink)
                             if (customer != null) {
                                 val c = customer!!
                                 val item = items[chosen]
@@ -344,5 +304,152 @@ private fun ReportLine(label: String, amount: Double) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = ink)
         Text((if (amount < 0) "-$" else "$") + "%.2f".format(kotlin.math.abs(amount)), color = ink)
+    }
+}
+
+
+@Composable
+private fun NeighborhoodScene(
+    modifier: Modifier = Modifier,
+    dayProgress: Float,
+    walkPhase: Float,
+    customerMood: String?
+) {
+    Canvas(modifier) {
+        val sx = size.width / 400f
+        val sy = size.height / 285f
+        scale(sx, sy) {
+            fun polygon(color: Color, vararg xy: Float) {
+                val path = Path()
+                path.moveTo(xy[0], xy[1])
+                var i = 2
+                while (i < xy.size) { path.lineTo(xy[i], xy[i + 1]); i += 2 }
+                path.close()
+                drawPath(path, color)
+            }
+            fun outlinedRect(x: Float, y: Float, w: Float, h: Float, fill: Color, radius: Float = 5f) {
+                drawRoundRect(fill, Offset(x, y), Size(w, h), androidx.compose.ui.geometry.CornerRadius(radius, radius))
+                drawRoundRect(Color(0x553E352E), Offset(x, y), Size(w, h), androidx.compose.ui.geometry.CornerRadius(radius, radius), style = Stroke(1.3f))
+            }
+            val sky = when {
+                dayProgress < .55f -> Color(0xFFB9D9E5)
+                dayProgress < .82f -> Color(0xFFEAB58E)
+                else -> Color(0xFF59617D)
+            }
+            drawRect(sky, size = Size(400f, 285f))
+            drawCircle(if (dayProgress > .82f) Color(0xFFFFE6B2) else Color(0xFFFFD477), 20f, Offset(345f - dayProgress * 90f, 37f))
+            // Deep yard and garden beds.
+            polygon(Color(0xFF789968), 0f, 72f, 400f, 50f, 400f, 205f, 0f, 220f)
+            polygon(Color(0xFF8EAD72), 0f, 95f, 400f, 76f, 400f, 198f, 0f, 214f)
+            // House, with a visible side wall for the angled 2.5D view.
+            polygon(Color(0xFFDDC9A8), 210f, 16f, 355f, 28f, 355f, 113f, 210f, 102f)
+            polygon(Color(0xFFC5AD8E), 355f, 28f, 390f, 9f, 390f, 95f, 355f, 113f)
+            polygon(Color(0xFF7C6470), 195f, 20f, 290f, 0f, 390f, 9f, 355f, 28f, 210f, 45f)
+            outlinedRect(236f, 45f, 37f, 34f, Color(0xFF9BC4C7), 3f)
+            drawLine(Color(0xFFF7E8CC), Offset(254f, 45f), Offset(254f, 79f), 2f)
+            drawLine(Color(0xFFF7E8CC), Offset(236f, 62f), Offset(273f, 62f), 2f)
+            outlinedRect(298f, 54f, 37f, 48f, Color(0xFF9B6855), 3f)
+            drawCircle(Color(0xFFFFD477), 2f, Offset(328f, 80f))
+            // Fence and flower beds.
+            for (i in 0..8) {
+                val x = 8f + i * 22f
+                outlinedRect(x, 92f + i * .5f, 7f, 38f, Color(0xFFF1E5CF), 2f)
+            }
+            drawLine(Color(0xFFB99570), Offset(5f, 104f), Offset(205f, 108f), 4f)
+            drawLine(Color(0xFFB99570), Offset(5f, 120f), Offset(205f, 124f), 4f)
+            // Tree with layered foliage and trunk.
+            outlinedRect(48f, 91f, 13f, 53f, Color(0xFF80583E), 4f)
+            drawCircle(Color(0xFF557B4D), 35f, Offset(53f, 77f))
+            drawCircle(Color(0xFF71975B), 28f, Offset(31f, 72f))
+            drawCircle(Color(0xFF86A966), 25f, Offset(72f, 59f))
+            drawCircle(Color(0xFF9DBB76), 14f, Offset(44f, 49f))
+            // Garden flowers.
+            for (i in 0..13) {
+                val x = 18f + (i * 29f) % 175f
+                val y = 147f + (i % 3) * 12f
+                drawCircle(if (i % 2 == 0) Color(0xFFFFD77B) else Color(0xFFF2A4A0), 3.4f, Offset(x, y))
+                drawCircle(Color(0xFFFFF4D8), 1.5f, Offset(x, y))
+            }
+            // Sidewalk in perspective, curb and asphalt road.
+            polygon(Color(0xFFB9B0A2), 0f, 186f, 400f, 166f, 400f, 244f, 0f, 263f)
+            polygon(Color(0xFFE7D8C2), 0f, 190f, 400f, 171f, 400f, 233f, 0f, 252f)
+            for (i in 0..8) {
+                val x = i * 52f
+                drawLine(Color(0xFFD0C0AA), Offset(x, 191f - i * 2.5f), Offset(x + 22f, 250f - i * 2.5f), 1.2f)
+            }
+            polygon(Color(0xFF55545A), 0f, 263f, 400f, 244f, 400f, 285f, 0f, 285f)
+            drawLine(Color(0xFFDED0B5), Offset(0f, 263f), Offset(400f, 244f), 3f)
+            // Stand shadow, counter, canopy and striped awning.
+            drawOval(Color(0x443B392F), Offset(135f, 170f), Size(145f, 24f))
+            polygon(Color(0xFF8B573C), 146f, 116f, 257f, 111f, 278f, 126f, 166f, 133f)
+            polygon(Color(0xFFB9784E), 146f, 116f, 257f, 111f, 257f, 157f, 146f, 163f)
+            polygon(Color(0xFF86513B), 257f, 111f, 278f, 126f, 278f, 170f, 257f, 157f)
+            outlinedRect(155f, 125f, 12f, 37f, Color(0xFF9A6344), 2f)
+            outlinedRect(245f, 120f, 10f, 38f, Color(0xFF9A6344), 2f)
+            polygon(Color(0xFF9A6344), 132f, 91f, 259f, 84f, 280f, 99f, 151f, 108f)
+            polygon(Color(0xFFFFF0D7), 132f, 91f, 259f, 84f, 280f, 99f, 151f, 108f)
+            for (i in 0..5) {
+                val x = 137f + i * 23f
+                polygon(if (i % 2 == 0) Color(0xFFC96D5D) else Color(0xFFFFF1D8), x, 93f, x + 22f, 92f, x + 25f, 113f, x + 3f, 115f)
+            }
+            outlinedRect(174f, 69f, 74f, 19f, Color(0xFFE8C18B), 4f)
+            // Sign lettering represented by clear painted strokes.
+            drawLine(ink, Offset(184f, 78f), Offset(237f, 75f), 2f)
+            drawLine(ink, Offset(191f, 83f), Offset(229f, 81f), 1.3f)
+            // Displayed goods on counter.
+            drawCircle(Color(0xFFF3D17C), 7f, Offset(181f, 122f))
+            outlinedRect(198f, 115f, 16f, 12f, Color(0xFF7D9F9A), 3f)
+            drawCircle(Color(0xFFB47A52), 7f, Offset(232f, 121f))
+            // Small mailbox and potted plants.
+            outlinedRect(367f, 133f, 5f, 30f, Color(0xFF7B6551), 2f)
+            outlinedRect(356f, 125f, 27f, 14f, Color(0xFF6D91A0), 4f)
+            outlinedRect(277f, 144f, 15f, 17f, Color(0xFFB86D52), 3f)
+            drawCircle(Color(0xFF6E985C), 11f, Offset(284f, 140f))
+            // Character drawing: rounded body, hair, face, arms and animated legs.
+            fun person(x: Float, y: Float, shirt: Color, skin: Color, hair: Color, phase: Float, scalePerson: Float = 1f, mood: String? = null) {
+                scale(scalePerson, scalePerson, pivot = Offset(x, y)) {
+                    drawOval(Color(0x443B392F), Offset(x - 12f, y - 2f), Size(24f, 7f))
+                    val step = if ((phase * 2f).toInt() % 2 == 0) 4f else -4f
+                    drawLine(Color(0xFF51453F), Offset(x - 4f, y - 17f), Offset(x - 6f + step, y - 2f), 4f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(Color(0xFF51453F), Offset(x + 4f, y - 17f), Offset(x + 6f - step, y - 2f), 4f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawOval(Color(0xFF51453F), Offset(x - 11f + step, y - 5f), Size(10f, 4f))
+                    drawOval(Color(0xFF51453F), Offset(x + 2f - step, y - 5f), Size(10f, 4f))
+                    drawRoundRect(shirt, Offset(x - 9f, y - 43f), Size(18f, 27f), androidx.compose.ui.geometry.CornerRadius(7f, 7f))
+                    drawLine(skin, Offset(x - 8f, y - 38f), Offset(x - 14f, y - 23f + step * .3f), 4f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(skin, Offset(x + 8f, y - 38f), Offset(x + 14f, y - 25f - step * .3f), 4f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawCircle(skin, 9f, Offset(x, y - 52f))
+                    drawArc(hair, 180f, 180f, false, Offset(x - 10f, y - 62f), Size(20f, 17f), style = Stroke(5f))
+                    drawCircle(Color(0xFF3D332F), 1.1f, Offset(x - 3f, y - 52f))
+                    drawCircle(Color(0xFF3D332F), 1.1f, Offset(x + 3f, y - 52f))
+                    if (mood != null) {
+                        val moodColor = when (mood) {
+                            "CHEAP" -> Color(0xFFFFD34E)
+                            "In a hurry" -> Color(0xFFFF9A42)
+                            "Dramatic" -> Color(0xFFB58AD9)
+                            "Suspicious" -> Color(0xFF7D9DCE)
+                            "ANGRY" -> Color(0xFFE34B43)
+                            else -> Color(0xFF75B985)
+                        }
+                        drawCircle(Color.White, 10f, Offset(x + 13f, y - 70f))
+                        drawCircle(moodColor, 7f, Offset(x + 13f, y - 70f))
+                    }
+                }
+            }
+            val outfits = listOf(
+                Triple(Color(0xFF557F91), Color(0xFFE5B18E), Color(0xFF4B3730)),
+                Triple(Color(0xFFB56F55), Color(0xFF9A684C), Color(0xFF332B29)),
+                Triple(Color(0xFF718D5F), Color(0xFFD8A17F), Color(0xFF654B36)),
+                Triple(Color(0xFF9279A8), Color(0xFFF0C49E), Color(0xFF4B302B))
+            )
+            for (i in 0..3) {
+                val x = ((walkPhase * 92f + i * 119f) % 455f) - 25f
+                val outfit = outfits[i]
+                person(x, 235f - i * 3f, outfit.first, outfit.second, outfit.third, walkPhase * 8f + i)
+            }
+            if (customerMood != null) {
+                val moodSkin = Color(0xFFE6B18F)
+                person(224f, 204f, Color(0xFFCF806E), moodSkin, Color(0xFF5A382E), 0f, 1.12f, customerMood)
+            }
+        }
     }
 }
