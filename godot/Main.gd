@@ -392,6 +392,7 @@ func _ready():
 		n.reparent(stand)
 	var main_asphalt := box(Vector3(0,-.03,4.7),Vector3(180,.15,4.4),Color("#515462"))
 	main_asphalt.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	main_asphalt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for i in range(-49,50):
 		box(Vector3(i*1.8,.06,4.7),Vector3(.9,.025,.08),Color("#f4df9a"))
 	for x in [-9.5,9.5]:
@@ -759,7 +760,7 @@ func build_loop_road():
 		for i in range(pts.size()):
 			var tangent := pts[mini(i+1,pts.size()-1)]-pts[maxi(i-1,0)]
 			var side := Vector3(-tangent.z,0,tangent.x).normalized()*float(width)
-			var p := pts[i] + Vector3(0,.035 if width < 3 else 0,0)
+			var p := pts[i] + Vector3(0,.065 if width < 3 else 0,0)
 			edges.append(p-side)
 			edges.append(p+side)
 		for i in range(pts.size()-1):
@@ -1265,23 +1266,40 @@ func build_neighborhood_part_one():
 	access.add_point(Vector3(59,0,11),Vector3(0,0,-3),Vector3(0,0,3))
 	access.add_point(Vector3(59,0,20))
 	town_strip(access.get_baked_points(),3.1,.046,Color("#b5ada0"))
-	town_strip(access.get_baked_points(),2.2,.065,Color("#515462"))
+	town_strip(access.get_baked_points(),2.2,.085,Color("#515462"))
+
 	box(Vector3(53,.075,23),Vector3(16,.12,9),Color("#aaa9a2"))
-	box(Vector3(53,2,29),Vector3(10,4,6),Color("#d6c6ae"))
-	box(Vector3(53,4.15,29),Vector3(10.6,.3,6.6),Color("#53646b"))
-	box(Vector3(53,3.45,25.94),Vector3(9,.8,.16),Color("#315e83"))
-	var sign := Label3D.new()
-	sign.text = "POST OFFICE"
-	sign.font_size = 64
-	sign.pixel_size = .012
-	sign.position = Vector3(53,3.45,25.83)
-	sign.rotation.y = PI
-	add_child(sign)
-	for x in [50.0,56.0]:
-		box(Vector3(x,1.7,25.93),Vector3(2,1.6,.12),Color("#7195a6"))
-	box(Vector3(53,1.1,25.92),Vector3(1.5,2.2,.12),Color("#43596a"))
-	box(Vector3(47,.65,24),Vector3(.65,1.3,.65),Color("#315e83"))
-	imported_prop("suv",Vector3(56,0,22),3.3,self)
+	box(Vector3(53,2,29),Vector3(10,4,6),Color("#e4e2d8"))
+	box(Vector3(53,4.15,29),Vector3(10.6,.3,6.6),Color("#315e83"))
+	for face in [-1.0,1.0]:
+		var fz := 29.0+face*3.06
+		box(Vector3(53,3.45,fz),Vector3(10,.85,.15),Color("#315e83"))
+		var sign := Label3D.new()
+		sign.text = "POST OFFICE"
+		sign.font_size = 64
+		sign.pixel_size = .012
+		sign.position = Vector3(53,3.45,fz+face*.10)
+		sign.rotation.y = PI if face < 0 else 0.0
+		add_child(sign)
+		for x in [50.0,56.0]:
+			box(Vector3(x,1.75,fz),Vector3(2.2,1.6,.16),Color("#7195a6"))
+			box(Vector3(x,1.75,fz+face*.1),Vector3(.08,1.6,.08),Color("#eeeeea"))
+		box(Vector3(53,1.1,fz),Vector3(1.6,2.2,.16),Color("#43596a"))
+		box(Vector3(53,2.65,fz+face*.6),Vector3(3.3,.18,1.3),Color("#315e83"))
+	for x in [47.5,50.5,53.5,56.5,59.5]:
+		box(Vector3(x,.15,22),Vector3(.08,.025,3.5),Color("#f6f0dd"))
+	for x in [47.5,48.5]:
+		box(Vector3(x,.65,25),Vector3(.65,1.3,.65),Color("#315e83"))
+		box(Vector3(x,.95,24.65),Vector3(.45,.09,.05),Color("#263b51"))
+	for j in range(4):
+		box(Vector3(57+j*.55,.35,32.8),Vector3(.48,.65,.5),Color("#b78b58"))
+	box(Vector3(56,.2,22),Vector3(1.5,.4,3.0),Color("#eeeeea"))
+	box(Vector3(56,.95,22.3),Vector3(1.5,1.1,2.2),Color("#eeeeea"))
+	box(Vector3(56,.65,20.8),Vector3(1.4,.55,.8),Color("#7195a6"))
+	for side in [-1.0,1.0]:
+		box(Vector3(56+side*.77,.8,22.3),Vector3(.05,.25,2.1),Color("#315e83"))
+		for z in [21.0,23.2]:
+			ball(Vector3(56+side*.75,.28,z),Vector3(.32,.55,.55),Color("#30353a"))
 	add_local_resident(PackedVector3Array([Vector3(53,0,25),Vector3(59,0,20),Vector3(59,0,11),Vector3(54,0,8),Vector3(30,0,8),Vector3(0,0,8),Vector3(-20,0,8),Vector3(0,0,8),Vector3(54,0,8),Vector3(59,0,20),Vector3(53,0,25)]),Color("#315e83"))
 
 func add_local_resident(route: PackedVector3Array, tint: Color):
@@ -1323,6 +1341,14 @@ var wild_rng := RandomNumberGenerator.new()
 
 func build_wild_edges():
 	wild_rng.randomize()
+	# Dense woodland in the four empty roadside regions.
+	for side in [-1.0,1.0]:
+		for row in range(4):
+			for col in range(5):
+				var x := side*(65.0+col*4.5+wild_rng.randf_range(-1.2,1.2))
+				for band in [-1.0,1.0]:
+					var z := 4.7+band*(9.0+row*4.5)+wild_rng.randf_range(-1.2,1.2)
+					imported_prop("tree-oak-dark",Vector3(x,0,z),wild_rng.randf_range(3.2,5.6),self)
 	# Keep the main street, river and developed lots clear.
 	for i in range(94):
 		var x := wild_rng.randf_range(-85,85)
