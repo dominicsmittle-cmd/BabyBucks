@@ -458,6 +458,7 @@ func _ready():
 	garden_finish()
 	build_office()
 	final_neighborhood()
+	build_neighborhood_part_one()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -596,6 +597,7 @@ func _process(delta):
 		return
 	day_time += delta
 	update_office(delta)
+	update_local_residents(delta)
 	sunlight.light_energy = (.45 if rain_today else .65) if day_time < 100 else lerpf(.45 if rain_today else .65,.15,clampf((day_time-100)/50,0,1))
 	refresh_status()
 	if day_time >= 150 and phase == 0:
@@ -876,8 +878,8 @@ func pan_camera(relative: Vector2):
 	right.y = 0
 	forward.y = 0
 	camera_focus += (-right.normalized()*relative.x + forward.normalized()*relative.y)*units
-	camera_focus.x = clampf(camera_focus.x,-28,30)
-	camera_focus.z = clampf(camera_focus.z,-12,21)
+	camera_focus.x = clampf(camera_focus.x,-34,43)
+	camera_focus.z = clampf(camera_focus.z,-22,30)
 	view_camera.position = camera_focus + Vector3(12,30,44)
 
 func _input(event: InputEvent):
@@ -1169,3 +1171,116 @@ func final_neighborhood():
 		for j in range(5):
 			imported_prop("tree-oak-dark",Vector3(x,0,-3-j*3),3.4,self)
 		box(Vector3(x,.06,4.7),Vector3(.18,.025,4.1),Color("#e2d9c6"))
+
+var local_residents: Array[Node3D] = []
+var local_routes: Array[PackedVector3Array] = []
+
+func town_strip(points: PackedVector3Array, width: float, height: float, tint: Color):
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var edges: Array[Vector3] = []
+	for i in range(points.size()):
+		var tangent := points[mini(i+1,points.size()-1)]-points[maxi(i-1,0)]
+		var side := Vector3(-tangent.z,0,tangent.x).normalized()*width
+		var p := points[i]+Vector3(0,height,0)
+		edges.append(p-side)
+		edges.append(p+side)
+	for i in range(points.size()-1):
+		var j := i*2
+		for v in [edges[j],edges[j+1],edges[j+3],edges[j],edges[j+3],edges[j+2]]:
+			st.add_vertex(v)
+	st.generate_normals()
+	var m := mesh_at(st.commit(),Vector3.ZERO,tint)
+	m.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func build_neighborhood_part_one():
+	var river := PackedVector3Array()
+	for i in range(111):
+		var x := -55.0+i
+		river.append(Vector3(x,0,-27+sin(x*.065)*2))
+	town_strip(river,4.8,.025,Color("#91aa73"))
+	town_strip(river,3.4,.04,Color("#5899b1"))
+	town_strip(river,2.4,.045,Color("#69aec4"))
+	for i in range(0,111,6):
+		var p := river[i]
+		var side := -1.0 if i%12 == 0 else 1.0
+		imported_prop("tree-oak-dark",p+Vector3(0,0,side*5.5),3.5+float(i%5)*.3,self)
+		ball(p+Vector3(1,.2,side*3.9),Vector3(.8,.5,.6),Color("#8c9387"))
+	var colors := [Color("#a46e50"),Color("#536e83"),Color("#84775d"),Color("#826078"),Color("#596d55")]
+	var variants := ["a","d","a","d","a"]
+	for i in range(5):
+		var x := -26.0+i*13
+		var z := 36.0-absf(x)*.22
+		var packed := load("res://houses/building-type-%s.glb" % variants[i]) as PackedScene
+		if packed != null:
+			var home := packed.instantiate() as Node3D
+			add_child(home)
+			home.position = Vector3(x,0,z)
+			home.scale = Vector3.ONE*4.8
+			home.rotation.y = PI
+			vary_roof(home,colors[i])
+		var road_z := 31.0-absf(x)*.28
+		box(Vector3(x,.055,(z+road_z)*.5),Vector3(1.4,.1,z-road_z),Color("#c6baa6"))
+		imported_prop("tree-oak-dark",Vector3(x-4,0,z+2),3.5,self)
+		for j in range(5):
+			box(Vector3(x-4+j*1.8,.55,z+5),Vector3(1.65,1.1,.12),Color("#d9c9ad"))
+		add_local_resident(PackedVector3Array([Vector3(x,0,z-2),Vector3(x,0,road_z),Vector3(x+2,0,road_z),Vector3(x,0,road_z),Vector3(x,0,z-2)]),colors[i])
+	var access := Curve3D.new()
+	access.add_point(Vector3(54,0,4.7),Vector3.ZERO,Vector3(3,0,0))
+	access.add_point(Vector3(59,0,11),Vector3(0,0,-3),Vector3(0,0,3))
+	access.add_point(Vector3(59,0,20))
+	town_strip(access.get_baked_points(),3.1,.045,Color("#b5ada0"))
+	town_strip(access.get_baked_points(),2.2,.065,Color("#515462"))
+	box(Vector3(53,.075,23),Vector3(16,.12,9),Color("#aaa9a2"))
+	box(Vector3(53,2,29),Vector3(10,4,6),Color("#d6c6ae"))
+	box(Vector3(53,4.15,29),Vector3(10.6,.3,6.6),Color("#53646b"))
+	box(Vector3(53,3.45,25.94),Vector3(9,.8,.16),Color("#315e83"))
+	var sign := Label3D.new()
+	sign.text = "POST OFFICE"
+	sign.font_size = 64
+	sign.pixel_size = .012
+	sign.position = Vector3(53,3.45,25.83)
+	sign.rotation.y = PI
+	add_child(sign)
+	for x in [50.0,56.0]:
+		box(Vector3(x,1.7,25.93),Vector3(2,1.6,.12),Color("#7195a6"))
+	box(Vector3(53,1.1,25.92),Vector3(1.5,2.2,.12),Color("#43596a"))
+	box(Vector3(47,.65,24),Vector3(.65,1.3,.65),Color("#315e83"))
+	imported_prop("suv",Vector3(56,0,22),3.3,self)
+	add_local_resident(PackedVector3Array([Vector3(53,0,25),Vector3(59,0,20),Vector3(59,0,11),Vector3(54,0,8),Vector3(30,0,8),Vector3(0,0,8),Vector3(-20,0,8),Vector3(0,0,8),Vector3(54,0,8),Vector3(59,0,20),Vector3(53,0,25)]),Color("#315e83"))
+
+func add_local_resident(route: PackedVector3Array, tint: Color):
+	var p := Node3D.new()
+	add_child(p)
+	p.position = route[0]
+	ball(Vector3(0,1.35,0),Vector3(.48,.52,.48),Color("#d7aa85"),p)
+	ball(Vector3(0,.85,0),Vector3(.58,.78,.43),tint,p)
+	for x in [-.14,.14]:
+		var leg := ball(Vector3(x,.3,0),Vector3(.22,.6,.23),Color("#303944"),p)
+		leg.name = "LeftLeg" if x < 0 else "RightLeg"
+	p.set_meta("waypoint",1)
+	p.set_meta("wait",float(local_residents.size())*3.0)
+	local_residents.append(p)
+	local_routes.append(route)
+
+func update_local_residents(delta: float):
+	for i in range(local_residents.size()):
+		var p := local_residents[i]
+		var wait: float = p.get_meta("wait")
+		if wait > 0:
+			p.set_meta("wait",wait-delta)
+			continue
+		var route := local_routes[i]
+		var j: int = p.get_meta("waypoint")
+		var target := route[j]
+		var movement := target-p.position
+		if movement.length() < .08:
+			p.set_meta("waypoint",(j+1)%route.size())
+			p.set_meta("wait",2.0 if j == 0 else .4)
+			continue
+		p.rotation.y = atan2(movement.x,movement.z)
+		p.position = p.position.move_toward(target,delta*2.2)
+		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
+		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
