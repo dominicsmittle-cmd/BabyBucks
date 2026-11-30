@@ -51,6 +51,9 @@ class MainActivity : ComponentActivity() {
             var status by remember { mutableStateOf("A fresh morning. Let's open for business!") }
             var dayProgress by remember { mutableFloatStateOf(0f) }
             var walkPhase by remember { mutableFloatStateOf(0f) }
+            var customerVisualMood by remember { mutableStateOf<String?>(null) }
+            var customerWalkProgress by remember { mutableFloatStateOf(0f) }
+            var customerApproachFromRight by remember { mutableStateOf(false) }
             var reportOpen by remember { mutableStateOf(false) }
             var insideHome by remember { mutableStateOf(false) }
             var dailyRevenue by remember { mutableDoubleStateOf(0.0) }
@@ -76,6 +79,9 @@ class MainActivity : ComponentActivity() {
                     else -> listOf("Is this legally lemonade?", "Why are you looking at me like that?").random()
                 }
                 customer = Customer(listOf("Marty", "Aunt Linda", "Skateboard kid", "Mr. Pickles", "The bargain boss", "Tina").random(), quote, offer, mood)
+                customerVisualMood = mood
+                customerWalkProgress = 0f
+                customerApproachFromRight = Random.nextBoolean()
                 status = "A customer wandered up to your stand."
             }
             fun closeDay() {
@@ -98,6 +104,23 @@ class MainActivity : ComponentActivity() {
                 reportOpen = false
                 status = "Good morning! Your stand is open again."
                 save()
+            }
+
+            LaunchedEffect(customer, customerVisualMood) {
+                if (customer != null) {
+                    customerVisualMood = customer?.mood
+                    while (customerWalkProgress < 1f && customer != null) {
+                        delay(55)
+                        customerWalkProgress = (customerWalkProgress + 0.035f).coerceAtMost(1f)
+                    }
+                } else if (customerVisualMood != null) {
+                    customerWalkProgress = 1f
+                    while (customerWalkProgress < 2f && customer == null) {
+                        delay(55)
+                        customerWalkProgress = (customerWalkProgress + 0.04f).coerceAtMost(2f)
+                    }
+                    customerVisualMood = null
+                }
             }
 
             LaunchedEffect(Unit) {
@@ -470,7 +493,17 @@ private fun NeighborhoodScene(
             }
             if (customerMood != null) {
                 val moodSkin = Color(0xFFE6B18F)
-                person(224f, 204f, Color(0xFFCF806E), moodSkin, Color(0xFF5A382E), 0f, 1.12f, customerMood)
+                val startX = if (customerApproachFromRight) 430f else -30f
+                val exitX = if (customerApproachFromRight) -35f else 435f
+                val progress = customerWalkProgress.coerceIn(0f, 2f)
+                val x = if (progress <= 1f) startX + (224f - startX) * progress
+                    else 224f + (exitX - 224f) * (progress - 1f)
+                val moving = progress in 0.02f..0.98f || progress in 1.02f..1.98f
+                val y = 204f + if (moving) kotlin.math.sin(walkPhase * 5f) * 2.2f else 0f
+                val facingLeft = if (progress <= 1f) customerApproachFromRight else !customerApproachFromRight
+                scale(if (facingLeft) -1f else 1f, 1f, pivot = Offset(x, y)) {
+                    person(x, y, Color(0xFFCF806E), moodSkin, Color(0xFF5A382E), walkPhase * 5f, 1.12f, if (progress >= .96f && progress <= 1.04f) customerMood else null)
+                }
             }
         }
     }
