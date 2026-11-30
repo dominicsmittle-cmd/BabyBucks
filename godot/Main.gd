@@ -32,6 +32,11 @@ var day_time := 0.0
 var daily_profit := 0.0
 var closed := false
 var status_label: Label
+var day_bar: ProgressBar
+var stand_title: Button
+var stand_name := "My Street Stand"
+var business_heading: Label
+var customer_gap := 0.0
 var night_panel: VBoxContainer
 var sunlight: DirectionalLight3D
 var view_camera: Camera3D
@@ -123,7 +128,8 @@ func refresh_offer():
 	request_label.text = "%s | %d left\nOffer: $%.2f\nStock: %d | Ask: $%.2f\n%s • %s" % [items[item],inventory[item],offer,stock,prices[item],personalities[personality],mood]
 
 func refresh_status():
-	status_label.text = "DAY %d • %s\nSold %d | Rep %d | Stock %d" % [day,"Morning" if day_time < 45 else ("Afternoon" if day_time < 100 else "Evening"),sold,reputation,stock]
+	day_bar.value = day_time
+	status_label.text = "DAY %d  /  %s\nSales %d   •   Reputation %d%%   •   Stock %d" % [day,"Morning" if day_time < 45 else ("Afternoon" if day_time < 100 else "Evening"),sold,reputation,stock]
 	if rain_today: status_label.text += "\nRain • " + ("Roof safe" if upgraded else ("Roof leaking" if property_tier == 3 else "Camping weather"))
 
 func restock():
@@ -516,12 +522,13 @@ func _ready():
 	build_main_crosswalks()
 	build_shop_owners()
 	build_laundry_crew()
-	for i in range(11):
+	for i in range(16):
 		var person := Node3D.new()
 		add_child(person)
-		person.position = Vector3(-28+i*5.5+randf_range(-1,1),0,1.65+randf()*.9)
+		person.position = Vector3(-38+i*5.0+randf_range(-1,1),0,1.65+randf()*.9)
 		person.scale = Vector3.ONE*randf_range(.72,.88)
-		person.set_meta("speed",randf_range(1.5,2.5))
+		person.set_meta("speed",randf_range(2.0,3.0))
+		person.set_meta("walk_dir",1.0 if i%2==0 else -1.0)
 		var skin: Color = [Color("#dfb08b"),Color("#9b6545"),Color("#f1c8a3"),Color("#69452f")].pick_random()
 		person.set_meta("skin",skin)
 		var face := ball(Vector3(0,1.35,0),Vector3(.6,.65,.6),skin,person)
@@ -554,8 +561,26 @@ func _ready():
 		walkers.append(person)
 	var hud := CanvasLayer.new()
 	add_child(hud)
-	var label := Label.new()
-	label.text = "BABY BUCKS"
+	var hud_back := Panel.new()
+	hud_back.position = Vector2(12,12)
+	hud_back.size = Vector2(440,148)
+	hud_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var wood := StyleBoxFlat.new()
+	wood.bg_color = Color("#39291fee")
+	wood.border_color = Color("#d9a15b")
+	wood.set_border_width_all(3)
+	wood.set_corner_radius_all(16)
+	hud_back.add_theme_stylebox_override("panel",wood)
+	hud.add_child(hud_back)
+	var label := Button.new()
+	stand_title = label
+	var cfg := ConfigFile.new()
+	if cfg.load("user://business.cfg") == OK:
+		stand_name = str(cfg.get_value("business","name",stand_name))
+	label.text = stand_name + "  ✎"
+	label.pressed.connect(rename_stand)
+	label.size = Vector2(416,40)
+	label.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	label.position = Vector2(24,24)
 	label.add_theme_font_size_override("font_size",32)
 	label.add_theme_color_override("font_color",Color("#ffd477"))
@@ -563,11 +588,26 @@ func _ready():
 	label.add_theme_constant_override("outline_size",6)
 	hud.add_child(label)
 	status_label = Label.new()
-	status_label.position = Vector2(24,65)
+	status_label.position = Vector2(24,69)
 	status_label.add_theme_font_size_override("font_size",19)
 	status_label.add_theme_color_override("font_outline_color",Color("#24372d"))
 	status_label.add_theme_constant_override("outline_size",6)
 	hud.add_child(status_label)
+	day_bar = ProgressBar.new()
+	day_bar.position = Vector2(24,128)
+	day_bar.size = Vector2(416,18)
+	day_bar.max_value = 150
+	day_bar.show_percentage = false
+	day_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("#365477")
+	track.set_corner_radius_all(9)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color("#ffc45b")
+	fill.set_corner_radius_all(9)
+	day_bar.add_theme_stylebox_override("background",track)
+	day_bar.add_theme_stylebox_override("fill",fill)
+	hud.add_child(day_bar)
 	camera_home = Button.new()
 	camera_home.text = "Home view"
 	camera_home.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -639,7 +679,8 @@ func _ready():
 	night_panel.add_theme_constant_override("separation",8)
 	scroll.add_child(night_panel)
 	var heading := Label.new()
-	heading.text = "BABY BUCKS  /  BUSINESS DESK"
+	business_heading = heading
+	heading.text = stand_name + "  /  BUSINESS DESK"
 	heading.add_theme_font_size_override("font_size",25)
 	night_panel.add_child(heading)
 	management_summary = Label.new()
@@ -692,6 +733,7 @@ func _process(delta):
 	if closed:
 		return
 	day_time += delta
+	customer_gap += delta
 	update_office(delta)
 	update_local_residents(delta)
 	update_living_town(delta)
@@ -755,6 +797,12 @@ func _process(delta):
 					customer = null
 					phase = 0
 			continue
+		if phase == 0 and stock > 0 and day_time < 150 and customer_gap > 12.0 and absf(p.position.x) < 12 and p.position.z < 3:
+			customer = p
+			phase = 1
+			customer_gap = 0.0
+			until_customer = randi_range(1,5)
+			continue
 		if walk_crossing(p,delta,i): continue
 		var old_x := p.position.x
 		p.position.x += delta*float(p.get_meta("speed"))*dir
@@ -763,7 +811,8 @@ func _process(delta):
 			if until_customer <= 0:
 				customer = p
 				phase = 1
-				until_customer = randi_range(1,4)
+				until_customer = randi_range(1,5)
+				customer_gap = 0.0
 		if absf(p.position.x) > 89:
 			p.position.x = -dir*89
 			p.position.z = 2.2 if randf()<.6 else 8.0
@@ -1465,7 +1514,7 @@ func add_local_resident(route: PackedVector3Array, tint: Color):
 		var leg := ball(Vector3(x,.3,0),Vector3(.22,.6,.23),Color("#303944"),p)
 		leg.name = "LeftLeg" if x < 0 else "RightLeg"
 	p.set_meta("waypoint",1)
-	p.set_meta("wait",randf_range(0,8))
+	p.set_meta("wait",randf_range(0,3))
 	local_residents.append(p)
 	local_routes.append(route)
 
@@ -1491,7 +1540,7 @@ func update_local_residents(delta: float):
 		var movement := target-p.position
 		if movement.length() < .08:
 			p.set_meta("waypoint",(j+1)%route.size())
-			p.set_meta("wait",randf_range(1,4) if j == 0 else .15)
+			p.set_meta("wait",randf_range(1,4) if j == 0 else 0.0)
 			continue
 		p.rotation.y = atan2(movement.x,movement.z)
 		p.position = p.position.move_toward(target,delta*(4.0 if float(p.get_meta("flee_until",0.0))>clock else 2.2))
@@ -1782,10 +1831,9 @@ func update_shop_owners(delta: float):
 		var p := shop_owners[i]
 		if not is_instance_valid(p): continue
 		var target: Vector3 = shop_home[i]
-		shop_labels[i].text = shop_moods[i]
+		shop_labels[i].text = ["Tom","Larry"][i]
 		if shop_owned[i]:
 			target = Vector3(89,0,8)
-			shop_labels[i].text = "Moving away"
 		elif is_instance_valid(shop_chase[i]):
 			var visitor := shop_chase[i]
 			if float(visitor.get_meta("flee_until",0.0))>clock and visitor.position.distance_to(shop_home[i])<8:
@@ -1793,7 +1841,7 @@ func update_shop_owners(delta: float):
 			else:
 				shop_chase[i] = null
 		if i==0 and not shop_owned[i] and not is_instance_valid(shop_chase[i]):
-			target = shop_home[i]+Vector3(sin(clock*.23)*2.0,0,1.5+sin(clock*.17)*1.2)
+			target = shop_home[i]+Vector3(sin(clock*.35)*3.0,0,1.5+sin(clock*.35)*1.2)
 		var movement := target-p.position
 		if movement.length()>.1:
 			p.rotation.y = atan2(movement.x,movement.z)
@@ -1824,7 +1872,7 @@ func build_laundry_crew():
 func update_laundry_crew(delta: float):
 	for i in range(laundry_crew.size()):
 		var p := laundry_crew[i]
-		var target := Vector3(5+i*4,0,19.5+sin(clock*.3+i)*.7)
+		var target := Vector3(5+i*4+sin(clock*.45+i*PI)*1.6,0,19.5+cos(clock*.45+i*PI)*1.2)
 		if shop_owned[1]:
 			target = Vector3(89,0,8)
 		elif is_instance_valid(shop_chase[1]):
@@ -1841,3 +1889,24 @@ func update_laundry_crew(delta: float):
 			p.get_node("LeftLeg").rotation.x = 0
 			p.get_node("RightLeg").rotation.x = 0
 			if shop_owned[1]: p.hide()
+
+func rename_stand():
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Name your stand"
+	var entry := LineEdit.new()
+	entry.text = stand_name
+	entry.max_length = 24
+	entry.custom_minimum_size = Vector2(300,44)
+	dialog.add_child(entry)
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		stand_name = entry.text.strip_edges() if not entry.text.strip_edges().is_empty() else "My Street Stand"
+		stand_title.text = stand_name + "  ✎"
+		business_heading.text = stand_name + "  /  BUSINESS DESK"
+		var cfg := ConfigFile.new()
+		cfg.set_value("business","name",stand_name)
+		cfg.save("user://business.cfg")
+		dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(360,150))
+	entry.grab_focus()
