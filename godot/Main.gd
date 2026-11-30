@@ -182,12 +182,34 @@ func haggle():
 		patience -= 3.0
 
 
+var surface_textures: Dictionary = {}
+
+func surface_texture(tint: Color) -> ImageTexture:
+	var key := tint.to_html()
+	if surface_textures.has(key):
+		return surface_textures[key]
+	var noise := FastNoiseLite.new()
+	noise.seed = 42
+	noise.frequency = .12
+	var img := Image.create(128,128,false,Image.FORMAT_RGB8)
+	for y in range(128):
+		for x in range(128):
+			var v := noise.get_noise_2d(x,y)*.16
+			img.set_pixel(x,y,Color(clampf(.88+v,0,1),clampf(.88+v,0,1),clampf(.88+v,0,1)))
+	var tex := ImageTexture.create_from_image(img)
+	surface_textures[key] = tex
+	return tex
+
 func mesh_at(mesh: Mesh, p: Vector3, tint: Color, parent: Node3D = self) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
 	mat.roughness = 1.0
+	if mesh is BoxMesh or mesh is PrismMesh:
+		mat.albedo_texture = surface_texture(tint)
+		mat.uv1_triplanar = true
+		mat.uv1_scale = Vector3(0.7,0.7,0.7)
 	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	node.material_override = mat
@@ -219,7 +241,7 @@ func _ready():
 	env.environment.background_color = Color("#b9def5")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#fff1de")
-	env.environment.ambient_light_energy = 0.45
+	env.environment.ambient_light_energy = 0.6
 	add_child(env)
 	var sun := DirectionalLight3D.new()
 	sunlight = sun
@@ -227,6 +249,7 @@ func _ready():
 	sun.rotation_degrees = Vector3(-55,-35,0)
 	sun.shadow_enabled = true
 	sun.light_energy = 0.75
+	sun.directional_shadow_max_distance = 45.0
 	var camera := Camera3D.new()
 	view_camera = camera
 	add_child(camera)
@@ -235,6 +258,7 @@ func _ready():
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 19.0
 	camera.current = true
+	get_viewport().msaa_3d = Viewport.MSAA_2X
 	box(Vector3(0,-0.25,0),Vector3(90,.4,60),Color("#668c59"))
 	for i in range(-30,31):
 		box(Vector3(i*1.2,0,2.2),Vector3(1.17,.22,2),Color("#c8b9a7"))
