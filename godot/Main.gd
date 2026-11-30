@@ -309,7 +309,7 @@ func _ready():
 	# Extract models and their shared external texture before loading.
 	var archive := ZIPReader.new()
 	var root := "user://suburban/"
-	var opened := false # Diagnostic: use fallback houses, skip runtime ZIP import
+	var opened := archive.open("res://kenney_city-kit-suburban_20.zip") == OK
 	if opened:
 		DirAccess.make_dir_recursive_absolute(root + "Textures")
 		for entry in archive.get_files():
