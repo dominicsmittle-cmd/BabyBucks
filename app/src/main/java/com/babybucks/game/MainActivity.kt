@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
                 prefs.edit().putFloat("cash", cash.toFloat()).putInt("sold", sold).putInt("rep", rep).putInt("day", day).apply()
             }
             fun visitor() {
-                if (dayProgress >= 1f || customer != null) return
+                if (dayProgress >= 1f || customer != null || customerVisualMood != null) return
                 val item = Random.nextInt(3)
                 chosen = item
                 val offer = (items[item].price * listOf(.35, .50, .65, .80, .90, 1.0, 1.25).random() * 100).toInt() / 100.0
@@ -202,7 +202,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 Text(customer?.let { it.name + ": “" + it.quote + "”" } ?: "People are strolling by. Someone may stop soon.", fontSize = 13.sp, color = ink)
-                                if (customer != null) {
+                                if (customer != null && customerWalkProgress >= .96f) {
                                     val c = customer!!
                                     val item = items[chosen]
                                     Text("They offer  $%.2f".format(c.offer), fontSize = 17.sp, fontWeight = FontWeight.Black, color = rust)
