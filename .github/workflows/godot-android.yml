@@ -1,7 +1,7 @@
 name: Baby Bucks 3D Android APK
 on:
   push:
-    branches: [godot-3.0]
+    branches: [godot-3.0, living-neighborhood]
   workflow_dispatch:
 jobs:
   export:
@@ -17,6 +17,16 @@ jobs:
           cp -R "/tmp/kenney-houses/Models/GLB format/." godot/houses/
           for v in a d n; do
             test -s "godot/houses/building-type-$v.glb" || exit 1
+          done
+      - name: Download selected CC0 visual models
+        run: |
+          mkdir -p godot/visuals
+          base=https://raw.githubusercontent.com/Hidencod/tge-assets/e5bd31ec8b339b25d66dd5816a21dd517bd1ae87/packs
+          for item in sedan suv sedan-sports; do
+            curl -fL --retry 3 "$base/car-kit/$item.glb" -o "godot/visuals/$item.glb" || exit 1
+          done
+          for item in tree-oak tree-oak-dark plant-bush tent-detailedopen; do
+            curl -fL --retry 3 "$base/nature-kit/$item.glb" -o "godot/visuals/$item.glb" || exit 1
           done
       - name: Configure Godot container
         run: |
