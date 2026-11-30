@@ -8,6 +8,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare imported house assets
+        run: |
+          python3 - <<'PY'
+          import zipfile, pathlib
+          root = pathlib.Path("godot/houses")
+          with zipfile.ZipFile("godot/kenney_city-kit-suburban_20.zip") as z:
+              prefix = "Models/GLB format/"
+              for name in z.namelist():
+                  if name.startswith(prefix) and not name.endswith("/"):
+                      rel = name[len(prefix):]
+                      if rel in ("building-type-a.glb", "building-type-d.glb", "building-type-n.glb") or rel.startswith("Textures/"):
+                          dest = root / rel
+                          dest.parent.mkdir(parents=True, exist_ok=True)
+                          dest.write_bytes(z.read(name))
+          for v in ("a","d","n"):
+              assert (root / f"building-type-{v}.glb").is_file()
+          PY
       - name: Install Godot 4.4.1
         run: |
           curl -fL https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -o /tmp/godot.zip
