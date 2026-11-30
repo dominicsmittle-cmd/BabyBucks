@@ -1267,8 +1267,8 @@ func build_neighborhood_part_one():
 	town_strip(access.get_baked_points(),3.1,.046,Color("#b5ada0"))
 	town_strip(access.get_baked_points(),2.2,.065,Color("#515462"))
 	box(Vector3(53,.075,23),Vector3(16,.12,9),Color("#aaa9a2"))
-	box(Vector3(53,2,29),Vector3(10,4,6),Color("#d6c6ae"))
-	box(Vector3(53,4.15,29),Vector3(10.6,.3,6.6),Color("#53646b"))
+	box(Vector3(53,2,29),Vector3(10,4,6),Color("#e4e2d8"))
+	box(Vector3(53,4.15,29),Vector3(10.6,.3,6.6),Color("#315e83"))
 	box(Vector3(53,3.45,25.94),Vector3(9,.8,.16),Color("#315e83"))
 	var sign := Label3D.new()
 	sign.text = "POST OFFICE"
@@ -1282,6 +1282,21 @@ func build_neighborhood_part_one():
 	box(Vector3(53,1.1,25.92),Vector3(1.5,2.2,.12),Color("#43596a"))
 	box(Vector3(47,.65,24),Vector3(.65,1.3,.65),Color("#315e83"))
 	imported_prop("suv",Vector3(56,0,22),3.3,self)
+	box(Vector3(53,3.45,32.08),Vector3(9,.8,.16),Color("#315e83"))
+	var rear_sign := Label3D.new()
+	rear_sign.text = "POST OFFICE"
+	rear_sign.font_size = 64
+	rear_sign.pixel_size = .012
+	rear_sign.position = Vector3(53,3.45,32.19)
+	add_child(rear_sign)
+	for px in [50.0,56.0]:
+		box(Vector3(px,1.7,32.08),Vector3(2,1.6,.16),Color("#7195a6"))
+	box(Vector3(53,1.1,32.08),Vector3(1.5,2.2,.16),Color("#43596a"))
+	box(Vector3(53,2.65,32.55),Vector3(3.2,.2,1.2),Color("#315e83"))
+	for j in range(5):
+		box(Vector3(47.5+j*3.0,.15,22),Vector3(.08,.025,3.5),Color("#f6f0dd"))
+	for j in range(3):
+		box(Vector3(57+j*.55,.35,32.8),Vector3(.48,.65,.5),Color("#b78b58"))
 	add_local_resident(PackedVector3Array([Vector3(53,0,25),Vector3(59,0,20),Vector3(59,0,11),Vector3(54,0,8),Vector3(30,0,8),Vector3(0,0,8),Vector3(-20,0,8),Vector3(0,0,8),Vector3(54,0,8),Vector3(59,0,20),Vector3(53,0,25)]),Color("#315e83"))
 
 func add_local_resident(route: PackedVector3Array, tint: Color):
@@ -1323,23 +1338,31 @@ var wild_rng := RandomNumberGenerator.new()
 
 func build_wild_edges():
 	wild_rng.randomize()
-	# Lightweight woodland clusters.
+	var forest: Array[Vector3] = []
 	for side in [-1.0,1.0]:
-		for i in range(8):
-			var x: float = side*(58.0+float(i%4)*6.0)
-			var z: float = -9.0 if i < 4 else 38.0
-			imported_prop("tree-oak-dark",Vector3(x,0,z),3.8,self)
-	# Keep the main street, river and developed lots clear.
-	for i in range(94):
-		var x := wild_rng.randf_range(-85,85)
-		var z := wild_rng.randf_range(-65,65)
-		if absf(x) < 65 and z > -38 and z < 44:
-			continue
-		if absf(z-4.7)<6 or absf(z-(-27+sin(x*.065)*2))<7:
-			continue
-		imported_prop("tree-oak-dark",Vector3(x,0,z),wild_rng.randf_range(3.0,5.5),self)
-		for j in range(2):
-			ball(Vector3(x+j*1.2,.3,z+1.2),Vector3(1.2,.6,1.0),Color("#527a45"))
+		for col in range(8):
+			for row in range(7):
+				for band in [-1.0,1.0]:
+					var x: float = side*(56.0+col*4.1+wild_rng.randf_range(-1.4,1.4))
+					var z: float = 4.7+band*(9.0+row*4.1)+wild_rng.randf_range(-1.4,1.4)
+					if absf(z-(-27+sin(x*.065)*2)) < 6.5:
+						continue
+					if x > 0 and x < 65 and z > 7 and z < 36:
+						continue
+					forest.append(Vector3(x,0,z))
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = .12
+	trunk.bottom_radius = .22
+	trunk.height = 1.7
+	trunk.radial_segments = 5
+	var crown := SphereMesh.new()
+	crown.radial_segments = 7
+	crown.rings = 4
+	var sizes: Array[float] = []
+	for p in forest:
+		sizes.append(wild_rng.randf_range(.8,1.5))
+	forest_batch(trunk,forest,sizes,false)
+	forest_batch(crown,forest,sizes,true)
 	for i in range(8):
 		var a := Node3D.new()
 		add_child(a)
@@ -1386,3 +1409,26 @@ func update_wild_edges(delta: float):
 		if life <= 0 or absf(a.position.x)>85:
 			a.hide()
 			a.set_meta("wait",wild_rng.randf_range(8,35))
+
+func forest_batch(mesh: Mesh, positions: Array[Vector3], sizes: Array[float], foliage: bool):
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = positions.size()
+	for i in range(positions.size()):
+		var h := sizes[i]
+		var scale_vec := Vector3(h,h,h)
+		if foliage:
+			scale_vec = Vector3(2.5,3.0,2.5)*h
+		var offset := Vector3(0,(2.25 if foliage else .85)*h,0)
+		mm.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(scale_vec),positions[i]+offset))
+		mm.set_instance_color(i,Color("#77a84d").lerp(Color("#477d3d"),wild_rng.randf()) if foliage else Color("#876343"))
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 1.0
+	var batch := MultiMeshInstance3D.new()
+	batch.multimesh = mm
+	batch.material_override = mat
+	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(batch)
