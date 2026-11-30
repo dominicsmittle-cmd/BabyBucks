@@ -286,12 +286,12 @@ func _ready():
 	camera.position = Vector3(13,17,19)
 	camera.look_at(Vector3(-.8,0,4.0))
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 32.0
+	camera.size = 39.0
 	camera.current = true
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
-	box(Vector3(0,-0.25,0),Vector3(90,.4,60),Color("#668c59"))
+	box(Vector3(0,-0.25,0),Vector3(180,.4,150),Color("#668c59"))
 	for i in range(-30,31):
-		box(Vector3(i*1.2,0,2.2),Vector3(1.17,.22,2),Color("#c8b9a7"))
+		box(Vector3(i*1.2,0,1.55),Vector3(1.17,.22,1.6),Color("#c8b9a7"))
 	var stand_start := get_child_count()
 	box(Vector3(0,.65,0),Vector3(2.6,1.3,1.25),Color("#98705c"))
 	box(Vector3(0,1.35,0),Vector3(2.9,.18,1.5),Color("#deb38b"))
@@ -308,7 +308,7 @@ func _ready():
 	group_since(stand,stand_start)
 	# Load pre-imported Godot scenes, not runtime GLTF files.
 	var variants := ["a","d","n"]
-	var locations := [-12.0,9.0,19.0]
+	var locations := [-20.0,18.0,30.0]
 	for i in range(locations.size()):
 		var hx: float = locations[i]
 		var path := "res://houses/building-type-%s.glb" % variants[i]
@@ -380,24 +380,24 @@ func _ready():
 	box(Vector3(.65,1.65,0),Vector3(.4,.45,.4),Color("#f7e6a0"))
 	for n in get_children().slice(canopy_start):
 		n.reparent(stand)
-	box(Vector3(0,-.03,4.7),Vector3(90,.15,2.8),Color("#515462"))
+	box(Vector3(0,-.03,4.7),Vector3(110,.15,4.4),Color("#515462"))
 	for i in range(-30,31):
 		box(Vector3(i*1.8,.06,4.7),Vector3(.9,.025,.08),Color("#f4df9a"))
-	for x in [-5.5,4.5]:
+	for x in [-9.5,9.5]:
 		imported_prop("tree-oak",Vector3(x,0,-2.8),3.8,self)
 	for i in range(5):
 		imported_prop("plant-bush",Vector3(-4+i*.8,0,-2.5),.8,self)
 	var car_index := 0
-	for hx in [-12.0,9.0,19.0]:
+	for hx in [-20.0,18.0,30.0]:
 		box(Vector3(hx+3.8,.01,-.5),Vector3(2.4,.08,5.4),Color("#aaa9a2"))
 		var car_path: String = ["sedan","suv","sedan-sports"][car_index]
 		if not imported_prop(car_path, Vector3(hx+3.8,.06,-.5), 3.1, self):
 			box(Vector3(hx+3.8,.45,-.5),Vector3(1.65,.7,3.1),Color("#476e91"))
 		car_index += 1
 	# Painted curbs and handmade garden details.
-	box(Vector3(0,.05,3.24),Vector3(90,.22,.18),Color("#a79a89"))
-	box(Vector3(0,.03,6.16),Vector3(90,.18,.18),Color("#a79a89"))
-	for hx in [-12.0,9.0,19.0]:
+	box(Vector3(0,.05,2.42),Vector3(110,.22,.18),Color("#a79a89"))
+	box(Vector3(0,.03,6.98),Vector3(90,.18,.18),Color("#a79a89"))
+	for hx in [-20.0,18.0,30.0]:
 		for j in range(9):
 			var px: float = hx-3.2+j*.32
 			box(Vector3(px,.38,1.0),Vector3(.19,.76,.13),Color("#eee2ce"))
@@ -406,7 +406,7 @@ func _ready():
 			var fx: float = hx-2.7+j*.35
 			ball(Vector3(fx,.19,-2.5),Vector3(.45,.38,.45),Color("#416c4a"))
 			ball(Vector3(fx,.43,-2.5),Vector3(.19,.16,.19),Color("#e69b83") if j%2==0 else Color("#eac66d"))
-	for tx in [-16.0,15.0]:
+	for tx in [-24.0,26.0]:
 		imported_prop("tree-oak-dark",Vector3(tx,0,-2.8),4.0,self)
 	var decor_start := get_child_count()
 	for j in range(8):
@@ -417,14 +417,14 @@ func _ready():
 		n.reparent(stand)
 	starter_assets()
 	for home in [tent,shed,shack]:
-		home.position.z -= 4.0
+		home.position.z -= 9.0
 	# Replace primitive tent only once its imported replacement exists.
 	var old_tent := tent.get_children()
 	if imported_prop("tent-detailedopen",Vector3(-2,0,-4),3.2,tent):
 		for child in old_tent:
 			child.queue_free()
 	# Fill the opposite verge and add street furniture.
-	box(Vector3(0,.01,7.3),Vector3(90,.12,1.5),Color("#c8b9a7"))
+	box(Vector3(0,.01,8.0),Vector3(110,.12,1.8),Color("#c8b9a7"))
 	for hx in range(-24,25,6):
 		box(Vector3(hx,.55,7.9),Vector3(.12,1.1,.12),Color("#65584a"))
 		box(Vector3(hx,1.15,7.9),Vector3(.55,.32,.36),Color("#547789"))
@@ -695,7 +695,7 @@ func build_commercial_block():
 
 func build_backyards():
 	# Keep the player's central expansion area clear.
-	for hx in [-12.0,9.0,19.0]:
+	for hx in [-20.0,18.0,30.0]:
 		for j in range(10):
 			box(Vector3(hx-3.6+j*.8,.55,-10.5),Vector3(.65,1.1,.12),Color("#d9c9ad"))
 		box(Vector3(hx,.78,-10.5),Vector3(8,.12,.15),Color("#b4a28a"))
@@ -703,21 +703,21 @@ func build_backyards():
 		for j in range(3):
 			imported_prop("plant-bush",Vector3(hx+1.5+j*.7,0,-9.7),.85,self)
 	for j in range(12):
-		box(Vector3(-5.4+j*.9,.45,-11.8),Vector3(.75,.9,.12),Color("#c3af91"))
-	box(Vector3(-.45,.65,-11.8),Vector3(10.8,.1,.15),Color("#9f8a70"))
-	for j in range(5):
+		box(Vector3(-10.8+j*1.8,.45,-18.8),Vector3(1.65,.9,.12),Color("#c3af91"))
+	box(Vector3(-.9,.65,-18.8),Vector3(21.6,.1,.15),Color("#9f8a70"))
+	for j in range(12):
 		box(Vector3(-2,.025,-6.4+j*.72),Vector3(.65,.045,.52),Color("#c6b99c"))
-	for x in [-5.1,5.1]:
+	for x in [-10.1,10.1]:
 		for j in range(3):
 			imported_prop("plant-bush",Vector3(x,0,-7.5-j*1.3),.65,self)
 
 func build_loop_road():
 	var curve := Curve3D.new()
-	curve.add_point(Vector3(-16,.03,4.7),Vector3.ZERO,Vector3(0,0,5))
-	curve.add_point(Vector3(-14,.03,19),Vector3(-3,0,-4),Vector3(3,0,4))
-	curve.add_point(Vector3(0,.03,24),Vector3(-6,0,0),Vector3(6,0,0))
-	curve.add_point(Vector3(14,.03,19),Vector3(-3,0,4),Vector3(3,0,-4))
-	curve.add_point(Vector3(16,.03,4.7),Vector3(0,0,5),Vector3.ZERO)
+	curve.add_point(Vector3(-24,.065,4.7),Vector3.ZERO,Vector3(0,0,5))
+	curve.add_point(Vector3(-22,.065,23),Vector3(-3,0,-4),Vector3(3,0,4))
+	curve.add_point(Vector3(0,.065,30),Vector3(-6,0,0),Vector3(6,0,0))
+	curve.add_point(Vector3(22,.065,23),Vector3(-3,0,4),Vector3(3,0,-4))
+	curve.add_point(Vector3(24,.065,4.7),Vector3(0,0,5),Vector3.ZERO)
 	curve.bake_interval = .4
 	var pts := curve.get_baked_points()
 	var st := SurfaceTool.new()
@@ -725,7 +725,7 @@ func build_loop_road():
 	for i in range(pts.size()-1):
 		var p := pts[i]
 		var q := pts[i+1]
-		var side := Vector3(-(q-p).z,0,(q-p).x).normalized()*1.5
+		var side := Vector3(-(q-p).z,0,(q-p).x).normalized()*2.2
 		for v in [p-side,p+side,q+side,p-side,q+side,q-side]:
 			st.add_vertex(v)
 	st.generate_normals()
