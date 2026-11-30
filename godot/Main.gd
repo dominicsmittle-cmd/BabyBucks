@@ -233,7 +233,7 @@ func _ready():
 	camera.position = Vector3(9,11,13)
 	camera.look_at(Vector3(-.8,0,-.8))
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 16.5
+	camera.size = 19.0
 	camera.current = true
 	box(Vector3(0,-0.25,0),Vector3(90,.4,60),Color("#668c59"))
 	for i in range(-30,31):
@@ -369,6 +369,8 @@ func _ready():
 	for n in get_children().slice(decor_start):
 		n.reparent(stand)
 	starter_assets()
+	for home in [tent,shed,shack]:
+		home.position.z -= 4.0
 	# Fill the opposite verge and add street furniture.
 	box(Vector3(0,.01,7.3),Vector3(90,.12,1.5),Color("#c8b9a7"))
 	for hx in range(-24,25,6):
@@ -508,7 +510,7 @@ func _process(delta):
 		closed = true
 		water_damage()
 		view_camera.position = Vector3(3,6,4)
-		view_camera.look_at(Vector3(-2,1,-5))
+		view_camera.look_at(Vector3(-2,1,-8))
 		update_night()
 		night_panel.show()
 		return
