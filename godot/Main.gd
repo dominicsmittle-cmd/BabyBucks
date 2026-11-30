@@ -245,8 +245,11 @@ func mesh_at(mesh: Mesh, p: Vector3, tint: Color, parent: Node3D = self) -> Mesh
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
 	mat.roughness = 1.0
-	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
 	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	if mesh is BoxMesh and mesh.size.x > 100 and mesh.size.z > 100:
+		mat.albedo_texture = surface_texture(tint)
+		mat.uv1_scale = Vector3(45,45,45)
 	node.material_override = mat
 	parent.add_child(node)
 	node.position = p
@@ -282,7 +285,7 @@ func _ready():
 	sunlight = sun
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-55,-35,0)
-	sun.shadow_enabled = false
+	sun.shadow_enabled = true
 	sun.light_energy = 0.75
 	sun.directional_shadow_max_distance = 45.0
 	var camera := Camera3D.new()
@@ -451,6 +454,7 @@ func _ready():
 	visual_polish()
 	neighborhood_details()
 	street_polish()
+	garden_finish()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -832,8 +836,8 @@ func neighborhood_details():
 		sign.rotation_degrees.x = 90
 		var word := Label3D.new()
 		word.text = "STOP"
-		word.font_size = 48
-		word.pixel_size = .008
+		word.font_size = 40
+		word.pixel_size = .0045
 		word.position = Vector3(x+3.5,2.2,9.26)
 		add_child(word)
 		box(Vector3(x,.22,9.0),Vector3(3.8,.025,.15),Color("#f4f1df"))
@@ -927,8 +931,9 @@ func advance_traffic(car: Node3D, delta: float):
 		var end := length if dir>0 else 0.0
 		d = move_toward(d,end,delta*4.0)
 		var p := side_route.sample_baked(d)
-		var q := side_route.sample_baked(clampf(d+dir*.3,0,length))
-		var tangent := q-p
+		var tangent := (side_route.sample_baked(minf(length,d+.4))-side_route.sample_baked(maxf(0,d-.4))).normalized()*dir
+		var offset := Vector3(-tangent.z,0,tangent.x)*.95*sin(PI*d/length)
+		p += offset
 		if tangent.length()>.001:
 			car.rotation.y = lerp_angle(car.rotation.y,atan2(tangent.x,tangent.z),minf(1,delta*8))
 		car.position = Vector3(p.x,.20,p.z)
@@ -941,6 +946,9 @@ func advance_traffic(car: Node3D, delta: float):
 		wait -= delta
 		car.set_meta("stop_time",wait)
 		if wait<=0:
+			for other in traffic:
+				if other != car and int(other.get_meta("route_mode",0)) == 0 and absf(other.position.x-exit_x)<5.0:
+					return
 			car.position.z = move_toward(car.position.z,lane,delta*2.5)
 			car.rotation.y = lerp_angle(car.rotation.y,dir*PI/2,minf(1,delta*4))
 			if absf(car.position.z-lane)<.02:
@@ -958,17 +966,33 @@ func street_polish():
 		var x := float(i)*1.2
 		if absf(absf(x)-24)>3.5:
 			box(Vector3(x,.085,8),Vector3(.025,.02,1.8),Color("#a99e8e"))
-	for hx in [-36.0,46.0]:
+	for hx in [-36.0,36.0]:
 		var packed := load("res://houses/building-type-a.glb") as PackedScene
 		if packed != null:
 			var home := packed.instantiate() as Node3D
 			add_child(home)
 			home.scale = Vector3.ONE*4.8
-			home.position = Vector3(hx,0,-6)
-		box(Vector3(hx+3.5,.03,-1),Vector3(2.4,.1,6.0),Color("#b9b4aa"))
+			home.position = Vector3(hx,0,17)
+			home.rotation.y = PI
+		box(Vector3(hx+3.5,.03,11),Vector3(2.4,.1,6.0),Color("#b9b4aa"))
 		for j in range(12):
-			box(Vector3(hx-5+j*.9,.55,-15),Vector3(.78,1.1,.12),Color("#e2d9c6"))
+			box(Vector3(hx-5+j*.9,.55,24),Vector3(.78,1.1,.12),Color("#e2d9c6"))
 		for j in range(6):
-			ball(Vector3(hx-3+j*.65,.25,-2.5),Vector3(.65,.5,.65),Color("#497b42"))
-			ball(Vector3(hx-3+j*.65,.49,-2.5),Vector3(.18,.18,.18),Color("#e9ad83"))
-		imported_prop("tree-oak",Vector3(hx-4,0,-10),3.8,self)
+			ball(Vector3(hx-3+j*.65,.25,13),Vector3(.65,.5,.65),Color("#497b42"))
+			ball(Vector3(hx-3+j*.65,.49,13),Vector3(.18,.18,.18),Color("#e9ad83"))
+		imported_prop("tree-oak",Vector3(hx-4,0,22),3.8,self)
+
+func garden_finish():
+	for hx in [-22.0,22.0,34.0]:
+		for j in range(5):
+			ball(Vector3(hx-4.5+j*.75,.28,-14.9),Vector3(.8,.56,.8),Color("#487344"))
+		box(Vector3(hx+3.8,.75,-14.5),Vector3(1.5,1.5,1.4),Color("#a58a6d"))
+		var cap := mesh_at(PrismMesh.new(),Vector3(hx+3.8,1.65,-14.5),Color("#626d65"))
+		cap.scale = Vector3(1.7,.45,1.6)
+	for hx in [-36.0,36.0]:
+		for side in [-1.0,1.0]:
+			for j in range(9):
+				box(Vector3(hx+side*5.2,.55,16+j*.9),Vector3(.12,1.1,.78),Color("#e2d9c6"))
+		for j in range(5):
+			ball(Vector3(hx-3+j*.9,.25,22.5),Vector3(.8,.5,.8),Color("#527b43"))
+		box(Vector3(hx,.03,21),Vector3(3,.1,2),Color("#b9a68c"))
