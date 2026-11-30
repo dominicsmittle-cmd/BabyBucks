@@ -12,21 +12,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare imported house assets
         run: |
-          python3 - <<'PY'
-          import zipfile, pathlib
-          root = pathlib.Path("godot/houses")
-          with zipfile.ZipFile("godot/kenney_city-kit-suburban_20.zip") as z:
-              prefix = "Models/GLB format/"
-              for name in z.namelist():
-                  if name.startswith(prefix) and not name.endswith("/"):
-                      rel = name[len(prefix):]
-                      if rel in ("building-type-a.glb", "building-type-d.glb", "building-type-n.glb") or rel.startswith("Textures/"):
-                          dest = root / rel
-                          dest.parent.mkdir(parents=True, exist_ok=True)
-                          dest.write_bytes(z.read(name))
-          for v in ("a","d","n"):
-              assert (root / f"building-type-{v}.glb").is_file()
-          PY
+          mkdir -p godot/houses
+          unzip -o godot/kenney_city-kit-suburban_20.zip 'Models/GLB format/*' -d /tmp/kenney-houses
+          cp -R "/tmp/kenney-houses/Models/GLB format/." godot/houses/
+          for v in a d n; do
+            test -s "godot/houses/building-type-$v.glb" || exit 1
+          done
       - name: Configure Godot container
         run: |
           mkdir -p "$HOME/.config/godot" "$HOME/.local/share/godot/export_templates"
