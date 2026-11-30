@@ -155,23 +155,32 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(day, insideHome, reportOpen) {
                 while (!insideHome && !reportOpen) {
                     delay(Random.nextLong(1700L, 2900L))
-                    if (pedestrians.size < 3) {
+                    if (pedestrians.size < 5) {
                         val direction = if (Random.nextBoolean()) 1 else -1
-                        pedestrians.add(
-                            Pedestrian(
-                                nextPedestrianId++,
-                                if (direction > 0) -35f else 435f,
-                                direction,
-                                Random.nextInt(6),
-                                listOf(211f, 226f, 240f).random(),
-                                Random.nextFloat() * 1.4f + 2.8f
+                        val spawnX = if (direction > 0) -35f else 435f
+                        // Pick a lane with enough breathing room so neighbors never spawn on top of each other.
+                        val openLanes = listOf(211f, 226f, 240f).filter { lane ->
+                            pedestrians.none { p ->
+                                kotlin.math.abs(p.x - spawnX) < 78f && kotlin.math.abs(p.laneY - lane) < 8f
+                            }
+                        }
+                        if (openLanes.isNotEmpty()) {
+                            pedestrians.add(
+                                Pedestrian(
+                                    nextPedestrianId++,
+                                    spawnX,
+                                    direction,
+                                    Random.nextInt(6),
+                                    openLanes.random(),
+                                    Random.nextFloat() * 1.4f + 2.8f
+                                )
                             )
-                        )
-                        peopleSinceCustomer++
-                        if (peopleSinceCustomer >= nextCustomerAfter && customer == null && customerVisualMood == null) {
-                            visitor()
-                            peopleSinceCustomer = 0
-                            nextCustomerAfter = Random.nextInt(1, 6)
+                            peopleSinceCustomer++
+                            if (peopleSinceCustomer >= nextCustomerAfter && customer == null && customerVisualMood == null) {
+                                visitor()
+                                peopleSinceCustomer = 0
+                                nextCustomerAfter = Random.nextInt(1, 6)
+                            }
                         }
                     }
                 }
