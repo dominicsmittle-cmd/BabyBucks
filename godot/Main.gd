@@ -30,12 +30,32 @@ var sunlight: DirectionalLight3D
 var view_camera: Camera3D
 var house_wall: MeshInstance3D
 var upgraded := false
+var roof_damage: Node3D
+var rain_today := false
+var rain_mesh: MultiMeshInstance3D
+var rain_loss := 0
+
+func choose_weather():
+	rain_today = day == 2 or randf() < .25
+	rain_mesh.visible = rain_today
+	rain_loss = 0
+
+func water_damage():
+	if not rain_today or upgraded:
+		return
+	for n in range(inventory.size()):
+		var lost := mini(int(inventory[n]),randi_range(0,2))
+		inventory[n] -= lost
+		stock -= lost
+		rain_loss += lost
+
 
 func refresh_offer():
 	request_label.text = "%s • $%.2f\n%s | Cost $%.2f" % [items[item],offer,personalities[personality],costs[item]]
 
 func refresh_status():
 	status_label.text = "DAY %d • %s\nSold %d | Rep %d | Stock %d" % [day,"Morning" if day_time < 45 else ("Afternoon" if day_time < 100 else "Evening"),sold,reputation,stock]
+	if rain_today: status_label.text += "\nRain • " + ("Roof safe" if upgraded else "Roof leaking")
 
 func restock():
 	if wallet >= 4.9:
@@ -48,10 +68,13 @@ func restock():
 
 func update_night():
 	night_panel.get_child(0).text = "HOME COMPUTER • DAY %d\nWallet $%.2f | Trading margin $%.2f\nLemonade %d • Candy %d • DVD %d" % [day,wallet,daily_profit,inventory[0],inventory[1],inventory[2]]
+	night_panel.get_child(0).text += "\nRain damage: %d items lost" % rain_loss
+	night_panel.get_child(0).text += "\nRoof repaired" if upgraded else "\nLeaking roof — repair $30"
 
 func next_day():
 	closed = false
 	day += 1
+	choose_weather()
 	day_time = 0
 	sold = 0
 	daily_profit = 0
@@ -64,7 +87,7 @@ func upgrade_house():
 	if wallet >= 30 and not upgraded:
 		wallet -= 30
 		upgraded = true
-		house_wall.material_override.albedo_color = Color("#e6cfa6")
+		roof_damage.hide()
 		update_night()
 
 var direction := 1.0
@@ -172,6 +195,31 @@ func _ready():
 	house_wall = box(Vector3(-2,1.45,-5),Vector3(5.6,2.9,3.4),Color("#8e8875"))
 	var roof := mesh_at(PrismMesh.new(),Vector3(-2,3.45,-5),Color("#65594e"))
 	roof.scale = Vector3(6.1,1.5,3.9)
+	roof_damage = Node3D.new()
+	add_child(roof_damage)
+	var hole := box(Vector3(-1.25,3.68,-4.1),Vector3(1.35,.035,.85),Color("#292725"))
+	hole.rotation_degrees.x = -35
+	hole.reparent(roof_damage)
+	for j in range(4):
+		var broken := box(Vector3(-1.8+j*.34,3.72,-4.12),Vector3(.15,.12,.96),Color("#9a7958"))
+		broken.rotation_degrees = Vector3(-35,0,-12+j*8)
+		broken.reparent(roof_damage)
+	# Lightweight instanced rain streaks.
+	rain_mesh = MultiMeshInstance3D.new()
+	var drops := MultiMesh.new()
+	drops.transform_format = MultiMesh.TRANSFORM_3D
+	var streak := BoxMesh.new()
+	streak.size = Vector3(.025,.35,.025)
+	var rain_mat := StandardMaterial3D.new()
+	rain_mat.albedo_color = Color("#a5c7dc")
+	rain_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	streak.material = rain_mat
+	drops.mesh = streak
+	drops.instance_count = 180
+	rain_mesh.multimesh = drops
+	add_child(rain_mesh)
+	rain_mesh.hide()
+
 	box(Vector3(-2,1,-3.25),Vector3(.85,2,.12),Color("#77513b"))
 	for x in [-3.65,-.35]:
 		box(Vector3(x,1.65,-3.25),Vector3(1.1,1.1,.14),Color("#746b5b"))
@@ -259,7 +307,8 @@ func _ready():
 	var label := Label.new()
 	label.text = "BABY BUCKS"
 	label.position = Vector2(24,24)
-	label.add_theme_font_size_override("font_size",28)
+	label.add_theme_font_size_override("font_size",32)
+	label.add_theme_color_override("font_color",Color("#ffd477"))
 	label.add_theme_color_override("font_outline_color",Color("#24372d"))
 	label.add_theme_constant_override("outline_size",6)
 	hud.add_child(label)
@@ -272,14 +321,14 @@ func _ready():
 	refresh_status()
 	panel = VBoxContainer.new()
 	panel.position = Vector2(24,235)
-	panel.add_theme_constant_override("separation",7)
+	panel.add_theme_constant_override("separation",8)
 	panel.custom_minimum_size = Vector2(300,0)
 	hud.add_child(panel)
 	request_label = Label.new()
 	request_label.add_theme_font_size_override("font_size",23)
 	request_label.add_theme_color_override("font_color",Color("#fff6dc"))
 	request_label.add_theme_color_override("font_outline_color",Color("#24372d"))
-	request_label.add_theme_constant_override("outline_size",7)
+	request_label.add_theme_constant_override("outline_size",5)
 	panel.add_child(request_label)
 	for action in ["Accept offer","Counter +$0.15","Decline"]:
 		var button := Button.new()
@@ -288,7 +337,7 @@ func _ready():
 		button.add_theme_color_override("font_color",Color("#fff9ed"))
 		for state in ["normal","hover","pressed"]:
 			var style := StyleBoxFlat.new()
-			style.bg_color = Color("#315b43") if action == "Accept offer" else (Color("#8b6034") if action == "Counter +$0.15" else Color("#544c45"))
+			style.bg_color = Color("#24734e") if action == "Accept offer" else (Color("#b16b29") if action == "Counter +$0.15" else Color("#884b48"))
 			if state == "pressed": style.bg_color = style.bg_color.darkened(.2)
 			style.set_corner_radius_all(12)
 			style.set_border_width_all(2)
@@ -311,7 +360,7 @@ func _ready():
 	summary.add_theme_color_override("font_outline_color",Color("#24372d"))
 	summary.add_theme_constant_override("outline_size",7)
 	night_panel.add_child(summary)
-	for action in ["Restock bundle $4.90","Repair house $30","Start next day"]:
+	for action in ["Restock bundle $4.90","Repair roof $30","Start next day"]:
 		var b := Button.new()
 		b.text = action
 		b.custom_minimum_size = Vector2(320,52)
@@ -323,13 +372,18 @@ func _ready():
 
 func _process(delta):
 	clock += delta
+	if rain_today:
+		for j in range(180):
+			var pos := Vector3(float(j%30)*.85-12.0, fposmod(float(j)*1.73-clock*8.0,8.0),float(j/30)*2.0-6.0)
+			rain_mesh.multimesh.set_instance_transform(j,Transform3D(Basis.IDENTITY,pos))
 	if closed:
 		return
 	day_time += delta
-	sunlight.light_energy = .75 if day_time < 100 else lerpf(.75,.15,clampf((day_time-100)/50,0,1))
+	sunlight.light_energy = (.45 if rain_today else .75) if day_time < 100 else lerpf(.45 if rain_today else .75,.15,clampf((day_time-100)/50,0,1))
 	refresh_status()
 	if day_time >= 150 and phase == 0:
 		closed = true
+		water_damage()
 		view_camera.position = Vector3(3,6,4)
 		view_camera.look_at(Vector3(-2,1,-5))
 		update_night()
