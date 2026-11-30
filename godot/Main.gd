@@ -435,6 +435,7 @@ func _ready():
 		box(Vector3(hx,3,3.35),Vector3(.28,.16,.8),Color("#48545b"))
 		box(Vector3(hx,2.89,3.6),Vector3(.24,.08,.35),Color("#ffe4a1"))
 	build_commercial_block()
+	build_backyards()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -664,17 +665,22 @@ func build_commercial_block():
 				var plank := box(Vector3(x-2.6+j*2.6,1.05+k*.38,12.56),Vector3(1.85,.22,.09),Color("#88745b"))
 				plank.rotation_degrees.z = -8+k*5
 		var sign := Label3D.new()
-		sign.text = "GAS • CLOSED" if x < 0 else "LAUNDRY • CLOSED"
+		sign.text = "GAS STATION" if x < 0 else "LAUNDROMAT"
 		sign.font_size = 64
 		sign.pixel_size = .012
-		sign.position = Vector3(x,2.85,12.5)
+		sign.position = Vector3(x,4.25,15)
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sign.no_depth_test = true
+		sign.outline_size = 12
 		add_child(sign)
 		sign.rotation_degrees.y = 180
 		var notice := Label3D.new()
 		notice.text = "FOR SALE"
 		notice.font_size = 48
 		notice.pixel_size = .009
-		notice.position = Vector3(x,1.5,12.42)
+		notice.position = Vector3(x,3.75,15)
+		notice.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		notice.no_depth_test = true
 		add_child(notice)
 		notice.rotation_degrees.y = 180
 	for x in [-10.0,-6.0]:
@@ -684,3 +690,21 @@ func build_commercial_block():
 		box(Vector3(x,1.8,10.2),Vector3(.8,.15,.7),Color("#ded2b6"))
 		box(Vector3(x,1.65,11.5),Vector3(.16,3.3,.16),Color("#8c8980"))
 	box(Vector3(-8,3.35,10.8),Vector3(7,.28,3.2),Color("#b07b61"))
+
+func build_backyards():
+	# Keep the player's central expansion area clear.
+	for hx in [-12.0,9.0,19.0]:
+		for j in range(10):
+			box(Vector3(hx-3.6+j*.8,.55,-10.5),Vector3(.65,1.1,.12),Color("#d9c9ad"))
+		box(Vector3(hx,.78,-10.5),Vector3(8,.12,.15),Color("#b4a28a"))
+		imported_prop("tree-oak-dark",Vector3(hx-3.2,0,-9.2),3.4,self)
+		for j in range(3):
+			imported_prop("plant-bush",Vector3(hx+1.5+j*.7,0,-9.7),.85,self)
+	for j in range(12):
+		box(Vector3(-5.4+j*.9,.45,-11.8),Vector3(.75,.9,.12),Color("#c3af91"))
+	box(Vector3(-.45,.65,-11.8),Vector3(10.8,.1,.15),Color("#9f8a70"))
+	for j in range(5):
+		box(Vector3(-2,.025,-6.4+j*.72),Vector3(.65,.045,.52),Color("#c6b99c"))
+	for x in [-5.1,5.1]:
+		for j in range(3):
+			imported_prop("plant-bush",Vector3(x,0,-7.5-j*1.3),.65,self)
