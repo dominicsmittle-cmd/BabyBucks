@@ -33,6 +33,9 @@ var status_label: Label
 var night_panel: VBoxContainer
 var sunlight: DirectionalLight3D
 var view_camera: Camera3D
+var camera_focus := Vector3(0,0,-1)
+var fingers: Dictionary = {}
+var camera_home: Button
 var house_wall: MeshInstance3D
 var upgraded := false
 var property_tier := 1
@@ -145,8 +148,8 @@ func next_day():
 	sold = 0
 	daily_profit = 0
 	night_panel.hide()
-	view_camera.position = Vector3(12,30,43)
-	view_camera.look_at(Vector3(0,0,-1))
+	reset_camera()
+	camera_home.show()
 	refresh_status()
 
 func upgrade_house():
@@ -285,7 +288,7 @@ func _ready():
 	view_camera = camera
 	add_child(camera)
 	camera.position = Vector3(12,30,43)
-	camera.look_at(Vector3(0,0,1))
+	camera.look_at(Vector3(0,0,-1))
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 35.0
 	camera.current = true
@@ -498,6 +501,15 @@ func _ready():
 	status_label.add_theme_color_override("font_outline_color",Color("#24372d"))
 	status_label.add_theme_constant_override("outline_size",6)
 	hud.add_child(status_label)
+	camera_home = Button.new()
+	camera_home.text = "Home view"
+	camera_home.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	camera_home.offset_left = -140
+	camera_home.offset_right = -16
+	camera_home.offset_top = 16
+	camera_home.offset_bottom = 54
+	hud.add_child(camera_home)
+	camera_home.pressed.connect(reset_camera)
 	refresh_status()
 	sale_back = PanelContainer.new()
 	sale_back.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -580,6 +592,8 @@ func _process(delta):
 	refresh_status()
 	if day_time >= 150 and phase == 0:
 		closed = true
+		fingers.clear()
+		camera_home.hide()
 		water_damage()
 		view_camera.position = Vector3(3,6,4)
 		view_camera.look_at(Vector3(-2,1,-8))
@@ -703,19 +717,14 @@ func build_commercial_block():
 	box(Vector3(-8,3.35,19.0),Vector3(7,.28,3.2),Color("#b07b61"))
 
 func build_backyards():
-	# Keep the player's central expansion area clear.
+	# Enclose the actual rear gardens, rather than fencing in front of furniture.
 	for hx in [-22.0,22.0,34.0]:
-		for j in range(10):
-			box(Vector3(hx-3.6+j*.8,.55,-10.5),Vector3(.65,1.1,.12),Color("#d9c9ad"))
-		box(Vector3(hx,.78,-10.5),Vector3(8,.12,.15),Color("#b4a28a"))
-		imported_prop("tree-oak-dark",Vector3(hx-3.2,0,-9.2),3.4,self)
-		for j in range(3):
-			imported_prop("plant-bush",Vector3(hx+1.5+j*.7,0,-9.7),.85,self)
-	for j in range(12):
-		box(Vector3(-10.8+j*1.8,.45,-18.8),Vector3(1.65,.9,.12),Color("#c3af91"))
-	box(Vector3(-.9,.65,-18.8),Vector3(21.6,.1,.15),Color("#9f8a70"))
-	for j in range(12):
-		box(Vector3(-2,.025,-6.4+j*.72),Vector3(.65,.045,.52),Color("#c6b99c"))
+		for j in range(13):
+			box(Vector3(hx-5.2+j*.8,.55,-16),Vector3(.72,1.1,.12),Color("#d9c9ad"))
+		for side in [-1.0,1.0]:
+			for j in range(10):
+				box(Vector3(hx+side*5.5,.55,-15.6+j*.8),Vector3(.12,1.1,.72),Color("#d9c9ad"))
+		imported_prop("tree-oak-dark",Vector3(hx-3.7,0,-14),3.4,self)
 	for x in [-10.1,10.1]:
 		for j in range(3):
 			imported_prop("plant-bush",Vector3(x,0,-7.5-j*1.3),.65,self)
@@ -760,8 +769,8 @@ func blueprint_details():
 	for j in range(29):
 		box(Vector3(-12.6+j*.9,.55,-19),Vector3(.78,1.1,.12),Color("#e2d9c6"))
 	box(Vector3(0,.78,-19),Vector3(26,.12,.14),Color("#b4a28a"))
-	for j in range(18):
-		box(Vector3(-2,.045,-.8-j*.72),Vector3(.72,.05,.58),Color("#c6b99c"))
+	for j in range(14):
+		box(Vector3(-2,.045,-4.5-j*.72),Vector3(.72,.05,.58),Color("#c6b99c"))
 	for x in [-8.0,7.0]:
 		box(Vector3(x,.04,20.5),Vector3(11,.12,6),Color("#aaa69c"))
 		for j in range(5):
@@ -841,3 +850,50 @@ func neighborhood_details():
 			ball(Vector3(hx+3.4,.4,-13.7+j*.45),Vector3(.65,.55,.65),Color("#5d913d"))
 	for j in range(7):
 		box(Vector3(0,.045,1.2-j*.48),Vector3(1.15,.05,.38),Color("#c6b99c"))
+
+func reset_camera():
+	fingers.clear()
+	camera_focus = Vector3(0,0,-1)
+	view_camera.size = 35.0
+	view_camera.position = camera_focus + Vector3(12,30,44)
+	view_camera.look_at(camera_focus)
+
+func pan_camera(relative: Vector2):
+	var units := view_camera.size / maxf(1.0,get_viewport().get_visible_rect().size.y)
+	var right := view_camera.global_transform.basis.x
+	var forward := -view_camera.global_transform.basis.z
+	right.y = 0
+	forward.y = 0
+	camera_focus += (-right.normalized()*relative.x + forward.normalized()*relative.y)*units
+	camera_focus.x = clampf(camera_focus.x,-28,30)
+	camera_focus.z = clampf(camera_focus.z,-12,21)
+	view_camera.position = camera_focus + Vector3(12,30,44)
+
+func _input(event: InputEvent):
+	if event is InputEventScreenTouch and not event.pressed:
+		fingers.erase(event.index)
+
+func _unhandled_input(event: InputEvent):
+	if closed or not is_instance_valid(view_camera):
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			fingers[event.index] = event.position
+	elif event is InputEventScreenDrag:
+		if not fingers.has(event.index):
+			return
+		if fingers.size() == 2:
+			var ids := fingers.keys()
+			var old_distance: float = fingers[ids[0]].distance_to(fingers[ids[1]])
+			fingers[event.index] = event.position
+			var new_distance: float = fingers[ids[0]].distance_to(fingers[ids[1]])
+			if old_distance > 4 and new_distance > 4:
+				view_camera.size = clampf(view_camera.size * old_distance / new_distance,9,35)
+		elif fingers.size() == 1:
+			fingers[event.index] = event.position
+			pan_camera(event.relative)
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			view_camera.size = clampf(view_camera.size*.9,9,35)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			view_camera.size = clampf(view_camera.size*1.1,9,35)
