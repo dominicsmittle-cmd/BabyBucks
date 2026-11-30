@@ -144,8 +144,8 @@ func next_day():
 	sold = 0
 	daily_profit = 0
 	night_panel.hide()
-	view_camera.position = Vector3(13,17,19)
-	view_camera.look_at(Vector3(-.8,0,4.0))
+	view_camera.position = Vector3(8,32,42)
+	view_camera.look_at(Vector3(0,0,5))
 	refresh_status()
 
 func upgrade_house():
@@ -283,10 +283,10 @@ func _ready():
 	var camera := Camera3D.new()
 	view_camera = camera
 	add_child(camera)
-	camera.position = Vector3(13,17,19)
-	camera.look_at(Vector3(-.8,0,4.0))
+	camera.position = Vector3(8,32,42)
+	camera.look_at(Vector3(0,0,5))
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 39.0
+	camera.size = 36.0
 	camera.current = true
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	box(Vector3(0,-0.25,0),Vector3(180,.4,150),Color("#668c59"))
@@ -308,7 +308,7 @@ func _ready():
 	group_since(stand,stand_start)
 	# Load pre-imported Godot scenes, not runtime GLTF files.
 	var variants := ["a","d","n"]
-	var locations := [-20.0,18.0,30.0]
+	var locations := [-22.0,22.0,34.0]
 	for i in range(locations.size()):
 		var hx: float = locations[i]
 		var path := "res://houses/building-type-%s.glb" % variants[i]
@@ -388,7 +388,7 @@ func _ready():
 	for i in range(5):
 		imported_prop("plant-bush",Vector3(-4+i*.8,0,-2.5),.8,self)
 	var car_index := 0
-	for hx in [-20.0,18.0,30.0]:
+	for hx in [-22.0,22.0,34.0]:
 		box(Vector3(hx+3.8,.01,-.5),Vector3(2.4,.08,5.4),Color("#aaa9a2"))
 		var car_path: String = ["sedan","suv","sedan-sports"][car_index]
 		if not imported_prop(car_path, Vector3(hx+3.8,.06,-.5), 3.1, self):
@@ -397,7 +397,7 @@ func _ready():
 	# Painted curbs and handmade garden details.
 	box(Vector3(0,.05,2.42),Vector3(110,.22,.18),Color("#a79a89"))
 	box(Vector3(0,.03,6.98),Vector3(90,.18,.18),Color("#a79a89"))
-	for hx in [-20.0,18.0,30.0]:
+	for hx in [-22.0,22.0,34.0]:
 		for j in range(9):
 			var px: float = hx-3.2+j*.32
 			box(Vector3(px,.38,1.0),Vector3(.19,.76,.13),Color("#eee2ce"))
@@ -417,7 +417,7 @@ func _ready():
 		n.reparent(stand)
 	starter_assets()
 	for home in [tent,shed,shack]:
-		home.position.z -= 9.0
+		home.position.z -= 10.0
 	# Replace primitive tent only once its imported replacement exists.
 	var old_tent := tent.get_children()
 	if imported_prop("tent-detailedopen",Vector3(-2,0,-4),3.2,tent):
@@ -437,6 +437,7 @@ func _ready():
 	build_commercial_block()
 	build_loop_road()
 	build_backyards()
+	blueprint_details()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -695,7 +696,7 @@ func build_commercial_block():
 
 func build_backyards():
 	# Keep the player's central expansion area clear.
-	for hx in [-20.0,18.0,30.0]:
+	for hx in [-22.0,22.0,34.0]:
 		for j in range(10):
 			box(Vector3(hx-3.6+j*.8,.55,-10.5),Vector3(.65,1.1,.12),Color("#d9c9ad"))
 		box(Vector3(hx,.78,-10.5),Vector3(8,.12,.15),Color("#b4a28a"))
@@ -713,25 +714,66 @@ func build_backyards():
 
 func build_loop_road():
 	var curve := Curve3D.new()
-	curve.add_point(Vector3(-24,.065,4.7),Vector3.ZERO,Vector3(0,0,5))
-	curve.add_point(Vector3(-22,.065,23),Vector3(-3,0,-4),Vector3(3,0,4))
-	curve.add_point(Vector3(0,.065,30),Vector3(-6,0,0),Vector3(6,0,0))
-	curve.add_point(Vector3(22,.065,23),Vector3(-3,0,4),Vector3(3,0,-4))
-	curve.add_point(Vector3(24,.065,4.7),Vector3(0,0,5),Vector3.ZERO)
-	curve.bake_interval = .4
+	curve.add_point(Vector3(-24,.16,4.7),Vector3.ZERO,Vector3(0,0,6))
+	curve.add_point(Vector3(-21,.16,23),Vector3(-4,0,-5),Vector3(4,0,5))
+	curve.add_point(Vector3(0,.16,28),Vector3(-8,0,0),Vector3(8,0,0))
+	curve.add_point(Vector3(21,.16,23),Vector3(-4,0,5),Vector3(4,0,-5))
+	curve.add_point(Vector3(24,.16,4.7),Vector3(0,0,6),Vector3.ZERO)
+	curve.bake_interval = .3
 	var pts := curve.get_baked_points()
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(pts.size()-1):
-		var p := pts[i]
-		var q := pts[i+1]
-		var side := Vector3(-(q-p).z,0,(q-p).x).normalized()*2.2
-		for v in [p-side,p+side,q+side,p-side,q+side,q-side]:
-			st.add_vertex(v)
-	st.generate_normals()
-	var road := mesh_at(st.commit(),Vector3.ZERO,Color("#515462"))
-	road.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for i in range(2,pts.size()-2,5):
-		var dash := box(pts[i]+Vector3(0,.025,0),Vector3(.08,.025,.65),Color("#f4df9a"))
+	for width in [3.2,2.2]:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var edges: Array[Vector3] = []
+		for i in range(pts.size()):
+			var tangent := pts[mini(i+1,pts.size()-1)]-pts[maxi(i-1,0)]
+			var side := Vector3(-tangent.z,0,tangent.x).normalized()*float(width)
+			var p := pts[i] + Vector3(0,.025 if width < 3 else 0,0)
+			edges.append(p-side)
+			edges.append(p+side)
+		for i in range(pts.size()-1):
+			var j := i*2
+			for v in [edges[j],edges[j+1],edges[j+3],edges[j],edges[j+3],edges[j+2]]:
+				st.add_vertex(v)
+		st.generate_normals()
+		var road := mesh_at(st.commit(),Vector3.ZERO,Color("#515462") if width < 3 else Color("#c8b9a7"))
+		road.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for i in range(2,pts.size()-2,7):
+		var dash := box(pts[i]+Vector3(0,.06,0),Vector3(.08,.025,.8),Color("#f4df9a"))
 		var tangent := pts[i+1]-pts[i]
 		dash.rotation.y = atan2(tangent.x,tangent.z)
+
+func blueprint_details():
+	# Continuous property boundary with open frontage for customers.
+	for x in [-13.0,13.0]:
+		for j in range(20):
+			box(Vector3(x,.55,-.5-j*.9),Vector3(.12,1.1,.78),Color("#e2d9c6"))
+		box(Vector3(x,.78,-9),Vector3(.14,.12,18),Color("#b4a28a"))
+	for j in range(29):
+		box(Vector3(-12.6+j*.9,.55,-19),Vector3(.78,1.1,.12),Color("#e2d9c6"))
+	box(Vector3(0,.78,-19),Vector3(26,.12,.14),Color("#b4a28a"))
+	for j in range(18):
+		box(Vector3(-2,.045,-.8-j*.72),Vector3(.72,.05,.58),Color("#c6b99c"))
+	for x in [-8.0,7.0]:
+		box(Vector3(x,.04,20.5),Vector3(11,.12,6),Color("#aaa69c"))
+		for j in range(5):
+			box(Vector3(x-4+j*2,.115,22),Vector3(.08,.02,2.6),Color("#e5dfcf"))
+		for side in [-1.0,1.0]:
+			box(Vector3(x+side*3.95,1.65,15),Vector3(.15,3.3,4.7),Color("#a59c8c"))
+		var sign_color := Color("#a84e40") if x < 0 else Color("#376c93")
+		box(Vector3(x,3.35,17.55),Vector3(7.8,.6,.2),sign_color)
+		var title := Label3D.new()
+		title.text = "GAS STATION" if x < 0 else "LAUNDROMAT"
+		title.font_size = 72
+		title.pixel_size = .012
+		title.position = Vector3(x,3.35,17.67)
+		add_child(title)
+		box(Vector3(x+4,.65,23),Vector3(.12,1.3,.12),Color("#806b50"))
+		box(Vector3(x+4,1.35,23),Vector3(1.7,.7,.12),Color("#f0e4d0"))
+		var sale := Label3D.new()
+		sale.text = "FOR SALE"
+		sale.modulate = Color("#a13b31")
+		sale.font_size = 48
+		sale.pixel_size = .005
+		sale.position = Vector3(x+4,1.35,23.08)
+		add_child(sale)
