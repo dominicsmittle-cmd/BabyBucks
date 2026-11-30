@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -29,11 +31,11 @@ import kotlin.random.Random
 private data class Item(val name: String, val cost: Double, val price: Double, val emoji: String)
 private data class Customer(val name: String, val quote: String, val offer: Double, val mood: String, val counters: Int = 0)
 private data class Pedestrian(val id: Int, val x: Float, val direction: Int, val outfit: Int, val laneY: Float, val speed: Float, val gait: Float = 0f)
-private val cream = Color(0xFFFFF5E9)
-private val ink = Color(0xFF62483D)
-private val rust = Color(0xFF9B5C4C)
+private val cream = Color(0xFF172B29)
+private val ink = Color(0xFF263E36)
+private val rust = Color(0xFF34745D)
 private val sage = Color(0xFF6F8C63)
-private val cardWhite = Color(0xFFFFFCF7)
+private val cardWhite = Color(0xFFFFF8E9)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -212,11 +214,11 @@ class MainActivity : ComponentActivity() {
             }
 
             MaterialTheme(colorScheme = lightColorScheme(primary = rust, secondary = sage, background = cream, surface = cardWhite)) {
-                Column(Modifier.fillMaxSize().background(cream).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxSize().background(cream).then(if (insideHome) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column {
-                            Text("BABY BUCKS", fontSize = 27.sp, fontWeight = FontWeight.Black, color = rust)
-                            Text("Little stand. Big business.", fontSize = 12.sp, color = ink)
+                            Text("Baby Bucks", fontSize = 25.sp, fontWeight = FontWeight.Black, color = Color(0xFFFFE4A0))
+                            Text("NEIGHBORHOOD CLUB", fontSize = 10.sp, color = Color(0xFFB7D6C3))
                         }
                         Surface(color = Color(0xFFE3EBCF), shape = RoundedCornerShape(16.dp)) {
                             Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), horizontalAlignment = Alignment.End) {
@@ -238,7 +240,7 @@ class MainActivity : ComponentActivity() {
                                     }, color = rust, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                 }
                                 NeighborhoodScene(
-                                    Modifier.fillMaxWidth().height(178.dp),
+                                    Modifier.fillMaxWidth().aspectRatio(400f / 285f).clip(RoundedCornerShape(14.dp)),
                                     dayProgress,
                                     walkPhase,
                                     pedestrians.toList(),
@@ -246,7 +248,7 @@ class MainActivity : ComponentActivity() {
                                     customerWalkProgress,
                                     customerApproachFromRight
                                 )
-                                Text("Your neighborhood stand • Sunrise to sunset", fontSize = 10.sp, color = ink)
+                                
                             }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -254,10 +256,10 @@ class MainActivity : ComponentActivity() {
                             StatPill("⭐ Rep", "$rep/100", Modifier.weight(1f))
                             StatPill("🧺 Stock", (stock0 + stock1 + stock2).toString(), Modifier.weight(1f))
                         }
-                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE9CC)), shape = RoundedCornerShape(18.dp)) {
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E9)), shape = RoundedCornerShape(18.dp)) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("🚶 CUSTOMER", fontWeight = FontWeight.Black, color = ink)
+                                    Text("AT THE STAND", fontWeight = FontWeight.Black, color = ink)
                                     val mood = customer?.mood ?: "No customer"
                                     val moodColor = when (mood) {
                                         "CHEAP" -> Color(0xFFFFD34E)
@@ -319,7 +321,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        Text(status, fontSize = 11.sp, color = ink)
+                        Text(status, fontSize = 11.sp, color = Color(0xFFD2E5D7), maxLines = 2)
                         Button(onClick = { closeDay() }, Modifier.fillMaxWidth(), enabled = !reportOpen) { Text("🌙 Close shop for the day") }
                     } else {
                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE7DCCB)), shape = RoundedCornerShape(22.dp)) {
@@ -437,11 +439,20 @@ private fun NeighborhoodScene(
                 dayProgress < .82f -> Color(0xFFEAB58E)
                 else -> Color(0xFF59617D)
             }
-            drawRect(sky, size = Size(400f, 285f))
+            drawRect(Brush.verticalGradient(listOf(sky, Color(0xFFF4E4B8)), endY = 130f), size = Size(400f, 285f))
             drawCircle(if (dayProgress > .82f) Color(0xFFFFE6B2) else Color(0xFFFFD477), 20f, Offset(345f - dayProgress * 90f, 37f))
             // Deep yard and garden beds.
             polygon(Color(0xFF789968), 0f, 72f, 400f, 50f, 400f, 205f, 0f, 220f)
             polygon(Color(0xFF8EAD72), 0f, 95f, 400f, 76f, 400f, 198f, 0f, 214f)
+            // Fine lawn texture, soft ambient shadows and a garden path.
+            val texture = Random(92)
+            repeat(480) {
+                val gx = texture.nextFloat() * 400f
+                val gy = 98f + texture.nextFloat() * 80f
+                drawLine(Color(0x22607842), Offset(gx, gy), Offset(gx + 1.5f, gy - 3f), 0.8f)
+            }
+            polygon(Color(0xFFD5C5A8), 302f, 100f, 330f, 100f, 365f, 170f, 326f, 175f)
+            drawOval(Color(0x33523E31), Offset(205f, 90f), Size(190f, 34f))
             // House, with a visible side wall for the angled 2.5D view.
             polygon(Color(0xFFDDC9A8), 210f, 16f, 355f, 28f, 355f, 113f, 210f, 102f)
             polygon(Color(0xFFC5AD8E), 355f, 28f, 390f, 9f, 390f, 95f, 355f, 113f)
@@ -451,6 +462,17 @@ private fun NeighborhoodScene(
             drawLine(Color(0xFFF7E8CC), Offset(236f, 62f), Offset(273f, 62f), 2f)
             outlinedRect(298f, 54f, 37f, 48f, Color(0xFF9B6855), 3f)
             drawCircle(Color(0xFFFFD477), 2f, Offset(328f, 80f))
+            // Clapboard siding, roof shingles and window trim.
+            for (i in 0..8) {
+                val hy = 47f + i * 6f
+                drawLine(Color(0x22916D50), Offset(212f, hy), Offset(353f, hy + 10f), 1f)
+            }
+            for (i in 0..5) {
+                val ry = 15f + i * 4f
+                drawLine(Color(0x33704048), Offset(215f + i * 4f, ry + 8f), Offset(350f + i * 4f, ry), 1.2f)
+            }
+            outlinedRect(232f, 79f, 45f, 6f, Color(0xFFF4E4C7), 2f)
+            outlinedRect(293f, 101f, 47f, 7f, Color(0xFFB49A80), 2f)
             // Fence and flower beds.
             for (i in 0..8) {
                 val x = 8f + i * 22f
@@ -464,6 +486,14 @@ private fun NeighborhoodScene(
             drawCircle(Color(0xFF71975B), 28f, Offset(31f, 72f))
             drawCircle(Color(0xFF86A966), 25f, Offset(72f, 59f))
             drawCircle(Color(0xFF9DBB76), 14f, Offset(44f, 49f))
+            // Soft clusters of foliage add texture without heavy assets.
+            repeat(65) {
+                val angle = texture.nextFloat() * 6.283f
+                val radius = texture.nextFloat() * 27f
+                val tx = 53f + kotlin.math.cos(angle) * radius
+                val ty = 70f + kotlin.math.sin(angle) * radius
+                drawCircle(if (it % 2 == 0) Color(0x339FCA75) else Color(0x33516E40), 4f + texture.nextFloat() * 7f, Offset(tx, ty))
+            }
             // Garden flowers.
             for (i in 0..13) {
                 val x = 18f + (i * 29f) % 175f
@@ -510,7 +540,7 @@ private fun NeighborhoodScene(
             fun person(x: Float, y: Float, shirt: Color, skin: Color, hair: Color, phase: Float, scalePerson: Float = 1f, mood: String? = null) {
                 scale(scalePerson, scalePerson, pivot = Offset(x, y)) {
                     drawOval(Color(0x443B392F), Offset(x - 12f, y - 2f), Size(24f, 7f))
-                    val step = if ((phase * 2f).toInt() % 2 == 0) 4f else -4f
+                    val step = kotlin.math.sin(phase * 4f) * 6f
                     drawLine(Color(0xFF51453F), Offset(x - 4f, y - 17f), Offset(x - 6f + step, y - 2f), 4f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                     drawLine(Color(0xFF51453F), Offset(x + 4f, y - 17f), Offset(x + 6f - step, y - 2f), 4f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                     drawOval(Color(0xFF51453F), Offset(x - 11f + step, y - 5f), Size(10f, 4f))
@@ -518,7 +548,11 @@ private fun NeighborhoodScene(
                     drawRoundRect(shirt, Offset(x - 9f, y - 43f), Size(18f, 27f), androidx.compose.ui.geometry.CornerRadius(7f, 7f))
                     drawLine(skin, Offset(x - 8f, y - 38f), Offset(x - 14f, y - 23f + step * .3f), 4f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                     drawLine(skin, Offset(x + 8f, y - 38f), Offset(x + 14f, y - 25f - step * .3f), 4f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                    drawCircle(skin, 9f, Offset(x, y - 52f))
+                    drawCircle(Brush.radialGradient(listOf(skin, Color(0xFF986C55)), center = Offset(x - 3f, y - 55f), radius = 17f), 10f, Offset(x, y - 52f))
+                    drawCircle(skin, 3f, Offset(x - 9f, y - 51f))
+                    drawCircle(skin, 3f, Offset(x + 9f, y - 51f))
+                    drawLine(Color(0x887D443D), Offset(x - 2f, y - 47f), Offset(x + 3f, y - 47f), 1.2f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(Color(0x33FFFFFF), Offset(x - 5f, y - 37f), Offset(x - 5f, y - 22f), 3f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                     drawArc(hair, 180f, 180f, false, Offset(x - 10f, y - 62f), Size(20f, 17f), style = Stroke(5f))
                     drawCircle(Color(0xFF3D332F), 1.1f, Offset(x - 3f, y - 52f))
                     drawCircle(Color(0xFF3D332F), 1.1f, Offset(x + 3f, y - 52f))
@@ -551,7 +585,7 @@ private fun NeighborhoodScene(
                 Triple(Color(0xFFE0B85D), Color(0xFF8F5E45), Color(0xFF292421)),
                 Triple(Color(0xFF6D777F), Color(0xFFEFC7A5), Color(0xFF8A6348))
             )
-            pedestrians.forEach { p ->
+            pedestrians.sortedBy { it.laneY }.forEach { p ->
                 val outfit = passerbyOutfits[p.outfit.coerceIn(0, passerbyOutfits.lastIndex)]
                 val stride = p.gait
                 val bob = kotlin.math.sin(stride * 2f) * 1.8f
@@ -567,7 +601,7 @@ private fun NeighborhoodScene(
                 val x = if (progress <= 1f) startX + (224f - startX) * progress
                     else 224f + (exitX - 224f) * (progress - 1f)
                 val moving = progress in 0.02f..0.98f || progress in 1.02f..1.98f
-                val y = 204f + if (moving) kotlin.math.sin(walkPhase * 5f) * 2.2f else 0f
+                val y = (if (progress <= 1f) 228f - 45f * ((progress - .72f) / .28f).coerceIn(0f, 1f) else 183f + 45f * ((progress - 1f) / .28f).coerceIn(0f, 1f)) + if (moving) kotlin.math.sin(walkPhase * 5f) * 2.2f else 0f
                 val facingLeft = if (progress <= 1f) customerApproachFromRight else !customerApproachFromRight
                 scale(if (facingLeft) -1f else 1f, 1f, pivot = Offset(x, y)) {
                     person(x, y, Color(0xFFCF806E), moodSkin, Color(0xFF5A382E), walkPhase * 5f, 1.12f, if (progress >= .96f && progress <= 1.04f) customerMood else null)
