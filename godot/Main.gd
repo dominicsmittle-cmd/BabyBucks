@@ -18,7 +18,10 @@ var prices := [1.0,1.25,3.0]
 var inventory := [8,10,3]
 var item := 0
 var personality := 0
-var personalities := ["In a hurry","Generous","Bargain hunter","Stubborn"]
+var personalities := ["Mad","Sad","Unpredictable","Broke","Bargain hunter","In a hurry","Generous"]
+var mood := ""
+var budget := 0.0
+var counters := 0
 var wallet := 20.0
 var reputation := 50
 var day := 1
@@ -111,7 +114,7 @@ func water_damage():
 
 
 func refresh_offer():
-	request_label.text = "%s  |  %d left\nCustomer offer: $%.2f\nYour cost: $%.2f  |  Asking: $%.2f\n%s" % [items[item],inventory[item],offer,costs[item],prices[item],personalities[personality]]
+	request_label.text = "%s | %d left\nCustomer offer: $%.2f\nTotal inventory: %d | Asking: $%.2f\n%s • %s" % [items[item],inventory[item],offer,stock,prices[item],personalities[personality],mood]
 
 func refresh_status():
 	status_label.text = "DAY %d • %s\nSold %d | Rep %d | Stock %d" % [day,"Morning" if day_time < 45 else ("Afternoon" if day_time < 100 else "Evening"),sold,reputation,stock]
@@ -176,12 +179,42 @@ func finish_sale(accepted: bool):
 func haggle():
 	if phase != 2:
 		return
-	if randf() < [.35,.8,.5,.25][personality]:
-		offer += .15
-		refresh_offer()
-	else:
-		patience -= 3.0
-
+	counters += 1
+	match personality:
+		0:
+			patience -= 4.0
+			mood = "Furious"
+			if randf() < .2: offer += .15
+		1:
+			if randf() < .55:
+				offer += .15
+				mood = "Hopeful"
+			else:
+				mood = "Disappointed"
+				patience -= 2.0
+		2:
+			offer = maxf(.05, snappedf(offer + [-.25,-.10,.15,.40].pick_random(),.01))
+			mood = ["Excited","Annoyed","Confused"].pick_random()
+			if randf() < .15: patience = 0
+		3:
+			offer = minf(budget,offer + .05)
+			mood = "Out of money" if offer >= budget else "Counting coins"
+		4:
+			if counters % 2 == 0:
+				offer += .10
+				mood = "Considering"
+			else:
+				mood = "Holding firm"
+			patience -= 1.0
+		5:
+			patience -= 2.5
+			if randf() < .5: offer += .15
+			mood = "Impatient"
+		6:
+			offer += .20
+			mood = "Happy"
+	refresh_offer()
+	if patience <= 0: finish_sale(false)
 
 var surface_textures: Dictionary = {}
 
@@ -564,18 +597,25 @@ func _process(delta):
 				p.position = p.position.move_toward(Vector3(0,0,1.15),delta*2.5)
 				if p.position.distance_to(Vector3(0,0,1.15)) < .08:
 					phase = 2
-					personality = randi_range(0,3)
-					patience = 6.0 if personality == 0 else randf_range(12,24)
+					personality = randi_range(0,6)
+					counters = 0
+					mood = ["Irritated","Downhearted","Curious","Worried","Confident","Rushed","Happy"][personality]
+					patience = [8.0,24.0,16.0,22.0,30.0,6.0,20.0][personality]
 					var available: Array[int] = []
 					for n in range(inventory.size()):
 						if inventory[n] > 0: available.append(n)
 					item = available.pick_random()
-					offer = snappedf(prices[item]*randf_range(.4,1.3),.01)
+					var factors: Array = [[.65,.95],[.45,.85],[.25,1.6],[.25,.55],[.4,.7],[.75,1.2],[1.0,1.5]][personality]
+					offer = snappedf(prices[item]*randf_range(factors[0],factors[1]),.01)
+					budget = offer + .10
 					refresh_offer()
 					sale_back.show()
 			elif phase == 2:
 				patience -= delta
-				p.get_meta("head").material_override.albedo_color = Color("#e76b55") if patience < 3 else (Color("#f0ad49") if personality == 0 else p.get_meta("skin"))
+				p.get_meta("head").material_override.albedo_color = Color("#e76b55") if patience < 3 else Color(["#e76b55","#79a9e8","#b58ae8","#b6b6b6","#e6c65b","#f0ad49","#81d28a"][personality])
+				if patience < 3 and mood != "About to leave":
+					mood = "About to leave"
+					refresh_offer()
 				if patience <= 0:
 					finish_sale(false)
 			elif phase == 3:
