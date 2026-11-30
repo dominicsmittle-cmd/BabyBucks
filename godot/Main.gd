@@ -434,6 +434,7 @@ func _ready():
 		box(Vector3(hx,1.5,3.0),Vector3(.09,3,.09),Color("#48545b"))
 		box(Vector3(hx,3,3.35),Vector3(.28,.16,.8),Color("#48545b"))
 		box(Vector3(hx,2.89,3.6),Vector3(.24,.08,.35),Color("#ffe4a1"))
+	build_commercial_block()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -647,3 +648,39 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 	model.scale = Vector3.ONE * factor
 	model.position = pos - Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z) * factor
 	return true
+
+func build_commercial_block():
+	# Across the street: closed businesses reserved for future ownership.
+	for x in [-8.0,7.0]:
+		box(Vector3(x,.015,13),Vector3(9,.12,9),Color("#99958b"))
+		for j in range(4):
+			var crack := box(Vector3(x-3+j*1.7,.085,10.2),Vector3(.045,.015,1.4),Color("#65635e"))
+			crack.rotation_degrees.y = -25+j*17
+		box(Vector3(x,1.65,15),Vector3(7.8,3.3,4.6),Color("#c1b6a0"))
+		box(Vector3(x,3.4,15),Vector3(8.1,.25,4.9),Color("#65736e"))
+		for j in range(3):
+			box(Vector3(x-2.6+j*2.6,1.45,12.65),Vector3(1.7,1.65,.1),Color("#555e60"))
+			for k in range(3):
+				var plank := box(Vector3(x-2.6+j*2.6,1.05+k*.38,12.56),Vector3(1.85,.22,.09),Color("#88745b"))
+				plank.rotation_degrees.z = -8+k*5
+		var sign := Label3D.new()
+		sign.text = "GAS • CLOSED" if x < 0 else "LAUNDRY • CLOSED"
+		sign.font_size = 64
+		sign.pixel_size = .012
+		sign.position = Vector3(x,2.85,12.5)
+		add_child(sign)
+		sign.rotation_degrees.y = 180
+		var notice := Label3D.new()
+		notice.text = "FOR SALE"
+		notice.font_size = 48
+		notice.pixel_size = .009
+		notice.position = Vector3(x,1.5,12.42)
+		add_child(notice)
+		notice.rotation_degrees.y = 180
+	for x in [-10.0,-6.0]:
+		box(Vector3(x,.85,10.2),Vector3(.65,1.7,.55),Color("#a76c52"))
+		box(Vector3(x,1.2,9.9),Vector3(.42,.36,.06),Color("#484e50"))
+		box(Vector3(x+.43,.72,10.2),Vector3(.06,1.15,.08),Color("#383d3b"))
+		box(Vector3(x,1.8,10.2),Vector3(.8,.15,.7),Color("#ded2b6"))
+		box(Vector3(x,1.65,11.5),Vector3(.16,3.3,.16),Color("#8c8980"))
+	box(Vector3(-8,3.35,10.8),Vector3(7,.28,3.2),Color("#b07b61"))
