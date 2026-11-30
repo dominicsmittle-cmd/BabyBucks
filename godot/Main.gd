@@ -406,7 +406,7 @@ func _ready():
 		car_index += 1
 	# Painted curbs and handmade garden details.
 	box(Vector3(0,.05,2.42),Vector3(180,.22,.18),Color("#a79a89"))
-	for segment in [Vector2(-90,-27.3),Vector2(-20.7,20.7),Vector2(27.3,51),Vector2(63,90)]:
+	for segment in [Vector2(-90,-27.3),Vector2(-20.7,20.7),Vector2(27.3,55.8),Vector2(62.2,90)]:
 		box(Vector3((segment.x+segment.y)/2,.03,6.98),Vector3(segment.y-segment.x,.18,.18),Color("#a79a89"))
 	for hx in [-22.0,22.0,34.0]:
 		for j in range(9):
@@ -438,7 +438,7 @@ func _ready():
 		for child in old_tent:
 			child.queue_free()
 	# Fill the opposite verge and add street furniture.
-	for segment in [Vector2(-90,-27.3),Vector2(-20.7,20.7),Vector2(27.3,51),Vector2(63,90)]:
+	for segment in [Vector2(-90,-27.3),Vector2(-20.7,20.7),Vector2(27.3,55.8),Vector2(62.2,90)]:
 		box(Vector3((segment.x+segment.y)/2,.01,8),Vector3(segment.y-segment.x,.12,1.8),Color("#b5ada0"))
 	for hx in range(-18,19,6):
 		box(Vector3(hx,.55,7.9),Vector3(.12,1.1,.12),Color("#65584a"))
@@ -992,7 +992,7 @@ func street_polish():
 			box(Vector3(x+side*3.15,.06,8),Vector3(1.0,.12,1.8),Color("#d9b66c"))
 	for i in range(-74,75):
 		var x := float(i)*1.2
-		if absf(absf(x)-24)>3.5 and (x < 51 or x > 63):
+		if absf(absf(x)-24)>3.5 and (x < 55.8 or x > 62.2):
 			box(Vector3(x,.085,8),Vector3(.025,.02,1.8),Color("#a99e8e"))
 	for hx in [-36.0,36.0]:
 		var packed := load("res://houses/building-type-a.glb") as PackedScene
@@ -1089,13 +1089,17 @@ func vary_roof(model: Node3D, tint: Color):
 		var part := child as MeshInstance3D
 		if part.mesh == null: continue
 		for i in range(part.mesh.get_surface_count()):
-			var original := part.mesh.surface_get_material(i) as StandardMaterial3D
+			var original := part.get_active_material(i) as StandardMaterial3D
 			if original == null: continue
+			var mat := original.duplicate() as StandardMaterial3D
 			var c := original.albedo_color
 			if c.g > c.r*1.18 and c.g > c.b*1.08:
-				var mat := original.duplicate() as StandardMaterial3D
 				mat.albedo_color = tint
-				part.set_surface_override_material(i,mat)
+			elif original.albedo_texture != null or original.vertex_color_use_as_albedo:
+				mat.albedo_color = Color(1.0,tint.g*.65+.35,tint.b*.65+.35)
+			else:
+				continue
+			part.set_surface_override_material(i,mat)
 
 func final_neighborhood():
 	# Keep all additions inside the existing street and camera footprint.
@@ -1270,9 +1274,14 @@ func build_neighborhood_part_one():
 	access.add_point(Vector3(59,0,20))
 	town_strip(access.get_baked_points(),3.1,.046,Color("#b5ada0"))
 	town_strip(access.get_baked_points(),2.2,.085,Color("#515462"))
-	var apron := box(Vector3(59,.075,7.4),Vector3(4.4,.025,1.6),Color("#515462"))
-	apron.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	apron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for side in [-1.0,1.0]:
+		var curb := box(Vector3(59+side*2.7,.07,7.5),Vector3(.9,.06,2.0),Color("#e2d9c6"))
+		curb.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for j in range(5):
+		box(Vector3(59-1.6+j*.8,.11,8.5),Vector3(.38,.025,.85),Color("#f4eee0"))
+	for j in range(4):
+		box(Vector3(59,.11,11+j*2.1),Vector3(.08,.025,.85),Color("#f4df9a"))
+	box(Vector3(60.1,.11,9.5),Vector3(1.8,.025,.10),Color("#f4eee0"))
 	box(Vector3(53,.075,23),Vector3(16,.12,9),Color("#aaa9a2"))
 	box(Vector3(53,2,29),Vector3(10,4,6),Color("#e4e2d8"))
 	box(Vector3(53,4.15,29),Vector3(10.6,.3,6.6),Color("#315e83"))
