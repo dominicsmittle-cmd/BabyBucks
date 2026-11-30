@@ -318,7 +318,7 @@ private fun NeighborhoodScene(
     Canvas(modifier) {
         val sx = size.width / 400f
         val sy = size.height / 285f
-        scale(sx, sy) {
+        scale(sx, sy, pivot = Offset.Zero) {
             fun polygon(color: Color, vararg xy: Float) {
                 val path = Path()
                 path.moveTo(xy[0], xy[1])
