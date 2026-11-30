@@ -8,6 +8,7 @@ var patience := 0.0
 var until_customer := 1
 var offer := 1.0
 var panel: VBoxContainer
+var sale_back: PanelContainer
 var request_label: Label
 var sold := 0
 var stock := 21
@@ -110,7 +111,7 @@ func water_damage():
 
 
 func refresh_offer():
-	request_label.text = "%s • $%.2f\n%s | Cost $%.2f" % [items[item],offer,personalities[personality],costs[item]]
+	request_label.text = "%s  |  %d left\nCustomer offer: $%.2f\nYour cost: $%.2f  |  Asking: $%.2f\n%s" % [items[item],inventory[item],offer,costs[item],prices[item],personalities[personality]]
 
 func refresh_status():
 	status_label.text = "DAY %d • %s\nSold %d | Rep %d | Stock %d" % [day,"Morning" if day_time < 45 else ("Afternoon" if day_time < 100 else "Evening"),sold,reputation,stock]
@@ -170,7 +171,7 @@ func finish_sale(accepted: bool):
 	refresh_status()
 	customer.get_meta("head").material_override.albedo_color = customer.get_meta("skin")
 	phase = 3
-	panel.hide()
+	sale_back.hide()
 
 func haggle():
 	if phase != 2:
@@ -299,7 +300,7 @@ func _ready():
 			model = doc.generate_scene(state) as Node3D
 		if model != null:
 			add_child(model)
-			model.scale = Vector3.ONE * 3.0
+			model.scale = Vector3.ONE * 4.8
 			model.position = Vector3(hx,0,-6)
 		else:
 			push_warning("Suburban model failed to load: " + variants[i])
@@ -423,7 +424,7 @@ func _ready():
 		var person := Node3D.new()
 		add_child(person)
 		person.position = Vector3(-20+i*5.5+randf_range(-1,1),0,1.65+randf()*.9)
-		person.scale = Vector3.ONE*randf_range(.85,1.15)
+		person.scale = Vector3.ONE*randf_range(.72,.88)
 		person.set_meta("speed",randf_range(1.5,2.5))
 		var skin: Color = [Color("#dfb08b"),Color("#9b6545"),Color("#f1c8a3"),Color("#69452f")].pick_random()
 		person.set_meta("skin",skin)
@@ -472,13 +473,24 @@ func _ready():
 	status_label.add_theme_constant_override("outline_size",6)
 	hud.add_child(status_label)
 	refresh_status()
+	sale_back = PanelContainer.new()
+	sale_back.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	sale_back.offset_left = 16
+	sale_back.offset_right = 350
+	sale_back.offset_top = -280
+	sale_back.offset_bottom = -16
+	var sale_style := StyleBoxFlat.new()
+	sale_style.bg_color = Color("#172b28f5")
+	sale_style.set_corner_radius_all(14)
+	sale_style.set_content_margin_all(12)
+	sale_back.add_theme_stylebox_override("panel",sale_style)
+	hud.add_child(sale_back)
 	panel = VBoxContainer.new()
-	panel.position = Vector2(24,235)
 	panel.add_theme_constant_override("separation",8)
 	panel.custom_minimum_size = Vector2(300,0)
-	hud.add_child(panel)
+	sale_back.add_child(panel)
 	request_label = Label.new()
-	request_label.add_theme_font_size_override("font_size",23)
+	request_label.add_theme_font_size_override("font_size",19)
 	request_label.add_theme_color_override("font_color",Color("#fff6dc"))
 	request_label.add_theme_color_override("font_outline_color",Color("#24372d"))
 	request_label.add_theme_constant_override("outline_size",5)
@@ -496,7 +508,7 @@ func _ready():
 			style.set_border_width_all(2)
 			style.border_color = Color("#ffffff55")
 			button.add_theme_stylebox_override(state,style)
-		button.custom_minimum_size = Vector2(300,48)
+		button.custom_minimum_size = Vector2(300,43)
 		panel.add_child(button)
 		if action == "Accept offer":
 			button.pressed.connect(func(): finish_sale(true))
@@ -504,7 +516,7 @@ func _ready():
 			button.pressed.connect(func(): finish_sale(false))
 		else:
 			button.pressed.connect(haggle)
-	panel.hide()
+	sale_back.hide()
 	night_panel = VBoxContainer.new()
 	night_panel.position = Vector2(24,150)
 	hud.add_child(night_panel)
@@ -560,7 +572,7 @@ func _process(delta):
 					item = available.pick_random()
 					offer = snappedf(prices[item]*randf_range(.4,1.3),.01)
 					refresh_offer()
-					panel.show()
+					sale_back.show()
 			elif phase == 2:
 				patience -= delta
 				p.get_meta("head").material_override.albedo_color = Color("#e76b55") if patience < 3 else (Color("#f0ad49") if personality == 0 else p.get_meta("skin"))
