@@ -146,6 +146,9 @@ var daily_purchases := 0.0
 var pending_stock := [0,0,0]
 
 func update_night():
+	for i in range(shop_buttons.size()):
+		shop_buttons[i].text = shop_names[i]+" • "+("Owned" if shop_owned[i] else "$%d | %s" % [shop_prices[i],shop_moods[i]])
+		shop_buttons[i].disabled = shop_owned[i] or wallet < shop_prices[i]+10 or reputation < 85
 	management_summary.text = "DAY %d  |  Cash $%.2f  |  Reputation %d\nSales $%.2f  •  Product cost $%.2f  •  Operating fee $%.2f  •  Net $%.2f\nOrders $%.2f  •  Weather losses %d  •  %s" % [day,wallet,reputation,daily_revenue,daily_cogs,daily_overhead,daily_profit-daily_overhead,daily_purchases,rain_loss,["Tent","Storage shed","Leaky shack"][property_tier-1]]
 	for i in range(3):
 		stock_buttons[i].text = "%s: %d in stock | %d incoming | Buy 1 $%.2f" % [items[i],inventory[i],pending_stock[i],costs[i]]
@@ -179,6 +182,7 @@ func management_button(label_text: String, parent: Control) -> Button:
 func next_day():
 	closed = false
 	day += 1
+	roll_shop_moods()
 	choose_weather()
 	day_time = 0
 	sold = 0
@@ -510,6 +514,7 @@ func _ready():
 	build_wild_edges()
 	build_living_town()
 	build_main_crosswalks()
+	build_shop_owners()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -666,6 +671,10 @@ func _ready():
 	night_panel.add_child(upgrade_section)
 	upgrade_button = management_button("",night_panel)
 	upgrade_button.pressed.connect(upgrade_house)
+	for i in range(2):
+		var buy_shop := management_button("",night_panel)
+		buy_shop.pressed.connect(purchase_shop.bind(i))
+		shop_buttons.append(buy_shop)
 	var next := management_button("OPEN FOR BUSINESS  /  NEXT DAY",night_panel)
 	next.pressed.connect(next_day)
 	management_screen.hide()
@@ -685,6 +694,7 @@ func _process(delta):
 	update_office(delta)
 	update_local_residents(delta)
 	update_living_town(delta)
+	update_shop_owners(delta)
 	sunlight.light_energy = (.45 if rain_today else .65) if day_time < 100 else lerpf(.45 if rain_today else .65,.15,clampf((day_time-100)/50,0,1))
 	refresh_status()
 	if day_time >= 150 and phase == 0:
@@ -1467,13 +1477,22 @@ func update_local_residents(delta: float):
 		var route := local_routes[i]
 		var j: int = p.get_meta("waypoint")
 		var target := route[j]
+		if target.z > 17 and target.z < 24 and absf(target.x-7)<5 and not shop_owned[1] and j>0 and j<route.size()-1 and p.get_meta("shop_checked",-1)!=j:
+			p.set_meta("shop_checked",j)
+			if randf()<(.8 if shop_moods[1]=="Angry" else .45):
+				p.set_meta("waypoint",route.size()-1)
+				if shop_moods[1]=="Angry":
+					shop_chase[1] = p
+					p.set_meta("flee_until",clock+5.0)
+				continue
+		if j==0: p.set_meta("shop_checked",-1)
 		var movement := target-p.position
 		if movement.length() < .08:
 			p.set_meta("waypoint",(j+1)%route.size())
 			p.set_meta("wait",2.0 if j == 0 else .4)
 			continue
 		p.rotation.y = atan2(movement.x,movement.z)
-		p.position = p.position.move_toward(target,delta*2.2)
+		p.position = p.position.move_toward(target,delta*(4.0 if float(p.get_meta("flee_until",0.0))>clock else 2.2))
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
 
@@ -1712,3 +1731,71 @@ func walk_crossing(p: Node3D, delta: float, i: int) -> bool:
 		p.set_meta("crossing",false)
 		p.set_meta("crossed",true)
 	return true
+
+var shop_names := ["Gas station","Laundromat"]
+var shop_prices := [1800,1200]
+var shop_owned := [false,false]
+var shop_moods := ["Greedy","Angry"]
+var shop_owners: Array[Node3D] = []
+var shop_buttons: Array[Button] = []
+var shop_chase: Array[Node3D] = [null,null]
+var shop_home := [Vector3(-8,0,18.3),Vector3(7,0,18.3)]
+var shop_labels: Array[Label3D] = []
+
+func build_shop_owners():
+	for i in range(2):
+		var p := Node3D.new()
+		add_child(p)
+		p.position = shop_home[i]
+		ball(Vector3(0,1.35,0),Vector3(.48,.52,.48),Color("#d7aa85"),p)
+		ball(Vector3(0,.85,0),Vector3(.65,.78,.48),Color("#784d42"),p)
+		for x in [-.14,.14]:
+			var leg := ball(Vector3(x,.3,0),Vector3(.22,.6,.23),Color("#303944"),p)
+			leg.name = "LeftLeg" if x<0 else "RightLeg"
+		var label := Label3D.new()
+		label.position = Vector3(0,1.95,0)
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.font_size = 32
+		label.pixel_size = .009
+		p.add_child(label)
+		shop_labels.append(label)
+		shop_owners.append(p)
+	roll_shop_moods()
+
+func roll_shop_moods():
+	for i in range(2):
+		shop_moods[i] = ["Greedy","Dishonest","Grumpy","Angry","Lazy","Friendly"].pick_random()
+		shop_chase[i] = null
+
+func purchase_shop(i: int):
+	if not closed or shop_owned[i] or wallet<shop_prices[i]+10 or reputation<85: return
+	wallet -= shop_prices[i]
+	shop_owned[i] = true
+	shop_chase[i] = null
+	update_night()
+
+func update_shop_owners(delta: float):
+	for i in range(shop_owners.size()):
+		var p := shop_owners[i]
+		if not is_instance_valid(p): continue
+		var target: Vector3 = shop_home[i]
+		shop_labels[i].text = shop_moods[i]
+		if shop_owned[i]:
+			target = Vector3(89,0,8)
+			shop_labels[i].text = "Moving away"
+		elif is_instance_valid(shop_chase[i]):
+			var visitor := shop_chase[i]
+			if float(visitor.get_meta("flee_until",0.0))>clock and visitor.position.distance_to(shop_home[i])<8:
+				target = visitor.position
+			else:
+				shop_chase[i] = null
+		var movement := target-p.position
+		if movement.length()>.1:
+			p.rotation.y = atan2(movement.x,movement.z)
+			p.position = p.position.move_toward(target,delta*3.0)
+			p.get_node("LeftLeg").rotation.x = sin(clock*12)*.5
+			p.get_node("RightLeg").rotation.x = -sin(clock*12)*.5
+		else:
+			p.get_node("LeftLeg").rotation.x = 0
+			p.get_node("RightLeg").rotation.x = 0
+			if shop_owned[i]: p.hide()
