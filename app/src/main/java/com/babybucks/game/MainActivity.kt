@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -31,9 +32,9 @@ import kotlin.random.Random
 private data class Item(val name: String, val cost: Double, val price: Double, val emoji: String)
 private data class Customer(val name: String, val quote: String, val offer: Double, val mood: String, val counters: Int = 0)
 private data class Pedestrian(val id: Int, val x: Float, val direction: Int, val outfit: Int, val laneY: Float, val speed: Float, val gait: Float = 0f)
-private val cream = Color(0xFF172B29)
+private val cream = Color(0xFFFF91B3)
 private val ink = Color(0xFF263E36)
-private val rust = Color(0xFF34745D)
+private val rust = Color(0xFF805478)
 private val sage = Color(0xFF6F8C63)
 private val cardWhite = Color(0xFFFFF8E9)
 
@@ -217,8 +218,8 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().background(cream).then(if (insideHome) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column {
-                            Text("Baby Bucks", fontSize = 25.sp, fontWeight = FontWeight.Black, color = Color(0xFFFFE4A0))
-                            Text("NEIGHBORHOOD CLUB", fontSize = 10.sp, color = Color(0xFFB7D6C3))
+                            Text("Baby Bucks", fontSize = 25.sp, fontWeight = FontWeight.Black, color = Color(0xFF65434E))
+                            Text("NEIGHBORHOOD CLUB", fontSize = 10.sp, color = Color(0xFF65434E))
                         }
                         Surface(color = Color(0xFFE3EBCF), shape = RoundedCornerShape(16.dp)) {
                             Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), horizontalAlignment = Alignment.End) {
@@ -321,7 +322,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        Text(status, fontSize = 11.sp, color = Color(0xFFD2E5D7), maxLines = 2)
+                        Text(status, fontSize = 11.sp, color = Color(0xFF65434E), maxLines = 2)
                         Button(onClick = { closeDay() }, Modifier.fillMaxWidth(), enabled = !reportOpen) { Text("🌙 Close shop for the day") }
                     } else {
                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE7DCCB)), shape = RoundedCornerShape(22.dp)) {
@@ -445,124 +446,78 @@ private fun NeighborhoodScene(
                 drawPath(p, Brush.verticalGradient(colors, startY = top, endY = bottom.coerceAtLeast(top + 1f)))
             }
             val texture = Random(92)
-            val sky = if (dayProgress < .55f) Color(0xFF9DD9E9) else if (dayProgress < .82f) Color(0xFFF3B08A) else Color(0xFF4C577C)
-            drawRect(Brush.verticalGradient(listOf(sky, Color(0xFFF8E6BE)), endY = 140f), size = Size(400f,285f))
-            drawCircle(Color(0x33FFF4C1), 30f, Offset(345f-dayProgress*90f,29f))
-            drawCircle(Color(0xFFFFE8A5), 15f, Offset(345f-dayProgress*90f,29f))
-            // Distant neighborhood and layered hedges.
-            for (i in 0..4) {
-                val x = i * 92f - 20f
-                shaded(listOf(Color(0xFFB8C7B7),Color(0xFF92B1A1)),x,48f,x+67f,48f,x+67f,94f,x,94f)
-                polygon(Color(0xFF829D99),x-8f,49f,x+30f,19f,x+75f,49f)
+            val pink = Color(0xFFFF91B3)
+            drawRect(Brush.verticalGradient(listOf(pink, Color(0xFFFFB5C8)),endY=285f),size=Size(400f,285f))
+            val outline=Color(0xFF65434E)
+            // Diagonal isometric pavement; walking lanes follow its slope.
+            polygon(Color(0xFFAD85B1),0f,225f,400f,150f,400f,218f,0f,293f)
+            polygon(Color(0xFFDCC0DB),0f,215f,400f,140f,400f,208f,0f,283f)
+            for(i in 0..8){
+                val x=i*55f-20f
+                drawLine(outline.copy(alpha=.45f),Offset(x,215f-x*.1875f),Offset(x+26f,278f-x*.1875f),1f)
             }
-            shaded(listOf(Color(0xFF83B66D),Color(0xFFB2CC79),Color(0xFF78A65D)),0f,76f,400f,54f,400f,205f,0f,220f)
-            repeat(280) {
-                val x=texture.nextFloat()*400f
-                val y=95f+texture.nextFloat()*89f
-                drawLine(Color(0x24608340),Offset(x,y),Offset(x+1.5f,y-2.5f),.8f)
-            }
-            // Stone walkway and soft cast shadows.
-            shaded(listOf(Color(0xFFECE1C9),Color(0xFFC4B49B)),300f,107f,330f,107f,366f,172f,323f,176f)
-            for(i in 0..5) {
-                val t=i/5f
-                drawLine(Color(0xFFB6AA94),Offset(300f+23f*t,107f+69f*t),Offset(330f+36f*t,107f+65f*t),1f)
-            }
-            drawOval(Brush.radialGradient(listOf(Color(0x66516B43),Color.Transparent),center=Offset(300f,117f),radius=105f),Offset(194f,94f),Size(206f,49f))
-            // Cottage with proper pitched roof, eaves, siding and porch.
-            shaded(listOf(Color(0xFFFFF0D5),Color(0xFFE3C8A5)),208f,44f,346f,54f,346f,116f,208f,106f)
-            shaded(listOf(Color(0xFFC8AB88),Color(0xFFA78A70)),346f,54f,388f,29f,388f,91f,346f,116f)
-            for(i in 0..7) {
-                val y=55f+i*7f
-                drawLine(Color(0x339C795A),Offset(209f,y),Offset(345f,y+10f),.9f)
-            }
-            polygon(Color(0xFF8D6A61),198f,46f,275f,1f,357f,54f,346f,61f,208f,51f)
-            shaded(listOf(Color(0xFFBD8170),Color(0xFF875B59)),275f,1f,319f,-19f,398f,29f,357f,54f)
-            shaded(listOf(Color(0xFFD99B7D),Color(0xFFA66A60)),198f,46f,275f,1f,357f,54f)
-            for(i in 1..5) {
-                val t=i/6f
-                drawLine(Color(0x44834E48),Offset(275f-77f*t,1f+45f*t),Offset(275f+82f*t,1f+53f*t),1.4f)
-            }
-            outlinedRect(226f,58f,39f,31f,Color(0xFFFFF2D8),3f)
-            drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF6198AC),Color(0xFFBCE0D7)),startY=61f,endY=86f),Offset(230f,62f),Size(31f,23f),androidx.compose.ui.geometry.CornerRadius(2f))
-            drawLine(Color(0xFFFFF4DE),Offset(245f,62f),Offset(245f,85f),2f)
-            drawLine(Color(0xFFFFF4DE),Offset(230f,73f),Offset(261f,73f),2f)
-            outlinedRect(296f,61f,31f,48f,Color(0xFF527D77),3f)
-            outlinedRect(302f,67f,19f,15f,Color(0xFFB6D8CF),2f)
-            drawCircle(Color(0xFFF6CF79),2f,Offset(320f,91f))
-            polygon(Color(0xFFD9C4A7),291f,108f,333f,111f,342f,118f,298f,115f)
-            polygon(Color(0xFFBFA78C),298f,115f,342f,118f,342f,123f,298f,120f)
-            // Layered garden beds, fence and rounded tree canopy.
-            drawOval(Color(0xFF769B57),Offset(4f,126f),Size(125f,46f))
-            drawOval(Color(0xFF8B7151),Offset(10f,130f),Size(111f,33f))
-            for(i in 0..9) {
-                val x=5f+i*19f
-                polygon(Color(0xFFF5E7CE),x,99f,x+4f,94f,x+8f,99f,x+8f,130f,x,130f)
-                drawLine(Color(0xFFC7B59A),Offset(x+8f,99f),Offset(x+8f,130f),1.5f)
-            }
-            drawLine(Color(0xFFE9D8B8),Offset(3f,107f),Offset(185f,107f),4f)
-            drawLine(Color(0xFFE9D8B8),Offset(3f,121f),Offset(185f,121f),4f)
-            drawOval(Brush.radialGradient(listOf(Color(0x77516A40),Color.Transparent),center=Offset(65f,144f),radius=53f),Offset(10f,126f),Size(110f,37f))
-            shaded(listOf(Color(0xFFB18A5E),Color(0xFF74563E)),48f,75f,61f,75f,65f,141f,44f,141f)
-            for(i in 0..17) {
-                val angle=i*2.399f
-                val r=if(i<5) 12f else 26f
-                val x=53f+kotlin.math.cos(angle)*r
-                val y=68f+kotlin.math.sin(angle)*r*.75f
-                drawCircle(Brush.radialGradient(listOf(Color(0xFFA8CB78),Color(0xFF507E4B)),center=Offset(x-5f,y-7f),radius=26f),19f,Offset(x,y))
-            }
-            for(i in 0..22) {
-                val x=14f+texture.nextFloat()*104f
-                val y=135f+texture.nextFloat()*24f
-                drawLine(Color(0xFF527D45),Offset(x,y+4f),Offset(x,y-3f),1.5f)
-                for(j in 0..4) {
-                    val angle=j*1.2566f
-                    drawCircle(if(i%3==0) Color(0xFFF8C65F) else if(i%3==1) Color(0xFFF0A2A0) else Color(0xFFF9E9D4),2.2f,Offset(x+kotlin.math.cos(angle)*2.3f,y+kotlin.math.sin(angle)*2.3f))
+            // Minimal ornamental shrubs.
+            for(i in 0..5){
+                val x=18f+i*72f
+                val y=85f+(i%2)*32f
+                for(j in 0..7){
+                    val angle=j*.7854f
+                    drawCircle(Color(0xFFE9789F),12f,Offset(x+kotlin.math.cos(angle)*12f,y+kotlin.math.sin(angle)*10f))
                 }
-                drawCircle(Color(0xFFB78A49),1.4f,Offset(x,y))
             }
-            // Wide pedestrian pavement, beveled curb and textured asphalt.
-            shaded(listOf(Color(0xFFE9E1D0),Color(0xFFC9C4B7)),0f,190f,400f,171f,400f,249f,0f,263f)
-            for(i in 0..8) {
-                val x=i*52f
-                drawLine(Color(0xFFBDB7A8),Offset(x,190f-i*2.5f),Offset(x+12f,260f-i*2.5f),1.2f)
-                drawLine(Color(0xFFF4EBDD),Offset(x+2f,190f-i*2.5f),Offset(x+14f,260f-i*2.5f),.8f)
+            // Oversized lemon landmark with striped straw.
+            drawOval(Color(0x448B3157),Offset(278f,115f),Size(102f,25f))
+            drawOval(outline,Offset(276f,31f),Size(102f,99f))
+            drawOval(Color(0xFFE6B900),Offset(278f,33f),Size(98f,95f))
+            drawOval(Color(0xFFFFE32B),Offset(279f,33f),Size(94f,86f))
+            drawOval(Color(0xFFFFF6A0),Offset(290f,43f),Size(29f,35f))
+            polygon(outline,337f,48f,348f,3f,357f,5f,346f,50f)
+            for(i in 0..5){
+                val y=7f+i*7f
+                drawLine(if(i%2==0) Color(0xFFE7C5E1) else Color(0xFF9674A6),Offset(348f-i*1.7f,y),Offset(355f-i*1.7f,y+2f),5f)
             }
-            shaded(listOf(Color(0xFF777F80),Color(0xFF515B61)),0f,263f,400f,249f,400f,285f,0f,285f)
-            drawLine(Color(0xFFF1E3C9),Offset(0f,261f),Offset(400f,247f),3f)
-            drawLine(Color(0xFF9B9A8C),Offset(0f,265f),Offset(400f,251f),2f)
-            for(i in 0..5) {
-                val x=i*85f-20f
-                drawLine(Color(0x99F1D18A),Offset(x,282f-i*2.8f),Offset(x+35f,281f-i*2.8f),2.5f)
+            polygon(Color(0xFF4B283D),326f,90f,358f,78f,363f,99f,333f,111f)
+            // Timber market stall, dimensional counter and painted sign.
+            polygon(Color(0x557B3855),132f,160f,250f,135f,280f,153f,163f,184f)
+            polygon(outline,140f,111f,245f,90f,270f,108f,270f,149f,164f,175f,140f,156f)
+            polygon(Color(0xFF936D60),142f,114f,164f,130f,164f,172f,142f,155f)
+            polygon(Color(0xFF76534E),164f,130f,268f,109f,268f,148f,164f,172f)
+            for(i in 0..9){
+                val x=169f+i*10f
+                drawLine(outline,Offset(x,130f-i*2f),Offset(x,171f-i*2f),.9f)
             }
-            // Stand shadow, counter, canopy and striped awning.
-            drawOval(Color(0x443B392F), Offset(135f, 170f), Size(145f, 24f))
-            polygon(Color(0xFF8B573C), 146f, 116f, 257f, 111f, 278f, 126f, 166f, 133f)
-            polygon(Color(0xFFB9784E), 146f, 116f, 257f, 111f, 257f, 157f, 146f, 163f)
-            polygon(Color(0xFF86513B), 257f, 111f, 278f, 126f, 278f, 170f, 257f, 157f)
-            outlinedRect(155f, 125f, 12f, 37f, Color(0xFF9A6344), 2f)
-            outlinedRect(245f, 120f, 10f, 38f, Color(0xFF9A6344), 2f)
-            polygon(Color(0xFF9A6344), 132f, 91f, 259f, 84f, 280f, 99f, 151f, 108f)
-            polygon(Color(0xFFFFF0D7), 132f, 91f, 259f, 84f, 280f, 99f, 151f, 108f)
-            for (i in 0..5) {
-                val x = 137f + i * 23f
-                polygon(if (i % 2 == 0) Color(0xFFC96D5D) else Color(0xFFFFF1D8), x, 93f, x + 22f, 92f, x + 25f, 113f, x + 3f, 115f)
+            polygon(Color(0xFFC49A82),135f,109f,243f,85f,274f,107f,164f,134f)
+            drawLine(outline,Offset(135f,109f),Offset(164f,134f),1.5f)
+            polygon(Color(0xFF80594E),158f,73f,166f,71f,166f,166f,158f,168f)
+            polygon(Color(0xFF80594E),248f,53f,256f,51f,256f,144f,248f,146f)
+            polygon(outline,151f,76f,262f,49f,262f,71f,151f,98f)
+            polygon(Color(0xFF9D7567),153f,78f,260f,52f,260f,69f,153f,95f)
+            drawContext.canvas.nativeCanvas.apply {
+                val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color=android.graphics.Color.rgb(255,226,57)
+                    textSize=12f
+                    typeface=android.graphics.Typeface.create("sans-serif-condensed",android.graphics.Typeface.BOLD)
+                }
+                save()
+                rotate(-13f,161f,89f)
+                drawText("BABY BUCKS",161f,89f,paint)
+                restore()
             }
-            outlinedRect(174f, 69f, 74f, 19f, Color(0xFFE8C18B), 4f)
-            // Sign lettering represented by clear painted strokes.
-            drawLine(ink, Offset(184f, 78f), Offset(237f, 75f), 2f)
-            drawLine(ink, Offset(191f, 83f), Offset(229f, 81f), 1.3f)
-            // Displayed goods on counter.
-            drawCircle(Color(0xFFF3D17C), 7f, Offset(181f, 122f))
-            outlinedRect(198f, 115f, 16f, 12f, Color(0xFF7D9F9A), 3f)
-            drawCircle(Color(0xFFB47A52), 7f, Offset(232f, 121f))
-            // Small mailbox and potted plants.
-            outlinedRect(367f, 133f, 5f, 30f, Color(0xFF7B6551), 2f)
-            outlinedRect(356f, 125f, 27f, 14f, Color(0xFF6D91A0), 4f)
-            outlinedRect(277f, 144f, 15f, 17f, Color(0xFFB86D52), 3f)
-            drawCircle(Color(0xFF6E985C), 11f, Offset(284f, 140f))
-            // Evening light is applied to the environment before drawing characters.
-            val dusk = ((dayProgress - .48f) / .52f).coerceIn(0f,1f)
-            drawRect(Color(0xFF263451).copy(alpha = dusk * .42f), size = Size(400f,285f))
+            for(i in 0..8){
+                val x=174f+i*9f
+                polygon(if(i%2==0) Color(0xFFFFE32B) else pink,x,144f-i*2f,x+8f,142f-i*2f,x+8f,151f-i*2f,x,153f-i*2f)
+            }
+            outlinedRect(181f,101f,12f,18f,Color(0xFFFFDF39),4f)
+            outlinedRect(211f,103f,7f,10f,Color(0xFFFFED87),2f)
+            // Cooler and roadside sign.
+            drawOval(Color(0x448B3157),Offset(28f,185f),Size(68f,16f))
+            outlinedRect(27f,160f,66f,32f,Color(0xFFAE83C1),8f)
+            outlinedRect(25f,153f,70f,17f,Color(0xFFF4E3F0),7f)
+            drawCircle(Color(0xFFFFDE25),6f,Offset(74f,157f))
+            drawLine(outline,Offset(45f,143f),Offset(45f,156f),3f)
+            outlinedRect(13f,109f,64f,35f,Color(0xFFFFE3E9),2f)
+            drawContext.canvas.nativeCanvas.drawText("OPEN",25f,132f,android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{color=android.graphics.Color.rgb(101,67,78);textSize=16f;typeface=android.graphics.Typeface.DEFAULT_BOLD})
+            drawRect(Color(0xFF382A60).copy(alpha=((dayProgress-.55f)/.45f).coerceIn(0f,1f)*.42f),size=Size(400f,285f))
             // Character drawing: rounded body, hair, face, arms and animated legs.
             fun person(x: Float, y: Float, shirt: Color, skin: Color, hair: Color, phase: Float, scalePerson: Float = 1f, mood: String? = null) {
                 scale(scalePerson, scalePerson, pivot = Offset(x, y)) {
@@ -616,8 +571,8 @@ private fun NeighborhoodScene(
                 val outfit = passerbyOutfits[p.outfit.coerceIn(0, passerbyOutfits.lastIndex)]
                 val stride = p.gait
                 val bob = kotlin.math.sin(stride * 2f) * 1.8f
-                scale(if (p.direction < 0) -1f else 1f, 1f, pivot = Offset(p.x, p.laneY)) {
-                    person(p.x, p.laneY + bob, outfit.first, outfit.second, outfit.third, stride, 0.88f)
+                scale(if (p.direction < 0) -1f else 1f, 1f, pivot = Offset(p.x, p.laneY - (p.x-200f)*.1875f)) {
+                    person(p.x, p.laneY + bob - (p.x-200f)*.1875f, outfit.first, outfit.second, outfit.third, stride, 0.88f)
                 }
             }
             if (customerMood != null) {
