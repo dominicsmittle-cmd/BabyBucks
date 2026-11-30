@@ -28,7 +28,7 @@ import kotlin.random.Random
 
 private data class Item(val name: String, val cost: Double, val price: Double, val emoji: String)
 private data class Customer(val name: String, val quote: String, val offer: Double, val mood: String, val counters: Int = 0)
-private data class Pedestrian(val id: Int, val x: Float, val direction: Int, val outfit: Int, val laneY: Float, val speed: Float)
+private data class Pedestrian(val id: Int, val x: Float, val direction: Int, val outfit: Int, val laneY: Float, val speed: Float, val gait: Float = 0f)
 private val cream = Color(0xFFFFF5E9)
 private val ink = Color(0xFF62483D)
 private val rust = Color(0xFF9B5C4C)
@@ -151,20 +151,22 @@ class MainActivity : ComponentActivity() {
                     walkPhase = (walkPhase + 0.012f) % 1.2f
                 }
             }
+            // Spawn walkers at irregular intervals, while a separate loop moves them every frame.
             LaunchedEffect(day, insideHome, reportOpen) {
                 while (!insideHome && !reportOpen) {
-                    delay(Random.nextLong(1600L, 3400L))
+                    delay(Random.nextLong(1700L, 2900L))
                     if (pedestrians.size < 3) {
                         val direction = if (Random.nextBoolean()) 1 else -1
-                        val newWalker = Pedestrian(
-                            nextPedestrianId++,
-                            if (direction > 0) -35f else 435f,
-                            direction,
-                            Random.nextInt(6),
-                            listOf(211f, 226f, 240f).random(),
-                            Random.nextFloat() * 1.1f + 1.5f
+                        pedestrians.add(
+                            Pedestrian(
+                                nextPedestrianId++,
+                                if (direction > 0) -35f else 435f,
+                                direction,
+                                Random.nextInt(6),
+                                listOf(211f, 226f, 240f).random(),
+                                Random.nextFloat() * 1.4f + 2.8f
+                            )
                         )
-                        pedestrians.add(newWalker)
                         peopleSinceCustomer++
                         if (peopleSinceCustomer >= nextCustomerAfter && customer == null && customerVisualMood == null) {
                             visitor()
@@ -172,21 +174,25 @@ class MainActivity : ComponentActivity() {
                             nextCustomerAfter = Random.nextInt(1, 6)
                         }
                     }
-                    // Move each pedestrian independently; they enter from opposite edges and use different lanes.
-                    repeat(3) {
-                        delay(45L)
-                        for (i in pedestrians.indices.reversed()) {
-                            val p = pedestrians[i]
-                            val moved = p.copy(x = p.x + p.direction * p.speed)
-                            if ((p.direction > 0 && moved.x > 435f) || (p.direction < 0 && moved.x < -35f)) {
-                                pedestrians.removeAt(i)
-                            } else {
-                                pedestrians[i] = moved
-                            }
+                }
+                pedestrians.clear()
+            }
+            LaunchedEffect(day, insideHome, reportOpen) {
+                while (!insideHome && !reportOpen) {
+                    delay(45L)
+                    for (i in pedestrians.indices.reversed()) {
+                        val p = pedestrians[i]
+                        val moved = p.copy(
+                            x = p.x + p.direction * p.speed,
+                            gait = p.gait + 0.12f
+                        )
+                        if ((p.direction > 0 && moved.x > 435f) || (p.direction < 0 && moved.x < -35f)) {
+                            pedestrians.removeAt(i)
+                        } else {
+                            pedestrians[i] = moved
                         }
                     }
                 }
-                pedestrians.clear()
             }
             LaunchedEffect(day, reportOpen) {
                 while (!reportOpen && dayProgress < 1f) {
@@ -538,7 +544,7 @@ private fun NeighborhoodScene(
             )
             pedestrians.forEach { p ->
                 val outfit = passerbyOutfits[p.outfit.coerceIn(0, passerbyOutfits.lastIndex)]
-                val stride = walkPhase * p.speed + p.id * 1.73f
+                val stride = p.gait
                 val bob = kotlin.math.sin(stride * 2f) * 1.8f
                 scale(if (p.direction < 0) -1f else 1f, 1f, pivot = Offset(p.x, p.laneY)) {
                     person(p.x, p.laneY + bob, outfit.first, outfit.second, outfit.third, stride, 0.88f)
