@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
             var chosen by remember { mutableIntStateOf(0) }
             var status by remember { mutableStateOf("A fresh morning. Let's open for business!") }
             var dayProgress by remember { mutableFloatStateOf(0f) }
+            var walkPhase by remember { mutableFloatStateOf(0f) }
             var reportOpen by remember { mutableStateOf(false) }
             var dailyRevenue by remember { mutableDoubleStateOf(0.0) }
             var dailyCosts by remember { mutableDoubleStateOf(0.0) }
@@ -96,6 +97,12 @@ class MainActivity : ComponentActivity() {
                 save()
             }
 
+            LaunchedEffect(Unit) {
+                while (true) {
+                    delay(70)
+                    walkPhase = (walkPhase + 0.012f) % 1.2f
+                }
+            }
             LaunchedEffect(day, reportOpen) {
                 while (!reportOpen && dayProgress < 1f) {
                     delay(1200)
@@ -154,17 +161,36 @@ class MainActivity : ComponentActivity() {
                                 drawRect(Color(0xFF986B4E), Offset(size.width * .06f, size.height * .65f), Size(size.width * .24f, size.height * .15f))
                                 for (i in 0..5) drawRect(if (i % 2 == 0) Color(0xFFD77D70) else Color.White, Offset(size.width * (.06f + i * .04f), size.height * .57f), Size(size.width * .021f, size.height * .09f))
                                 drawRect(Color(0xFFFFE7A3), Offset(size.width * .105f, size.height * .68f), Size(size.width * .15f, size.height * .045f))
-                                val head = when (customer?.mood) {
-                                    "CHEAP" -> Color(0xFFFFD34E)
-                                    "In a hurry" -> Color(0xFFFF9A42)
-                                    "Dramatic" -> Color(0xFFB58AD9)
-                                    "Suspicious" -> Color(0xFF7D9DCE)
-                                    "ANGRY" -> Color(0xFFE34B43)
-                                    "Friendly" -> Color(0xFF75B985)
-                                    else -> Color(0xFFD9A080)
+                                // Pedestrians continuously stroll along the sidewalk.
+                                val walkers = listOf(
+                                    Triple(0.02f, Color(0xFF547F91), Color(0xFFE2B18C)),
+                                    Triple(0.39f, Color(0xFFB8795F), Color(0xFF9B6D50)),
+                                    Triple(0.73f, Color(0xFF758B61), Color(0xFFD7A17E))
+                                )
+                                walkers.forEachIndexed { index, walker ->
+                                    val x = (((walkPhase + walker.first) % 1.2f) / 1.2f) * 1.18f - .08f
+                                    val baseY = size.height * (.80f + (index % 2) * .015f)
+                                    val px = size.width * x
+                                    drawCircle(walker.third, 8.5f, Offset(px, baseY - 31f))
+                                    drawRect(walker.second, Offset(px - 7f, baseY - 22f), Size(14f, 22f))
+                                    val step = if ((walkPhase * 30f).toInt() % 2 == 0) 4f else -4f
+                                    drawLine(Color(0xFF55463F), Offset(px - 4f, baseY), Offset(px - 6f + step, baseY + 9f), 3f)
+                                    drawLine(Color(0xFF55463F), Offset(px + 4f, baseY), Offset(px + 6f - step, baseY + 9f), 3f)
                                 }
-                                drawCircle(head, 12f, Offset(size.width * .43f, size.height * .69f))
-                                drawRect(Color(0xFF567B83), Offset(size.width * .415f, size.height * .75f), Size(30f, 25f))
+                                // A shopper pauses beside the stand; their head color shows their mood.
+                                if (customer != null) {
+                                    val head = when (customer?.mood) {
+                                        "CHEAP" -> Color(0xFFFFD34E)
+                                        "In a hurry" -> Color(0xFFFF9A42)
+                                        "Dramatic" -> Color(0xFFB58AD9)
+                                        "Suspicious" -> Color(0xFF7D9DCE)
+                                        "ANGRY" -> Color(0xFFE34B43)
+                                        "Friendly" -> Color(0xFF75B985)
+                                        else -> Color(0xFFD9A080)
+                                    }
+                                    drawCircle(head, 11f, Offset(size.width * .34f, size.height * .69f))
+                                    drawRect(Color(0xFF567B83), Offset(size.width * .34f - 8f, size.height * .75f), Size(16f, 25f))
+                                }
                             }
                             Text("A little neighborhood hustle, from sunrise to sunset.", fontSize = 11.sp, color = ink)
                         }
@@ -252,7 +278,7 @@ class MainActivity : ComponentActivity() {
                                     }, Modifier.weight(1f), enabled = !reportOpen) { Text("Pass") }
                                 }
                             } else {
-                                Button(onClick = { visitor() }, Modifier.fillMaxWidth(), enabled = !reportOpen && dayProgress < 1f) { Text("📣 Call over a customer") }
+                                Text("🚶 People are strolling by... someone might stop at your stand soon.", fontSize = 12.sp, color = ink)
                             }
                         }
                     }
