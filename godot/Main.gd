@@ -2,6 +2,35 @@ extends Node3D
 
 var walkers: Array[Node3D] = []
 var clock := 0.0
+var customer: Node3D
+var phase := 0
+var patience := 0.0
+var until_customer := 1
+var offer := 1.0
+var panel: VBoxContainer
+var request_label: Label
+var sold := 0
+var stock := 20
+var direction := 1.0
+
+func finish_sale(accepted: bool):
+	if phase != 2:
+		return
+	if accepted and stock > 0:
+		stock -= 1
+		sold += 1
+	phase = 3
+	panel.hide()
+
+func haggle():
+	if phase != 2:
+		return
+	if randf() < .55:
+		offer += .15
+		request_label.text = "Lemonade • $%.2f offer" % offer
+	else:
+		patience -= 3.0
+
 
 func mesh_at(mesh: Mesh, p: Vector3, tint: Color, parent: Node3D = self) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
@@ -102,12 +131,58 @@ func _ready():
 	label.text = "BABY BUCKS 3D   |   ENGINE PREVIEW"
 	label.position = Vector2(20,40)
 	hud.add_child(label)
+	panel = VBoxContainer.new()
+	panel.position = Vector2(24,690)
+	panel.custom_minimum_size = Vector2(490,0)
+	hud.add_child(panel)
+	request_label = Label.new()
+	request_label.add_theme_font_size_override("font_size",26)
+	panel.add_child(request_label)
+	for action in ["Accept offer","Counter +$0.15","Decline"]:
+		var button := Button.new()
+		button.text = action
+		button.custom_minimum_size = Vector2(490,54)
+		panel.add_child(button)
+		if action == "Accept offer":
+			button.pressed.connect(func(): finish_sale(true))
+		elif action == "Decline":
+			button.pressed.connect(func(): finish_sale(false))
+		else:
+			button.pressed.connect(haggle)
+	panel.hide()
 
 func _process(delta):
 	clock += delta
 	for i in range(walkers.size()):
 		var p := walkers[i]
-		p.position.x += delta*(.8+i*.24)*(1 if i%2==0 else -1)
-		if p.position.x > 9: p.position.x = -9
-		if p.position.x < -9: p.position.x = 9
-		p.position.y = abs(sin(clock*7+i))*0.06
+		var dir := 1.0 if i%2==0 else -1.0
+		if p == customer:
+			if phase == 1:
+				p.position = p.position.move_toward(Vector3(0,0,1.15),delta*2.5)
+				if p.position.distance_to(Vector3(0,0,1.15)) < .08:
+					phase = 2
+					patience = randf_range(8,20)
+					offer = randf_range(.45,1.15)
+					request_label.text = "Lemonade • $%.2f offer" % offer
+					panel.show()
+			elif phase == 2:
+				patience -= delta
+				if patience <= 0:
+					finish_sale(false)
+			elif phase == 3:
+				p.position = p.position.move_toward(Vector3(0,0,2.2),delta*2.5)
+				if p.position.distance_to(Vector3(0,0,2.2)) < .08:
+					customer = null
+					phase = 0
+			continue
+		var old_x := p.position.x
+		p.position.x += delta*(1.5+i*.24)*dir
+		if phase == 0 and stock > 0 and old_x* p.position.x <= 0:
+			until_customer -= 1
+			if until_customer <= 0:
+				customer = p
+				phase = 1
+				until_customer = randi_range(1,5)
+		if p.position.x > 12: p.position.x = -12
+		if p.position.x < -12: p.position.x = 12
+		p.position.y = abs(sin(clock*9+i))*0.06
