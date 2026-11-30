@@ -146,7 +146,7 @@ func next_day():
 	daily_profit = 0
 	night_panel.hide()
 	view_camera.position = Vector3(12,30,43)
-	view_camera.look_at(Vector3(0,0,1))
+	view_camera.look_at(Vector3(0,0,-1))
 	refresh_status()
 
 func upgrade_house():
@@ -397,7 +397,8 @@ func _ready():
 		car_index += 1
 	# Painted curbs and handmade garden details.
 	box(Vector3(0,.05,2.42),Vector3(110,.22,.18),Color("#a79a89"))
-	box(Vector3(0,.03,6.98),Vector3(90,.18,.18),Color("#a79a89"))
+	for segment in [Vector2(-55,-27.3),Vector2(-20.7,20.7),Vector2(27.3,55)]:
+		box(Vector3((segment.x+segment.y)/2,.03,6.98),Vector3(segment.y-segment.x,.18,.18),Color("#a79a89"))
 	for hx in [-22.0,22.0,34.0]:
 		for j in range(9):
 			var px: float = hx-3.2+j*.32
@@ -417,6 +418,9 @@ func _ready():
 	for n in get_children().slice(decor_start):
 		n.reparent(stand)
 	starter_assets()
+	for booth in [crate,stand]:
+		booth.scale = Vector3.ONE * 1.5
+		booth.position = Vector3(0,0,-4)
 	for home in [tent,shed,shack]:
 		home.position.z -= 10.0
 	# Replace primitive tent only once its imported replacement exists.
@@ -425,7 +429,8 @@ func _ready():
 		for child in old_tent:
 			child.queue_free()
 	# Fill the opposite verge and add street furniture.
-	box(Vector3(0,.01,8.0),Vector3(110,.12,1.8),Color("#c8b9a7"))
+	for segment in [Vector2(-55,-27.3),Vector2(-20.7,20.7),Vector2(27.3,55)]:
+		box(Vector3((segment.x+segment.y)/2,.01,8),Vector3(segment.y-segment.x,.12,1.8),Color("#c8b9a7"))
 	for hx in range(-18,19,6):
 		box(Vector3(hx,.55,7.9),Vector3(.12,1.1,.12),Color("#65584a"))
 		box(Vector3(hx,1.15,7.9),Vector3(.55,.32,.36),Color("#547789"))
@@ -440,6 +445,7 @@ func _ready():
 	build_backyards()
 	blueprint_details()
 	visual_polish()
+	neighborhood_details()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -497,7 +503,7 @@ func _ready():
 	sale_back.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	sale_back.offset_left = 16
 	sale_back.offset_right = 270
-	sale_back.offset_top = -230
+	sale_back.offset_top = -260
 	sale_back.offset_bottom = -16
 	var sale_style := StyleBoxFlat.new()
 	sale_style.bg_color = Color("#172b28f5")
@@ -506,7 +512,7 @@ func _ready():
 	sale_back.add_theme_stylebox_override("panel",sale_style)
 	hud.add_child(sale_back)
 	panel = VBoxContainer.new()
-	panel.add_theme_constant_override("separation",8)
+	panel.add_theme_constant_override("separation",5)
 	panel.custom_minimum_size = Vector2(230,0)
 	sale_back.add_child(panel)
 	request_label = Label.new()
@@ -528,7 +534,7 @@ func _ready():
 			style.set_border_width_all(2)
 			style.border_color = Color("#ffffff55")
 			button.add_theme_stylebox_override(state,style)
-		button.custom_minimum_size = Vector2(230,36)
+		button.custom_minimum_size = Vector2(230,32)
 		panel.add_child(button)
 		if action == "Accept offer":
 			button.pressed.connect(func(): finish_sale(true))
@@ -585,9 +591,14 @@ func _process(delta):
 		var dir := 1.0 if i%2==0 else -1.0
 		if p == customer:
 			if phase == 1:
-				p.position = p.position.move_toward(Vector3(0,0,1.15),delta*2.5)
-				if p.position.distance_to(Vector3(0,0,1.15)) < .08:
+				p.rotation.y = PI
+				p.position = p.position.move_toward(Vector3(0,0,-2.35),delta*2.5)
+				p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
+				p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
+				if p.position.distance_to(Vector3(0,0,-2.35)) < .08:
 					phase = 2
+					p.get_node("LeftLeg").rotation.x = 0
+					p.get_node("RightLeg").rotation.x = 0
 					personality = randi_range(0,6)
 					counters = 0
 					mood = ["Irritated","Downhearted","Curious","Worried","Confident","Rushed","Happy"][personality]
@@ -610,6 +621,9 @@ func _process(delta):
 				if patience <= 0:
 					finish_sale(false)
 			elif phase == 3:
+				p.rotation.y = 0
+				p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
+				p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
 				p.position = p.position.move_toward(Vector3(0,0,2.2),delta*2.5)
 				if p.position.distance_to(Vector3(0,0,2.2)) < .08:
 					customer = null
@@ -679,26 +693,7 @@ func build_commercial_block():
 			for k in range(3):
 				var plank := box(Vector3(x-2.6+j*2.6,1.05+k*.38,17.44),Vector3(1.85,.22,.09),Color("#88745b"))
 				plank.rotation_degrees.z = -8+k*5
-		var sign := Label3D.new()
-		sign.text = "GAS STATION" if x < 0 else "LAUNDROMAT"
-		sign.font_size = 64
-		sign.pixel_size = .009
-		sign.position = Vector3(x,2.85,17.48)
-		sign.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-		sign.no_depth_test = false
-		sign.outline_size = 4
-		box(Vector3(x,2.85,17.38),Vector3(6.8,.65,.16),Color("#465b60"))
-		add_child(sign)
-		sign.rotation_degrees.y = 0
-		var notice := Label3D.new()
-		notice.text = "FOR SALE"
-		notice.font_size = 48
-		notice.pixel_size = .009
-		notice.position = Vector3(x,1.0,17.49)
-		notice.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-		notice.no_depth_test = false
-		add_child(notice)
-		notice.rotation_degrees.y = 0
+
 	for x in [-10.0,-6.0]:
 		box(Vector3(x,.85,19.6),Vector3(.65,1.7,.55),Color("#a76c52"))
 		box(Vector3(x,1.2,19.9),Vector3(.42,.36,.06),Color("#484e50"))
@@ -727,11 +722,11 @@ func build_backyards():
 
 func build_loop_road():
 	var curve := Curve3D.new()
-	curve.add_point(Vector3(-24,.16,4.7),Vector3.ZERO,Vector3(0,0,6))
+	curve.add_point(Vector3(-24,.16,6.8),Vector3.ZERO,Vector3(0,0,6))
 	curve.add_point(Vector3(-21,.16,23),Vector3(-4,0,-5),Vector3(4,0,5))
 	curve.add_point(Vector3(0,.16,28),Vector3(-8,0,0),Vector3(8,0,0))
 	curve.add_point(Vector3(21,.16,23),Vector3(-4,0,5),Vector3(4,0,-5))
-	curve.add_point(Vector3(24,.16,4.7),Vector3(0,0,6),Vector3.ZERO)
+	curve.add_point(Vector3(24,.16,6.8),Vector3(0,0,6),Vector3.ZERO)
 	curve.bake_interval = .3
 	var pts := curve.get_baked_points()
 	for width in [3.2,2.2]:
@@ -773,14 +768,6 @@ func blueprint_details():
 			box(Vector3(x-4+j*2,.115,22),Vector3(.08,.02,2.6),Color("#e5dfcf"))
 		for side in [-1.0,1.0]:
 			box(Vector3(x+side*3.95,1.65,15),Vector3(.15,3.3,4.7),Color("#a59c8c"))
-		var sign_color := Color("#a84e40") if x < 0 else Color("#376c93")
-		box(Vector3(x,3.35,17.55),Vector3(7.8,.6,.2),sign_color)
-		var title := Label3D.new()
-		title.text = "GAS STATION" if x < 0 else "LAUNDROMAT"
-		title.font_size = 72
-		title.pixel_size = .012
-		title.position = Vector3(x,3.35,17.67)
-		add_child(title)
 		box(Vector3(x+4,.65,23),Vector3(.12,1.3,.12),Color("#806b50"))
 		box(Vector3(x+4,1.35,23),Vector3(1.7,.7,.12),Color("#f0e4d0"))
 		var sale := Label3D.new()
@@ -821,3 +808,36 @@ func visual_polish():
 			traffic.append(car)
 		else:
 			car.queue_free()
+
+func neighborhood_details():
+	for x in [-24.0,24.0]:
+		box(Vector3(x+3.5,1.1,9.2),Vector3(.09,2.2,.09),Color("#777777"))
+		var oct := CylinderMesh.new()
+		oct.top_radius = .42
+		oct.bottom_radius = .42
+		oct.height = .08
+		oct.radial_segments = 8
+		var sign := mesh_at(oct,Vector3(x+3.5,2.2,9.2),Color("#b82e32"))
+		sign.rotation_degrees.x = 90
+		var word := Label3D.new()
+		word.text = "STOP"
+		word.font_size = 48
+		word.pixel_size = .008
+		word.position = Vector3(x+3.5,2.2,9.26)
+		add_child(word)
+		box(Vector3(x,.22,9.0),Vector3(3.8,.025,.15),Color("#f4f1df"))
+	for hx in [-22.0,22.0,34.0]:
+		box(Vector3(hx,0,-12.4),Vector3(5,.12,3.2),Color("#b8a58e"))
+		box(Vector3(hx,.85,-12.4),Vector3(2.2,.16,.85),Color("#9b6945"))
+		for side in [-1.0,1.0]:
+			box(Vector3(hx+side*.8,.4,-12.4),Vector3(.15,.8,.7),Color("#75523c"))
+			box(Vector3(hx,.45,-12.4+side*.85),Vector3(2.2,.15,.4),Color("#aa7950"))
+		for j in range(6):
+			var px: float = hx-3.2+j*1.15
+			ball(Vector3(px,.25,-10.9),Vector3(.85,.5,.7),Color("#46753e"))
+			ball(Vector3(px,.5,-10.9),Vector3(.25,.22,.25),Color("#e8a2a5") if j%2==0 else Color("#f4d477"))
+		box(Vector3(hx+3.4,.15,-13),Vector3(1.6,.3,2.2),Color("#806044"))
+		for j in range(4):
+			ball(Vector3(hx+3.4,.4,-13.7+j*.45),Vector3(.65,.55,.65),Color("#5d913d"))
+	for j in range(7):
+		box(Vector3(0,.045,1.2-j*.48),Vector3(1.15,.05,.38),Color("#c6b99c"))
