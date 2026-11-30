@@ -61,12 +61,13 @@ func _ready():
 	env.environment.background_color = Color("#b9def5")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#fff1de")
-	env.environment.ambient_light_energy = 0.65
+	env.environment.ambient_light_energy = 0.45
 	add_child(env)
 	var sun := DirectionalLight3D.new()
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-55,-35,0)
 	sun.shadow_enabled = true
+	sun.light_energy = 0.75
 	var camera := Camera3D.new()
 	add_child(camera)
 	camera.position = Vector3(9,11,13)
@@ -74,8 +75,8 @@ func _ready():
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 19
 	camera.current = true
-	box(Vector3(0,-0.25,0),Vector3(60,.4,60),Color("#80b95b"))
-	for i in range(-8,9):
+	box(Vector3(0,-0.25,0),Vector3(60,.4,60),Color("#65964e"))
+	for i in range(-30,31):
 		box(Vector3(i*1.2,0,2.2),Vector3(1.17,.22,2),Color("#d4d1c9"))
 	box(Vector3(0,.65,0),Vector3(2.6,1.3,1.25),Color("#98705c"))
 	box(Vector3(0,1.35,0),Vector3(2.9,.18,1.5),Color("#deb38b"))
@@ -90,13 +91,30 @@ func _ready():
 	sign_label.position = Vector3(0,2.65,.1)
 	add_child(sign_label)
 	# Neighborhood house and front yard.
-	box(Vector3(-2,1.45,-5),Vector3(5.6,2.9,3.4),Color("#f4dfb8"))
-	var roof := mesh_at(PrismMesh.new(),Vector3(-2,3.45,-5),Color("#a75b49"))
+	for hx in [-12.0,9.0,19.0]:
+		box(Vector3(hx,1.65,-6),Vector3(6,3.3,4),Color("#e8e3d7") if hx < 0 else Color("#a9c7d8"))
+		var neighbor_roof := mesh_at(PrismMesh.new(),Vector3(hx,3.9,-6),Color("#475969"))
+		neighbor_roof.scale = Vector3(6.5,1.5,4.5)
+		box(Vector3(hx,1,-3.95),Vector3(.9,2,.12),Color("#705849"))
+		for wx in [-1.8,1.8]:
+			box(Vector3(hx+wx,1.8,-3.94),Vector3(1.25,1.2,.15),Color("#ffffff"))
+			box(Vector3(hx+wx,1.8,-3.83),Vector3(1.05,1,.08),Color("#83b8d0"))
+		box(Vector3(hx,.02,-.9),Vector3(1.2,.08,5.8),Color("#c9c5bc"))
+		for bx in [-2.4,2.4]:
+			ball(Vector3(hx+bx,.4,-3.4),Vector3(1.4,.9,1.2),Color("#347343"))
+
+	box(Vector3(-2,1.45,-5),Vector3(5.6,2.9,3.4),Color("#8e8875"))
+	var roof := mesh_at(PrismMesh.new(),Vector3(-2,3.45,-5),Color("#65594e"))
 	roof.scale = Vector3(6.1,1.5,3.9)
 	box(Vector3(-2,1,-3.25),Vector3(.85,2,.12),Color("#77513b"))
 	for x in [-3.65,-.35]:
-		box(Vector3(x,1.65,-3.25),Vector3(1.1,1.1,.14),Color("#fff9e9"))
-		box(Vector3(x,1.65,-3.15),Vector3(.88,.88,.08),Color("#81b8d3"))
+		box(Vector3(x,1.65,-3.25),Vector3(1.1,1.1,.14),Color("#746b5b"))
+		box(Vector3(x,1.65,-3.15),Vector3(.88,.88,.08),Color("#536a72"))
+	for j in range(9):
+		box(Vector3(-2,.22+j*.29,-3.19),Vector3(5.5,.035,.05),Color("#615b50"))
+	for j in range(3):
+		var plank := box(Vector3(-3.65,1.4+j*.27,-3.04),Vector3(1.35,.17,.09),Color("#8c7356"))
+		plank.rotation_degrees.z = -8+j*7
 	box(Vector3(-2,.015,-1.85),Vector3(1.05,.08,2.8),Color("#d6c6aa"))
 	box(Vector3(0,3.02,0),Vector3(3.1,.16,1.8),Color("#f5cf49"))
 	for i in range(5):
@@ -105,7 +123,7 @@ func _ready():
 		ball(Vector3(-.8+i*.25,1.52,.35),Vector3(.2,.2,.2),Color("#f9d52e"))
 	box(Vector3(.65,1.65,0),Vector3(.4,.45,.4),Color("#f7e6a0"))
 	box(Vector3(0,-.03,4.7),Vector3(60,.15,2.8),Color("#656b72"))
-	for i in range(-8,9):
+	for i in range(-30,31):
 		box(Vector3(i*1.8,.06,4.7),Vector3(.9,.025,.08),Color("#f4df9a"))
 	for x in [-5.5,4.5]:
 		var trunk := CylinderMesh.new()
@@ -128,19 +146,36 @@ func _ready():
 	var hud := CanvasLayer.new()
 	add_child(hud)
 	var label := Label.new()
-	label.text = "BABY BUCKS 3D   |   ENGINE PREVIEW"
-	label.position = Vector2(20,40)
+	label.text = "BABY BUCKS"
+	label.position = Vector2(24,24)
+	label.add_theme_font_size_override("font_size",28)
+	label.add_theme_color_override("font_outline_color",Color("#24372d"))
+	label.add_theme_constant_override("outline_size",6)
 	hud.add_child(label)
 	panel = VBoxContainer.new()
-	panel.position = Vector2(24,300)
+	panel.position = Vector2(24,278)
+	panel.add_theme_constant_override("separation",7)
 	panel.custom_minimum_size = Vector2(300,0)
 	hud.add_child(panel)
 	request_label = Label.new()
-	request_label.add_theme_font_size_override("font_size",26)
+	request_label.add_theme_font_size_override("font_size",23)
+	request_label.add_theme_color_override("font_color",Color("#fff6dc"))
+	request_label.add_theme_color_override("font_outline_color",Color("#24372d"))
+	request_label.add_theme_constant_override("outline_size",7)
 	panel.add_child(request_label)
 	for action in ["Accept offer","Counter +$0.15","Decline"]:
 		var button := Button.new()
 		button.text = action
+		button.add_theme_font_size_override("font_size",20)
+		button.add_theme_color_override("font_color",Color("#fff9ed"))
+		for state in ["normal","hover","pressed"]:
+			var style := StyleBoxFlat.new()
+			style.bg_color = Color("#315b43") if action == "Accept offer" else (Color("#8b6034") if action == "Counter +$0.15" else Color("#544c45"))
+			if state == "pressed": style.bg_color = style.bg_color.darkened(.2)
+			style.set_corner_radius_all(12)
+			style.set_border_width_all(2)
+			style.border_color = Color("#ffffff55")
+			button.add_theme_stylebox_override(state,style)
 		button.custom_minimum_size = Vector2(300,48)
 		panel.add_child(button)
 		if action == "Accept offer":
@@ -183,6 +218,6 @@ func _process(delta):
 				customer = p
 				phase = 1
 				until_customer = randi_range(1,5)
-		if p.position.x > 12: p.position.x = -12
-		if p.position.x < -12: p.position.x = 12
+		if p.position.x > 35: p.position.x = -35
+		if p.position.x < -35: p.position.x = 35
 		p.position.y = abs(sin(clock*9+i))*0.06
