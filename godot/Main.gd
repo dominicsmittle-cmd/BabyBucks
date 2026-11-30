@@ -428,6 +428,43 @@ func _ready():
 	starter_assets()
 	for home in [tent,shed,shack]:
 		home.position.z -= 4.0
+	# Handcrafted low-poly details matching the imported neighborhood palette.
+	for x in [-3.3,-.7]:
+		var peg := mesh_at(CylinderMesh.new(),Vector3(x,.09,-2.15),Color("#6d6256"),tent)
+		peg.scale = Vector3(.055,.18,.055)
+		var rope := mesh_at(BoxMesh.new(),Vector3(x,.65,-2.65),Color("#e8d5ae"),tent)
+		rope.scale = Vector3(.025,1.45,.025)
+		rope.rotation_degrees.x = -35
+	var ridge := mesh_at(BoxMesh.new(),Vector3(-2,1.98,-4),Color("#d6b17a"),tent)
+	ridge.scale = Vector3(.045,.045,3.22)
+	for x in [-3.55,-.45]:
+		var trim := mesh_at(BoxMesh.new(),Vector3(x,1.05,-2.61),Color("#bba78a"),shed)
+		trim.scale = Vector3(.13,2.1,.12)
+	for j in range(7):
+		var board := mesh_at(BoxMesh.new(),Vector3(-2,.24+j*.27,-2.63),Color("#a49176"),shed)
+		board.scale = Vector3(3.05,.035,.035)
+	for j in range(3):
+		var cup := CylinderMesh.new()
+		cup.top_radius = .085
+		cup.bottom_radius = .06
+		cup.height = .18
+		cup.radial_segments = 10
+		mesh_at(cup,Vector3(.22+j*.19,.77,-.12),Color("#fff0d0"),crate)
+	var pitcher := CylinderMesh.new()
+	pitcher.top_radius = .14
+	pitcher.bottom_radius = .12
+	pitcher.height = .34
+	pitcher.radial_segments = 12
+	mesh_at(pitcher,Vector3(-.42,.85,-.12),Color("#f4d879"),crate)
+	for hx in [-12.0,9.0,19.0]:
+		for side in [-1.0,1.0]:
+			box(Vector3(hx+3.8+side*.55,.56,1.07),Vector3(.32,.18,.045),Color("#fff0bc"))
+			box(Vector3(hx+3.8+side*.55,.56,-2.07),Vector3(.28,.16,.045),Color("#b84f49"))
+			box(Vector3(hx+3.8+side*.73,.98,-.6),Vector3(.035,.32,1.12),Color("#a8c8d0"))
+		box(Vector3(hx+3.8,.96,.22),Vector3(1.23,.34,.035),Color("#a8c8d0"))
+		box(Vector3(hx+3.8,.96,-1.42),Vector3(1.23,.34,.035),Color("#a8c8d0"))
+		for j in range(4):
+			box(Vector3(hx-2.7+j*.55,.035,-.8),Vector3(.43,.08,.45),Color("#d8cdb9"))
 	# Fill the opposite verge and add street furniture.
 	box(Vector3(0,.01,7.3),Vector3(90,.12,1.5),Color("#c8b9a7"))
 	for hx in range(-24,25,6):
