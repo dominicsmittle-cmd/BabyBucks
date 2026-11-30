@@ -28,6 +28,7 @@ import kotlin.random.Random
 
 private data class Item(val name: String, val cost: Double, val price: Double, val emoji: String)
 private data class Customer(val name: String, val quote: String, val offer: Double, val mood: String, val counters: Int = 0)
+private data class Pedestrian(val id: Int, val x: Float, val direction: Int, val outfit: Int, val laneY: Float, val speed: Float)
 private val cream = Color(0xFFFFF5E9)
 private val ink = Color(0xFF62483D)
 private val rust = Color(0xFF9B5C4C)
@@ -51,10 +52,10 @@ class MainActivity : ComponentActivity() {
             var status by remember { mutableStateOf("A fresh morning. Let's open for business!") }
             var dayProgress by remember { mutableFloatStateOf(0f) }
             var walkPhase by remember { mutableFloatStateOf(0f) }
-            var passerbyX by remember { mutableFloatStateOf(-40f) }
-            var passerbyDirection by remember { mutableIntStateOf(1) }
-            var passerbyOutfit by remember { mutableIntStateOf(0) }
-            var passerbyVisible by remember { mutableStateOf(false) }
+            val pedestrians = remember { mutableStateListOf<Pedestrian>() }
+            var nextPedestrianId by remember { mutableIntStateOf(0) }
+            var peopleSinceCustomer by remember { mutableIntStateOf(0) }
+            var nextCustomerAfter by remember { mutableIntStateOf(Random.nextInt(1, 6)) }
             var customerVisualMood by remember { mutableStateOf<String?>(null) }
             var customerWalkProgress by remember { mutableFloatStateOf(0f) }
             var customerApproachFromRight by remember { mutableStateOf(false) }
@@ -152,32 +153,46 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(day, insideHome, reportOpen) {
                 while (!insideHome && !reportOpen) {
-                    delay(Random.nextLong(5000L, 10000L))
-                    passerbyDirection = if (Random.nextBoolean()) 1 else -1
-                    passerbyOutfit = Random.nextInt(6)
-                    passerbyX = if (passerbyDirection > 0) -35f else 435f
-                    passerbyVisible = true
-                    while (passerbyVisible && !insideHome && !reportOpen) {
+                    delay(Random.nextLong(1600L, 3400L))
+                    if (pedestrians.size < 3) {
+                        val direction = if (Random.nextBoolean()) 1 else -1
+                        val newWalker = Pedestrian(
+                            nextPedestrianId++,
+                            if (direction > 0) -35f else 435f,
+                            direction,
+                            Random.nextInt(6),
+                            listOf(211f, 226f, 240f).random(),
+                            Random.nextFloat() * 1.1f + 1.5f
+                        )
+                        pedestrians.add(newWalker)
+                        peopleSinceCustomer++
+                        if (peopleSinceCustomer >= nextCustomerAfter && customer == null && customerVisualMood == null) {
+                            visitor()
+                            peopleSinceCustomer = 0
+                            nextCustomerAfter = Random.nextInt(1, 6)
+                        }
+                    }
+                    // Move each pedestrian independently; they enter from opposite edges and use different lanes.
+                    repeat(3) {
                         delay(45L)
-                        passerbyX += passerbyDirection * Random.nextFloat().let { 1.8f + it * 1.2f }
-                        if ((passerbyDirection > 0 && passerbyX > 435f) ||
-                            (passerbyDirection < 0 && passerbyX < -35f)) {
-                            passerbyVisible = false
+                        for (i in pedestrians.indices.reversed()) {
+                            val p = pedestrians[i]
+                            val moved = p.copy(x = p.x + p.direction * p.speed)
+                            if ((p.direction > 0 && moved.x > 435f) || (p.direction < 0 && moved.x < -35f)) {
+                                pedestrians.removeAt(i)
+                            } else {
+                                pedestrians[i] = moved
+                            }
                         }
                     }
                 }
+                pedestrians.clear()
             }
             LaunchedEffect(day, reportOpen) {
                 while (!reportOpen && dayProgress < 1f) {
                     delay(1200)
                     dayProgress = (dayProgress + .01f).coerceAtMost(1f)
                     if (dayProgress >= 1f) closeDay()
-                }
-            }
-            LaunchedEffect(day, reportOpen) {
-                while (!reportOpen && dayProgress < 1f) {
-                    delay(Random.nextLong(4500L, 12500L))
-                    if (customer == null && customerVisualMood == null && !reportOpen) visitor()
                 }
             }
 
@@ -211,9 +226,7 @@ class MainActivity : ComponentActivity() {
                                     Modifier.fillMaxWidth().height(178.dp),
                                     dayProgress,
                                     walkPhase,
-                                    passerbyX,
-                                    passerbyOutfit,
-                                    passerbyVisible,
+                                    pedestrians.toList(),
                                     customer?.mood ?: customerVisualMood,
                                     customerWalkProgress,
                                     customerApproachFromRight
@@ -383,9 +396,7 @@ private fun NeighborhoodScene(
     modifier: Modifier = Modifier,
     dayProgress: Float,
     walkPhase: Float,
-    passerbyX: Float,
-    passerbyOutfit: Int,
-    passerbyVisible: Boolean,
+    pedestrians: List<Pedestrian>,
     customerMood: String?,
     customerWalkProgress: Float,
     customerApproachFromRight: Boolean
@@ -516,21 +527,21 @@ private fun NeighborhoodScene(
                 Triple(Color(0xFF718D5F), Color(0xFFD8A17F), Color(0xFF654B36)),
                 Triple(Color(0xFF9279A8), Color(0xFFF0C49E), Color(0xFF4B302B))
             )
-            // One neighbor at a time, with a randomly selected outfit and direction.
-            if (passerbyVisible) {
-                val passerbyOutfits = listOf(
-                    Triple(Color(0xFF557F91), Color(0xFFE5B18E), Color(0xFF4B3730)),
-                    Triple(Color(0xFFB56F55), Color(0xFF9A684C), Color(0xFF332B29)),
-                    Triple(Color(0xFF718D5F), Color(0xFFD8A17F), Color(0xFF654B36)),
-                    Triple(Color(0xFF9279A8), Color(0xFFF0C49E), Color(0xFF4B302B)),
-                    Triple(Color(0xFFE0B85D), Color(0xFF8F5E45), Color(0xFF292421)),
-                    Triple(Color(0xFF6D777F), Color(0xFFEFC7A5), Color(0xFF8A6348))
-                )
-                val outfit = passerbyOutfits[passerbyOutfit.coerceIn(0, passerbyOutfits.lastIndex)]
-                val stride = walkPhase * 5.4f
+            // A small, spaced-out stream of neighbors; each has its own direction, lane and pace.
+            val passerbyOutfits = listOf(
+                Triple(Color(0xFF557F91), Color(0xFFE5B18E), Color(0xFF4B3730)),
+                Triple(Color(0xFFB56F55), Color(0xFF9A684C), Color(0xFF332B29)),
+                Triple(Color(0xFF718D5F), Color(0xFFD8A17F), Color(0xFF654B36)),
+                Triple(Color(0xFF9279A8), Color(0xFFF0C49E), Color(0xFF4B302B)),
+                Triple(Color(0xFFE0B85D), Color(0xFF8F5E45), Color(0xFF292421)),
+                Triple(Color(0xFF6D777F), Color(0xFFEFC7A5), Color(0xFF8A6348))
+            )
+            pedestrians.forEach { p ->
+                val outfit = passerbyOutfits[p.outfit.coerceIn(0, passerbyOutfits.lastIndex)]
+                val stride = walkPhase * p.speed + p.id * 1.73f
                 val bob = kotlin.math.sin(stride * 2f) * 1.8f
-                scale(if (passerbyDirection < 0) -1f else 1f, 1f, pivot = Offset(passerbyX, 226f)) {
-                    person(passerbyX, 226f + bob, outfit.first, outfit.second, outfit.third, stride, 0.92f)
+                scale(if (p.direction < 0) -1f else 1f, 1f, pivot = Offset(p.x, p.laneY)) {
+                    person(p.x, p.laneY + bob, outfit.first, outfit.second, outfit.third, stride, 0.88f)
                 }
             }
             if (customerMood != null) {
