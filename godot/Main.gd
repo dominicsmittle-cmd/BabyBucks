@@ -29,7 +29,7 @@ func _ready():
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color("#ff9fbd")
+	env.environment.background_color = Color("#b9def5")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#fff1de")
 	env.environment.ambient_light_energy = 0.65
@@ -41,13 +41,13 @@ func _ready():
 	var camera := Camera3D.new()
 	add_child(camera)
 	camera.position = Vector3(9,11,13)
-	camera.look_at(Vector3(0,0,0))
+	camera.look_at(Vector3(0,0,-.8))
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 13
+	camera.size = 15
 	camera.current = true
-	box(Vector3(0,-0.25,0),Vector3(60,.4,60),Color("#f995b4"))
+	box(Vector3(0,-0.25,0),Vector3(60,.4,60),Color("#80b95b"))
 	for i in range(-8,9):
-		box(Vector3(i*1.2,0,2.2),Vector3(1.17,.22,2),Color("#d7badb"))
+		box(Vector3(i*1.2,0,2.2),Vector3(1.17,.22,2),Color("#d4d1c9"))
 	box(Vector3(0,.65,0),Vector3(2.6,1.3,1.25),Color("#98705c"))
 	box(Vector3(0,1.35,0),Vector3(2.9,.18,1.5),Color("#deb38b"))
 	for x in [-1.15,1.15]:
@@ -60,11 +60,33 @@ func _ready():
 	sign_label.modulate = Color("#ffe33c")
 	sign_label.position = Vector3(0,2.65,.1)
 	add_child(sign_label)
-	ball(Vector3(3,1.4,-1.4),Vector3(2.6,3,2.4),Color("#ffdf22"))
-	var straw := box(Vector3(3.35,3.2,-1.4),Vector3(.17,1.2,.17),Color("#f1ebff"))
-	straw.rotation_degrees.z = -15
+	# Neighborhood house and front yard.
+	box(Vector3(-2,1.45,-5),Vector3(5.6,2.9,3.4),Color("#f4dfb8"))
+	var roof := mesh_at(PrismMesh.new(),Vector3(-2,3.45,-5),Color("#a75b49"))
+	roof.scale = Vector3(6.1,1.5,3.9)
+	box(Vector3(-2,1,-3.25),Vector3(.85,2,.12),Color("#77513b"))
+	for x in [-3.65,-.35]:
+		box(Vector3(x,1.65,-3.25),Vector3(1.1,1.1,.14),Color("#fff9e9"))
+		box(Vector3(x,1.65,-3.15),Vector3(.88,.88,.08),Color("#81b8d3"))
+	box(Vector3(-2,.015,-1.85),Vector3(1.05,.08,2.8),Color("#d6c6aa"))
+	box(Vector3(0,3.02,0),Vector3(3.1,.16,1.8),Color("#f5cf49"))
 	for i in range(5):
-		ball(Vector3(-4+i*.8,.35,-2.5),Vector3(1.2,.9,1.1),Color("#e7739d"))
+		box(Vector3(-1.24+i*.62,3.12,0),Vector3(.31,.06,1.8),Color("#fff5d5"))
+	for i in range(4):
+		ball(Vector3(-.8+i*.25,1.52,.35),Vector3(.2,.2,.2),Color("#f9d52e"))
+	box(Vector3(.65,1.65,0),Vector3(.4,.45,.4),Color("#f7e6a0"))
+	box(Vector3(0,-.03,4.7),Vector3(60,.15,2.8),Color("#656b72"))
+	for i in range(-8,9):
+		box(Vector3(i*1.8,.06,4.7),Vector3(.9,.025,.08),Color("#f4df9a"))
+	for x in [-5.5,4.5]:
+		var trunk := CylinderMesh.new()
+		trunk.top_radius = .14
+		trunk.bottom_radius = .22
+		trunk.height = 2.1
+		mesh_at(trunk,Vector3(x,1,-2.8),Color("#79553b"))
+		ball(Vector3(x,2.6,-2.8),Vector3(2.4,2.4,2.2),Color("#498f48"))
+	for i in range(5):
+		ball(Vector3(-4+i*.8,.35,-2.5),Vector3(1.2,.9,1.1),Color("#43844b"))
 	for i in range(3):
 		var person := Node3D.new()
 		add_child(person)
