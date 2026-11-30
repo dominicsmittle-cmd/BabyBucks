@@ -4,6 +4,7 @@ var walkers: Array[Node3D] = []
 var traffic: Array[Node3D] = []
 var side_route := Curve3D.new()
 var clock := 0.0
+var office_workers: Array[Node3D] = []
 var customer: Node3D
 var phase := 0
 var patience := 0.0
@@ -298,7 +299,7 @@ func _ready():
 	camera.current = true
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	box(Vector3(0,-0.25,0),Vector3(180,.4,150),Color("#668c59"))
-	for i in range(-30,31):
+	for i in range(-45,46):
 		box(Vector3(i*1.2,0,1.55),Vector3(1.17,.22,1.6),Color("#c8b9a7"))
 	var stand_start := get_child_count()
 	box(Vector3(0,.65,0),Vector3(2.6,1.3,1.25),Color("#98705c"))
@@ -394,7 +395,7 @@ func _ready():
 	for x in [-9.5,9.5]:
 		imported_prop("tree-oak",Vector3(x,0,-2.8),3.8,self)
 	for i in range(5):
-		imported_prop("plant-bush",Vector3(-4+i*.8,0,-2.5),.8,self)
+		imported_prop("plant-bush",Vector3(-5.5+i*.65,0,-2.5),.8,self)
 	var car_index := 0
 	for hx in [-22.0,22.0,34.0]:
 		box(Vector3(hx+3.8,.01,-.5),Vector3(2.4,.08,5.4),Color("#aaa9a2"))
@@ -455,6 +456,7 @@ func _ready():
 	neighborhood_details()
 	street_polish()
 	garden_finish()
+	build_office()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -592,6 +594,7 @@ func _process(delta):
 	if closed:
 		return
 	day_time += delta
+	update_office(delta)
 	sunlight.light_energy = (.45 if rain_today else .75) if day_time < 100 else lerpf(.45 if rain_today else .75,.15,clampf((day_time-100)/50,0,1))
 	refresh_status()
 	if day_time >= 150 and phase == 0:
@@ -735,11 +738,11 @@ func build_backyards():
 
 func build_loop_road():
 	var curve := Curve3D.new()
-	curve.add_point(Vector3(-24,.16,6.8),Vector3.ZERO,Vector3(0,0,6))
-	curve.add_point(Vector3(-21,.16,23),Vector3(-4,0,-5),Vector3(4,0,5))
-	curve.add_point(Vector3(0,.16,28),Vector3(-8,0,0),Vector3(8,0,0))
-	curve.add_point(Vector3(21,.16,23),Vector3(-4,0,5),Vector3(4,0,-5))
-	curve.add_point(Vector3(24,.16,6.8),Vector3(0,0,6),Vector3.ZERO)
+	curve.add_point(Vector3(-24,.05,6.65),Vector3.ZERO,Vector3(0,0,6))
+	curve.add_point(Vector3(-21,.05,23),Vector3(-4,0,-5),Vector3(4,0,5))
+	curve.add_point(Vector3(0,.05,28),Vector3(-8,0,0),Vector3(8,0,0))
+	curve.add_point(Vector3(21,.05,23),Vector3(-4,0,5),Vector3(4,0,-5))
+	curve.add_point(Vector3(24,.05,6.65),Vector3(0,0,6),Vector3.ZERO)
 	curve.bake_interval = .3
 	side_route = curve
 	var pts := curve.get_baked_points()
@@ -750,7 +753,7 @@ func build_loop_road():
 		for i in range(pts.size()):
 			var tangent := pts[mini(i+1,pts.size()-1)]-pts[maxi(i-1,0)]
 			var side := Vector3(-tangent.z,0,tangent.x).normalized()*float(width)
-			var p := pts[i] + Vector3(0,.025 if width < 3 else 0,0)
+			var p := pts[i] + Vector3(0,.035 if width < 3 else 0,0)
 			edges.append(p-side)
 			edges.append(p+side)
 		for i in range(pts.size()-1):
@@ -760,6 +763,8 @@ func build_loop_road():
 		st.generate_normals()
 		var road := mesh_at(st.commit(),Vector3.ZERO,Color("#515462") if width < 3 else Color("#c8b9a7"))
 		road.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+		road.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for i in range(2,pts.size()-2,7):
 		var dash := box(pts[i]+Vector3(0,.06,0),Vector3(.08,.025,.8),Color("#f4df9a"))
 		var tangent := pts[i+1]-pts[i]
@@ -774,8 +779,7 @@ func blueprint_details():
 	for j in range(29):
 		box(Vector3(-12.6+j*.9,.55,-19),Vector3(.78,1.1,.12),Color("#e2d9c6"))
 	box(Vector3(0,.78,-19),Vector3(26,.12,.14),Color("#b4a28a"))
-	for j in range(14):
-		box(Vector3(-2,.045,-4.5-j*.72),Vector3(.72,.05,.58),Color("#c6b99c"))
+	box(Vector3(-2,.045,-9.4),Vector3(1.25,.08,9.8),Color("#c6b99c"))
 	for x in [-8.0,7.0]:
 		box(Vector3(x,.04,20.5),Vector3(11,.12,6),Color("#aaa69c"))
 		for j in range(5):
@@ -816,7 +820,7 @@ func visual_polish():
 		add_child(car)
 		var dir := 1.0 if i%2==0 else -1.0
 		if imported_prop("sedan" if i%2==0 else "suv",Vector3.ZERO,3.1,car):
-			car.position = Vector3(-35+i*22,.18,3.6 if dir>0 else 5.8)
+			car.position = Vector3(-35+i*22,.18,5.8 if dir>0 else 3.6)
 			car.rotation.y = dir*PI/2
 			car.set_meta("dir",dir)
 			car.set_meta("take_loop", i == 0)
@@ -840,7 +844,7 @@ func neighborhood_details():
 		word.pixel_size = .0045
 		word.position = Vector3(x+3.5,2.2,9.26)
 		add_child(word)
-		box(Vector3(x,.22,9.0),Vector3(3.8,.025,.15),Color("#f4f1df"))
+		box(Vector3(x,.115,9.0),Vector3(3.8,.025,.15),Color("#f4f1df"))
 	for hx in [-22.0,22.0,34.0]:
 		box(Vector3(hx,0,-12.4),Vector3(5,.12,3.2),Color("#b8a58e"))
 		box(Vector3(hx,.85,-12.4),Vector3(2.2,.16,.85),Color("#9b6945"))
@@ -854,8 +858,8 @@ func neighborhood_details():
 		box(Vector3(hx+3.4,.15,-13),Vector3(1.6,.3,2.2),Color("#806044"))
 		for j in range(4):
 			ball(Vector3(hx+3.4,.4,-13.7+j*.45),Vector3(.65,.55,.65),Color("#5d913d"))
-	for j in range(7):
-		box(Vector3(0,.045,1.2-j*.48),Vector3(1.15,.05,.38),Color("#c6b99c"))
+	box(Vector3(0,.045,-.65),Vector3(1.35,.08,5.0),Color("#c6b99c"))
+	box(Vector3(-1,.045,-4.1),Vector3(3.35,.08,2.4),Color("#c6b99c"))
 
 func reset_camera():
 	fingers.clear()
@@ -906,7 +910,7 @@ func _unhandled_input(event: InputEvent):
 
 func advance_traffic(car: Node3D, delta: float):
 	var dir: float = car.get_meta("dir")
-	var lane: float = 3.6 if dir > 0 else 5.8
+	var lane: float = 5.8 if dir > 0 else 3.6
 	var mode: int = car.get_meta("route_mode",0)
 	var entry := -24.0 if dir > 0 else 24.0
 	var exit_x := -entry
@@ -932,7 +936,7 @@ func advance_traffic(car: Node3D, delta: float):
 		d = move_toward(d,end,delta*4.0)
 		var p := side_route.sample_baked(d)
 		var tangent := (side_route.sample_baked(minf(length,d+.4))-side_route.sample_baked(maxf(0,d-.4))).normalized()*dir
-		var offset := Vector3(-tangent.z,0,tangent.x)*.95*sin(PI*d/length)
+		var offset := Vector3(-tangent.z,0,tangent.x)*1.15*sin(PI*d/length)
 		p += offset
 		if tangent.length()>.001:
 			car.rotation.y = lerp_angle(car.rotation.y,atan2(tangent.x,tangent.z),minf(1,delta*8))
@@ -959,9 +963,9 @@ func advance_traffic(car: Node3D, delta: float):
 func street_polish():
 	for x in [-24.0,24.0]:
 		for j in range(5):
-			box(Vector3(x-1.65+j*.82,.225,8.0),Vector3(.38,.025,1.3),Color("#e9e6db"))
+			box(Vector3(x-1.65+j*.82,.115,8.0),Vector3(.38,.025,1.3),Color("#e9e6db"))
 		for side in [-1.0,1.0]:
-			box(Vector3(x+side*3.15,.10,8),Vector3(.65,.10,1.5),Color("#d9b66c"))
+			box(Vector3(x+side*3.15,.06,8),Vector3(1.0,.12,1.8),Color("#d9b66c"))
 	for i in range(-44,45):
 		var x := float(i)*1.2
 		if absf(absf(x)-24)>3.5:
@@ -996,3 +1000,62 @@ func garden_finish():
 		for j in range(5):
 			ball(Vector3(hx-3+j*.9,.25,22.5),Vector3(.8,.5,.8),Color("#527b43"))
 		box(Vector3(hx,.03,21),Vector3(3,.1,2),Color("#b9a68c"))
+
+func build_office():
+	var ox := -40.0
+	box(Vector3(ox,.015,-8),Vector3(15,.12,18),Color("#aaa9a2"))
+	box(Vector3(ox,3,-10),Vector3(10,6,7),Color("#c8c9c3"))
+	box(Vector3(ox,6.15,-10),Vector3(10.5,.3,7.5),Color("#53646b"))
+	for floor_index in range(2):
+		for j in range(5):
+			box(Vector3(ox-4+j*2,2.2+floor_index*2.4,-6.45),Vector3(1.5,1.35,.12),Color("#527e91"))
+			box(Vector3(ox-4+j*2,2.2+floor_index*2.4,-6.35),Vector3(.07,1.35,.08),Color("#dce5e4"))
+	box(Vector3(ox,1.1,-6.28),Vector3(1.6,2.2,.16),Color("#375969"))
+	box(Vector3(ox,2.9,-5.9),Vector3(3.8,.2,1.2),Color("#53646b"))
+	var sign := Label3D.new()
+	sign.text = "OFFICES"
+	sign.font_size = 64
+	sign.pixel_size = .012
+	sign.position = Vector3(ox,5.65,-6.3)
+	add_child(sign)
+	box(Vector3(ox,.045,-2.5),Vector3(1.6,.08,8),Color("#c8b9a7"))
+	for j in range(4):
+		box(Vector3(ox-6+j*3,.09,-3),Vector3(.07,.02,3.8),Color("#eee9d8"))
+	imported_prop("sedan",Vector3(ox-4,.1,-3),3.1,self)
+	imported_prop("suv",Vector3(ox+4,.1,-3),3.1,self)
+	for x in [-49.0,-31.0,45.0,49.0]:
+		for z in [-14.0,-8.0,14.0,22.0]:
+			imported_prop("tree-oak-dark",Vector3(x,0,z),3.8,self)
+			ball(Vector3(x+1,.25,z+1),Vector3(1,.5,.8),Color("#527b43"))
+	for j in range(6):
+		var worker := Node3D.new()
+		add_child(worker)
+		worker.position = Vector3(ox,0,-6)
+		worker.hide()
+		ball(Vector3(0,1.35,0),Vector3(.48,.52,.48),Color("#d7aa85"),worker)
+		ball(Vector3(0,.85,0),Vector3(.58,.78,.43),Color("#394d62"),worker)
+		for x in [-.14,.14]:
+			var leg := ball(Vector3(x,.3,0),Vector3(.22,.6,.23),Color("#303944"),worker)
+			leg.name = "LeftLeg" if x < 0 else "RightLeg"
+		office_workers.append(worker)
+
+func update_office(delta: float):
+	for j in range(office_workers.size()):
+		var worker := office_workers[j]
+		var start := 45.0 + j*1.4
+		if day_time < start or day_time > 85.0+j*1.4:
+			worker.hide()
+			worker.position = Vector3(-40,0,-6)
+			continue
+		worker.show()
+		var target := Vector3(-40,0,1.65)
+		if day_time > start+3 and day_time < 70.0:
+			target = Vector3(-4-j*.8,0,1.65)
+		elif day_time >= 70.0:
+			target = Vector3(-40,0,1.65) if worker.position.x > -39.8 else Vector3(-40,0,-6)
+		var movement := target-worker.position
+		if movement.length() > .05:
+			worker.rotation.y = atan2(movement.x,movement.z)
+			worker.position = worker.position.move_toward(target,delta*4.2)
+			worker.get_node("LeftLeg").rotation.x = sin(clock*13+j)*.6
+			worker.get_node("RightLeg").rotation.x = -sin(clock*13+j)*.6
