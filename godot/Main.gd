@@ -2,6 +2,7 @@ extends Node3D
 
 var walkers: Array[Node3D] = []
 var traffic: Array[Node3D] = []
+var side_route := Curve3D.new()
 var clock := 0.0
 var customer: Node3D
 var phase := 0
@@ -449,6 +450,7 @@ func _ready():
 	blueprint_details()
 	visual_polish()
 	neighborhood_details()
+	street_polish()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -578,9 +580,7 @@ func _ready():
 func _process(delta):
 	clock += delta
 	for car in traffic:
-		var dir: float = car.get_meta("dir")
-		car.position.x += dir * delta * 6.0
-		if absf(car.position.x) > 53.0: car.position.x = -dir * 53.0
+		advance_traffic(car,delta)
 	if rain_today:
 		for j in range(180):
 			var pos := Vector3(float(j%30)*.85-12.0, fposmod(float(j)*1.73-clock*8.0,8.0),float(j/30)*2.0-6.0)
@@ -678,7 +678,7 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 				var original := mesh_node.mesh.surface_get_material(surface) as StandardMaterial3D
 				if original != null:
 					var mat := original.duplicate() as StandardMaterial3D
-					mat.albedo_color = Color("#9fbd58")
+					mat.albedo_color = Color("#795238") if original.albedo_color.r > original.albedo_color.g * 1.1 else Color("#63934b")
 					mesh_node.set_surface_override_material(surface,mat)
 		var local_transform := model.global_transform.affine_inverse() * mesh_node.global_transform
 		var mesh_bounds: AABB = local_transform * mesh_node.get_aabb()
@@ -737,6 +737,7 @@ func build_loop_road():
 	curve.add_point(Vector3(21,.16,23),Vector3(-4,0,5),Vector3(4,0,-5))
 	curve.add_point(Vector3(24,.16,6.8),Vector3(0,0,6),Vector3.ZERO)
 	curve.bake_interval = .3
+	side_route = curve
 	var pts := curve.get_baked_points()
 	for width in [3.2,2.2]:
 		var st := SurfaceTool.new()
@@ -814,6 +815,7 @@ func visual_polish():
 			car.position = Vector3(-35+i*22,.18,3.6 if dir>0 else 5.8)
 			car.rotation.y = dir*PI/2
 			car.set_meta("dir",dir)
+			car.set_meta("take_loop", i == 0)
 			traffic.append(car)
 		else:
 			car.queue_free()
@@ -897,3 +899,76 @@ func _unhandled_input(event: InputEvent):
 			view_camera.size = clampf(view_camera.size*.9,9,35)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			view_camera.size = clampf(view_camera.size*1.1,9,35)
+
+func advance_traffic(car: Node3D, delta: float):
+	var dir: float = car.get_meta("dir")
+	var lane: float = 3.6 if dir > 0 else 5.8
+	var mode: int = car.get_meta("route_mode",0)
+	var entry := -24.0 if dir > 0 else 24.0
+	var exit_x := -entry
+	var length := side_route.get_baked_length()
+	if mode == 0:
+		var previous := car.position.x
+		car.position.x += dir*delta*6.0
+		if car.get_meta("take_loop",false) and (previous-entry)*dir <= 0 and (car.position.x-entry)*dir >= 0:
+			car.position.x = entry
+			car.set_meta("route_mode",1)
+		elif absf(car.position.x)>53:
+			car.position.x = -dir*53
+			car.set_meta("take_loop",randf()<.25)
+	elif mode == 1:
+		car.position.z = move_toward(car.position.z,6.8,delta*3.0)
+		car.rotation.y = lerp_angle(car.rotation.y,0,delta*4)
+		if absf(car.position.z-6.8)<.02:
+			car.set_meta("route_mode",2)
+			car.set_meta("route_distance",0.0 if dir>0 else length)
+	elif mode == 2:
+		var d: float = car.get_meta("route_distance")
+		var end := length if dir>0 else 0.0
+		d = move_toward(d,end,delta*4.0)
+		var p := side_route.sample_baked(d)
+		var q := side_route.sample_baked(clampf(d+dir*.3,0,length))
+		var tangent := q-p
+		if tangent.length()>.001:
+			car.rotation.y = lerp_angle(car.rotation.y,atan2(tangent.x,tangent.z),minf(1,delta*8))
+		car.position = Vector3(p.x,.20,p.z)
+		car.set_meta("route_distance",d)
+		if absf(d-end)<.02:
+			car.set_meta("route_mode",3)
+			car.set_meta("stop_time",1.5)
+	elif mode == 3:
+		var wait: float = car.get_meta("stop_time")
+		wait -= delta
+		car.set_meta("stop_time",wait)
+		if wait<=0:
+			car.position.z = move_toward(car.position.z,lane,delta*2.5)
+			car.rotation.y = lerp_angle(car.rotation.y,dir*PI/2,minf(1,delta*4))
+			if absf(car.position.z-lane)<.02:
+				car.position.x = exit_x+dir*.2
+				car.set_meta("route_mode",0)
+				car.set_meta("take_loop",false)
+
+func street_polish():
+	for x in [-24.0,24.0]:
+		for j in range(5):
+			box(Vector3(x-1.65+j*.82,.225,8.0),Vector3(.38,.025,1.3),Color("#e9e6db"))
+		for side in [-1.0,1.0]:
+			box(Vector3(x+side*3.15,.10,8),Vector3(.65,.10,1.5),Color("#d9b66c"))
+	for i in range(-44,45):
+		var x := float(i)*1.2
+		if absf(absf(x)-24)>3.5:
+			box(Vector3(x,.085,8),Vector3(.025,.02,1.8),Color("#a99e8e"))
+	for hx in [-36.0,46.0]:
+		var packed := load("res://houses/building-type-a.glb") as PackedScene
+		if packed != null:
+			var home := packed.instantiate() as Node3D
+			add_child(home)
+			home.scale = Vector3.ONE*4.8
+			home.position = Vector3(hx,0,-6)
+		box(Vector3(hx+3.5,.03,-1),Vector3(2.4,.1,6.0),Color("#b9b4aa"))
+		for j in range(12):
+			box(Vector3(hx-5+j*.9,.55,-15),Vector3(.78,1.1,.12),Color("#e2d9c6"))
+		for j in range(6):
+			ball(Vector3(hx-3+j*.65,.25,-2.5),Vector3(.65,.5,.65),Color("#497b42"))
+			ball(Vector3(hx-3+j*.65,.49,-2.5),Vector3(.18,.18,.18),Color("#e9ad83"))
+		imported_prop("tree-oak",Vector3(hx-4,0,-10),3.8,self)
