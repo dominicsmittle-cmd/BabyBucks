@@ -384,21 +384,16 @@ func _ready():
 	for i in range(-30,31):
 		box(Vector3(i*1.8,.06,4.7),Vector3(.9,.025,.08),Color("#f4df9a"))
 	for x in [-5.5,4.5]:
-		var trunk := CylinderMesh.new()
-		trunk.top_radius = .14
-		trunk.bottom_radius = .22
-		trunk.height = 2.1
-		mesh_at(trunk,Vector3(x,1,-2.8),Color("#79553b"))
-		ball(Vector3(x,2.6,-2.8),Vector3(2.4,2.4,2.2),Color("#498f48"))
+		imported_prop("tree-oak",Vector3(x,0,-2.8),3.8,self)
 	for i in range(5):
-		ball(Vector3(-4+i*.8,.35,-2.5),Vector3(1.2,.9,1.1),Color("#43844b"))
+		imported_prop("plant-bush",Vector3(-4+i*.8,0,-2.5),.8,self)
+	var car_index := 0
 	for hx in [-12.0,9.0,19.0]:
 		box(Vector3(hx+3.8,.01,-.5),Vector3(2.4,.08,5.4),Color("#aaa9a2"))
-		box(Vector3(hx+3.8,.45,-.5),Vector3(1.65,.7,3.1),Color("#476e91"))
-		box(Vector3(hx+3.8,.95,-.6),Vector3(1.45,.55,1.6),Color("#7396a6"))
-		for xx in [-.8,.8]:
-			for zz in [-1.0,1.0]:
-				ball(Vector3(hx+3.8+xx,.25,-.5+zz),Vector3(.35,.55,.55),Color("#34373b"))
+		var car_path: String = ["sedan","suv","sedan-sports"][car_index]
+		if not imported_prop(car_path, Vector3(hx+3.8,.06,-.5), 3.1, self):
+			box(Vector3(hx+3.8,.45,-.5),Vector3(1.65,.7,3.1),Color("#476e91"))
+		car_index += 1
 	# Painted curbs and handmade garden details.
 	box(Vector3(0,.05,3.24),Vector3(90,.22,.18),Color("#a79a89"))
 	box(Vector3(0,.03,6.16),Vector3(90,.18,.18),Color("#a79a89"))
@@ -411,13 +406,8 @@ func _ready():
 			var fx: float = hx-2.7+j*.35
 			ball(Vector3(fx,.19,-2.5),Vector3(.45,.38,.45),Color("#416c4a"))
 			ball(Vector3(fx,.43,-2.5),Vector3(.19,.16,.19),Color("#e69b83") if j%2==0 else Color("#eac66d"))
-	for tx in [-5.5,4.5,-16.0,15.0]:
-		for j in range(5):
-			var crown := SphereMesh.new()
-			crown.radial_segments = 8
-			crown.rings = 4
-			var leaf := mesh_at(crown,Vector3(tx+cos(j*1.26)*.65,2.65+sin(j*2.0)*.35,-2.8+sin(j*1.26)*.6),Color("#567f48") if j%2==0 else Color("#789b55"))
-			leaf.scale = Vector3(1.7,1.6,1.6)
+	for tx in [-16.0,15.0]:
+		imported_prop("tree-oak-dark",Vector3(tx,0,-2.8),4.0,self)
 	var decor_start := get_child_count()
 	for j in range(8):
 		box(Vector3(-1.12+j*.32,.65,.68),Vector3(.035,1.15,.04),Color("#76513e"))
@@ -428,43 +418,11 @@ func _ready():
 	starter_assets()
 	for home in [tent,shed,shack]:
 		home.position.z -= 4.0
-	# Handcrafted low-poly details matching the imported neighborhood palette.
-	for x in [-3.3,-.7]:
-		var peg := mesh_at(CylinderMesh.new(),Vector3(x,.09,-2.15),Color("#6d6256"),tent)
-		peg.scale = Vector3(.055,.18,.055)
-		var rope := mesh_at(BoxMesh.new(),Vector3(x,.65,-2.65),Color("#e8d5ae"),tent)
-		rope.scale = Vector3(.025,1.45,.025)
-		rope.rotation_degrees.x = -35
-	var ridge := mesh_at(BoxMesh.new(),Vector3(-2,1.98,-4),Color("#d6b17a"),tent)
-	ridge.scale = Vector3(.045,.045,3.22)
-	for x in [-3.55,-.45]:
-		var trim := mesh_at(BoxMesh.new(),Vector3(x,1.05,-2.61),Color("#bba78a"),shed)
-		trim.scale = Vector3(.13,2.1,.12)
-	for j in range(7):
-		var board := mesh_at(BoxMesh.new(),Vector3(-2,.24+j*.27,-2.63),Color("#a49176"),shed)
-		board.scale = Vector3(3.05,.035,.035)
-	for j in range(3):
-		var cup := CylinderMesh.new()
-		cup.top_radius = .085
-		cup.bottom_radius = .06
-		cup.height = .18
-		cup.radial_segments = 10
-		mesh_at(cup,Vector3(.22+j*.19,.77,-.12),Color("#fff0d0"),crate)
-	var pitcher := CylinderMesh.new()
-	pitcher.top_radius = .14
-	pitcher.bottom_radius = .12
-	pitcher.height = .34
-	pitcher.radial_segments = 12
-	mesh_at(pitcher,Vector3(-.42,.85,-.12),Color("#f4d879"),crate)
-	for hx in [-12.0,9.0,19.0]:
-		for side in [-1.0,1.0]:
-			box(Vector3(hx+3.8+side*.55,.56,1.07),Vector3(.32,.18,.045),Color("#fff0bc"))
-			box(Vector3(hx+3.8+side*.55,.56,-2.07),Vector3(.28,.16,.045),Color("#b84f49"))
-			box(Vector3(hx+3.8+side*.73,.98,-.6),Vector3(.035,.32,1.12),Color("#a8c8d0"))
-		box(Vector3(hx+3.8,.96,.22),Vector3(1.23,.34,.035),Color("#a8c8d0"))
-		box(Vector3(hx+3.8,.96,-1.42),Vector3(1.23,.34,.035),Color("#a8c8d0"))
-		for j in range(4):
-			box(Vector3(hx-2.7+j*.55,.035,-.8),Vector3(.43,.08,.45),Color("#d8cdb9"))
+	# Replace primitive tent only once its imported replacement exists.
+	var old_tent := tent.get_children()
+	if imported_prop("tent-detailedopen",Vector3(-2,0,-4),3.2,tent):
+		for child in old_tent:
+			child.queue_free()
 	# Fill the opposite verge and add street furniture.
 	box(Vector3(0,.01,7.3),Vector3(90,.12,1.5),Color("#c8b9a7"))
 	for hx in range(-24,25,6):
@@ -661,3 +619,31 @@ func _process(delta):
 		p.rotation.y = dir*PI/2
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
+
+func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -> bool:
+	var path := "res://visuals/" + asset + ".glb"
+	if not ResourceLoader.exists(path, "PackedScene"):
+		return false
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return false
+	var model := packed.instantiate() as Node3D
+	if model == null:
+		return false
+	parent.add_child(model)
+	var bounds := AABB()
+	var found := false
+	for child in model.find_children("*","MeshInstance3D",true,false):
+		var mesh_node := child as MeshInstance3D
+		var local_transform := model.global_transform.affine_inverse() * mesh_node.global_transform
+		var mesh_bounds: AABB = local_transform * mesh_node.get_aabb()
+		bounds = bounds.merge(mesh_bounds) if found else mesh_bounds
+		found = true
+	var span := maxf(bounds.size.x,maxf(bounds.size.y,bounds.size.z))
+	if not found or span < .001:
+		model.queue_free()
+		return false
+	var factor := extent / span
+	model.scale = Vector3.ONE * factor
+	model.position = pos - Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z) * factor
+	return true
