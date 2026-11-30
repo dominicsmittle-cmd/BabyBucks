@@ -70,9 +70,9 @@ func _ready():
 	var camera := Camera3D.new()
 	add_child(camera)
 	camera.position = Vector3(9,11,13)
-	camera.look_at(Vector3(0,0,-.8))
+	camera.look_at(Vector3(-.8,0,-.8))
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 15
+	camera.size = 19
 	camera.current = true
 	box(Vector3(0,-0.25,0),Vector3(60,.4,60),Color("#80b95b"))
 	for i in range(-8,9):
@@ -132,8 +132,8 @@ func _ready():
 	label.position = Vector2(20,40)
 	hud.add_child(label)
 	panel = VBoxContainer.new()
-	panel.position = Vector2(24,690)
-	panel.custom_minimum_size = Vector2(490,0)
+	panel.position = Vector2(24,300)
+	panel.custom_minimum_size = Vector2(300,0)
 	hud.add_child(panel)
 	request_label = Label.new()
 	request_label.add_theme_font_size_override("font_size",26)
@@ -141,7 +141,7 @@ func _ready():
 	for action in ["Accept offer","Counter +$0.15","Decline"]:
 		var button := Button.new()
 		button.text = action
-		button.custom_minimum_size = Vector2(490,54)
+		button.custom_minimum_size = Vector2(300,48)
 		panel.add_child(button)
 		if action == "Accept offer":
 			button.pressed.connect(func(): finish_sale(true))
