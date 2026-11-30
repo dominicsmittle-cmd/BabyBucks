@@ -73,11 +73,11 @@ func starter_assets():
 	mesh_at(door,Vector3(-2,.85,-2.62),Color("#554638"),shed)
 	var base := BoxMesh.new()
 	base.size = Vector3(1.35,.65,.9)
-	mesh_at(base,Vector3(0,.33,0),Color("#344d73"),crate)
+	mesh_at(base,Vector3(0,.33,0),Color("#ad8054"),crate)
 	for j in range(5):
 		var slat := BoxMesh.new()
 		slat.size = Vector3(.09,.48,.04)
-		mesh_at(slat,Vector3(-.5+j*.25,.34,.47),Color("#182b40"),crate)
+		mesh_at(slat,Vector3(-.5+j*.25,.34,.47),Color("#785236"),crate)
 	var pole := CylinderMesh.new()
 	pole.top_radius = .035
 	pole.bottom_radius = .035
@@ -92,7 +92,7 @@ func starter_assets():
 	for j in range(3):
 		ball(Vector3(-.25+j*.23,.77,.15),Vector3(.18,.18,.18),Color("#f9d52e"),crate)
 	var note := Label3D.new()
-	note.text = "LEMONADE"
+	note.text = "LEMONADE $1"
 	note.font_size = 48
 	note.pixel_size = .004
 	note.position = Vector3(0,.42,.49)
@@ -234,7 +234,7 @@ func surface_texture(tint: Color) -> ImageTexture:
 	var img := Image.create(128,128,false,Image.FORMAT_RGB8)
 	for y in range(128):
 		for x in range(128):
-			var v := noise.get_noise_2d(x,y)*.16
+			var v := noise.get_noise_2d(x,y)*.065
 			img.set_pixel(x,y,Color(clampf(.88+v,0,1),clampf(.88+v,0,1),clampf(.88+v,0,1)))
 	var tex := ImageTexture.create_from_image(img)
 	surface_textures[key] = tex
@@ -250,7 +250,7 @@ func mesh_at(mesh: Mesh, p: Vector3, tint: Color, parent: Node3D = self) -> Mesh
 	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	if mesh is BoxMesh and mesh.size.x > 100 and mesh.size.z > 100:
 		mat.albedo_texture = surface_texture(tint)
-		mat.uv1_scale = Vector3(45,45,45)
+		mat.uv1_scale = Vector3(24,24,24)
 	node.material_override = mat
 	parent.add_child(node)
 	node.position = p
@@ -280,14 +280,14 @@ func _ready():
 	env.environment.background_color = Color("#b9def5")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#fff1de")
-	env.environment.ambient_light_energy = 0.6
+	env.environment.ambient_light_energy = 0.48
 	add_child(env)
 	var sun := DirectionalLight3D.new()
 	sunlight = sun
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-55,-35,0)
 	sun.shadow_enabled = true
-	sun.light_energy = 0.75
+	sun.light_energy = 0.65
 	sun.directional_shadow_max_distance = 45.0
 	var camera := Camera3D.new()
 	view_camera = camera
@@ -300,7 +300,7 @@ func _ready():
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	box(Vector3(0,-0.25,0),Vector3(180,.4,150),Color("#668c59"))
 	for i in range(-45,46):
-		box(Vector3(i*1.2,0,1.55),Vector3(1.17,.22,1.6),Color("#c8b9a7"))
+		box(Vector3(i*1.2,0,1.55),Vector3(1.17,.22,1.6),Color("#b5ada0"))
 	var stand_start := get_child_count()
 	box(Vector3(0,.65,0),Vector3(2.6,1.3,1.25),Color("#98705c"))
 	box(Vector3(0,1.35,0),Vector3(2.9,.18,1.5),Color("#deb38b"))
@@ -330,6 +330,7 @@ func _ready():
 			add_child(model)
 			model.scale = Vector3.ONE * 4.8
 			model.position = Vector3(hx,0,-6)
+			vary_roof(model,[Color("#a66e54"),Color("#55788a"),Color("#78805a")][i])
 		else:
 			push_warning("Suburban model failed to load: " + variants[i])
 			box(Vector3(hx,1.65,-6),Vector3(6,3.3,4),Color("#e8e3d7"))
@@ -394,8 +395,7 @@ func _ready():
 		box(Vector3(i*1.8,.06,4.7),Vector3(.9,.025,.08),Color("#f4df9a"))
 	for x in [-9.5,9.5]:
 		imported_prop("tree-oak",Vector3(x,0,-2.8),3.8,self)
-	for i in range(5):
-		imported_prop("plant-bush",Vector3(-5.5+i*.65,0,-2.5),.8,self)
+	
 	var car_index := 0
 	for hx in [-22.0,22.0,34.0]:
 		box(Vector3(hx+3.8,.01,-.5),Vector3(2.4,.08,5.4),Color("#aaa9a2"))
@@ -438,7 +438,7 @@ func _ready():
 			child.queue_free()
 	# Fill the opposite verge and add street furniture.
 	for segment in [Vector2(-55,-27.3),Vector2(-20.7,20.7),Vector2(27.3,55)]:
-		box(Vector3((segment.x+segment.y)/2,.01,8),Vector3(segment.y-segment.x,.12,1.8),Color("#c8b9a7"))
+		box(Vector3((segment.x+segment.y)/2,.01,8),Vector3(segment.y-segment.x,.12,1.8),Color("#b5ada0"))
 	for hx in range(-18,19,6):
 		box(Vector3(hx,.55,7.9),Vector3(.12,1.1,.12),Color("#65584a"))
 		box(Vector3(hx,1.15,7.9),Vector3(.55,.32,.36),Color("#547789"))
@@ -457,6 +457,7 @@ func _ready():
 	street_polish()
 	garden_finish()
 	build_office()
+	final_neighborhood()
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
@@ -595,7 +596,7 @@ func _process(delta):
 		return
 	day_time += delta
 	update_office(delta)
-	sunlight.light_energy = (.45 if rain_today else .75) if day_time < 100 else lerpf(.45 if rain_today else .75,.15,clampf((day_time-100)/50,0,1))
+	sunlight.light_energy = (.45 if rain_today else .65) if day_time < 100 else lerpf(.45 if rain_today else .65,.15,clampf((day_time-100)/50,0,1))
 	refresh_status()
 	if day_time >= 150 and phase == 0:
 		closed = true
@@ -761,7 +762,7 @@ func build_loop_road():
 			for v in [edges[j],edges[j+1],edges[j+3],edges[j],edges[j+3],edges[j+2]]:
 				st.add_vertex(v)
 		st.generate_normals()
-		var road := mesh_at(st.commit(),Vector3.ZERO,Color("#515462") if width < 3 else Color("#c8b9a7"))
+		var road := mesh_at(st.commit(),Vector3.ZERO,Color("#515462") if width < 3 else Color("#b5ada0"))
 		road.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 		road.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -779,7 +780,7 @@ func blueprint_details():
 	for j in range(29):
 		box(Vector3(-12.6+j*.9,.55,-19),Vector3(.78,1.1,.12),Color("#e2d9c6"))
 	box(Vector3(0,.78,-19),Vector3(26,.12,.14),Color("#b4a28a"))
-	box(Vector3(-2,.045,-9.4),Vector3(1.25,.08,9.8),Color("#c6b99c"))
+	box(Vector3(-2,.045,-9.4),Vector3(1.25,.08,9.8),Color("#b5ada0"))
 	for x in [-8.0,7.0]:
 		box(Vector3(x,.04,20.5),Vector3(11,.12,6),Color("#aaa69c"))
 		for j in range(5):
@@ -858,8 +859,8 @@ func neighborhood_details():
 		box(Vector3(hx+3.4,.15,-13),Vector3(1.6,.3,2.2),Color("#806044"))
 		for j in range(4):
 			ball(Vector3(hx+3.4,.4,-13.7+j*.45),Vector3(.65,.55,.65),Color("#5d913d"))
-	box(Vector3(0,.045,-.65),Vector3(1.35,.08,5.0),Color("#c6b99c"))
-	box(Vector3(-1,.045,-4.1),Vector3(3.35,.08,2.4),Color("#c6b99c"))
+	box(Vector3(0,.045,-.65),Vector3(1.35,.08,5.0),Color("#b5ada0"))
+	box(Vector3(-1,.045,-4.1),Vector3(3.35,.08,2.4),Color("#b5ada0"))
 
 func reset_camera():
 	fingers.clear()
@@ -917,10 +918,20 @@ func advance_traffic(car: Node3D, delta: float):
 	var length := side_route.get_baked_length()
 	if mode == 0:
 		var previous := car.position.x
+		for other in traffic:
+			if other == car: continue
+			var ahead := (other.position.x-car.position.x)*dir
+			if ahead > 0 and ahead < 4.0 and absf(other.position.z-car.position.z)<1.5:
+				return
 		car.position.x += dir*delta*6.0
 		if car.get_meta("take_loop",false) and (previous-entry)*dir <= 0 and (car.position.x-entry)*dir >= 0:
-			car.position.x = entry
-			car.set_meta("route_mode",1)
+			var clear := true
+			for other in traffic:
+				if other != car and absf(other.position.x-entry)<5.0 and absf(other.position.z-5.8)<3.0:
+					clear = false
+			if clear:
+				car.position.x = entry
+				car.set_meta("route_mode",1)
 		elif absf(car.position.x)>53:
 			car.position.x = -dir*53
 			car.set_meta("take_loop",randf()<.25)
@@ -933,10 +944,14 @@ func advance_traffic(car: Node3D, delta: float):
 	elif mode == 2:
 		var d: float = car.get_meta("route_distance")
 		var end := length if dir>0 else 0.0
+		for other in traffic:
+			if other == car or int(other.get_meta("route_mode",0)) != 2: continue
+			var gap := (float(other.get_meta("route_distance",0.0))-d)*dir
+			if float(other.get_meta("dir")) == dir and gap > 0 and gap < 4.0: return
 		d = move_toward(d,end,delta*4.0)
 		var p := side_route.sample_baked(d)
 		var tangent := (side_route.sample_baked(minf(length,d+.4))-side_route.sample_baked(maxf(0,d-.4))).normalized()*dir
-		var offset := Vector3(-tangent.z,0,tangent.x)*1.15*sin(PI*d/length)
+		var offset := Vector3(-tangent.z,0,tangent.x)*1.05
 		p += offset
 		if tangent.length()>.001:
 			car.rotation.y = lerp_angle(car.rotation.y,atan2(tangent.x,tangent.z),minf(1,delta*8))
@@ -1018,12 +1033,12 @@ func build_office():
 	sign.pixel_size = .012
 	sign.position = Vector3(ox,5.65,-6.3)
 	add_child(sign)
-	box(Vector3(ox,.045,-2.5),Vector3(1.6,.08,8),Color("#c8b9a7"))
+	box(Vector3(ox,.045,-2.5),Vector3(1.6,.08,8),Color("#b5ada0"))
 	for j in range(4):
 		box(Vector3(ox-6+j*3,.09,-3),Vector3(.07,.02,3.8),Color("#eee9d8"))
 	imported_prop("sedan",Vector3(ox-4,.1,-3),3.1,self)
 	imported_prop("suv",Vector3(ox+4,.1,-3),3.1,self)
-	for x in [-49.0,-31.0,45.0,49.0]:
+	for x in [-49.0,-31.0]:
 		for z in [-14.0,-8.0,14.0,22.0]:
 			imported_prop("tree-oak-dark",Vector3(x,0,z),3.8,self)
 			ball(Vector3(x+1,.25,z+1),Vector3(1,.5,.8),Color("#527b43"))
@@ -1059,3 +1074,98 @@ func update_office(delta: float):
 			worker.position = worker.position.move_toward(target,delta*4.2)
 			worker.get_node("LeftLeg").rotation.x = sin(clock*13+j)*.6
 			worker.get_node("RightLeg").rotation.x = -sin(clock*13+j)*.6
+
+func vary_roof(model: Node3D, tint: Color):
+	for child in model.find_children("*","MeshInstance3D",true,false):
+		var part := child as MeshInstance3D
+		if part.mesh == null: continue
+		for i in range(part.mesh.get_surface_count()):
+			var original := part.mesh.surface_get_material(i) as StandardMaterial3D
+			if original == null: continue
+			var c := original.albedo_color
+			if c.g > c.r*1.18 and c.g > c.b*1.08:
+				var mat := original.duplicate() as StandardMaterial3D
+				mat.albedo_color = tint
+				part.set_surface_override_material(i,mat)
+
+func final_neighborhood():
+	# Keep all additions inside the existing street and camera footprint.
+	var packed := load("res://houses/building-type-d.glb") as PackedScene
+	if packed != null:
+		var home := packed.instantiate() as Node3D
+		add_child(home)
+		home.position = Vector3(46,0,-7)
+		home.scale = Vector3.ONE*4.8
+		vary_roof(home,Color("#795d50"))
+	box(Vector3(48,.035,-.8),Vector3(2.4,.1,5.8),Color("#a7a39a"))
+	for j in range(12):
+		box(Vector3(41+j*.85,.55,-16),Vector3(.78,1.1,.12),Color("#b8a38b"))
+	for j in range(8):
+		box(Vector3(51,.55,-15+j*.9),Vector3(.12,1.1,.8),Color("#b8a38b"))
+	imported_prop("tree-oak-dark",Vector3(43,0,-13),3.7,self)
+	for j in range(5):
+		ball(Vector3(43+j*.7,.25,-3),Vector3(.65,.5,.65),Color("#557d49"))
+	# Pocket park beside the western home.
+	box(Vector3(-46,.015,18),Vector3(7,.1,12),Color("#829b65"))
+	box(Vector3(-46,.08,15),Vector3(1.5,.08,12),Color("#b9b09b"))
+	box(Vector3(-46,.08,19),Vector3(6.5,.08,1.4),Color("#b9b09b"))
+	for z in [16.0,22.0]:
+		box(Vector3(-48,.55,z),Vector3(1.8,.15,.55),Color("#9a6945"))
+		box(Vector3(-48,.95,z-.24),Vector3(1.8,.55,.12),Color("#9a6945"))
+		for x in [-48.65,-47.35]:
+			box(Vector3(x,.27,z),Vector3(.12,.54,.4),Color("#59605b"))
+	for x in [-44.5,-42.5]:
+		for z in [20.0,22.0]:
+			box(Vector3(x,1.3,z),Vector3(.13,2.6,.13),Color("#9d7750"))
+	box(Vector3(-43.5,2.6,21),Vector3(2.3,.15,2.3),Color("#bf7054"))
+	var slide := box(Vector3(-43.5,1.2,23),Vector3(.75,.12,2.8),Color("#d9ad45"))
+	slide.rotation_degrees.x = 35
+	# Starter stall countertop and camping equipment.
+	var start := get_child_count()
+	box(Vector3(0,.72,0),Vector3(1.48,.12,1.02),Color("#d5ad78"))
+	for j in range(3):
+		var cup := CylinderMesh.new()
+		cup.top_radius = .07
+		cup.bottom_radius = .05
+		cup.height = .16
+		mesh_at(cup,Vector3(-.35+j*.19,.86,.32),Color("#fff0cc"))
+	var pitcher := CylinderMesh.new()
+	pitcher.top_radius = .15
+	pitcher.bottom_radius = .12
+	pitcher.height = .35
+	mesh_at(pitcher,Vector3(.48,.96,-.18),Color("#e9cc66"))
+	for n in get_children().slice(start):
+		n.reparent(crate,false)
+	box(Vector3(0,.035,-2.4),Vector3(4.1,.08,2.6),Color("#b5ada0"))
+	var camp_start := get_child_count()
+	box(Vector3(-4,.23,-4),Vector3(.9,.46,.65),Color("#8e7656"))
+	box(Vector3(-4,.49,-4),Vector3(.94,.08,.69),Color("#bca47b"))
+	box(Vector3(-.1,.25,-4),Vector3(.7,.5,.55),Color("#55788a"))
+	for n in get_children().slice(camp_start):
+		n.reparent(tent,false)
+	# Office facade trim.
+	for y in [.35,3.15,5.45]:
+		box(Vector3(-40,y,-6.39),Vector3(10,.15,.16),Color("#a07863"))
+	for x in [-44.9,-35.1]:
+		box(Vector3(x,3,-6.34),Vector3(.28,6,.2),Color("#a07863"))
+	# Street furniture and curb transitions.
+	for x in [-31.0,17.0,40.0]:
+		var bin := CylinderMesh.new()
+		bin.top_radius = .23
+		bin.bottom_radius = .2
+		bin.height = .75
+		mesh_at(bin,Vector3(x,.38,.55),Color("#52665c"))
+	for x in [-15.0,30.0]:
+		var hydrant := CylinderMesh.new()
+		hydrant.top_radius = .16
+		hydrant.bottom_radius = .18
+		hydrant.height = .65
+		mesh_at(hydrant,Vector3(x,.33,.55),Color("#b74e40"))
+		ball(Vector3(x,.7,.55),Vector3(.36,.2,.36),Color("#b74e40"))
+	for x in [-24.0,24.0]:
+		for side in [-1.0,1.0]:
+			box(Vector3(x+side*2.85,.055,7.45),Vector3(.95,.11,.95),Color("#b5ada0"))
+	for x in [-54.0,54.0]:
+		for j in range(5):
+			imported_prop("tree-oak-dark",Vector3(x,0,-3-j*3),3.4,self)
+		box(Vector3(x,.06,4.7),Vector3(.18,.025,4.1),Color("#e2d9c6"))
