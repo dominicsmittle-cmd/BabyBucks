@@ -68,9 +68,16 @@ class MainActivity : ComponentActivity() {
                 if (dayProgress >= 1f || customer != null || customerVisualMood != null) return
                 val item = Random.nextInt(3)
                 chosen = item
-                val offer = (items[item].price * listOf(.35, .50, .65, .80, .90, 1.0, 1.25).random() * 100).toInt() / 100.0
-                val moods = listOf("Friendly", "CHEAP", "In a hurry", "Dramatic", "Suspicious")
-                val mood = moods.random()
+                // Each visitor has a personality that shapes their opening offer.
+                val mood = listOf("Friendly", "CHEAP", "In a hurry", "Dramatic", "Suspicious").random()
+                val offerRange = when (mood) {
+                    "Friendly" -> listOf(.90, 1.0, 1.0, 1.25)
+                    "CHEAP" -> listOf(.35, .50, .50, .65)
+                    "In a hurry" -> listOf(.80, .90, 1.0, 1.0)
+                    "Dramatic" -> listOf(.50, .65, .90, 1.25)
+                    else -> listOf(.50, .65, .80, .90)
+                }
+                val offer = (items[item].price * offerRange.random() * 100).toInt() / 100.0
                 val quote = when (mood) {
                     "Friendly" -> listOf("You have the good stuff! What's the damage?", "I'll support the neighborhood.").random()
                     "CHEAP" -> listOf("I have 43 cents and a dream.", "What's your absolute lowest price?", "I found this cheaper in my imagination.").random()
@@ -110,14 +117,23 @@ class MainActivity : ComponentActivity() {
                 if (customer != null) {
                     customerVisualMood = customer?.mood
                     while (customerWalkProgress < 1f && customer != null) {
-                        delay(55)
-                        customerWalkProgress = (customerWalkProgress + 0.035f).coerceAtMost(1f)
+                        delay(when (customer?.mood) {
+                            "In a hurry" -> 28L
+                            "Dramatic" -> 72L
+                            "Suspicious" -> 64L
+                            else -> 52L
+                        })
+                        customerWalkProgress = (customerWalkProgress + when (customer?.mood) {
+                            "In a hurry" -> 0.055f
+                            "Dramatic" -> 0.028f
+                            else -> 0.035f
+                        }).coerceAtMost(1f)
                     }
                 } else if (customerVisualMood != null) {
                     customerWalkProgress = 1f
                     while (customerWalkProgress < 2f && customer == null) {
-                        delay(55)
-                        customerWalkProgress = (customerWalkProgress + 0.04f).coerceAtMost(2f)
+                        delay(if (customerVisualMood == "In a hurry") 28L else 52L)
+                        customerWalkProgress = (customerWalkProgress + if (customerVisualMood == "In a hurry") 0.06f else 0.04f).coerceAtMost(2f)
                     }
                     customerVisualMood = null
                 }
@@ -138,8 +154,8 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(day, reportOpen) {
                 while (!reportOpen && dayProgress < 1f) {
-                    delay(8500)
-                    if (customer == null && !reportOpen) visitor()
+                    delay(Random.nextLong(4500L, 12500L))
+                    if (customer == null && customerVisualMood == null && !reportOpen) visitor()
                 }
             }
 
@@ -173,7 +189,7 @@ class MainActivity : ComponentActivity() {
                                     Modifier.fillMaxWidth().height(178.dp),
                                     dayProgress,
                                     walkPhase,
-                                    customer?.mood,
+                                    customer?.mood ?: customerVisualMood,
                                     customerWalkProgress,
                                     customerApproachFromRight
                                 )
@@ -204,6 +220,9 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 Text(customer?.let { it.name + ": “" + it.quote + "”" } ?: "People are strolling by. Someone may stop soon.", fontSize = 13.sp, color = ink)
+                                if (customer != null) {
+                                    Text("🛍️ Wants to buy: " + items[chosen].emoji + " " + items[chosen].name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = rust)
+                                }
                                 if (customer != null && customerWalkProgress >= .96f) {
                                     val c = customer!!
                                     val item = items[chosen]
