@@ -21,7 +21,7 @@ jobs:
       - name: Isolate Android exporter with minimal project
         run: |
           mkdir -p /tmp/godot-smoke
-          printf 'config_version=5\n[application]\nconfig/name="Export Smoke Test"\nrun/main_scene="res://Main.tscn"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > /tmp/godot-smoke/project.godot
+          printf 'config_version=5\n[application]\nconfig/name="Export Smoke Test"\nrun/main_scene="res://Main.tscn"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\ntextures/vram_compression/import_etc2_astc=true\n' > /tmp/godot-smoke/project.godot
           printf '[gd_scene format=3]\n[node name="Main" type="Node3D"]\n' > /tmp/godot-smoke/Main.tscn
           cp godot/export_presets.cfg /tmp/godot-smoke/export_presets.cfg
           godot --headless --path /tmp/godot-smoke --editor --import
