@@ -173,7 +173,9 @@ class MainActivity : ComponentActivity() {
                                     Modifier.fillMaxWidth().height(178.dp),
                                     dayProgress,
                                     walkPhase,
-                                    customer?.mood
+                                    customer?.mood,
+                                    customerWalkProgress,
+                                    customerApproachFromRight
                                 )
                                 Text("Your neighborhood stand • Sunrise to sunset", fontSize = 10.sp, color = ink)
                             }
@@ -337,7 +339,9 @@ private fun NeighborhoodScene(
     modifier: Modifier = Modifier,
     dayProgress: Float,
     walkPhase: Float,
-    customerMood: String?
+    customerMood: String?,
+    customerWalkProgress: Float,
+    customerApproachFromRight: Boolean
 ) {
     Canvas(modifier) {
         val sx = size.width / 400f
