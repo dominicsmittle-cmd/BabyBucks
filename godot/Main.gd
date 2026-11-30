@@ -30,6 +30,65 @@ var sunlight: DirectionalLight3D
 var view_camera: Camera3D
 var house_wall: MeshInstance3D
 var upgraded := false
+var property_tier := 1
+var shack := Node3D.new()
+var stand := Node3D.new()
+var tent := Node3D.new()
+var shed := Node3D.new()
+var crate := Node3D.new()
+var upgrade_button: Button
+
+func sync_property():
+	tent.visible = property_tier == 1
+	shed.visible = property_tier == 2
+	shack.visible = property_tier >= 3
+	crate.visible = property_tier == 1
+	stand.visible = property_tier >= 2
+	roof_damage.visible = not upgraded
+
+func starter_assets():
+	for n in [tent,shed,crate]:
+		add_child(n)
+	var canvas := mesh_at(PrismMesh.new(),Vector3(-2,.95,-4),Color("#b78c51"),tent)
+	canvas.scale = Vector3(2.8,2,3.2)
+	var flap := mesh_at(PrismMesh.new(),Vector3(-2,.78,-2.38),Color("#554638"),tent)
+	flap.scale = Vector3(1.4,1.6,.08)
+	var hut := BoxMesh.new()
+	hut.size = Vector3(3.2,2.1,2.7)
+	mesh_at(hut,Vector3(-2,1.05,-4),Color("#8a795e"),shed)
+	var top := mesh_at(PrismMesh.new(),Vector3(-2,2.4,-4),Color("#59666b"),shed)
+	top.scale = Vector3(3.6,.8,3)
+	var door := BoxMesh.new()
+	door.size = Vector3(.85,1.7,.08)
+	mesh_at(door,Vector3(-2,.85,-2.62),Color("#554638"),shed)
+	var base := BoxMesh.new()
+	base.size = Vector3(1.35,.65,.9)
+	mesh_at(base,Vector3(0,.33,0),Color("#344d73"),crate)
+	for j in range(5):
+		var slat := BoxMesh.new()
+		slat.size = Vector3(.09,.48,.04)
+		mesh_at(slat,Vector3(-.5+j*.25,.34,.47),Color("#182b40"),crate)
+	var pole := CylinderMesh.new()
+	pole.top_radius = .035
+	pole.bottom_radius = .035
+	pole.height = 2.5
+	mesh_at(pole,Vector3(-.5,1.25,0),Color("#77736b"),crate)
+	var umbrella := CylinderMesh.new()
+	umbrella.top_radius = .05
+	umbrella.bottom_radius = 1.35
+	umbrella.height = .48
+	umbrella.radial_segments = 8
+	mesh_at(umbrella,Vector3(-.5,2.45,0),Color("#d47b43"),crate)
+	for j in range(3):
+		ball(Vector3(-.25+j*.23,.77,.15),Vector3(.18,.18,.18),Color("#f9d52e"),crate)
+	var note := Label3D.new()
+	note.text = "LEMONADE"
+	note.font_size = 48
+	note.pixel_size = .004
+	note.position = Vector3(0,.42,.49)
+	crate.add_child(note)
+	sync_property()
+
 var roof_damage: Node3D
 var rain_today := false
 var rain_mesh: MultiMeshInstance3D
@@ -41,7 +100,7 @@ func choose_weather():
 	rain_loss = 0
 
 func water_damage():
-	if not rain_today or upgraded:
+	if not rain_today or upgraded or property_tier < 3:
 		return
 	for n in range(inventory.size()):
 		var lost := mini(int(inventory[n]),randi_range(0,2))
@@ -55,7 +114,7 @@ func refresh_offer():
 
 func refresh_status():
 	status_label.text = "DAY %d • %s\nSold %d | Rep %d | Stock %d" % [day,"Morning" if day_time < 45 else ("Afternoon" if day_time < 100 else "Evening"),sold,reputation,stock]
-	if rain_today: status_label.text += "\nRain • " + ("Roof safe" if upgraded else "Roof leaking")
+	if rain_today: status_label.text += "\nRain • " + ("Roof safe" if upgraded else ("Roof leaking" if property_tier == 3 else "Camping weather"))
 
 func restock():
 	if wallet >= 4.9:
@@ -67,9 +126,11 @@ func restock():
 		update_night()
 
 func update_night():
-	night_panel.get_child(0).text = "HOME COMPUTER • DAY %d\nWallet $%.2f | Trading margin $%.2f\nLemonade %d • Candy %d • DVD %d" % [day,wallet,daily_profit,inventory[0],inventory[1],inventory[2]]
+	night_panel.get_child(0).text = "PROPERTY MANAGEMENT • DAY %d\nWallet $%.2f | Trading margin $%.2f\nLemonade %d • Candy %d • DVD %d" % [day,wallet,daily_profit,inventory[0],inventory[1],inventory[2]]
 	night_panel.get_child(0).text += "\nRain damage: %d items lost" % rain_loss
-	night_panel.get_child(0).text += "\nRoof repaired" if upgraded else "\nLeaking roof — repair $30"
+	night_panel.get_child(0).text += "\nProperty: " + ["Tent","Storage shed","Leaky shack"][property_tier-1]
+	upgrade_button.text = ["Buy shed $25","Buy shack $60","Repair roof $30"][property_tier-1] if not upgraded else "Roof repaired"
+	upgrade_button.disabled = upgraded or wallet < [25,60,30][property_tier-1]
 
 func next_day():
 	closed = false
@@ -84,10 +145,14 @@ func next_day():
 	refresh_status()
 
 func upgrade_house():
-	if wallet >= 30 and not upgraded:
-		wallet -= 30
-		upgraded = true
-		roof_damage.hide()
+	var price: int = [25,60,30][property_tier-1]
+	if wallet >= price and not upgraded:
+		wallet -= price
+		if property_tier < 3:
+			property_tier += 1
+		else:
+			upgraded = true
+		sync_property()
 		update_night()
 
 var direction := 1.0
@@ -141,6 +206,12 @@ func ball(p: Vector3, dimensions: Vector3, tint: Color, parent: Node3D = self) -
 	n.scale = dimensions
 	return n
 
+func group_since(parent: Node3D, start: int):
+	var nodes := get_children().slice(start)
+	add_child(parent)
+	for n in nodes:
+		n.reparent(parent)
+
 func _ready():
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
@@ -167,6 +238,7 @@ func _ready():
 	box(Vector3(0,-0.25,0),Vector3(90,.4,60),Color("#668c59"))
 	for i in range(-30,31):
 		box(Vector3(i*1.2,0,2.2),Vector3(1.17,.22,2),Color("#c8b9a7"))
+	var stand_start := get_child_count()
 	box(Vector3(0,.65,0),Vector3(2.6,1.3,1.25),Color("#98705c"))
 	box(Vector3(0,1.35,0),Vector3(2.9,.18,1.5),Color("#deb38b"))
 	for x in [-1.15,1.15]:
@@ -179,6 +251,7 @@ func _ready():
 	sign_label.modulate = Color("#ffe33c")
 	sign_label.position = Vector3(0,2.65,.1)
 	add_child(sign_label)
+	group_since(stand,stand_start)
 	# Neighborhood house and front yard.
 	for hx in [-12.0,9.0,19.0]:
 		box(Vector3(hx,1.65,-6),Vector3(6,3.3,4),Color("#e8e3d7") if hx < 0 else Color("#a9c7d8"))
@@ -192,12 +265,13 @@ func _ready():
 		for bx in [-2.4,2.4]:
 			ball(Vector3(hx+bx,.4,-3.4),Vector3(1.4,.9,1.2),Color("#347343"))
 
+	var shack_start := get_child_count()
 	house_wall = box(Vector3(-2,1.45,-5),Vector3(5.6,2.9,3.4),Color("#8e8875"))
 	var roof := mesh_at(PrismMesh.new(),Vector3(-2,3.45,-5),Color("#65594e"))
 	roof.scale = Vector3(6.1,1.5,3.9)
 	roof_damage = Node3D.new()
 	add_child(roof_damage)
-	var hole := box(Vector3(-.65,3.88,-4.15),Vector3(1.8,.08,1.25),Color("#292725"))
+	var hole := box(Vector3(-.65,3.88,-4.15),Vector3(2.5,.08,1.65),Color("#292725"))
 	hole.rotation_degrees.x = 0
 	hole.rotation_degrees.z = -26
 	hole.reparent(roof_damage)
@@ -205,6 +279,7 @@ func _ready():
 		var broken := box(Vector3(-1.35+j*.42,3.94,-4.15),Vector3(.15,.12,.96),Color("#9a7958"))
 		broken.rotation_degrees = Vector3(0,0,-26+j*5)
 		broken.reparent(roof_damage)
+	group_since(shack,shack_start)
 	# Lightweight instanced rain streaks.
 	rain_mesh = MultiMeshInstance3D.new()
 	var drops := MultiMesh.new()
@@ -221,6 +296,7 @@ func _ready():
 	add_child(rain_mesh)
 	rain_mesh.hide()
 
+	var facade_start := get_child_count()
 	box(Vector3(-2,1,-3.25),Vector3(.85,2,.12),Color("#77513b"))
 	for x in [-3.65,-.35]:
 		box(Vector3(x,1.65,-3.25),Vector3(1.1,1.1,.14),Color("#746b5b"))
@@ -231,12 +307,17 @@ func _ready():
 		var plank := box(Vector3(-3.65,1.4+j*.27,-3.04),Vector3(1.35,.17,.09),Color("#8c7356"))
 		plank.rotation_degrees.z = -8+j*7
 	box(Vector3(-2,.015,-1.85),Vector3(1.05,.08,2.8),Color("#d6c6aa"))
+	for n in get_children().slice(facade_start):
+		n.reparent(shack)
+	var canopy_start := get_child_count()
 	box(Vector3(0,3.02,0),Vector3(3.1,.16,1.8),Color("#f5cf49"))
 	for i in range(5):
 		box(Vector3(-1.24+i*.62,3.12,0),Vector3(.31,.06,1.8),Color("#fff5d5"))
 	for i in range(4):
 		ball(Vector3(-.8+i*.25,1.52,.35),Vector3(.2,.2,.2),Color("#f9d52e"))
 	box(Vector3(.65,1.65,0),Vector3(.4,.45,.4),Color("#f7e6a0"))
+	for n in get_children().slice(canopy_start):
+		n.reparent(stand)
 	box(Vector3(0,-.03,4.7),Vector3(90,.15,2.8),Color("#515462"))
 	for i in range(-30,31):
 		box(Vector3(i*1.8,.06,4.7),Vector3(.9,.025,.08),Color("#f4df9a"))
@@ -280,10 +361,14 @@ func _ready():
 			crown.rings = 4
 			var leaf := mesh_at(crown,Vector3(tx+cos(j*1.26)*.65,2.65+sin(j*2.0)*.35,-2.8+sin(j*1.26)*.6),Color("#567f48") if j%2==0 else Color("#789b55"))
 			leaf.scale = Vector3(1.7,1.6,1.6)
+	var decor_start := get_child_count()
 	for j in range(8):
 		box(Vector3(-1.12+j*.32,.65,.68),Vector3(.035,1.15,.04),Color("#76513e"))
 	for j in range(5):
 		ball(Vector3(-1.1+j*.55,2.86,.78),Vector3(.13,.13,.13),Color("#f7c66b"))
+	for n in get_children().slice(decor_start):
+		n.reparent(stand)
+	starter_assets()
 	# Fill the opposite verge and add street furniture.
 	box(Vector3(0,.01,7.3),Vector3(90,.12,1.5),Color("#c8b9a7"))
 	for hx in range(-24,25,6):
@@ -402,7 +487,9 @@ func _ready():
 		b.custom_minimum_size = Vector2(320,52)
 		night_panel.add_child(b)
 		if action == "Start next day": b.pressed.connect(next_day)
-		elif action == "Repair house $30": b.pressed.connect(upgrade_house)
+		elif action == "Repair roof $30":
+			upgrade_button = b
+			b.pressed.connect(upgrade_house)
 		else: b.pressed.connect(restock)
 	night_panel.hide()
 
