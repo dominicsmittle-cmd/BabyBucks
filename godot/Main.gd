@@ -515,10 +515,11 @@ func _ready():
 	build_living_town()
 	build_main_crosswalks()
 	build_shop_owners()
-	for i in range(8):
+	build_laundry_crew()
+	for i in range(11):
 		var person := Node3D.new()
 		add_child(person)
-		person.position = Vector3(-20+i*5.5+randf_range(-1,1),0,1.65+randf()*.9)
+		person.position = Vector3(-28+i*5.5+randf_range(-1,1),0,1.65+randf()*.9)
 		person.scale = Vector3.ONE*randf_range(.72,.88)
 		person.set_meta("speed",randf_range(1.5,2.5))
 		var skin: Color = [Color("#dfb08b"),Color("#9b6545"),Color("#f1c8a3"),Color("#69452f")].pick_random()
@@ -695,6 +696,7 @@ func _process(delta):
 	update_local_residents(delta)
 	update_living_town(delta)
 	update_shop_owners(delta)
+	update_laundry_crew(delta)
 	sunlight.light_energy = (.45 if rain_today else .65) if day_time < 100 else lerpf(.45 if rain_today else .65,.15,clampf((day_time-100)/50,0,1))
 	refresh_status()
 	if day_time >= 150 and phase == 0:
@@ -761,7 +763,7 @@ func _process(delta):
 			if until_customer <= 0:
 				customer = p
 				phase = 1
-				until_customer = randi_range(1,5)
+				until_customer = randi_range(1,4)
 		if absf(p.position.x) > 89:
 			p.position.x = -dir*89
 			p.position.z = 2.2 if randf()<.6 else 8.0
@@ -1405,7 +1407,7 @@ func build_neighborhood_part_one():
 		var door := lot.to_global(Vector3(0,0,-2.5))
 		var gate := lot.to_global(Vector3(0,0,-5.7))
 		var walk := Vector3(road.x,0,road.z)+outward*3.25
-		add_local_resident(PackedVector3Array([door,gate,walk,walk+tangent*2,walk,gate,door]),colors[i])
+		add_local_resident(PackedVector3Array([door,gate,walk,walk+tangent*5,walk+tangent*9,walk+tangent*5,walk,gate,door]),colors[i])
 	var access := Curve3D.new()
 	access.add_point(Vector3(59,0,6.5),Vector3.ZERO,Vector3(0,0,2))
 	access.add_point(Vector3(59,0,12))
@@ -1463,7 +1465,7 @@ func add_local_resident(route: PackedVector3Array, tint: Color):
 		var leg := ball(Vector3(x,.3,0),Vector3(.22,.6,.23),Color("#303944"),p)
 		leg.name = "LeftLeg" if x < 0 else "RightLeg"
 	p.set_meta("waypoint",1)
-	p.set_meta("wait",float(local_residents.size())*3.0)
+	p.set_meta("wait",randf_range(0,8))
 	local_residents.append(p)
 	local_routes.append(route)
 
@@ -1479,9 +1481,9 @@ func update_local_residents(delta: float):
 		var target := route[j]
 		if target.z > 17 and target.z < 24 and absf(target.x-7)<5 and not shop_owned[1] and j>0 and j<route.size()-1 and p.get_meta("shop_checked",-1)!=j:
 			p.set_meta("shop_checked",j)
-			if randf()<(.8 if shop_moods[1]=="Angry" else .45):
+			if randf()<(.8 if shop_moods[1]=="Angry" else .18 if shop_moods[1]=="Friendly" else .45):
 				p.set_meta("waypoint",route.size()-1)
-				if shop_moods[1]=="Angry":
+				if shop_moods[1]=="Angry" or randf()<.35:
 					shop_chase[1] = p
 					p.set_meta("flee_until",clock+5.0)
 				continue
@@ -1489,7 +1491,7 @@ func update_local_residents(delta: float):
 		var movement := target-p.position
 		if movement.length() < .08:
 			p.set_meta("waypoint",(j+1)%route.size())
-			p.set_meta("wait",2.0 if j == 0 else .4)
+			p.set_meta("wait",randf_range(1,4) if j == 0 else .15)
 			continue
 		p.rotation.y = atan2(movement.x,movement.z)
 		p.position = p.position.move_toward(target,delta*(4.0 if float(p.get_meta("flee_until",0.0))>clock else 2.2))
@@ -1704,7 +1706,7 @@ func advance_fuel_visit(car: Node3D, delta: float):
 	car.position = car.position.move_toward(target,delta*2.2)
 
 func build_main_crosswalks():
-	for x in [-32.0,44.0]:
+	for x in [-32.0,0.0,44.0]:
 		for j in range(7):
 			box(Vector3(x,.10,2.85+j*.62),Vector3(1.5,.025,.32),Color("#f4eee0"))
 
@@ -1712,8 +1714,9 @@ func walk_crossing(p: Node3D, delta: float, i: int) -> bool:
 	var crossing: bool = p.get_meta("crossing",false)
 	if not crossing:
 		if p.get_meta("crossed",false): return false
-		if absf(p.position.x+32)> .16 and absf(p.position.x-44)> .16: return false
-		if randf()>.35:
+		if absf(p.position.x+32)> .16 and absf(p.position.x-44)> .16 and absf(p.position.x)> .16: return false
+		if randf()>(.75 if absf(p.position.x)<.2 and p.position.z>4 else .35):
+			if absf(p.position.x)<.2: return false
 			p.set_meta("crossed",true)
 			return false
 		p.set_meta("crossing",true)
@@ -1789,6 +1792,8 @@ func update_shop_owners(delta: float):
 				target = visitor.position
 			else:
 				shop_chase[i] = null
+		if i==0 and not shop_owned[i] and not is_instance_valid(shop_chase[i]):
+			target = shop_home[i]+Vector3(sin(clock*.23)*2.0,0,1.5+sin(clock*.17)*1.2)
 		var movement := target-p.position
 		if movement.length()>.1:
 			p.rotation.y = atan2(movement.x,movement.z)
@@ -1799,3 +1804,40 @@ func update_shop_owners(delta: float):
 			p.get_node("LeftLeg").rotation.x = 0
 			p.get_node("RightLeg").rotation.x = 0
 			if shop_owned[i]: p.hide()
+
+var laundry_crew: Array[Node3D] = []
+
+func build_laundry_crew():
+	for i in range(2):
+		var p := Node3D.new()
+		add_child(p)
+		p.position = Vector3(5+i*4,0,19.5)
+		ball(Vector3(0,1.35,0),Vector3(.48,.52,.48),Color("#c69b78"),p)
+		ball(Vector3(0,1.6,0),Vector3(.68,.13,.68),Color("#30343d"),p)
+		ball(Vector3(0,1.72,0),Vector3(.45,.25,.45),Color("#30343d"),p)
+		ball(Vector3(0,.85,0),Vector3(.62,.78,.45),Color("#353b48"),p)
+		for x in [-.14,.14]:
+			var leg := ball(Vector3(x,.3,0),Vector3(.22,.6,.23),Color("#242831"),p)
+			leg.name = "LeftLeg" if x<0 else "RightLeg"
+		laundry_crew.append(p)
+
+func update_laundry_crew(delta: float):
+	for i in range(laundry_crew.size()):
+		var p := laundry_crew[i]
+		var target := Vector3(5+i*4,0,19.5+sin(clock*.3+i)*.7)
+		if shop_owned[1]:
+			target = Vector3(89,0,8)
+		elif is_instance_valid(shop_chase[1]):
+			var visitor := shop_chase[1]
+			if visitor.position.distance_to(shop_home[1])<9:
+				target = visitor.position+Vector3(-.8+i*1.6,0,-.7)
+		var motion := target-p.position
+		if motion.length()>.15:
+			p.rotation.y = atan2(motion.x,motion.z)
+			p.position = p.position.move_toward(target,delta*3.4)
+			p.get_node("LeftLeg").rotation.x = sin(clock*11+i)*.5
+			p.get_node("RightLeg").rotation.x = -sin(clock*11+i)*.5
+		else:
+			p.get_node("LeftLeg").rotation.x = 0
+			p.get_node("RightLeg").rotation.x = 0
+			if shop_owned[1]: p.hide()
