@@ -277,7 +277,7 @@ func _ready():
 	sunlight = sun
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-55,-35,0)
-	sun.shadow_enabled = true
+	sun.shadow_enabled = false
 	sun.light_energy = 0.75
 	sun.directional_shadow_max_distance = 45.0
 	var camera := Camera3D.new()
@@ -288,7 +288,7 @@ func _ready():
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 19.0
 	camera.current = true
-	get_viewport().msaa_3d = Viewport.MSAA_2X
+	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	box(Vector3(0,-0.25,0),Vector3(90,.4,60),Color("#668c59"))
 	for i in range(-30,31):
 		box(Vector3(i*1.2,0,2.2),Vector3(1.17,.22,2),Color("#c8b9a7"))
@@ -309,7 +309,7 @@ func _ready():
 	# Extract models and their shared external texture before loading.
 	var archive := ZIPReader.new()
 	var root := "user://suburban/"
-	var opened := archive.open("res://kenney_city-kit-suburban_20.zip") == OK
+	var opened := false # Diagnostic: use fallback houses, skip runtime ZIP import
 	if opened:
 		DirAccess.make_dir_recursive_absolute(root + "Textures")
 		for entry in archive.get_files():
