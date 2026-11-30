@@ -206,10 +206,6 @@ func mesh_at(mesh: Mesh, p: Vector3, tint: Color, parent: Node3D = self) -> Mesh
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
 	mat.roughness = 1.0
-	if mesh is BoxMesh or mesh is PrismMesh:
-		mat.albedo_texture = surface_texture(tint)
-		mat.uv1_triplanar = true
-		mat.uv1_scale = Vector3(0.7,0.7,0.7)
 	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	node.material_override = mat
@@ -276,18 +272,22 @@ func _ready():
 	sign_label.position = Vector3(0,2.65,.1)
 	add_child(sign_label)
 	group_since(stand,stand_start)
-	# Neighborhood house and front yard.
-	for hx in [-12.0,9.0,19.0]:
-		box(Vector3(hx,1.65,-6),Vector3(6,3.3,4),Color("#e8e3d7") if hx < 0 else Color("#a9c7d8"))
-		var neighbor_roof := mesh_at(PrismMesh.new(),Vector3(hx,3.9,-6),Color("#475969"))
-		neighbor_roof.scale = Vector3(6.5,1.5,4.5)
-		box(Vector3(hx,1,-3.95),Vector3(.9,2,.12),Color("#705849"))
-		for wx in [-1.8,1.8]:
-			box(Vector3(hx+wx,1.8,-3.94),Vector3(1.25,1.2,.15),Color("#ffffff"))
-			box(Vector3(hx+wx,1.8,-3.83),Vector3(1.05,1,.08),Color("#83b8d0"))
-		box(Vector3(hx,.02,-.9),Vector3(1.2,.08,5.8),Color("#c9c5bc"))
-		for bx in [-2.4,2.4]:
-			ball(Vector3(hx+bx,.4,-3.4),Vector3(1.4,.9,1.2),Color("#347343"))
+	# Kenney CC0 suburban houses, loaded directly from the bundled archive.
+	var archive := ZIPReader.new()
+	if archive.open("res://kenney_city-kit-suburban_20.zip") == OK:
+		var variants := ["a","d","n"]
+		var locations := [-12.0,9.0,19.0]
+		for i in range(locations.size()):
+			var doc := GLTFDocument.new()
+			var state := GLTFState.new()
+			var data := archive.read_file("Models/GLB format/building-type-%s.glb" % variants[i])
+			if doc.append_from_buffer(data,"",state) == OK:
+				var model := doc.generate_scene(state) as Node3D
+				if model != null:
+					add_child(model)
+					model.scale = Vector3.ONE * 3.0
+					model.position = Vector3(locations[i],0,-6)
+		archive.close()
 
 	var shack_start := get_child_count()
 	house_wall = box(Vector3(-2,1.45,-5),Vector3(5.6,2.9,3.4),Color("#8e8875"))
@@ -373,11 +373,6 @@ func _ready():
 			var fx: float = hx-2.7+j*.35
 			ball(Vector3(fx,.19,-2.5),Vector3(.45,.38,.45),Color("#416c4a"))
 			ball(Vector3(fx,.43,-2.5),Vector3(.19,.16,.19),Color("#e69b83") if j%2==0 else Color("#eac66d"))
-		box(Vector3(hx,2.7,-3.85),Vector3(5.8,.15,.24),Color("#f4e8d4"))
-		for wx in [-1.8,1.8]:
-			box(Vector3(hx+wx,1.8,-3.75),Vector3(.09,1.05,.08),Color("#f4e8d4"))
-			box(Vector3(hx+wx,1.8,-3.74),Vector3(1.05,.09,.08),Color("#f4e8d4"))
-		box(Vector3(hx+2.1,4.0,-6.6),Vector3(.55,1.5,.55),Color("#a66e59"))
 	for tx in [-5.5,4.5,-16.0,15.0]:
 		for j in range(5):
 			var crown := SphereMesh.new()
@@ -406,13 +401,6 @@ func _ready():
 		box(Vector3(hx,1.5,3.0),Vector3(.09,3,.09),Color("#48545b"))
 		box(Vector3(hx,3,3.35),Vector3(.28,.16,.8),Color("#48545b"))
 		box(Vector3(hx,2.89,3.6),Vector3(.24,.08,.35),Color("#ffe4a1"))
-	for hx in [-12.0,9.0,19.0]:
-		box(Vector3(hx, .18,-3.5),Vector3(2.4,.35,.9),Color("#b1a28e"))
-		for j in range(3):
-			box(Vector3(hx,.1+j*.1,-2.95-j*.22),Vector3(1.4,.15,.35),Color("#b1a28e"))
-		for dx in [-1.35,1.35]:
-			box(Vector3(hx+dx,1.35,-3.45),Vector3(.16,2.5,.16),Color("#f2e4ce"))
-		box(Vector3(hx,2.65,-3.4),Vector3(3.1,.18,1.35),Color("#637987"))
 	for i in range(8):
 		var person := Node3D.new()
 		add_child(person)
