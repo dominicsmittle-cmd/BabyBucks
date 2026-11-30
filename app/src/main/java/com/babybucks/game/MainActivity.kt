@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
       drawRect(Color(0xFF9B674B),topLeft=Offset(size.width*.07f,size.height*.61f),size=Size(size.width*.25f,size.height*.17f))
       for(i in 0..5) drawRect(if(i%2==0) Color(0xFFC97870) else Color.White,topLeft=Offset(size.width*(.07f+i*.041f),size.height*.54f),size=Size(size.width*.021f,size.height*.08f))
       drawRect(Color(0xFF6B8B66),topLeft=Offset(size.width*.53f,size.height*.64f),size=Size(15f,32f))
-      drawCircle(Color(0xFFD9A080),9f,Offset(size.width*.54f,size.height*.62f))
+      drawCircle(if(customer==null) Color(0xFFD9A080) else if(angry) Color(0xFFE34B43) else when(customer?.mood){ "CHEAP"->Color(0xFFFFD34E); "In a hurry"->Color(0xFFFF9A42); "Dramatic"->Color(0xFFB58AD9); "Suspicious"->Color(0xFF7D9DCE); else->Color(0xFF75B985) },9f,Offset(size.width*.54f,size.height*.62f))
      }
      Spacer(Modifier.height(7.dp))
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){ Chip("📦 Sold $sold"); Chip("⭐ Rep $rep"); Chip("🗓️ Day $day") }
