@@ -929,16 +929,15 @@ func advance_traffic(car: Node3D, delta: float):
 			var ahead := (other.position.x-car.position.x)*dir
 			if ahead > 0 and ahead < 5.5 and absf(other.position.z-car.position.z)<2.0:
 				return
-		for other in traffic:
-			if other == car: continue
-			if int(other.get_meta("route_mode",0)) in [1,3] and absf(other.position.x-car.position.x)<6.0 and (other.position.x-car.position.x)*dir >= -1.0:
-				return
 		car.position.x += dir*delta*6.0
 		if car.get_meta("take_loop",false) and (previous-entry)*dir <= 0 and (car.position.x-entry)*dir >= 0:
 			var clear := true
 			for other in traffic:
-				if other != car and absf(other.position.x-entry)<8.0 and absf(other.position.z-4.7)<5.0:
+				if other != car and int(other.get_meta("route_mode",0)) != 0 and absf(other.position.x-entry)<5.0:
 					clear = false
+			if not clear:
+				car.position.x = entry-dir*.05
+				return
 			if clear:
 				car.position.x = entry
 				car.set_meta("route_mode",1)
@@ -976,7 +975,7 @@ func advance_traffic(car: Node3D, delta: float):
 		car.set_meta("stop_time",wait)
 		if wait<=0:
 			for other in traffic:
-				if other != car and int(other.get_meta("route_mode",0)) == 0 and absf(other.position.x-exit_x)<7.0 and absf(other.position.z-lane)<1.5 and (other.position.x-exit_x)*dir < 1.0:
+				if other != car and int(other.get_meta("route_mode",0)) == 0 and absf(other.position.x-exit_x)<7.0 and absf(other.position.z-lane)<1.5 :
 					return
 			car.position.z = move_toward(car.position.z,lane,delta*2.5)
 			car.rotation.y = lerp_angle(car.rotation.y,dir*PI/2,minf(1,delta*4))
@@ -1266,15 +1265,14 @@ func build_neighborhood_part_one():
 		var walk := Vector3(road.x,0,road.z)+outward*3.25
 		add_local_resident(PackedVector3Array([door,gate,walk,walk+tangent*2,walk,gate,door]),colors[i])
 	var access := Curve3D.new()
-	access.add_point(Vector3(54,0,6.8),Vector3.ZERO,Vector3(3,0,0))
-	access.add_point(Vector3(59,0,11),Vector3(0,0,-3),Vector3(0,0,3))
+	access.add_point(Vector3(59,0,6.5),Vector3.ZERO,Vector3(0,0,2))
+	access.add_point(Vector3(59,0,12))
 	access.add_point(Vector3(59,0,20))
 	town_strip(access.get_baked_points(),3.1,.046,Color("#b5ada0"))
 	town_strip(access.get_baked_points(),2.2,.085,Color("#515462"))
-	# Keep the junction shoulder from crossing the through lanes.
-	var junction := box(Vector3(54,.052,5.4),Vector3(8,.04,3.0),Color("#515462"))
-	junction.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	junction.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var apron := box(Vector3(59,.075,7.4),Vector3(4.4,.025,1.6),Color("#515462"))
+	apron.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	apron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	box(Vector3(53,.075,23),Vector3(16,.12,9),Color("#aaa9a2"))
 	box(Vector3(53,2,29),Vector3(10,4,6),Color("#e4e2d8"))
 	box(Vector3(53,4.15,29),Vector3(10.6,.3,6.6),Color("#315e83"))
