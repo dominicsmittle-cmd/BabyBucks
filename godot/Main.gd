@@ -10,24 +10,86 @@ var offer := 1.0
 var panel: VBoxContainer
 var request_label: Label
 var sold := 0
-var stock := 20
+var stock := 21
+var items := ["Lemonade","Candy bar","Mystery DVD"]
+var costs := [.25,.70,1.50]
+var prices := [1.0,1.25,3.0]
+var inventory := [8,10,3]
+var item := 0
+var personality := 0
+var personalities := ["In a hurry","Generous","Bargain hunter","Stubborn"]
+var wallet := 20.0
+var reputation := 50
+var day := 1
+var day_time := 0.0
+var daily_profit := 0.0
+var closed := false
+var status_label: Label
+var night_panel: VBoxContainer
+var sunlight: DirectionalLight3D
+var view_camera: Camera3D
+var house_wall: MeshInstance3D
+var upgraded := false
+
+func refresh_offer():
+	request_label.text = "%s • $%.2f\n%s | Cost $%.2f" % [items[item],offer,personalities[personality],costs[item]]
+
+func refresh_status():
+	status_label.text = "DAY %d • %s\nSold %d | Rep %d | Stock %d" % [day,"Morning" if day_time < 45 else ("Afternoon" if day_time < 100 else "Evening"),sold,reputation,stock]
+
+func restock():
+	if wallet >= 4.9:
+		wallet -= 4.9
+		inventory[0] += 8
+		inventory[1] += 2
+		inventory[2] += 1
+		stock += 11
+		update_night()
+
+func update_night():
+	night_panel.get_child(0).text = "HOME COMPUTER • DAY %d\nWallet $%.2f | Trading margin $%.2f\nLemonade %d • Candy %d • DVD %d" % [day,wallet,daily_profit,inventory[0],inventory[1],inventory[2]]
+
+func next_day():
+	closed = false
+	day += 1
+	day_time = 0
+	sold = 0
+	daily_profit = 0
+	night_panel.hide()
+	view_camera.position = Vector3(9,11,13)
+	view_camera.look_at(Vector3(-.8,0,-.8))
+	refresh_status()
+
+func upgrade_house():
+	if wallet >= 30 and not upgraded:
+		wallet -= 30
+		upgraded = true
+		house_wall.material_override.albedo_color = Color("#e6cfa6")
+		update_night()
+
 var direction := 1.0
 
 func finish_sale(accepted: bool):
 	if phase != 2:
 		return
-	if accepted and stock > 0:
+	if accepted and inventory[item] > 0:
+		inventory[item] -= 1
 		stock -= 1
 		sold += 1
+		wallet += offer
+		daily_profit += offer-costs[item]
+		reputation = mini(100,reputation+1)
+	refresh_status()
+	customer.get_meta("head").material_override.albedo_color = customer.get_meta("skin")
 	phase = 3
 	panel.hide()
 
 func haggle():
 	if phase != 2:
 		return
-	if randf() < .55:
+	if randf() < [.35,.8,.5,.25][personality]:
 		offer += .15
-		request_label.text = "Lemonade • $%.2f offer" % offer
+		refresh_offer()
 	else:
 		patience -= 3.0
 
@@ -64,11 +126,13 @@ func _ready():
 	env.environment.ambient_light_energy = 0.45
 	add_child(env)
 	var sun := DirectionalLight3D.new()
+	sunlight = sun
 	add_child(sun)
 	sun.rotation_degrees = Vector3(-55,-35,0)
 	sun.shadow_enabled = true
 	sun.light_energy = 0.75
 	var camera := Camera3D.new()
+	view_camera = camera
 	add_child(camera)
 	camera.position = Vector3(9,11,13)
 	camera.look_at(Vector3(-.8,0,-.8))
@@ -103,7 +167,7 @@ func _ready():
 		for bx in [-2.4,2.4]:
 			ball(Vector3(hx+bx,.4,-3.4),Vector3(1.4,.9,1.2),Color("#347343"))
 
-	box(Vector3(-2,1.45,-5),Vector3(5.6,2.9,3.4),Color("#8e8875"))
+	house_wall = box(Vector3(-2,1.45,-5),Vector3(5.6,2.9,3.4),Color("#8e8875"))
 	var roof := mesh_at(PrismMesh.new(),Vector3(-2,3.45,-5),Color("#65594e"))
 	roof.scale = Vector3(6.1,1.5,3.9)
 	box(Vector3(-2,1,-3.25),Vector3(.85,2,.12),Color("#77513b"))
@@ -134,14 +198,28 @@ func _ready():
 		ball(Vector3(x,2.6,-2.8),Vector3(2.4,2.4,2.2),Color("#498f48"))
 	for i in range(5):
 		ball(Vector3(-4+i*.8,.35,-2.5),Vector3(1.2,.9,1.1),Color("#43844b"))
-	for i in range(3):
+	for hx in [-12.0,9.0,19.0]:
+		box(Vector3(hx+3.8,.01,-.5),Vector3(2.4,.08,5.4),Color("#aaa9a2"))
+		box(Vector3(hx+3.8,.45,-.5),Vector3(1.65,.7,3.1),Color("#476e91"))
+		box(Vector3(hx+3.8,.95,-.6),Vector3(1.45,.55,1.6),Color("#7396a6"))
+		for xx in [-.8,.8]:
+			for zz in [-1.0,1.0]:
+				ball(Vector3(hx+3.8+xx,.25,-.5+zz),Vector3(.35,.55,.55),Color("#34373b"))
+	for i in range(5):
 		var person := Node3D.new()
 		add_child(person)
-		person.position = Vector3(-7+i*5,0,2.2+i*.3)
-		ball(Vector3(0,1.35,0),Vector3(.6,.65,.6),Color("#dfb08b"),person)
-		ball(Vector3(0,.85,0),Vector3(.65,.85,.48),Color("#769db9"),person)
+		person.position = Vector3(-12+i*5,0,1.8+randf()*.8)
+		person.set_meta("speed",randf_range(1.5,2.5))
+		var skin: Color = [Color("#dfb08b"),Color("#9b6545"),Color("#f1c8a3"),Color("#69452f")].pick_random()
+		person.set_meta("skin",skin)
+		var face := ball(Vector3(0,1.35,0),Vector3(.6,.65,.6),skin,person)
+		person.set_meta("head",face)
+		ball(Vector3(0,1.55,-.03),Vector3(.62,.32,.62),Color("#4a352b"),person)
+		ball(Vector3(0,.85,0),Vector3(.65,.85,.48),[Color("#769db9"),Color("#bd7759"),Color("#55865b"),Color("#ad83b4")].pick_random(),person)
 		for x in [-.16,.16]:
-			ball(Vector3(x,.3,0),Vector3(.23,.65,.25),Color("#574866"),person)
+			var leg := ball(Vector3(x,.3,0),Vector3(.23,.65,.25),Color("#574866"),person)
+			leg.name = "LeftLeg" if x < 0 else "RightLeg"
+			ball(Vector3(x*2.3,.85,0),Vector3(.18,.55,.18),skin,person)
 		walkers.append(person)
 	var hud := CanvasLayer.new()
 	add_child(hud)
@@ -152,8 +230,15 @@ func _ready():
 	label.add_theme_color_override("font_outline_color",Color("#24372d"))
 	label.add_theme_constant_override("outline_size",6)
 	hud.add_child(label)
+	status_label = Label.new()
+	status_label.position = Vector2(24,65)
+	status_label.add_theme_font_size_override("font_size",19)
+	status_label.add_theme_color_override("font_outline_color",Color("#24372d"))
+	status_label.add_theme_constant_override("outline_size",6)
+	hud.add_child(status_label)
+	refresh_status()
 	panel = VBoxContainer.new()
-	panel.position = Vector2(24,278)
+	panel.position = Vector2(24,235)
 	panel.add_theme_constant_override("separation",7)
 	panel.custom_minimum_size = Vector2(300,0)
 	hud.add_child(panel)
@@ -185,9 +270,38 @@ func _ready():
 		else:
 			button.pressed.connect(haggle)
 	panel.hide()
+	night_panel = VBoxContainer.new()
+	night_panel.position = Vector2(24,150)
+	hud.add_child(night_panel)
+	var summary := Label.new()
+	summary.add_theme_font_size_override("font_size",22)
+	summary.add_theme_color_override("font_outline_color",Color("#24372d"))
+	summary.add_theme_constant_override("outline_size",7)
+	night_panel.add_child(summary)
+	for action in ["Restock bundle $4.90","Repair house $30","Start next day"]:
+		var b := Button.new()
+		b.text = action
+		b.custom_minimum_size = Vector2(320,52)
+		night_panel.add_child(b)
+		if action == "Start next day": b.pressed.connect(next_day)
+		elif action == "Repair house $30": b.pressed.connect(upgrade_house)
+		else: b.pressed.connect(restock)
+	night_panel.hide()
 
 func _process(delta):
 	clock += delta
+	if closed:
+		return
+	day_time += delta
+	sunlight.light_energy = .75 if day_time < 100 else lerpf(.75,.15,clampf((day_time-100)/50,0,1))
+	refresh_status()
+	if day_time >= 150 and phase == 0:
+		closed = true
+		view_camera.position = Vector3(3,6,4)
+		view_camera.look_at(Vector3(-2,1,-5))
+		update_night()
+		night_panel.show()
+		return
 	for i in range(walkers.size()):
 		var p := walkers[i]
 		var dir := 1.0 if i%2==0 else -1.0
@@ -196,12 +310,18 @@ func _process(delta):
 				p.position = p.position.move_toward(Vector3(0,0,1.15),delta*2.5)
 				if p.position.distance_to(Vector3(0,0,1.15)) < .08:
 					phase = 2
-					patience = randf_range(8,20)
-					offer = randf_range(.45,1.15)
-					request_label.text = "Lemonade • $%.2f offer" % offer
+					personality = randi_range(0,3)
+					patience = 6.0 if personality == 0 else randf_range(12,24)
+					var available: Array[int] = []
+					for n in range(inventory.size()):
+						if inventory[n] > 0: available.append(n)
+					item = available.pick_random()
+					offer = snappedf(prices[item]*randf_range(.4,1.3),.01)
+					refresh_offer()
 					panel.show()
 			elif phase == 2:
 				patience -= delta
+				p.get_meta("head").material_override.albedo_color = Color("#e76b55") if patience < 3 else (Color("#f0ad49") if personality == 0 else p.get_meta("skin"))
 				if patience <= 0:
 					finish_sale(false)
 			elif phase == 3:
@@ -211,8 +331,8 @@ func _process(delta):
 					phase = 0
 			continue
 		var old_x := p.position.x
-		p.position.x += delta*(1.5+i*.24)*dir
-		if phase == 0 and stock > 0 and old_x* p.position.x <= 0:
+		p.position.x += delta*float(p.get_meta("speed"))*dir
+		if phase == 0 and day_time < 150 and stock > 0 and old_x* p.position.x <= 0:
 			until_customer -= 1
 			if until_customer <= 0:
 				customer = p
@@ -221,3 +341,6 @@ func _process(delta):
 		if p.position.x > 35: p.position.x = -35
 		if p.position.x < -35: p.position.x = 35
 		p.position.y = abs(sin(clock*9+i))*0.06
+		p.rotation.y = dir*PI/2
+		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
+		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
