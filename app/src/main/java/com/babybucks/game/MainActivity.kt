@@ -434,82 +434,106 @@ private fun NeighborhoodScene(
                 drawRoundRect(fill, Offset(x, y), Size(w, h), androidx.compose.ui.geometry.CornerRadius(radius, radius))
                 drawRoundRect(Color(0x553E352E), Offset(x, y), Size(w, h), androidx.compose.ui.geometry.CornerRadius(radius, radius), style = Stroke(1.3f))
             }
-            val sky = when {
-                dayProgress < .55f -> Color(0xFFB9D9E5)
-                dayProgress < .82f -> Color(0xFFEAB58E)
-                else -> Color(0xFF59617D)
+            fun shaded(colors: List<Color>, vararg xy: Float) {
+                val p = Path().apply {
+                    moveTo(xy[0], xy[1])
+                    for (i in 2 until xy.size step 2) lineTo(xy[i], xy[i+1])
+                    close()
+                }
+                val top = xy.filterIndexed { i, _ -> i % 2 == 1 }.minOrNull() ?: 0f
+                val bottom = xy.filterIndexed { i, _ -> i % 2 == 1 }.maxOrNull() ?: 285f
+                drawPath(p, Brush.verticalGradient(colors, startY = top, endY = bottom.coerceAtLeast(top + 1f)))
             }
-            drawRect(Brush.verticalGradient(listOf(sky, Color(0xFFF4E4B8)), endY = 130f), size = Size(400f, 285f))
-            drawCircle(if (dayProgress > .82f) Color(0xFFFFE6B2) else Color(0xFFFFD477), 20f, Offset(345f - dayProgress * 90f, 37f))
-            // Deep yard and garden beds.
-            polygon(Color(0xFF789968), 0f, 72f, 400f, 50f, 400f, 205f, 0f, 220f)
-            polygon(Color(0xFF8EAD72), 0f, 95f, 400f, 76f, 400f, 198f, 0f, 214f)
-            // Fine lawn texture, soft ambient shadows and a garden path.
             val texture = Random(92)
-            repeat(480) {
-                val gx = texture.nextFloat() * 400f
-                val gy = 98f + texture.nextFloat() * 80f
-                drawLine(Color(0x22607842), Offset(gx, gy), Offset(gx + 1.5f, gy - 3f), 0.8f)
+            val sky = if (dayProgress < .55f) Color(0xFF9DD9E9) else if (dayProgress < .82f) Color(0xFFF3B08A) else Color(0xFF4C577C)
+            drawRect(Brush.verticalGradient(listOf(sky, Color(0xFFF8E6BE)), endY = 140f), size = Size(400f,285f))
+            drawCircle(Color(0x33FFF4C1), 30f, Offset(345f-dayProgress*90f,29f))
+            drawCircle(Color(0xFFFFE8A5), 15f, Offset(345f-dayProgress*90f,29f))
+            // Distant neighborhood and layered hedges.
+            for (i in 0..4) {
+                val x = i * 92f - 20f
+                shaded(listOf(Color(0xFFB8C7B7),Color(0xFF92B1A1)),x,48f,x+67f,48f,x+67f,94f,x,94f)
+                polygon(Color(0xFF829D99),x-8f,49f,x+30f,19f,x+75f,49f)
             }
-            polygon(Color(0xFFD5C5A8), 302f, 100f, 330f, 100f, 365f, 170f, 326f, 175f)
-            drawOval(Color(0x33523E31), Offset(205f, 90f), Size(190f, 34f))
-            // House, with a visible side wall for the angled 2.5D view.
-            polygon(Color(0xFFDDC9A8), 210f, 16f, 355f, 28f, 355f, 113f, 210f, 102f)
-            polygon(Color(0xFFC5AD8E), 355f, 28f, 390f, 9f, 390f, 95f, 355f, 113f)
-            polygon(Color(0xFF7C6470), 195f, 20f, 290f, 0f, 390f, 9f, 355f, 28f, 210f, 45f)
-            outlinedRect(236f, 45f, 37f, 34f, Color(0xFF9BC4C7), 3f)
-            drawLine(Color(0xFFF7E8CC), Offset(254f, 45f), Offset(254f, 79f), 2f)
-            drawLine(Color(0xFFF7E8CC), Offset(236f, 62f), Offset(273f, 62f), 2f)
-            outlinedRect(298f, 54f, 37f, 48f, Color(0xFF9B6855), 3f)
-            drawCircle(Color(0xFFFFD477), 2f, Offset(328f, 80f))
-            // Clapboard siding, roof shingles and window trim.
-            for (i in 0..8) {
-                val hy = 47f + i * 6f
-                drawLine(Color(0x22916D50), Offset(212f, hy), Offset(353f, hy + 10f), 1f)
+            shaded(listOf(Color(0xFF83B66D),Color(0xFFB2CC79),Color(0xFF78A65D)),0f,76f,400f,54f,400f,205f,0f,220f)
+            repeat(280) {
+                val x=texture.nextFloat()*400f
+                val y=95f+texture.nextFloat()*89f
+                drawLine(Color(0x24608340),Offset(x,y),Offset(x+1.5f,y-2.5f),.8f)
             }
-            for (i in 0..5) {
-                val ry = 15f + i * 4f
-                drawLine(Color(0x33704048), Offset(215f + i * 4f, ry + 8f), Offset(350f + i * 4f, ry), 1.2f)
+            // Stone walkway and soft cast shadows.
+            shaded(listOf(Color(0xFFECE1C9),Color(0xFFC4B49B)),300f,107f,330f,107f,366f,172f,323f,176f)
+            for(i in 0..5) {
+                val t=i/5f
+                drawLine(Color(0xFFB6AA94),Offset(300f+23f*t,107f+69f*t),Offset(330f+36f*t,107f+65f*t),1f)
             }
-            outlinedRect(232f, 79f, 45f, 6f, Color(0xFFF4E4C7), 2f)
-            outlinedRect(293f, 101f, 47f, 7f, Color(0xFFB49A80), 2f)
-            // Fence and flower beds.
-            for (i in 0..8) {
-                val x = 8f + i * 22f
-                outlinedRect(x, 92f + i * .5f, 7f, 38f, Color(0xFFF1E5CF), 2f)
+            drawOval(Brush.radialGradient(listOf(Color(0x66516B43),Color.Transparent),center=Offset(300f,117f),radius=105f),Offset(194f,94f),Size(206f,49f))
+            // Cottage with proper pitched roof, eaves, siding and porch.
+            shaded(listOf(Color(0xFFFFF0D5),Color(0xFFE3C8A5)),208f,44f,346f,54f,346f,116f,208f,106f)
+            shaded(listOf(Color(0xFFC8AB88),Color(0xFFA78A70)),346f,54f,388f,29f,388f,91f,346f,116f)
+            for(i in 0..7) {
+                val y=55f+i*7f
+                drawLine(Color(0x339C795A),Offset(209f,y),Offset(345f,y+10f),.9f)
             }
-            drawLine(Color(0xFFB99570), Offset(5f, 104f), Offset(205f, 108f), 4f)
-            drawLine(Color(0xFFB99570), Offset(5f, 120f), Offset(205f, 124f), 4f)
-            // Tree with layered foliage and trunk.
-            outlinedRect(48f, 91f, 13f, 53f, Color(0xFF80583E), 4f)
-            drawCircle(Color(0xFF557B4D), 35f, Offset(53f, 77f))
-            drawCircle(Color(0xFF71975B), 28f, Offset(31f, 72f))
-            drawCircle(Color(0xFF86A966), 25f, Offset(72f, 59f))
-            drawCircle(Color(0xFF9DBB76), 14f, Offset(44f, 49f))
-            // Soft clusters of foliage add texture without heavy assets.
-            repeat(65) {
-                val angle = texture.nextFloat() * 6.283f
-                val radius = texture.nextFloat() * 27f
-                val tx = 53f + kotlin.math.cos(angle) * radius
-                val ty = 70f + kotlin.math.sin(angle) * radius
-                drawCircle(if (it % 2 == 0) Color(0x339FCA75) else Color(0x33516E40), 4f + texture.nextFloat() * 7f, Offset(tx, ty))
+            polygon(Color(0xFF8D6A61),198f,46f,275f,1f,357f,54f,346f,61f,208f,51f)
+            shaded(listOf(Color(0xFFBD8170),Color(0xFF875B59)),275f,1f,319f,-19f,398f,29f,357f,54f)
+            shaded(listOf(Color(0xFFD99B7D),Color(0xFFA66A60)),198f,46f,275f,1f,357f,54f)
+            for(i in 1..5) {
+                val t=i/6f
+                drawLine(Color(0x44834E48),Offset(275f-77f*t,1f+45f*t),Offset(275f+82f*t,1f+53f*t),1.4f)
             }
-            // Garden flowers.
-            for (i in 0..13) {
-                val x = 18f + (i * 29f) % 175f
-                val y = 147f + (i % 3) * 12f
-                drawCircle(if (i % 2 == 0) Color(0xFFFFD77B) else Color(0xFFF2A4A0), 3.4f, Offset(x, y))
-                drawCircle(Color(0xFFFFF4D8), 1.5f, Offset(x, y))
+            outlinedRect(226f,58f,39f,31f,Color(0xFFFFF2D8),3f)
+            drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF6198AC),Color(0xFFBCE0D7)),startY=61f,endY=86f),Offset(230f,62f),Size(31f,23f),androidx.compose.ui.geometry.CornerRadius(2f))
+            drawLine(Color(0xFFFFF4DE),Offset(245f,62f),Offset(245f,85f),2f)
+            drawLine(Color(0xFFFFF4DE),Offset(230f,73f),Offset(261f,73f),2f)
+            outlinedRect(296f,61f,31f,48f,Color(0xFF527D77),3f)
+            outlinedRect(302f,67f,19f,15f,Color(0xFFB6D8CF),2f)
+            drawCircle(Color(0xFFF6CF79),2f,Offset(320f,91f))
+            polygon(Color(0xFFD9C4A7),291f,108f,333f,111f,342f,118f,298f,115f)
+            polygon(Color(0xFFBFA78C),298f,115f,342f,118f,342f,123f,298f,120f)
+            // Layered garden beds, fence and rounded tree canopy.
+            drawOval(Color(0xFF769B57),Offset(4f,126f),Size(125f,46f))
+            drawOval(Color(0xFF8B7151),Offset(10f,130f),Size(111f,33f))
+            for(i in 0..9) {
+                val x=5f+i*19f
+                polygon(Color(0xFFF5E7CE),x,99f,x+4f,94f,x+8f,99f,x+8f,130f,x,130f)
+                drawLine(Color(0xFFC7B59A),Offset(x+8f,99f),Offset(x+8f,130f),1.5f)
             }
-            // Sidewalk in perspective, curb and asphalt road.
-            polygon(Color(0xFFB9B0A2), 0f, 186f, 400f, 166f, 400f, 244f, 0f, 263f)
-            polygon(Color(0xFFE7D8C2), 0f, 190f, 400f, 171f, 400f, 233f, 0f, 252f)
-            for (i in 0..8) {
-                val x = i * 52f
-                drawLine(Color(0xFFD0C0AA), Offset(x, 191f - i * 2.5f), Offset(x + 22f, 250f - i * 2.5f), 1.2f)
+            drawLine(Color(0xFFE9D8B8),Offset(3f,107f),Offset(185f,107f),4f)
+            drawLine(Color(0xFFE9D8B8),Offset(3f,121f),Offset(185f,121f),4f)
+            drawOval(Brush.radialGradient(listOf(Color(0x77516A40),Color.Transparent),center=Offset(65f,144f),radius=53f),Offset(10f,126f),Size(110f,37f))
+            shaded(listOf(Color(0xFFB18A5E),Color(0xFF74563E)),48f,75f,61f,75f,65f,141f,44f,141f)
+            for(i in 0..17) {
+                val angle=i*2.399f
+                val r=if(i<5) 12f else 26f
+                val x=53f+kotlin.math.cos(angle)*r
+                val y=68f+kotlin.math.sin(angle)*r*.75f
+                drawCircle(Brush.radialGradient(listOf(Color(0xFFA8CB78),Color(0xFF507E4B)),center=Offset(x-5f,y-7f),radius=26f),19f,Offset(x,y))
             }
-            polygon(Color(0xFF55545A), 0f, 263f, 400f, 244f, 400f, 285f, 0f, 285f)
-            drawLine(Color(0xFFDED0B5), Offset(0f, 263f), Offset(400f, 244f), 3f)
+            for(i in 0..22) {
+                val x=14f+texture.nextFloat()*104f
+                val y=135f+texture.nextFloat()*24f
+                drawLine(Color(0xFF527D45),Offset(x,y+4f),Offset(x,y-3f),1.5f)
+                for(j in 0..4) {
+                    val angle=j*1.2566f
+                    drawCircle(if(i%3==0) Color(0xFFF8C65F) else if(i%3==1) Color(0xFFF0A2A0) else Color(0xFFF9E9D4),2.2f,Offset(x+kotlin.math.cos(angle)*2.3f,y+kotlin.math.sin(angle)*2.3f))
+                }
+                drawCircle(Color(0xFFB78A49),1.4f,Offset(x,y))
+            }
+            // Wide pedestrian pavement, beveled curb and textured asphalt.
+            shaded(listOf(Color(0xFFE9E1D0),Color(0xFFC9C4B7)),0f,190f,400f,171f,400f,249f,0f,263f)
+            for(i in 0..8) {
+                val x=i*52f
+                drawLine(Color(0xFFBDB7A8),Offset(x,190f-i*2.5f),Offset(x+12f,260f-i*2.5f),1.2f)
+                drawLine(Color(0xFFF4EBDD),Offset(x+2f,190f-i*2.5f),Offset(x+14f,260f-i*2.5f),.8f)
+            }
+            shaded(listOf(Color(0xFF777F80),Color(0xFF515B61)),0f,263f,400f,249f,400f,285f,0f,285f)
+            drawLine(Color(0xFFF1E3C9),Offset(0f,261f),Offset(400f,247f),3f)
+            drawLine(Color(0xFF9B9A8C),Offset(0f,265f),Offset(400f,251f),2f)
+            for(i in 0..5) {
+                val x=i*85f-20f
+                drawLine(Color(0x99F1D18A),Offset(x,282f-i*2.8f),Offset(x+35f,281f-i*2.8f),2.5f)
+            }
             // Stand shadow, counter, canopy and striped awning.
             drawOval(Color(0x443B392F), Offset(135f, 170f), Size(145f, 24f))
             polygon(Color(0xFF8B573C), 146f, 116f, 257f, 111f, 278f, 126f, 166f, 133f)
@@ -536,6 +560,9 @@ private fun NeighborhoodScene(
             outlinedRect(356f, 125f, 27f, 14f, Color(0xFF6D91A0), 4f)
             outlinedRect(277f, 144f, 15f, 17f, Color(0xFFB86D52), 3f)
             drawCircle(Color(0xFF6E985C), 11f, Offset(284f, 140f))
+            // Evening light is applied to the environment before drawing characters.
+            val dusk = ((dayProgress - .48f) / .52f).coerceIn(0f,1f)
+            drawRect(Color(0xFF263451).copy(alpha = dusk * .42f), size = Size(400f,285f))
             // Character drawing: rounded body, hair, face, arms and animated legs.
             fun person(x: Float, y: Float, shirt: Color, skin: Color, hair: Color, phase: Float, scalePerson: Float = 1f, mood: String? = null) {
                 scale(scalePerson, scalePerson, pivot = Offset(x, y)) {
