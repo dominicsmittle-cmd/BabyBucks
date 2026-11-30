@@ -51,6 +51,10 @@ class MainActivity : ComponentActivity() {
             var status by remember { mutableStateOf("A fresh morning. Let's open for business!") }
             var dayProgress by remember { mutableFloatStateOf(0f) }
             var walkPhase by remember { mutableFloatStateOf(0f) }
+            var passerbyX by remember { mutableFloatStateOf(-40f) }
+            var passerbyDirection by remember { mutableIntStateOf(1) }
+            var passerbyOutfit by remember { mutableIntStateOf(0) }
+            var passerbyVisible by remember { mutableStateOf(false) }
             var customerVisualMood by remember { mutableStateOf<String?>(null) }
             var customerWalkProgress by remember { mutableFloatStateOf(0f) }
             var customerApproachFromRight by remember { mutableStateOf(false) }
@@ -139,10 +143,28 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Keep the customer walk cycle, but background pedestrians appear one at a time.
             LaunchedEffect(Unit) {
                 while (true) {
                     delay(70)
                     walkPhase = (walkPhase + 0.012f) % 1.2f
+                }
+            }
+            LaunchedEffect(day, insideHome, reportOpen) {
+                while (!insideHome && !reportOpen) {
+                    delay(Random.nextLong(5000L, 10000L))
+                    passerbyDirection = if (Random.nextBoolean()) 1 else -1
+                    passerbyOutfit = Random.nextInt(6)
+                    passerbyX = if (passerbyDirection > 0) -35f else 435f
+                    passerbyVisible = true
+                    while (passerbyVisible && !insideHome && !reportOpen) {
+                        delay(45L)
+                        passerbyX += passerbyDirection * Random.nextFloat().let { 1.8f + it * 1.2f }
+                        if ((passerbyDirection > 0 && passerbyX > 435f) ||
+                            (passerbyDirection < 0 && passerbyX < -35f)) {
+                            passerbyVisible = false
+                        }
+                    }
                 }
             }
             LaunchedEffect(day, reportOpen) {
@@ -189,6 +211,9 @@ class MainActivity : ComponentActivity() {
                                     Modifier.fillMaxWidth().height(178.dp),
                                     dayProgress,
                                     walkPhase,
+                                    passerbyX,
+                                    passerbyOutfit,
+                                    passerbyVisible,
                                     customer?.mood ?: customerVisualMood,
                                     customerWalkProgress,
                                     customerApproachFromRight
@@ -358,6 +383,9 @@ private fun NeighborhoodScene(
     modifier: Modifier = Modifier,
     dayProgress: Float,
     walkPhase: Float,
+    passerbyX: Float,
+    passerbyOutfit: Int,
+    passerbyVisible: Boolean,
     customerMood: String?,
     customerWalkProgress: Float,
     customerApproachFromRight: Boolean
@@ -488,30 +516,21 @@ private fun NeighborhoodScene(
                 Triple(Color(0xFF718D5F), Color(0xFFD8A17F), Color(0xFF654B36)),
                 Triple(Color(0xFF9279A8), Color(0xFFF0C49E), Color(0xFF4B302B))
             )
-            // A loose stream of neighbors: different speeds, directions, spacing and sidewalk lanes.
-            // Offsets are intentionally uneven so pedestrians never look like a marching formation.
-            val walkers = listOf(
-                floatArrayOf(0f, 0.58f, 1f, 222f, 0.88f),
-                floatArrayOf(91f, 0.91f, -1f, 239f, 0.98f),
-                floatArrayOf(207f, 0.69f, 1f, 213f, 0.80f),
-                floatArrayOf(326f, 1.08f, -1f, 230f, 0.92f),
-                floatArrayOf(418f, 0.76f, 1f, 245f, 0.84f),
-                floatArrayOf(548f, 0.97f, -1f, 218f, 0.90f)
-            )
-            walkers.forEachIndexed { i, walker ->
-                val offset = walker[0]
-                val speed = walker[1]
-                val direction = walker[2]
-                val laneY = walker[3]
-                val personScale = walker[4]
-                val travel = (walkPhase * 63f * speed * direction + offset + 5000f) % 470f
-                val x = if (direction > 0f) travel - 35f else 435f - travel
-                val outfit = outfits[i % outfits.size]
-                val stride = walkPhase * speed * 5.4f + i * 1.73f
+            // One neighbor at a time, with a randomly selected outfit and direction.
+            if (passerbyVisible) {
+                val passerbyOutfits = listOf(
+                    Triple(Color(0xFF557F91), Color(0xFFE5B18E), Color(0xFF4B3730)),
+                    Triple(Color(0xFFB56F55), Color(0xFF9A684C), Color(0xFF332B29)),
+                    Triple(Color(0xFF718D5F), Color(0xFFD8A17F), Color(0xFF654B36)),
+                    Triple(Color(0xFF9279A8), Color(0xFFF0C49E), Color(0xFF4B302B)),
+                    Triple(Color(0xFFE0B85D), Color(0xFF8F5E45), Color(0xFF292421)),
+                    Triple(Color(0xFF6D777F), Color(0xFFEFC7A5), Color(0xFF8A6348))
+                )
+                val outfit = passerbyOutfits[passerbyOutfit.coerceIn(0, passerbyOutfits.lastIndex)]
+                val stride = walkPhase * 5.4f
                 val bob = kotlin.math.sin(stride * 2f) * 1.8f
-                val laneDrift = kotlin.math.sin(walkPhase * .7f + i * 2.4f) * 2.2f
-                scale(if (direction < 0f) -1f else 1f, 1f, pivot = Offset(x, laneY)) {
-                    person(x, laneY + bob + laneDrift, outfit.first, outfit.second, outfit.third, stride, personScale)
+                scale(if (passerbyDirection < 0) -1f else 1f, 1f, pivot = Offset(passerbyX, 226f)) {
+                    person(passerbyX, 226f + bob, outfit.first, outfit.second, outfit.third, stride, 0.92f)
                 }
             }
             if (customerMood != null) {
