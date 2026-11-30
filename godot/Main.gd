@@ -99,7 +99,9 @@ func mesh_at(mesh: Mesh, p: Vector3, tint: Color, parent: Node3D = self) -> Mesh
 	node.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
-	mat.roughness = 0.85
+	mat.roughness = 1.0
+	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	node.material_override = mat
 	parent.add_child(node)
 	node.position = p
@@ -137,11 +139,11 @@ func _ready():
 	camera.position = Vector3(9,11,13)
 	camera.look_at(Vector3(-.8,0,-.8))
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 19
+	camera.size = 16.5
 	camera.current = true
-	box(Vector3(0,-0.25,0),Vector3(60,.4,60),Color("#65964e"))
+	box(Vector3(0,-0.25,0),Vector3(90,.4,60),Color("#668c59"))
 	for i in range(-30,31):
-		box(Vector3(i*1.2,0,2.2),Vector3(1.17,.22,2),Color("#d4d1c9"))
+		box(Vector3(i*1.2,0,2.2),Vector3(1.17,.22,2),Color("#c8b9a7"))
 	box(Vector3(0,.65,0),Vector3(2.6,1.3,1.25),Color("#98705c"))
 	box(Vector3(0,1.35,0),Vector3(2.9,.18,1.5),Color("#deb38b"))
 	for x in [-1.15,1.15]:
@@ -186,7 +188,7 @@ func _ready():
 	for i in range(4):
 		ball(Vector3(-.8+i*.25,1.52,.35),Vector3(.2,.2,.2),Color("#f9d52e"))
 	box(Vector3(.65,1.65,0),Vector3(.4,.45,.4),Color("#f7e6a0"))
-	box(Vector3(0,-.03,4.7),Vector3(60,.15,2.8),Color("#656b72"))
+	box(Vector3(0,-.03,4.7),Vector3(90,.15,2.8),Color("#515462"))
 	for i in range(-30,31):
 		box(Vector3(i*1.8,.06,4.7),Vector3(.9,.025,.08),Color("#f4df9a"))
 	for x in [-5.5,4.5]:
@@ -205,6 +207,34 @@ func _ready():
 		for xx in [-.8,.8]:
 			for zz in [-1.0,1.0]:
 				ball(Vector3(hx+3.8+xx,.25,-.5+zz),Vector3(.35,.55,.55),Color("#34373b"))
+	# Painted curbs and handmade garden details.
+	box(Vector3(0,.05,3.24),Vector3(90,.22,.18),Color("#a79a89"))
+	box(Vector3(0,.03,6.16),Vector3(90,.18,.18),Color("#a79a89"))
+	for hx in [-12.0,9.0,19.0]:
+		for j in range(9):
+			var px: float = hx-3.2+j*.32
+			box(Vector3(px,.38,1.0),Vector3(.19,.76,.13),Color("#eee2ce"))
+		box(Vector3(hx-1.92,.48,1.0),Vector3(2.8,.13,.12),Color("#eee2ce"))
+		for j in range(7):
+			var fx: float = hx-2.7+j*.35
+			ball(Vector3(fx,.19,-2.5),Vector3(.45,.38,.45),Color("#416c4a"))
+			ball(Vector3(fx,.43,-2.5),Vector3(.19,.16,.19),Color("#e69b83") if j%2==0 else Color("#eac66d"))
+		box(Vector3(hx,2.7,-3.85),Vector3(5.8,.15,.24),Color("#f4e8d4"))
+		for wx in [-1.8,1.8]:
+			box(Vector3(hx+wx,1.8,-3.75),Vector3(.09,1.05,.08),Color("#f4e8d4"))
+			box(Vector3(hx+wx,1.8,-3.74),Vector3(1.05,.09,.08),Color("#f4e8d4"))
+		box(Vector3(hx+2.1,4.0,-6.6),Vector3(.55,1.5,.55),Color("#a66e59"))
+	for tx in [-5.5,4.5,-16.0,15.0]:
+		for j in range(5):
+			var crown := SphereMesh.new()
+			crown.radial_segments = 8
+			crown.rings = 4
+			var leaf := mesh_at(crown,Vector3(tx+cos(j*1.26)*.65,2.65+sin(j*2.0)*.35,-2.8+sin(j*1.26)*.6),Color("#567f48") if j%2==0 else Color("#789b55"))
+			leaf.scale = Vector3(1.7,1.6,1.6)
+	for j in range(8):
+		box(Vector3(-1.12+j*.32,.65,.68),Vector3(.035,1.15,.04),Color("#76513e"))
+	for j in range(5):
+		ball(Vector3(-1.1+j*.55,2.86,.78),Vector3(.13,.13,.13),Color("#f7c66b"))
 	for i in range(5):
 		var person := Node3D.new()
 		add_child(person)
@@ -216,9 +246,12 @@ func _ready():
 		person.set_meta("head",face)
 		ball(Vector3(0,1.55,-.03),Vector3(.62,.32,.62),Color("#4a352b"),person)
 		ball(Vector3(0,.85,0),Vector3(.65,.85,.48),[Color("#769db9"),Color("#bd7759"),Color("#55865b"),Color("#ad83b4")].pick_random(),person)
+		for ex in [-.11,.11]:
+			ball(Vector3(ex,1.39,.27),Vector3(.065,.085,.04),Color("#302b2b"),person)
 		for x in [-.16,.16]:
 			var leg := ball(Vector3(x,.3,0),Vector3(.23,.65,.25),Color("#574866"),person)
 			leg.name = "LeftLeg" if x < 0 else "RightLeg"
+			ball(Vector3(0,-.44,.32),Vector3(.95,.32,1.3),Color("#34343c"),leg)
 			ball(Vector3(x*2.3,.85,0),Vector3(.18,.55,.18),skin,person)
 		walkers.append(person)
 	var hud := CanvasLayer.new()
