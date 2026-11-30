@@ -144,8 +144,8 @@ func next_day():
 	sold = 0
 	daily_profit = 0
 	night_panel.hide()
-	view_camera.position = Vector3(9,11,13)
-	view_camera.look_at(Vector3(-.8,0,-.8))
+	view_camera.position = Vector3(13,17,19)
+	view_camera.look_at(Vector3(-.8,0,4.0))
 	refresh_status()
 
 func upgrade_house():
@@ -283,10 +283,10 @@ func _ready():
 	var camera := Camera3D.new()
 	view_camera = camera
 	add_child(camera)
-	camera.position = Vector3(9,11,13)
-	camera.look_at(Vector3(-.8,0,-.8))
+	camera.position = Vector3(13,17,19)
+	camera.look_at(Vector3(-.8,0,4.0))
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 19.0
+	camera.size = 32.0
 	camera.current = true
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	box(Vector3(0,-0.25,0),Vector3(90,.4,60),Color("#668c59"))
@@ -435,6 +435,7 @@ func _ready():
 		box(Vector3(hx,3,3.35),Vector3(.28,.16,.8),Color("#48545b"))
 		box(Vector3(hx,2.89,3.6),Vector3(.24,.08,.35),Color("#ffe4a1"))
 	build_commercial_block()
+	build_loop_road()
 	build_backyards()
 	for i in range(8):
 		var person := Node3D.new()
@@ -655,41 +656,42 @@ func build_commercial_block():
 	for x in [-8.0,7.0]:
 		box(Vector3(x,.015,13),Vector3(9,.12,9),Color("#99958b"))
 		for j in range(4):
-			var crack := box(Vector3(x-3+j*1.7,.085,10.2),Vector3(.045,.015,1.4),Color("#65635e"))
+			var crack := box(Vector3(x-3+j*1.7,.085,19.6),Vector3(.045,.015,1.4),Color("#65635e"))
 			crack.rotation_degrees.y = -25+j*17
 		box(Vector3(x,1.65,15),Vector3(7.8,3.3,4.6),Color("#c1b6a0"))
 		box(Vector3(x,3.4,15),Vector3(8.1,.25,4.9),Color("#65736e"))
 		for j in range(3):
-			box(Vector3(x-2.6+j*2.6,1.45,12.65),Vector3(1.7,1.65,.1),Color("#555e60"))
+			box(Vector3(x-2.6+j*2.6,1.45,17.35),Vector3(1.7,1.65,.1),Color("#555e60"))
 			for k in range(3):
-				var plank := box(Vector3(x-2.6+j*2.6,1.05+k*.38,12.56),Vector3(1.85,.22,.09),Color("#88745b"))
+				var plank := box(Vector3(x-2.6+j*2.6,1.05+k*.38,17.44),Vector3(1.85,.22,.09),Color("#88745b"))
 				plank.rotation_degrees.z = -8+k*5
 		var sign := Label3D.new()
 		sign.text = "GAS STATION" if x < 0 else "LAUNDROMAT"
 		sign.font_size = 64
-		sign.pixel_size = .012
-		sign.position = Vector3(x,4.25,15)
-		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		sign.no_depth_test = true
-		sign.outline_size = 12
+		sign.pixel_size = .009
+		sign.position = Vector3(x,2.85,17.48)
+		sign.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		sign.no_depth_test = false
+		sign.outline_size = 4
+		box(Vector3(x,2.85,17.38),Vector3(6.8,.65,.16),Color("#465b60"))
 		add_child(sign)
-		sign.rotation_degrees.y = 180
+		sign.rotation_degrees.y = 0
 		var notice := Label3D.new()
 		notice.text = "FOR SALE"
 		notice.font_size = 48
 		notice.pixel_size = .009
-		notice.position = Vector3(x,3.75,15)
-		notice.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		notice.no_depth_test = true
+		notice.position = Vector3(x,1.0,17.49)
+		notice.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		notice.no_depth_test = false
 		add_child(notice)
-		notice.rotation_degrees.y = 180
+		notice.rotation_degrees.y = 0
 	for x in [-10.0,-6.0]:
-		box(Vector3(x,.85,10.2),Vector3(.65,1.7,.55),Color("#a76c52"))
-		box(Vector3(x,1.2,9.9),Vector3(.42,.36,.06),Color("#484e50"))
-		box(Vector3(x+.43,.72,10.2),Vector3(.06,1.15,.08),Color("#383d3b"))
-		box(Vector3(x,1.8,10.2),Vector3(.8,.15,.7),Color("#ded2b6"))
-		box(Vector3(x,1.65,11.5),Vector3(.16,3.3,.16),Color("#8c8980"))
-	box(Vector3(-8,3.35,10.8),Vector3(7,.28,3.2),Color("#b07b61"))
+		box(Vector3(x,.85,19.6),Vector3(.65,1.7,.55),Color("#a76c52"))
+		box(Vector3(x,1.2,19.9),Vector3(.42,.36,.06),Color("#484e50"))
+		box(Vector3(x+.43,.72,19.6),Vector3(.06,1.15,.08),Color("#383d3b"))
+		box(Vector3(x,1.8,19.6),Vector3(.8,.15,.7),Color("#ded2b6"))
+		box(Vector3(x,1.65,18.6),Vector3(.16,3.3,.16),Color("#8c8980"))
+	box(Vector3(-8,3.35,19.0),Vector3(7,.28,3.2),Color("#b07b61"))
 
 func build_backyards():
 	# Keep the player's central expansion area clear.
@@ -708,3 +710,28 @@ func build_backyards():
 	for x in [-5.1,5.1]:
 		for j in range(3):
 			imported_prop("plant-bush",Vector3(x,0,-7.5-j*1.3),.65,self)
+
+func build_loop_road():
+	var curve := Curve3D.new()
+	curve.add_point(Vector3(-16,.03,4.7),Vector3.ZERO,Vector3(0,0,5))
+	curve.add_point(Vector3(-14,.03,19),Vector3(-3,0,-4),Vector3(3,0,4))
+	curve.add_point(Vector3(0,.03,24),Vector3(-6,0,0),Vector3(6,0,0))
+	curve.add_point(Vector3(14,.03,19),Vector3(-3,0,4),Vector3(3,0,-4))
+	curve.add_point(Vector3(16,.03,4.7),Vector3(0,0,5),Vector3.ZERO)
+	curve.bake_interval = .4
+	var pts := curve.get_baked_points()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(pts.size()-1):
+		var p := pts[i]
+		var q := pts[i+1]
+		var side := Vector3(-(q-p).z,0,(q-p).x).normalized()*1.5
+		for v in [p-side,p+side,q+side,p-side,q+side,q-side]:
+			st.add_vertex(v)
+	st.generate_normals()
+	var road := mesh_at(st.commit(),Vector3.ZERO,Color("#515462"))
+	road.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for i in range(2,pts.size()-2,5):
+		var dash := box(pts[i]+Vector3(0,.025,0),Vector3(.08,.025,.65),Color("#f4df9a"))
+		var tangent := pts[i+1]-pts[i]
+		dash.rotation.y = atan2(tangent.x,tangent.z)
