@@ -442,10 +442,31 @@ private fun NeighborhoodScene(
                 Triple(Color(0xFF718D5F), Color(0xFFD8A17F), Color(0xFF654B36)),
                 Triple(Color(0xFF9279A8), Color(0xFFF0C49E), Color(0xFF4B302B))
             )
-            for (i in 0..3) {
-                val x = ((walkPhase * 92f + i * 119f) % 455f) - 25f
-                val outfit = outfits[i]
-                person(x, 235f - i * 3f, outfit.first, outfit.second, outfit.third, walkPhase * 8f + i)
+            // A loose stream of neighbors: different speeds, directions, spacing and sidewalk lanes.
+            // Offsets are intentionally uneven so pedestrians never look like a marching formation.
+            val walkers = listOf(
+                floatArrayOf(0f, 0.58f, 1f, 222f, 0.88f),
+                floatArrayOf(91f, 0.91f, -1f, 239f, 0.98f),
+                floatArrayOf(207f, 0.69f, 1f, 213f, 0.80f),
+                floatArrayOf(326f, 1.08f, -1f, 230f, 0.92f),
+                floatArrayOf(418f, 0.76f, 1f, 245f, 0.84f),
+                floatArrayOf(548f, 0.97f, -1f, 218f, 0.90f)
+            )
+            walkers.forEachIndexed { i, walker ->
+                val offset = walker[0]
+                val speed = walker[1]
+                val direction = walker[2]
+                val laneY = walker[3]
+                val personScale = walker[4]
+                val travel = (walkPhase * 63f * speed * direction + offset + 5000f) % 470f
+                val x = if (direction > 0f) travel - 35f else 435f - travel
+                val outfit = outfits[i % outfits.size]
+                val stride = walkPhase * speed * 5.4f + i * 1.73f
+                val bob = kotlin.math.sin(stride * 2f) * 1.8f
+                val laneDrift = kotlin.math.sin(walkPhase * .7f + i * 2.4f) * 2.2f
+                scale(if (direction < 0f) -1f else 1f, 1f, pivot = Offset(x, laneY)) {
+                    person(x, laneY + bob + laneDrift, outfit.first, outfit.second, outfit.third, stride, personScale)
+                }
             }
             if (customerMood != null) {
                 val moodSkin = Color(0xFFE6B18F)
