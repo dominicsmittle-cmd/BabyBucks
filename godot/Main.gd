@@ -1211,25 +1211,55 @@ func build_neighborhood_part_one():
 		var side := -1.0 if i%12 == 0 else 1.0
 		imported_prop("tree-oak-dark",p+Vector3(0,0,side*5.5),3.5+float(i%5)*.3,self)
 		ball(p+Vector3(1,.2,side*3.9),Vector3(.8,.5,.6),Color("#8c9387"))
+
 	var colors := [Color("#a46e50"),Color("#536e83"),Color("#84775d"),Color("#826078"),Color("#596d55")]
-	var variants := ["a","d","a","d","a"]
+	var variants := ["a","d","n","d","a"]
 	for i in range(5):
-		var x := -26.0+i*13
-		var z := 36.0-absf(x)*.22
+		var distance := side_route.get_baked_length()*(.20+float(i)*.15)
+		var road := side_route.sample_baked(distance)
+		var tangent := (side_route.sample_baked(distance+.4)-side_route.sample_baked(distance-.4)).normalized()
+		var outward := Vector3(-tangent.z,0,tangent.x)
+		var lot := Node3D.new()
+		add_child(lot)
+		lot.position = Vector3(road.x,0,road.z)+outward*9.0
+		lot.rotation.y = atan2(outward.x,outward.z)
+		var start := get_child_count()
+		box(Vector3(0,.005,0),Vector3(9.0,.06,11.0),Color("#78965e"))
+		box(Vector3(-3.15,.055,-4.8),Vector3(2.1,.10,6.5),Color("#b9b4aa"))
+		box(Vector3(0,.055,-4.8),Vector3(1.1,.10,6.5),Color("#c6baa6"))
+		box(Vector3(0,.055,3.8),Vector3(3.5,.10,2.0),Color("#c6baa6"))
+		for side in [-1.0,1.0]:
+			for j in range(9):
+				box(Vector3(side*4.45,.48,-2.6+j*.95),Vector3(.12,.96,.88),Color("#d9c9ad"))
+		for j in range(10):
+			box(Vector3(-4.05+j*.9,.48,5.45),Vector3(.83,.96,.12),Color("#d9c9ad"))
+		for j in range(4):
+			ball(Vector3(1.5+j*.65,.25,-2.5),Vector3(.65,.5,.65),Color("#557d49"))
+		if i%2 == 0:
+			box(Vector3(2.8,.42,3.6),Vector3(1.8,.84,1.2),Color("#8e6948"))
+			for j in range(3):
+				ball(Vector3(2.2+j*.6,.92,3.6),Vector3(.45,.35,.45),Color("#68994b"))
+		else:
+			box(Vector3(0,.65,3.8),Vector3(1.5,.15,.75),Color("#a77b50"))
+			for side in [-1.0,1.0]:
+				box(Vector3(side*.5,.3,3.8),Vector3(.15,.6,.6),Color("#6d5947"))
+		for node in get_children().slice(start):
+			node.reparent(lot,false)
 		var packed := load("res://houses/building-type-%s.glb" % variants[i]) as PackedScene
 		if packed != null:
 			var home := packed.instantiate() as Node3D
-			add_child(home)
-			home.position = Vector3(x,0,z)
-			home.scale = Vector3.ONE*4.8
+			lot.add_child(home)
+			home.position = Vector3(.6,0,0)
+			home.scale = Vector3.ONE*4.4
 			home.rotation.y = PI
 			vary_roof(home,colors[i])
-		var road_z := 31.0-absf(x)*.28
-		box(Vector3(x,.055,(z+road_z)*.5),Vector3(1.4,.1,z-road_z),Color("#c6baa6"))
-		imported_prop("tree-oak-dark",Vector3(x-4,0,z+2),3.5,self)
-		for j in range(5):
-			box(Vector3(x-4+j*1.8,.55,z+5),Vector3(1.65,1.1,.12),Color("#d9c9ad"))
-		add_local_resident(PackedVector3Array([Vector3(x,0,z-2),Vector3(x,0,road_z),Vector3(x+2,0,road_z),Vector3(x,0,road_z),Vector3(x,0,z-2)]),colors[i])
+		imported_prop("tree-oak-dark",Vector3(3.1,0,3.7),3.1,lot)
+		if i%2 == 1:
+			imported_prop("sedan",Vector3(-3.15,.1,-3.5),2.8,lot)
+		var door := lot.to_global(Vector3(0,0,-2.5))
+		var gate := lot.to_global(Vector3(0,0,-5.7))
+		var walk := Vector3(road.x,0,road.z)+outward*2.8
+		add_local_resident(PackedVector3Array([door,gate,walk,walk+tangent*2,walk,gate,door]),colors[i])
 	var access := Curve3D.new()
 	access.add_point(Vector3(54,0,4.7),Vector3.ZERO,Vector3(3,0,0))
 	access.add_point(Vector3(59,0,11),Vector3(0,0,-3),Vector3(0,0,3))
