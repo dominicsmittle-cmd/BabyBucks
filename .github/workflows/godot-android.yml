@@ -20,6 +20,9 @@ jobs:
           done
       - name: Download selected CC0 visual models
         run: |
+          if ! command -v curl >/dev/null 2>&1; then
+            apt-get update && apt-get install -y curl ca-certificates || exit 1
+          fi
           mkdir -p godot/visuals
           base=https://raw.githubusercontent.com/Hidencod/tge-assets/e5bd31ec8b339b25d66dd5816a21dd517bd1ae87/packs
           for item in sedan suv sedan-sports; do
