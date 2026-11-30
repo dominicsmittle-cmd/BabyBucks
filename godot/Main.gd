@@ -853,8 +853,8 @@ func neighborhood_details():
 
 func reset_camera():
 	fingers.clear()
-	camera_focus = Vector3(0,0,-1)
-	view_camera.size = 35.0
+	camera_focus = Vector3(0,0,-7)
+	view_camera.size = 17.0
 	view_camera.position = camera_focus + Vector3(12,30,44)
 	view_camera.look_at(camera_focus)
 
