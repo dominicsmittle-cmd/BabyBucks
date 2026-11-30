@@ -460,6 +460,7 @@ func _ready():
 	build_office()
 	final_neighborhood()
 	build_neighborhood_part_one()
+	improve_business_access()
 	build_wild_edges()
 	for i in range(8):
 		var person := Node3D.new()
@@ -1221,12 +1222,12 @@ func build_neighborhood_part_one():
 		var outward := Vector3(-tangent.z,0,tangent.x)
 		var lot := Node3D.new()
 		add_child(lot)
-		lot.position = Vector3(road.x,0,road.z)+outward*9.0
+		lot.position = Vector3(road.x,0,road.z)+outward*11.0
 		lot.rotation.y = atan2(outward.x,outward.z)
 		var start := get_child_count()
 		box(Vector3(0,.005,0),Vector3(9.0,.06,11.0),Color("#78965e"))
-		box(Vector3(-3.15,.055,-4.8),Vector3(2.1,.10,6.5),Color("#b9b4aa"))
-		box(Vector3(0,.055,-4.8),Vector3(1.1,.10,6.5),Color("#c6baa6"))
+		box(Vector3(-3.15,.055,-5.4),Vector3(2.1,.10,5.4),Color("#b9b4aa"))
+		box(Vector3(0,.055,-5.4),Vector3(1.1,.10,5.4),Color("#c6baa6"))
 		box(Vector3(0,.055,3.8),Vector3(3.5,.10,2.0),Color("#c6baa6"))
 		for side in [-1.0,1.0]:
 			for j in range(9):
@@ -1251,14 +1252,14 @@ func build_neighborhood_part_one():
 			lot.add_child(home)
 			home.position = Vector3(.6,0,0)
 			home.scale = Vector3.ONE*4.4
-			home.rotation.y = PI
+			home.rotation.y = 0.0
 			vary_roof(home,colors[i])
 		imported_prop("tree-oak-dark",Vector3(3.1,0,3.7),3.1,lot)
 		if i%2 == 1:
 			imported_prop("sedan",Vector3(-3.15,.1,-3.5),2.8,lot)
 		var door := lot.to_global(Vector3(0,0,-2.5))
 		var gate := lot.to_global(Vector3(0,0,-5.7))
-		var walk := Vector3(road.x,0,road.z)+outward*2.8
+		var walk := Vector3(road.x,0,road.z)+outward*3.25
 		add_local_resident(PackedVector3Array([door,gate,walk,walk+tangent*2,walk,gate,door]),colors[i])
 	var access := Curve3D.new()
 	access.add_point(Vector3(54,0,4.7),Vector3.ZERO,Vector3(3,0,0))
@@ -1432,3 +1433,25 @@ func forest_batch(mesh: Mesh, positions: Array[Vector3], sizes: Array[float], fo
 	batch.material_override = mat
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(batch)
+
+func improve_business_access():
+	# Driveway aprons stop at the inner asphalt edge, not the traffic lane.
+	for px in [-12.0,-4.0,3.0,11.0]:
+		var closest := side_route.get_closest_point(Vector3(px,0,28))
+		var end_z: float = closest.z-2.25
+		var start_z: float = 23.0
+		if end_z > start_z:
+			box(Vector3(px,.075,(start_z+end_z)*.5),Vector3(2.8,.12,end_z-start_z),Color("#aaa69c"))
+	# Separate fuel circulation and parking from the pedestrian entrance.
+	box(Vector3(-8,.12,22.1),Vector3(10.5,.08,2.5),Color("#aaa69c"))
+	for px in [-10.0,-6.0]:
+		box(Vector3(px,.18,19.6),Vector3(1.0,.12,1.1),Color("#d5c7af"))
+	box(Vector3(7,.13,21.0),Vector3(10.5,.08,4.6),Color("#aaa69c"))
+	for j in range(5):
+		box(Vector3(2.8+j*2.1,.19,21.4),Vector3(.065,.025,3.0),Color("#f5efdf"))
+	box(Vector3(7,.18,18.5),Vector3(8.0,.12,1.3),Color("#e4d8c1"))
+	box(Vector3(12.0,.16,21.0),Vector3(1.0,.12,5.8),Color("#e4d8c1"))
+	for j in range(4):
+		box(Vector3(12,.23,23.0+j*.36),Vector3(.85,.025,.18),Color("#f5efdf"))
+	var laundry_walk := side_route.get_closest_point(Vector3(12,0,28))
+	add_local_resident(PackedVector3Array([Vector3(laundry_walk.x,0,laundry_walk.z-3.0),Vector3(12,0,23),Vector3(12,0,18.5),Vector3(7,0,18.5),Vector3(12,0,18.5),Vector3(12,0,23)]),Color("#758b9b"))
