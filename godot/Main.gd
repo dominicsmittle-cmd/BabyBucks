@@ -272,22 +272,40 @@ func _ready():
 	sign_label.position = Vector3(0,2.65,.1)
 	add_child(sign_label)
 	group_since(stand,stand_start)
-	# Kenney CC0 suburban houses, loaded directly from the bundled archive.
+	# Extract models and their shared external texture before loading.
 	var archive := ZIPReader.new()
-	if archive.open("res://kenney_city-kit-suburban_20.zip") == OK:
-		var variants := ["a","d","n"]
-		var locations := [-12.0,9.0,19.0]
-		for i in range(locations.size()):
-			var doc := GLTFDocument.new()
-			var state := GLTFState.new()
-			var data := archive.read_file("Models/GLB format/building-type-%s.glb" % variants[i])
-			if doc.append_from_buffer(data,"",state) == OK:
-				var model := doc.generate_scene(state) as Node3D
-				if model != null:
-					add_child(model)
-					model.scale = Vector3.ONE * 3.0
-					model.position = Vector3(locations[i],0,-6)
+	var root := "user://suburban/"
+	var opened := archive.open("res://kenney_city-kit-suburban_20.zip") == OK
+	if opened:
+		DirAccess.make_dir_recursive_absolute(root + "Textures")
+		for entry in archive.get_files():
+			if entry.begins_with("Models/GLB format/") and not entry.ends_with("/"):
+				var relative := entry.trim_prefix("Models/GLB format/")
+				var target := root + relative
+				DirAccess.make_dir_recursive_absolute(target.get_base_dir())
+				var output := FileAccess.open(target, FileAccess.WRITE)
+				if output != null:
+					output.store_buffer(archive.read_file(entry))
+					output.close()
 		archive.close()
+	var variants := ["a","d","n"]
+	var locations := [-12.0,9.0,19.0]
+	for i in range(locations.size()):
+		var hx: float = locations[i]
+		var doc := GLTFDocument.new()
+		var state := GLTFState.new()
+		var model: Node3D = null
+		if opened and doc.append_from_file(root + "building-type-%s.glb" % variants[i],state) == OK:
+			model = doc.generate_scene(state) as Node3D
+		if model != null:
+			add_child(model)
+			model.scale = Vector3.ONE * 3.0
+			model.position = Vector3(hx,0,-6)
+		else:
+			push_warning("Suburban model failed to load: " + variants[i])
+			box(Vector3(hx,1.65,-6),Vector3(6,3.3,4),Color("#e8e3d7"))
+			var fallback_roof := mesh_at(PrismMesh.new(),Vector3(hx,3.9,-6),Color("#475969"))
+			fallback_roof.scale = Vector3(6.5,1.5,4.5)
 
 	var shack_start := get_child_count()
 	house_wall = box(Vector3(-2,1.45,-5),Vector3(5.6,2.9,3.4),Color("#8e8875"))
