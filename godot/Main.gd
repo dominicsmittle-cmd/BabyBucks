@@ -299,7 +299,7 @@ func _ready():
 	camera.current = true
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	box(Vector3(0,-0.25,0),Vector3(180,.4,150),Color("#668c59"))
-	for i in range(-45,46):
+	for i in range(-74,75):
 		box(Vector3(i*1.2,0,1.55),Vector3(1.17,.22,1.6),Color("#b5ada0"))
 	var stand_start := get_child_count()
 	box(Vector3(0,.65,0),Vector3(2.6,1.3,1.25),Color("#98705c"))
@@ -390,8 +390,8 @@ func _ready():
 	box(Vector3(.65,1.65,0),Vector3(.4,.45,.4),Color("#f7e6a0"))
 	for n in get_children().slice(canopy_start):
 		n.reparent(stand)
-	box(Vector3(0,-.03,4.7),Vector3(110,.15,4.4),Color("#515462"))
-	for i in range(-30,31):
+	box(Vector3(0,-.03,4.7),Vector3(180,.15,4.4),Color("#515462"))
+	for i in range(-49,50):
 		box(Vector3(i*1.8,.06,4.7),Vector3(.9,.025,.08),Color("#f4df9a"))
 	for x in [-9.5,9.5]:
 		imported_prop("tree-oak",Vector3(x,0,-2.8),3.8,self)
@@ -404,8 +404,8 @@ func _ready():
 			box(Vector3(hx+3.8,.45,-.5),Vector3(1.65,.7,3.1),Color("#476e91"))
 		car_index += 1
 	# Painted curbs and handmade garden details.
-	box(Vector3(0,.05,2.42),Vector3(110,.22,.18),Color("#a79a89"))
-	for segment in [Vector2(-55,-27.3),Vector2(-20.7,20.7),Vector2(27.3,55)]:
+	box(Vector3(0,.05,2.42),Vector3(180,.22,.18),Color("#a79a89"))
+	for segment in [Vector2(-90,-27.3),Vector2(-20.7,20.7),Vector2(27.3,51),Vector2(63,90)]:
 		box(Vector3((segment.x+segment.y)/2,.03,6.98),Vector3(segment.y-segment.x,.18,.18),Color("#a79a89"))
 	for hx in [-22.0,22.0,34.0]:
 		for j in range(9):
@@ -437,7 +437,7 @@ func _ready():
 		for child in old_tent:
 			child.queue_free()
 	# Fill the opposite verge and add street furniture.
-	for segment in [Vector2(-55,-27.3),Vector2(-20.7,20.7),Vector2(27.3,55)]:
+	for segment in [Vector2(-90,-27.3),Vector2(-20.7,20.7),Vector2(27.3,51),Vector2(63,90)]:
 		box(Vector3((segment.x+segment.y)/2,.01,8),Vector3(segment.y-segment.x,.12,1.8),Color("#b5ada0"))
 	for hx in range(-18,19,6):
 		box(Vector3(hx,.55,7.9),Vector3(.12,1.1,.12),Color("#65584a"))
@@ -934,8 +934,8 @@ func advance_traffic(car: Node3D, delta: float):
 			if clear:
 				car.position.x = entry
 				car.set_meta("route_mode",1)
-		elif absf(car.position.x)>53:
-			car.position.x = -dir*53
+		elif absf(car.position.x)>88:
+			car.position.x = -dir*88
 			car.set_meta("take_loop",randf()<.25)
 	elif mode == 1:
 		car.position.z = move_toward(car.position.z,6.8,delta*3.0)
@@ -983,9 +983,9 @@ func street_polish():
 			box(Vector3(x-1.65+j*.82,.115,8.0),Vector3(.38,.025,1.3),Color("#e9e6db"))
 		for side in [-1.0,1.0]:
 			box(Vector3(x+side*3.15,.06,8),Vector3(1.0,.12,1.8),Color("#d9b66c"))
-	for i in range(-44,45):
+	for i in range(-74,75):
 		var x := float(i)*1.2
-		if absf(absf(x)-24)>3.5:
+		if absf(absf(x)-24)>3.5 and (x < 51 or x > 63):
 			box(Vector3(x,.085,8),Vector3(.025,.02,1.8),Color("#a99e8e"))
 	for hx in [-36.0,36.0]:
 		var packed := load("res://houses/building-type-a.glb") as PackedScene
@@ -1170,7 +1170,7 @@ func final_neighborhood():
 	for x in [-54.0,54.0]:
 		for j in range(5):
 			imported_prop("tree-oak-dark",Vector3(x,0,-3-j*3),3.4,self)
-		box(Vector3(x,.06,4.7),Vector3(.18,.025,4.1),Color("#e2d9c6"))
+
 
 var local_residents: Array[Node3D] = []
 var local_routes: Array[PackedVector3Array] = []
@@ -1197,13 +1197,13 @@ func town_strip(points: PackedVector3Array, width: float, height: float, tint: C
 
 func build_neighborhood_part_one():
 	var river := PackedVector3Array()
-	for i in range(111):
-		var x := -55.0+i
+	for i in range(181):
+		var x := -90.0+i
 		river.append(Vector3(x,0,-27+sin(x*.065)*2))
 	town_strip(river,4.8,.025,Color("#91aa73"))
 	town_strip(river,3.4,.04,Color("#5899b1"))
 	town_strip(river,2.4,.045,Color("#69aec4"))
-	for i in range(0,111,6):
+	for i in range(0,181,6):
 		var p := river[i]
 		var side := -1.0 if i%12 == 0 else 1.0
 		imported_prop("tree-oak-dark",p+Vector3(0,0,side*5.5),3.5+float(i%5)*.3,self)
