@@ -2452,9 +2452,46 @@ func build_nature_polish():
 	var flower := SphereMesh.new()
 	flower.radial_segments = 5
 	flower.rings = 3
-	nature_batch(shrub,patches,Vector3(.85,.48,.65),Color("#426d38"),Color("#81a958"),rng)
-	nature_batch(rock,patches,Vector3(.38,.24,.32),Color("#8c9386"),Color("#b9b8a8"),rng)
-	nature_batch(flower,patches,Vector3(.13,.14,.13),Color("#e9c45d"),Color("#f4e5d8"),rng)
+	nature_batch(shrub,patches,Vector3(1.8,1.05,1.5),Color("#426d38"),Color("#81a958"),rng)
+	nature_batch(rock,patches,Vector3(.85,.52,.72),Color("#8c9386"),Color("#b9b8a8"),rng)
+	nature_batch(flower,patches,Vector3(.24,.30,.24),Color("#e9c45d"),Color("#f4e5d8"),rng)
+
+	# Distinct groves in unused land, leaving the civic and future development lots open.
+	var grove: Array[Vector3] = []
+	var zones := [Rect2(-86,-49,10,12),Rect2(-85,-72,8,12),Rect2(-57,-72,10,9),Rect2(59,-72,4,12),Rect2(83,-49,4,12),Rect2(83,-72,4,13),Rect2(-85,44,8,10),Rect2(83,44,4,10),Rect2(-56,61,13,10),Rect2(49,62,13,10),Rect2(-44,36,12,9),Rect2(40,45,9,4)]
+	for zone in zones:
+		for x in range(int(zone.position.x),int(zone.end.x),4):
+			for z in range(int(zone.position.y),int(zone.end.y),4):
+				grove.append(Vector3(x+rng.randf_range(-.7,.7),0,z+rng.randf_range(-.7,.7)))
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = .12
+	trunk.bottom_radius = .24
+	trunk.height = 1.7
+	trunk.radial_segments = 5
+	var canopy := SphereMesh.new()
+	canopy.radial_segments = 7
+	canopy.rings = 4
+	var sizes: Array[float] = []
+	for p in grove:
+		sizes.append(rng.randf_range(1.05,1.75))
+	forest_batch(trunk,grove,sizes,false)
+	forest_batch(canopy,grove,sizes,true)
+	var pine := CylinderMesh.new()
+	pine.top_radius = .04
+	pine.bottom_radius = .85
+	pine.height = 2.8
+	pine.radial_segments = 6
+	var pine_sites: Array[Vector3] = []
+	for p in grove:
+		if rng.randf()<.35:
+			pine_sites.append(p+Vector3(1.5,0,1.2))
+	nature_batch(pine,pine_sites,Vector3(1.0,1.4,1.0),Color("#315b43"),Color("#537d4b"),rng)
+	var grass := CylinderMesh.new()
+	grass.top_radius = 0.0
+	grass.bottom_radius = .18
+	grass.height = 1.0
+	grass.radial_segments = 4
+	nature_batch(grass,patches,Vector3(1.1,.95,1.1),Color("#527a36"),Color("#9db65d"),rng)
 
 func nature_batch(mesh: Mesh, patches: Array[Vector3], dimensions: Vector3, low: Color, high: Color, rng: RandomNumberGenerator):
 	var mm := MultiMesh.new()
