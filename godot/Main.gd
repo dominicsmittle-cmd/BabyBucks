@@ -1706,7 +1706,9 @@ func update_wild_edges(delta: float):
 			a.set_meta("wait",wait)
 			if wait <= 0:
 				var x := wild_rng.randf_range(-72,72)
-				var z := -27+sin(x*.065)*2 if duck else (wild_rng.randf_range(44,55) if wild_rng.randf()<.5 else wild_rng.randf_range(-52,-39))
+				var z := -27+sin(x*.065)*2 if duck else (wild_rng.randf_range(-21,-17) if wild_rng.randf()<.5 else wild_rng.randf_range(35,39))
+				if not duck:
+					x = wild_rng.randf_range(-82,-65) if wild_rng.randf()<.5 else wild_rng.randf_range(66,82)
 				a.position = Vector3(x,.06,z)
 				a.set_meta("life",wild_rng.randf_range(18,40))
 				a.set_meta("dir",1.0 if wild_rng.randf()<.5 else -1.0)
@@ -1721,6 +1723,9 @@ func update_wild_edges(delta: float):
 			a.position.z = -27+sin(a.position.x*.065)*2
 		else:
 			a.position.y = .06+absf(sin(clock*5+a.position.x))*.13
+		if not duck and (absf(a.position.x)<65 or absf(a.position.x)>83):
+			a.set_meta("dir",-direction)
+			a.position.x = signf(a.position.x)*clampf(absf(a.position.x),65,83)
 		if life <= 0 or absf(a.position.x)>85:
 			a.hide()
 			a.set_meta("wait",wild_rng.randf_range(8,35))
@@ -2236,6 +2241,7 @@ func build_outer_loop():
 	bike_route = route
 	build_north_businesses()
 	build_south_district()
+	build_nature_polish()
 	build_outer_traffic()
 
 func update_bike_patrol(delta: float):
@@ -2419,3 +2425,54 @@ func build_south_district():
 			box(Vector3(x+dx,.25,65),Vector3(.15,.5,.5),Color("#6d5947"))
 	box(Vector3(7,.9,69),Vector3(2.5,.15,.5),Color("#b96d53")).rotation.z = .12
 	box(Vector3(7,.4,69),Vector3(.3,.8,.6),Color("#6d5947"))
+
+func build_nature_polish():
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 82417
+	var patches: Array[Vector3] = []
+	# Keep vegetation outside road, driveway, building and construction footprints.
+	for i in range(34):
+		var x := -84.0+i*5.0
+		if absf(x+53)<7 or absf(x-60)<7: continue
+		var river_z := -27+sin(x*.065)*2
+		for side in [-1.0,1.0]:
+			patches.append(Vector3(x+rng.randf_range(-.8,.8),0,river_z+side*4.6))
+	for x in [-84.0,-63.0,64.0,85.0]:
+		for z in [-20.0,-15.0,28.0,33.0]:
+			patches.append(Vector3(x,0,z))
+	for x in [-46.0,49.0]:
+		for z in [63.0,69.0]:
+			patches.append(Vector3(x,0,z))
+	var shrub := SphereMesh.new()
+	shrub.radial_segments = 6
+	shrub.rings = 3
+	var rock := SphereMesh.new()
+	rock.radial_segments = 5
+	rock.rings = 3
+	var flower := SphereMesh.new()
+	flower.radial_segments = 5
+	flower.rings = 3
+	nature_batch(shrub,patches,Vector3(.85,.48,.65),Color("#426d38"),Color("#81a958"),rng)
+	nature_batch(rock,patches,Vector3(.38,.24,.32),Color("#8c9386"),Color("#b9b8a8"),rng)
+	nature_batch(flower,patches,Vector3(.13,.14,.13),Color("#e9c45d"),Color("#f4e5d8"),rng)
+
+func nature_batch(mesh: Mesh, patches: Array[Vector3], dimensions: Vector3, low: Color, high: Color, rng: RandomNumberGenerator):
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = patches.size()*3
+	for i in range(mm.instance_count):
+		var p := patches[int(i/3.0)]
+		var offset := Vector3(rng.randf_range(-1.0,1.0),dimensions.y*.5,rng.randf_range(-.65,.65))
+		var scale_vec := dimensions*rng.randf_range(.65,1.3)
+		mm.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(scale_vec),p+offset))
+		mm.set_instance_color(i,low.lerp(high,rng.randf()))
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 1.0
+	var batch := MultiMeshInstance3D.new()
+	batch.multimesh = mm
+	batch.material_override = mat
+	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(batch)
