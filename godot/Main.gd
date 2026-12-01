@@ -1071,7 +1071,7 @@ func pan_camera(relative: Vector2):
 	view_camera.position = camera_focus + Vector3(36,90,132)
 
 func _input(event: InputEvent):
-	if is_instance_valid(alien) and not at_home_mode:
+	if is_instance_valid(alien) and (not at_home_mode or inside_mode):
 		alien_touch(event)
 		return
 	if event is InputEventScreenTouch and not event.pressed:
@@ -1687,6 +1687,7 @@ func update_local_residents(delta: float):
 	update_travelers(delta)
 	for i in range(local_residents.size()):
 		var p := local_residents[i]
+		if p.has_meta("plaza_quest"): continue
 		var wait: float = p.get_meta("wait")
 		if wait > 0:
 			p.set_meta("wait",wait-delta)
@@ -2965,6 +2966,7 @@ func setup_alien():
 	setup_home_mode(root)
 	setup_dvd_business(root)
 	setup_fishing_controls(root)
+	setup_plaza_controls(root)
 	setup_rare_market(root)
 	setup_interior(root)
 	setup_curfew(root)
@@ -3004,9 +3006,11 @@ func update_alien(delta: float):
 		update_sleep_transition(delta)
 		return
 	if inside_mode:
+		plaza_button.hide()
 		update_walkable_home(delta)
 		return
 	if active_business>=0:
+		plaza_button.hide()
 		update_business_room(delta)
 		return
 	clock += delta
@@ -3092,6 +3096,7 @@ func update_alien(delta: float):
 	update_daylight()
 	update_community()
 	update_fishing(delta)
+	update_plaza_quests(delta)
 	check_business_door(delta)
 	if rain_today:
 		for j in range(720):
@@ -3307,7 +3312,9 @@ func rest_at_home():
 	interior_controls.hide()
 	home_controls.hide()
 	alien.show()
-	alien.position = interior_origin+Vector3(.25,0,.7)
+	alien.position = interior_origin+Vector3(.25,0,1.4)
+	stick_vector = Vector2.ZERO
+	stick_id = -1
 	sleep_overlay.show()
 	sleep_overlay.color.a = 0
 	sleep_caption.text = ""
@@ -3694,9 +3701,9 @@ func setup_interior(root: Control):
 	interior_room = Node3D.new()
 	add_child(interior_room)
 	interior_room.position = interior_origin
-	interior_piece(Vector3(0,.05,0),Vector3(3.6,.1,3),Color("#b7a489"))
-	interior_canvas = interior_piece(Vector3(0,1,-1.45),Vector3(3.6,2,.08),interior_palette[0])
-	interior_piece(Vector3(-1.75,.7,0),Vector3(.08,1.4,3),Color("#b29a72"))
+	interior_piece(Vector3(0,.05,0),Vector3(6,.1,5),Color("#b7a489"))
+	interior_canvas = interior_piece(Vector3(0,1,-2.45),Vector3(6,2,.08),interior_palette[0])
+	interior_piece(Vector3(-2.95,.7,0),Vector3(.08,1.4,5),Color("#b29a72"))
 	interior_bed = interior_piece(Vector3(-.85,.19,0),Vector3(.85,.28,2.15),interior_palette[0])
 	interior_piece(Vector3(-.85,.36,-.77),Vector3(.68,.16,.45),Color("#e4ddce"))
 	interior_rug = interior_piece(Vector3(.55,.12,.25),Vector3(1.15,.035,1.4),interior_palette[0])
@@ -3894,7 +3901,7 @@ func release_jail():
 
 var disguise_indices := [0,0,0]
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center","Bait & tackle"]
-var business_doors := [Vector3(-8,0,17.7),Vector3(7,0,17.7),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-61),Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(4,0,63.0),Vector3(-62,0,-16.0)]
+var business_doors := [Vector3(-8,0,17.7),Vector3(7,0,17.7),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-61),Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(0,0,400),Vector3(-62,0,-37.0)]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -4291,8 +4298,8 @@ func buy_yard_item():
 	recycle_notice_time = 3
 	update_yard_shop()
 
-var fishing_shop_pos := Vector3(-62,0,-18)
-var fishing_bank := Vector3(-62,0,-22)
+var fishing_shop_pos := Vector3(-62,0,-39)
+var fishing_bank := Vector3(-62,0,-33)
 var fishing_pole := false
 var fishing_bait := 0
 var fish_counts := [0,0,0]
@@ -4301,18 +4308,29 @@ var fish_values := [1.0,2.0,3.5]
 var fishing_timer := 0.0
 var fishing_buttons: Array[Button] = []
 var fishing_start := Vector3.ZERO
+var dock_positions := [Vector3(-62,0,-33),Vector3(-38,0,-34),Vector3(0,0,-34),Vector3(35,0,-33)]
+var dock_rates := [.65,.35,.20,.45]
+var dock_day := -1
+var cast_dock := 0
+
+func nearest_dock() -> int:
+	for i in range(dock_positions.size()):
+		if alien.position.distance_to(dock_positions[i])<2.0: return i
+	return -1
 
 func build_community_center():
-	box(Vector3(4,.04,66),Vector3(12,.08,14),Color("#78965e"))
-	box(Vector3(4,1.7,67),Vector3(10,3.4,7),Color("#e4d5bd"))
-	box(Vector3(4,3.5,67),Vector3(10.5,.35,7.5),Color("#527c83"))
-	box(Vector3(4,1.15,63.43),Vector3(1.8,2.3,.15),Color("#456579"))
-	for x in [1.0,7.0]:
-		box(Vector3(x,1.8,63.43),Vector3(2.1,1.4,.15),Color("#83b4c6"))
-	box(Vector3(4,.08,60.5),Vector3(2,.1,5.5),Color("#c9c1b0"))
-	destination_sign("COMMUNITY CENTER",Vector3(4,2.9,63.25),42)
-	box(Vector3(8,.9,60),Vector3(1.6,1.8,.16),Color("#876c4e"))
-	destination_sign("NOTICE BOARD",Vector3(8,1.8,59.8),30)
+	var disk := CylinderMesh.new()
+	disk.top_radius = 6
+	disk.bottom_radius = 6
+	disk.height = .15
+	mesh_at(disk,Vector3(4,.08,65),Color("#c9c1b0"))
+	for i in range(8):
+		var angle := i*TAU/8
+		var p := Vector3(4+cos(angle)*5,0,65+sin(angle)*5)
+		box(p+Vector3(0,.4,0),Vector3(1.4,.35,.6),Color("#a77b50"))
+	box(Vector3(4,1,65),Vector3(2,2,.2),Color("#876c4e"))
+	destination_sign("DAILY NEWS",Vector3(4,2.2,65),42)
+	destination_sign("TOWN PLAZA",Vector3(4,1.6,59),42)
 
 func build_fishing_shop():
 	var p := fishing_shop_pos
@@ -4328,8 +4346,10 @@ func build_fishing_shop():
 	owner.position = p+Vector3(1.7,0,2.7)
 	build_cozy_person(owner,Color("#547c68"))
 	destination_sign("Fishing shop",owner.position+Vector3(0,2,0),25)
-	box(fishing_bank+Vector3(0,.12,0),Vector3(2.5,.22,2),Color("#a77b50"))
-	destination_sign("FISHING SPOT",fishing_bank+Vector3(0,1.2,0),30)
+	for i in range(dock_positions.size()):
+		var p2: Vector3 = dock_positions[i]
+		box(p2+Vector3(0,.12,0),Vector3(3,.22,5),Color("#a77b50"))
+		destination_sign("DOCK %d" % (i+1),p2+Vector3(0,1.2,-1),30)
 
 func setup_fishing_controls(root: Control):
 	for i in range(4):
@@ -4359,7 +4379,8 @@ func fishing_action(i: int):
 		recycling_cash += value
 		recycle_notice = "Fish sold • +$%.2f" % value
 		recycle_notice_time = 4
-	elif i==3 and alien.position.distance_to(fishing_bank)<2.0 and fishing_pole and fishing_bait>0 and fishing_timer<=0:
+	elif i==3 and nearest_dock()>=0 and fishing_pole and fishing_bait>0 and fishing_timer<=0:
+		cast_dock = nearest_dock()
 		fishing_bait -= 1
 		fishing_timer = randf_range(3,7)
 		fishing_start = alien.position
@@ -4367,6 +4388,9 @@ func fishing_action(i: int):
 		recycle_notice_time = 8
 
 func update_fishing(delta: float):
+	if dock_day!=day:
+		dock_day = day
+		for i in range(dock_rates.size()): dock_rates[i] = randf_range(.20,.80)
 	for b in fishing_buttons: b.hide()
 	if at_home_mode or emergency_active or jailed or police_escort or active_business>=0:
 		fishing_timer = 0
@@ -4379,7 +4403,7 @@ func update_fishing(delta: float):
 		else:
 			fishing_timer -= delta
 			if fishing_timer<=0:
-				if randf()<.8:
+				if randf()<dock_rates[cast_dock]:
 					var roll := randf()
 					var kind := 0 if roll<.6 else (1 if roll<.9 else 2)
 					fish_counts[kind] += 1
@@ -4397,8 +4421,8 @@ func update_fishing(delta: float):
 		fishing_buttons[2].text = "Sell fish • $%.2f" % value
 		fishing_buttons[2].disabled = value<=0
 		for j in range(3): fishing_buttons[j].show()
-	elif alien.position.distance_to(fishing_bank)<2.0:
-		fishing_buttons[3].text = "Waiting for bite..." if fishing_timer>0 else ("Cast line • %d bait" % fishing_bait if fishing_pole else "Buy a fishing pole first")
+	elif nearest_dock()>=0:
+		fishing_buttons[3].text = "Waiting for bite..." if fishing_timer>0 else ("Cast • %d%% • %d bait" % [int(dock_rates[nearest_dock()]*100),fishing_bait] if fishing_pole else "Buy a fishing pole first")
 		fishing_buttons[3].disabled = not fishing_pole or fishing_bait<=0 or fishing_timer>0
 		fishing_buttons[3].show()
 
@@ -4538,3 +4562,122 @@ func update_main_building_controls(room: Node3D):
 		fishing_buttons[2].text = "Sell fish • $%.2f" % value
 		fishing_buttons[2].disabled = value<=0
 		for j in range(3): fishing_buttons[j].show()
+
+var plaza_button: Button
+var plaza_day := -1
+var plaza_jobs: Array[Dictionary] = []
+var plaza_target: Node3D
+var plaza_selected := -1
+
+func setup_plaza_controls(root: Control):
+	plaza_button = Button.new()
+	root.add_child(plaza_button)
+	plaza_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	plaza_button.position += Vector2(-260,-300)
+	plaza_button.size = Vector2(240,72)
+	plaza_button.pressed.connect(plaza_interact)
+	plaza_button.hide()
+
+func update_plaza_quests(delta: float):
+	plaza_button.hide()
+	if at_home_mode or emergency_active or jailed or police_escort: return
+	var now := day*150.0+day_time
+	for job in plaza_jobs:
+		if job.state==1 and now>=job.deadline:
+			job.state = 3
+			if is_instance_valid(job.marker): job.marker.queue_free()
+		if job.state==0 and job.day!=day:
+			job.state = 3
+			job.npc.remove_meta("plaza_quest")
+			job.label.queue_free()
+	if plaza_day!=day:
+		plaza_day = day
+		var pool := local_residents.duplicate()
+		pool.shuffle()
+		for i in range(mini(randi_range(0,4),pool.size())):
+			var npc: Node3D = pool[i]
+			if not npc.has_meta("resident_name"): continue
+			var busy := false
+			for job in plaza_jobs:
+				if job.npc==npc and job.state<2: busy = true
+			if busy: continue
+			var kind := randi_range(0,2)
+			var label := Label3D.new()
+			label.text = "!"
+			label.modulate = Color.YELLOW
+			label.font_size = 64
+			label.pixel_size = .012
+			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			label.position.y = 2.6
+			npc.add_child(label)
+			npc.set_meta("plaza_quest",true)
+			plaza_jobs.append({"npc":npc,"label":label,"day":day,"state":0,"kind":kind,"reward":[3.0,2.0,6.0][kind],"spot":Vector3(4+i*1.5-2,0,62),"deadline":0.0,"marker":null,"found":false})
+	plaza_selected = -1
+	for i in range(plaza_jobs.size()):
+		var job := plaza_jobs[i]
+		var npc: Node3D = job.npc
+		if job.state==0:
+			var target: Vector3 = job.spot
+			if npc.position.z < -31: target = Vector3(-53 if npc.position.x<0 else 60,0,-31)
+			if npc.position.z>=-31 and npc.position.z<-22: target = Vector3(-53 if npc.position.x<0 else 60,0,-21)
+			var motion := target-npc.position
+			if motion.length()>.15:
+				npc.position = npc.position.move_toward(target,delta*2.8)
+				npc.rotation.y = atan2(motion.x,motion.z)
+				npc.get_node("LeftLeg").rotation.x = sin(clock*9)*.5
+				npc.get_node("RightLeg").rotation.x = -sin(clock*9)*.5
+				sync_cozy_arms(npc)
+			if npc.position.distance_to(job.spot)<1 and alien.position.distance_to(npc.position)<2:
+				plaza_selected = i
+				plaza_button.text = "Talk • "+str(npc.get_meta("resident_name"))
+				plaza_button.show()
+		elif job.state==1:
+			if is_instance_valid(job.marker) and alien.position.distance_to(job.marker.position)<2:
+				plaza_selected = i
+				plaza_button.text = "Rescue dog" if job.kind==0 else "Pick up watch"
+				plaza_button.show()
+			elif alien.position.distance_to(npc.position)<2:
+				plaza_selected = i
+				plaza_button.text = "Turn in quest"
+				plaza_button.show()
+	if plaza_selected<0 and alien.position.distance_to(Vector3(4,0,65))<2:
+		plaza_button.text = "Read daily news"
+		plaza_button.show()
+
+func plaza_interact():
+	if plaza_selected<0:
+		recycle_notice = "Day %d • %s • Check docks for today's bite rates" % [day,"Rain" if rain_today else "Clear weather"]
+		recycle_notice_time = 8
+		return
+	var job := plaza_jobs[plaza_selected]
+	if job.state==0:
+		job.state = 1
+		job.deadline = day*150.0+day_time+150
+		job.npc.remove_meta("plaza_quest")
+		job.label.text = "?"
+		if job.kind<2:
+			var marker := Node3D.new()
+			add_child(marker)
+			marker.position = Vector3(randf_range(65,80),0,randf_range(25,40))
+			var sign := Label3D.new()
+			sign.text = "Lost dog" if job.kind==0 else "Missing watch"
+			sign.position.y = .8
+			sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			marker.add_child(sign)
+			job.marker = marker
+		recycle_notice = ["Find my dog in the woods","Find my missing watch","Bring me a trout"][job.kind]+" • 24 hours • $%.2f" % job.reward
+	elif job.state==1:
+		if is_instance_valid(job.marker) and alien.position.distance_to(job.marker.position)<2:
+			job.marker.queue_free()
+			job.marker = null
+			job.found = true
+			recycle_notice = "Found it! Return to the resident."
+		elif job.found or (job.kind==2 and fish_counts[1]>0):
+			if job.kind==2: fish_counts[1]-=1
+			recycling_cash += job.reward
+			job.state = 2
+			job.label.queue_free()
+			recycle_notice = "Quest complete • +$%.2f" % job.reward
+		else:
+			recycle_notice = "Still looking? Time left: %d hours" % ceili((job.deadline-day*150.0-day_time)*24/150)
+	recycle_notice_time = 8
