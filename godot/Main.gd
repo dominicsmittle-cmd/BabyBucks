@@ -510,8 +510,6 @@ func _ready():
 	for segment in [Vector2(-90,-27.3),Vector2(-20.7,20.7),Vector2(27.3,55.8),Vector2(62.2,90)]:
 		box(Vector3((segment.x+segment.y)/2,.01,8),Vector3(segment.y-segment.x,.12,1.8),Color("#b5ada0"))
 	for hx in range(-18,19,6):
-		box(Vector3(hx,.55,7.9),Vector3(.12,1.1,.12),Color("#65584a"))
-		box(Vector3(hx,1.15,7.9),Vector3(.55,.32,.36),Color("#547789"))
 		for j in range(3):
 			ball(Vector3(hx+j*.65,.28,9),Vector3(.9,.65,.8),Color("#557d49"))
 	for hx in [-17.0,-7.0,6.0,16.0]:
@@ -531,7 +529,6 @@ func _ready():
 	build_neighborhood_part_one()
 	improve_business_access()
 	build_wild_edges()
-	build_sanitation()
 	build_living_town()
 	build_main_crosswalks()
 	build_shop_owners()
@@ -539,6 +536,8 @@ func _ready():
 	build_new_destinations()
 	build_riverside_district()
 	build_outer_loop()
+	build_sanitation()
+	build_residential_details()
 	build_laundry_visitors()
 	for i in range(16):
 		var person := Node3D.new()
@@ -1485,8 +1484,8 @@ func build_neighborhood_part_one():
 		lot.rotation.y = atan2(outward.x,outward.z)
 		var start := get_child_count()
 		box(Vector3(0,.005,0),Vector3(9.0,.06,11.0),Color("#78965e"))
-		box(Vector3(-3.15,.055,-5.4),Vector3(2.1,.10,5.4),Color("#b9b4aa"))
-		box(Vector3(0,.055,-5.4),Vector3(1.1,.10,5.4),Color("#c6baa6"))
+		box(Vector3(-3.15,.055,-5.6),Vector3(2.5,.10,6.8),Color("#b9b4aa"))
+		box(Vector3(0,.055,-5.1),Vector3(1.1,.10,5.0),Color("#c6baa6"))
 		box(Vector3(0,.055,3.8),Vector3(3.5,.10,2.0),Color("#c6baa6"))
 		for side in [-1.0,1.0]:
 			for j in range(9):
@@ -1930,7 +1929,7 @@ func update_living_town(delta: float):
 	var destination := postal_path[postal_step]
 	var motion := destination-postal_worker.position
 	if motion.length() < .1:
-		if postal_step == 7 and not postal_delivered:
+		if destination.distance_to(Vector3(0,0,-2)) < .2 and not postal_delivered:
 			for i in range(3):
 				inventory[i] += pending_stock[i]
 				stock += pending_stock[i]
@@ -2525,7 +2524,7 @@ func build_river_homes():
 			home.rotation.y = PI
 			vary_roof(home,[Color("#9a7257"),Color("#65869b"),Color("#8c768f"),Color("#687e60"),Color("#b39161")][i])
 		box(Vector3(x,.065,-45.5),Vector3(1.6,.12,4),Color("#c9c1b0"))
-		box(Vector3(x+4,.065,-44.5),Vector3(2.3,.12,5),Color("#b9b4aa"))
+		box(Vector3(x+4,.065,-45.5),Vector3(2.6,.12,4.8),Color("#b9b4aa"))
 		for side in [-1.0,1.0]:
 			box(Vector3(x+side*5.8,.35,z),Vector3(.12,.7,8.5),Color("#c6b69c"))
 		for j in range(3):
@@ -2567,7 +2566,7 @@ func build_south_district():
 			home.rotation.y = PI
 			vary_roof(home,Color.WHITE)
 		box(Vector3(x,.065,59.5),Vector3(1.6,.12,5),Color("#c9c1b0"))
-		box(Vector3(x+5,.065,61),Vector3(2.8,.12,7),Color("#b9b4aa"))
+		box(Vector3(x+5,.065,58.5),Vector3(2.8,.12,6.4),Color("#b9b4aa"))
 		for side in [-1.0,1.0]:
 			box(Vector3(x+side*7.3,.35,z),Vector3(.12,.7,13),Color("#c6b69c"))
 		for j in range(3):
@@ -2781,3 +2780,51 @@ func safe_static_model(asset: String, extent: float, parent: Node3D) -> bool:
 	holder.scale = Vector3.ONE*factor
 	holder.position = -Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*factor
 	return true
+
+func residential_mailbox(p: Vector3, facing: float):
+	var post := Node3D.new()
+	add_child(post)
+	post.position = p
+	post.rotation.y = facing
+	var pole := BoxMesh.new()
+	pole.size = Vector3(.10,.85,.10)
+	mesh_at(pole,Vector3(0,.425,0),Color("#79624c"),post)
+	var mail := BoxMesh.new()
+	mail.size = Vector3(.35,.27,.50)
+	mesh_at(mail,Vector3(0,.93,0),Color("#547789"),post)
+	var flag := BoxMesh.new()
+	flag.size = Vector3(.04,.22,.08)
+	mesh_at(flag,Vector3(.19,.99,0),Color("#bf5141"),post)
+
+func build_residential_details():
+	for x in [-22.0,0.0,22.0,34.0]:
+		residential_mailbox(Vector3(x-1.8,0,1.25),0.0)
+	for i in range(5):
+		var d := side_route.get_baked_length()*(.20+float(i)*.15)
+		var road := side_route.sample_baked(d)
+		var tangent := (side_route.sample_baked(d+.4)-side_route.sample_baked(d-.4)).normalized()
+		var outward := Vector3(-tangent.z,0,tangent.x)
+		residential_mailbox(road+outward*3.5+tangent*1.6,atan2(outward.x,outward.z)+PI)
+	for i in range(5):
+		residential_mailbox(Vector3(-35.0+i*17.0-1.8,0,-46.9),PI)
+	for x in [-31.0,-12.0,20.0,39.0]:
+		residential_mailbox(Vector3(x-1.8,0,56.5),PI)
+	# Select small decorative assets by filename, with no dependency on a particular pack layout.
+	add_pack_prop("survival",["backpack","bedroll","crate"],Vector3(-4,0,-4),.75,tent)
+	add_pack_prop("furniture",["desk","table"],Vector3(-2,0,-4),1.2,shed)
+	add_pack_prop("furniture",["chair"],Vector3(-3,0,-4),.8,shed)
+	for i in range(10):
+		var x := -43.0+float(i)*9.0
+		var z := -27.0+sin(x*.065)*2.0+5.1
+		add_pack_prop("nature",["rock","bush","flower"],Vector3(x,0,z),.7,self)
+
+func add_pack_prop(pack: String, keywords: Array, pos: Vector3, extent: float, parent: Node3D):
+	var choices: Array[String] = []
+	for file in ResourceLoader.list_directory("res://visuals/"):
+		if not file.begins_with(pack+"-") or not file.ends_with(".glb"): continue
+		for word in keywords:
+			if file.contains(word):
+				choices.append(file.trim_suffix(".glb"))
+				break
+	if not choices.is_empty():
+		imported_prop(choices.pick_random(),pos,extent,parent)

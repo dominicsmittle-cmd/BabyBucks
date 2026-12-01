@@ -80,6 +80,19 @@ jobs:
                   dest.parent.mkdir(parents=True,exist_ok=True)
                   dest.write_bytes(z.read(e))
           PY
+      - name: Import furniture nature and survival props
+        run: |
+          python3 - <<'PY'
+          import pathlib, zipfile, re
+          out=pathlib.Path("godot/visuals")
+          for prefix,archive in [("furniture","kenney_furniture-kit.zip"),("nature","gobkit-nature-kit.zip"),("survival","kenney_survival-kit.zip")]:
+              with zipfile.ZipFile(archive) as z:
+                  for e in z.namelist():
+                      p=pathlib.PurePosixPath(e)
+                      if p.suffix.lower() != ".glb": continue
+                      name=re.sub(r"[^a-z0-9-]", "-", p.stem.lower())
+                      (out/(prefix+"-"+name+".glb")).write_bytes(z.read(e))
+          PY
       - name: Configure Godot container
         run: |
           mkdir -p "$HOME/.config/godot" "$HOME/.local/share/godot/export_templates"
