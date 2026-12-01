@@ -1579,6 +1579,9 @@ func build_neighborhood_part_one():
 	add_local_resident(PackedVector3Array([Vector3(48,0,25),Vector3(59,0,20),Vector3(59,0,11),Vector3(54,0,8),Vector3(30,0,8),Vector3(0,0,8),Vector3(-20,0,8),Vector3(0,0,8),Vector3(54,0,8),Vector3(59,0,20),Vector3(48,0,25)]),Color("#315e83"))
 
 func sync_cozy_arms(p: Node3D):
+	if p.has_node("ImportedCharacter"):
+		p.get_node("ImportedCharacter").position.y = absf(sin(clock*9.0+p.get_instance_id()%17))*.055
+		p.get_node("ImportedCharacter").rotation.z = sin(clock*9.0+p.get_instance_id()%17)*.035
 	if p.has_node("LeftArm") and p.has_node("RightArm"):
 		p.get_node("LeftArm").rotation.x = p.get_node("RightLeg").rotation.x*.7
 		p.get_node("RightArm").rotation.x = p.get_node("LeftLeg").rotation.x*.7
@@ -1610,6 +1613,18 @@ func build_cozy_person(p: Node3D, tint: Color):
 		ball(Vector3(side*.035,-.13,0),Vector3(.22,.34,.23),tint,arm)
 		ball(Vector3(side*.065,-.31,0),Vector3(.17,.24,.18),skin,arm)
 	ball(Vector3(0,1.19,.30),Vector3(.13,.035,.04),Color("#a46252"),p)
+	var visual := Node3D.new()
+	visual.name = "ImportedCharacter"
+	p.add_child(visual)
+	var choices := ResourceLoader.list_directory("res://visuals/")
+	var models: Array[String] = []
+	for file in choices:
+		if file.begins_with("npc-") and file.ends_with(".glb"): models.append(file.trim_suffix(".glb"))
+	if not models.is_empty() and safe_static_model(models.pick_random(),1.65,visual):
+		for child in p.get_children():
+			if child != visual and child is Node3D: child.hide()
+	else:
+		visual.queue_free()
 
 var household_count := 0
 var household_names := ["Miller","Parker","Garcia","Bennett","Wilson","Brooks","Reed","Hayes","Kim","Patel","Rivera","Morgan","Clark","Young"]
@@ -1755,9 +1770,8 @@ func build_wild_edges():
 		var duck := i < 4
 		var species: String = "duck" if duck else ["corgi","goat","boar","marmot","beaver"][i%5]
 		var extent: float = {"duck":.7,"corgi":.95,"goat":1.25,"boar":1.15,"marmot":.55,"beaver":.75}[species]
-		if imported_prop("gobkit-"+species,Vector3.ZERO,extent,a):
+		if safe_static_model("gobkit-"+species,extent,a):
 			a.set_meta("gobkit",true)
-			prepare_wild_animation(a)
 		else:
 			ball(Vector3(0,.24,0),Vector3(.62,.38,.38),Color("#9a8067"),a)
 		a.set_meta("species",species)
@@ -2742,3 +2756,40 @@ func update_sanitation(delta: float):
 		sanitation_done = true
 		trash_units = 0
 		sanitation_truck.hide()
+
+# Rebuild unskinned render meshes outside the imported skeleton and animation tree.
+func safe_static_model(asset: String, extent: float, parent: Node3D) -> bool:
+	var path := "res://visuals/"+asset+".glb"
+	if not ResourceLoader.exists(path): return false
+	var packed := load(path) as PackedScene
+	if packed == null: return false
+	var source := packed.instantiate() as Node3D
+	if source == null: return false
+	var holder := Node3D.new()
+	parent.add_child(holder)
+	var bounds := AABB()
+	var found := false
+	for child in source.find_children("*","MeshInstance3D",true,false):
+		var original := child as MeshInstance3D
+		if original.mesh == null: continue
+		var transform := original.transform
+		var ancestor := original.get_parent()
+		while ancestor is Node3D:
+			transform = ancestor.transform * transform
+			ancestor = ancestor.get_parent()
+		var copy := MeshInstance3D.new()
+		copy.mesh = original.mesh
+		holder.add_child(copy)
+		copy.transform = transform
+		var b: AABB = transform * copy.get_aabb()
+		bounds = bounds.merge(b) if found else b
+		found = true
+	source.free()
+	var span := maxf(bounds.size.x,maxf(bounds.size.y,bounds.size.z))
+	if not found or span < .00001 or not is_finite(span):
+		holder.queue_free()
+		return false
+	var factor := extent/span
+	holder.scale = Vector3.ONE*factor
+	holder.position = -Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*factor
+	return true

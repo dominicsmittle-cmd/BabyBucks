@@ -58,6 +58,28 @@ jobs:
                           wanted.remove(name)
           assert not wanted, 'Missing models: '+str(wanted)
           PY
+      - name: Import NPC character and animation packs
+        run: |
+          python3 - <<'PY'
+          import pathlib, zipfile, re
+          out=pathlib.Path('godot/visuals')
+          with zipfile.ZipFile('gobkit-free-character-pack-vol-1.zip') as z:
+              entries=[e for e in z.namelist() if e.lower().endswith('.glb')]
+              print('Character GLBs:', entries)
+              for i,e in enumerate(entries):
+                  (out/f'npc-{i}.glb').write_bytes(z.read(e))
+          target=pathlib.Path('godot/npc_animations')
+          target.mkdir(exist_ok=True)
+          with zipfile.ZipFile('Universal Animation Library 2[Standard].zip') as z:
+              entries=[e for e in z.namelist() if e.lower().endswith(('.glb','.gltf','.fbx','.bin','.png'))]
+              print('Animation assets:', entries)
+              for e in entries:
+                  p=pathlib.PurePosixPath(e)
+                  if p.is_absolute() or '..' in p.parts: continue
+                  dest=target.joinpath(*p.parts)
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  dest.write_bytes(z.read(e))
+          PY
       - name: Configure Godot container
         run: |
           mkdir -p "$HOME/.config/godot" "$HOME/.local/share/godot/export_templates"
