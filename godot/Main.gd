@@ -1512,7 +1512,7 @@ func build_neighborhood_part_one():
 		var door := lot.to_global(Vector3(0,0,-2.5))
 		var gate := lot.to_global(Vector3(0,0,-5.7))
 		var walk := Vector3(road.x,0,road.z)+outward*3.25
-		add_local_resident(PackedVector3Array([door,gate,walk,walk+tangent*5,walk+tangent*9,walk+tangent*5,walk,gate,door]),colors[i])
+		add_household(PackedVector3Array([door,gate,walk,walk+tangent*5,walk+tangent*9,walk+tangent*5,walk,gate,door]),colors[i])
 	var access := Curve3D.new()
 	access.add_point(Vector3(59,0,6.5),Vector3.ZERO,Vector3(0,0,2))
 	access.add_point(Vector3(59,0,12))
@@ -1604,6 +1604,31 @@ func build_cozy_person(p: Node3D, tint: Color):
 		ball(Vector3(side*.065,-.31,0),Vector3(.17,.24,.18),skin,arm)
 	ball(Vector3(0,1.19,.30),Vector3(.13,.035,.04),Color("#a46252"),p)
 
+var household_count := 0
+var household_names := ["Miller","Parker","Garcia","Bennett","Wilson","Brooks","Reed","Hayes","Kim","Patel","Rivera","Morgan","Clark","Young"]
+var household_first := ["James","Henry","Miguel","Jack","Robert","Daniel","Evan","Alex","Min","Ravi","Luis","Sam","Theo","Leo"]
+var household_partner := ["Sarah","Margaret","Elena","Emily","Noah","Ashley","June","Robin","Hana","Priya","Rosa","Taylor","Grace","Anna"]
+
+func add_household(route: PackedVector3Array, tint: Color):
+	var index := household_count
+	household_count += 1
+	var surname: String = household_names[index % household_names.size()]
+	for member in range(2):
+		add_local_resident(route,tint.lightened(float(member)*.18))
+		var p := local_residents.back() as Node3D
+		var first: String = household_first[index % household_first.size()] if member==0 else household_partner[index % household_partner.size()]
+		p.set_meta("resident_name",first+" "+surname)
+		p.set_meta("household",index)
+		p.set_meta("wait",float(index%5)*3.0+member*9.0)
+		p.set_meta("home_wait",12.0+float(index%4)*4.0+member*5.0)
+		var label := Label3D.new()
+		label.text = first+" "+surname
+		label.font_size = 32
+		label.pixel_size = .009
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.position.y = 2.0
+		p.add_child(label)
+
 func add_local_resident(route: PackedVector3Array, tint: Color):
 	var p := Node3D.new()
 	add_child(p)
@@ -1636,9 +1661,9 @@ func update_local_residents(delta: float):
 		var movement := target-p.position
 		if movement.length() < .08:
 			p.set_meta("waypoint",(j+1)%route.size())
-			p.set_meta("wait",randf_range(1,4) if j == 0 else 0.0)
+			p.set_meta("wait",float(p.get_meta("home_wait",randf_range(1,4))) if j == 0 else 0.0)
 			continue
-		p.rotation.y = atan2(movement.x,movement.z)
+		p.rotation.y = lerp_angle(p.rotation.y,atan2(movement.x,movement.z),minf(delta*7.0,1.0))
 		p.position = p.position.move_toward(target,delta*(4.0 if float(p.get_meta("flee_until",0.0))>clock else 2.2))
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
@@ -1709,23 +1734,31 @@ func update_wild_edges(delta: float):
 	for a in wild_animals:
 		var duck: bool = a.get_meta("duck")
 		if not a.visible:
-			var x := wild_rng.randf_range(-70,70) if duck else (-76.0 if wild_rng.randf()<.5 else 76.0)
-			a.position = Vector3(x,.06,-27+sin(x*.065)*2 if duck else wild_rng.randf_range(30,38))
-			a.set_meta("dir",1.0 if wild_rng.randf()<.5 else -1.0)
+			var idx := wild_animals.find(a)
+			var x := -65.0+idx*45.0 if duck else (-74.0 if idx%2==0 else 74.0)
+			var z := -27+sin(x*.065)*2 if duck else 12.0+float(idx/2)*7.0
+			a.position = Vector3(x,.06,z)
+			a.set_meta("home",a.position)
+			a.set_meta("target",a.position)
+			a.set_meta("rest",float(idx)*.7)
 			a.show()
-		var direction: float = a.get_meta("dir")
-		var limit := 80.0 if duck else 82.0
-		var lower := -80.0 if duck else (68.0 if a.position.x>0 else -82.0)
-		var upper := limit if duck or a.position.x>0 else -68.0
-		a.position.x = clampf(a.position.x+direction*delta*(.85 if duck else .8),lower,upper)
-		if a.position.x<=lower or a.position.x>=upper:
-			a.set_meta("dir",-direction)
-		a.rotation.y = lerp_angle(a.rotation.y,direction*PI/2,minf(delta*4.0,1.0))
-		if duck:
-			a.position.z = -27+sin(a.position.x*.065)*2
-			a.position.y = .06+sin(clock*3.0+a.position.x)*.035
-		else:
-			a.position.y = .06+pow(maxf(0.0,sin(clock*5.0+a.position.x)),2.0)*.24
+		var rest := float(a.get_meta("rest",0.0))
+		if rest>0:
+			a.set_meta("rest",rest-delta)
+			continue
+		var target: Vector3 = a.get_meta("target")
+		var home: Vector3 = a.get_meta("home")
+		var pos := Vector3(a.position.x,.06,a.position.z)
+		if pos.distance_to(target)<.15:
+			var x := clampf(home.x+wild_rng.randf_range(-5,5),-80,80)
+			var z := -27+sin(x*.065)*2 if duck else home.z+wild_rng.randf_range(-3,3)
+			a.set_meta("target",Vector3(x,.06,z))
+			a.set_meta("rest",wild_rng.randf_range(.8,4.5))
+			continue
+		var motion := target-pos
+		a.rotation.y = lerp_angle(a.rotation.y,atan2(motion.x,motion.z),minf(delta*5,1))
+		a.position = pos.move_toward(target,delta*(.65 if duck else .95))
+		a.position.y = .06+sin(clock*3+a.get_instance_id()%19)*.025 if duck else .06+pow(maxf(0.0,sin(clock*6+a.get_instance_id()%19)),2.0)*.18
 
 
 func forest_batch(mesh: Mesh, positions: Array[Vector3], sizes: Array[float], foliage: bool):
@@ -2382,7 +2415,7 @@ func build_river_homes():
 			box(Vector3(x+side*5.8,.35,z),Vector3(.12,.7,8.5),Color("#c6b69c"))
 		for j in range(3):
 			ball(Vector3(x-4+j*.8,.25,z+3),Vector3(.7,.5,.7),Color("#557d49"))
-		add_local_resident(PackedVector3Array([Vector3(x,0,-43),Vector3(x,0,-47),Vector3(x+4,0,-47),Vector3(x,0,-47),Vector3(x,0,-43)]),Color("#728b9c"))
+		add_household(PackedVector3Array([Vector3(x,0,-43),Vector3(x,0,-47),Vector3(x+4,0,-47),Vector3(x,0,-47),Vector3(x,0,-43)]),Color("#728b9c"))
 
 func build_south_district():
 	for side in [-1.0,1.0]:
@@ -2424,7 +2457,7 @@ func build_south_district():
 			box(Vector3(x+side*7.3,.35,z),Vector3(.12,.7,13),Color("#c6b69c"))
 		for j in range(3):
 			ball(Vector3(x-5+j*.8,.25,69),Vector3(.7,.5,.7),Color("#557d49"))
-		add_local_resident(PackedVector3Array([Vector3(x,0,62),Vector3(x,0,57.4),Vector3(x+6,0,57.4),Vector3(x,0,57.4),Vector3(x,0,62)]),Color("#728b9c"))
+		add_household(PackedVector3Array([Vector3(x,0,62),Vector3(x,0,57.4),Vector3(x+6,0,57.4),Vector3(x,0,57.4),Vector3(x,0,62)]),Color("#728b9c"))
 	box(Vector3(4,.04,66),Vector3(12,.08,14),Color("#78965e"))
 	box(Vector3(4,.08,64),Vector3(1.5,.08,13),Color("#c9c1b0"))
 	for x in [0.0,8.0]:
