@@ -41,6 +41,7 @@ jobs:
           test "$(find godot/city_kit -name '*.glb' | wc -l)" -ge 129
       - name: Download Gobkit CC0 animated wildlife
         run: |
+          command -v python3 >/dev/null 2>&1 || (apt-get update && apt-get install -y python3)
           curl -fL --retry 3 https://gobkit.com/api/free -o /tmp/gobkit.json
           python3 - <<'PY'
           import json, pathlib, urllib.request, re
