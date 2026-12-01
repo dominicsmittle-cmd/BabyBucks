@@ -3078,6 +3078,8 @@ func update_alien(delta: float):
 	update_recycling(delta)
 	bus_control.visible = not at_home_mode and alien.position.distance_to(hospital_bus)<4.5
 	enter_home_button.visible = not at_home_mode and not emergency_active and alien.position.distance_to(alien_home)<3.0
+	inside_button.text = "Enter tent"
+	inside_button.position = Vector2(get_viewport().get_visible_rect().size.x-230,get_viewport().get_visible_rect().size.y-295)
 	inside_button.visible = enter_home_button.visible
 	if at_home_mode:
 		pickup_button.hide()
@@ -3669,9 +3671,11 @@ func setup_interior(root: Control):
 	inside_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	inside_button.position += Vector2(-230,-295)
 	inside_button.size = Vector2(206,70)
-	inside_button.text = "Go inside"
+	inside_button.text = "Enter tent"
 	inside_button.hide()
-	inside_button.pressed.connect(open_interior)
+	inside_button.pressed.connect(func():
+		if inside_mode: leave_home_mode()
+		else: open_interior())
 	interior_controls = VBoxContainer.new()
 	root.add_child(interior_controls)
 	interior_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -4522,7 +4526,9 @@ func show_object(i: int, words: String):
 	object_buttons[i].show()
 
 func update_walkable_home(delta: float):
-	inside_button.hide()
+	inside_button.text = "Leave tent"
+	inside_button.position = Vector2(get_viewport().get_visible_rect().size.x-230,get_viewport().get_visible_rect().size.y-110)
+	inside_button.show()
 	enter_home_button.hide()
 	var desired: Array[String] = ["","",""]
 	refresh_crate_orders()
