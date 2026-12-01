@@ -3081,7 +3081,7 @@ func update_alien(delta: float):
 	bus_control.visible = not at_home_mode and alien.position.distance_to(hospital_bus)<4.5
 	enter_home_button.hide()
 	inside_button.hide()
-	if not at_home_mode and not emergency_active and not police_escort and not jailed and motion.length()>.12 and alien.position.distance_to(Vector3(-2,0,-2.25))<.55 and direction_3d.z<-.15 and door_delay<=0:
+	if not at_home_mode and not emergency_active and not police_escort and not jailed and motion.length()>.12 and alien.position.distance_to(tent.to_global(Vector3(-2,0,-2.25)))<1.0 and direction_3d.z<-.15 and door_delay<=0:
 		open_interior()
 		return
 	if at_home_mode:
@@ -3315,7 +3315,7 @@ func leave_home_mode():
 	alien.show()
 	stick_base.show()
 	run_control.show()
-	teleport_player(Vector3(-2,0,-.9) if was_inside else alien_home)
+	teleport_player(tent.to_global(Vector3(-2,0,-.9)) if was_inside else alien_home)
 	door_delay = 2.0
 	reset_camera()
 
@@ -3996,7 +3996,7 @@ func check_business_door(delta: float):
 	door_delay = maxf(0,door_delay-delta)
 	if door_delay>0 or at_home_mode or emergency_active or police_escort or jailed: return
 	for i in range(business_doors.size()):
-		if alien.position.distance_to(business_doors[i])<.38 and stick_vector.length()>.15 and (view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y).z<-.12:
+		if alien.position.distance_to(business_doors[i])<.75 and stick_vector.length()>.15 and (view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y).z<-.12:
 			active_business = i
 			var room := business_rooms[i]
 			room.show()
@@ -4750,6 +4750,7 @@ func apply_home_actions(words: Array):
 var world_solids: Array[Rect2] = []
 
 func collect_world_solids(node: Node):
+	if node==tent or node==shed or node==shack or node==crate or node==stand: return
 	if node is Node3D and node.has_meta("solid_house"):
 		var bounds := AABB()
 		var first := true
@@ -4765,8 +4766,11 @@ func collect_world_solids(node: Node):
 		var m := node as MeshInstance3D
 		if m.mesh is BoxMesh:
 			var b := m.global_transform*m.get_aabb()
-			if b.position.y<.85 and b.end.y>.45 and b.size.y>.45 and minf(b.size.x,b.size.z)<.45 and maxf(b.size.x,b.size.z)>.35:
-				world_solids.append(Rect2(Vector2(b.position.x,b.position.z),Vector2(b.size.x,b.size.z)))
+			if b.position.y<.85 and b.end.y>.45 and b.size.y>.45:
+				var fence := minf(b.size.x,b.size.z)<.45 and maxf(b.size.x,b.size.z)>.35
+				var building := b.size.y>=1.8 and b.size.x>=2.5 and b.size.z>=2.0
+				if fence or building:
+					world_solids.append(Rect2(Vector2(b.position.x,b.position.z),Vector2(b.size.x,b.size.z)))
 	for child in node.get_children():
 		collect_world_solids(child)
 
