@@ -2973,6 +2973,7 @@ func setup_alien():
 	bus_control.hide()
 	bus_control.pressed.connect(func(): teleport_player(alien_home))
 	build_hospital_bus_stop()
+	setup_recycling(root)
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
@@ -3007,6 +3008,7 @@ func update_alien(delta: float):
 	if day_time >= 150:
 		day_time = 0
 		day += 1
+		spawn_litter()
 		reset_sanitation()
 		roll_shop_moods()
 		choose_weather()
@@ -3065,6 +3067,7 @@ func update_alien(delta: float):
 	if absf(alien.position.z-river_center)<3.4 and not on_bridge:
 		teleport_player(hospital_spawn)
 		recovery_time = 5.0
+	update_recycling(delta)
 	bus_control.visible = alien.position.distance_to(hospital_bus)<4.5
 	camera_focus = camera_focus.lerp(alien.position,minf(delta*7,1))
 	view_camera.position = camera_focus+Vector3(36,90,132)
@@ -3092,3 +3095,123 @@ func build_hospital_bus_stop():
 	box(p+Vector3(0,2.5,0),Vector3(3.5,.18,1.8),Color("#526b76"))
 	box(p+Vector3(0,.55,-.4),Vector3(2.5,.18,.55),Color("#a58a69"))
 	destination_sign("BUS STOP",p+Vector3(0,2.1,.85),36)
+
+var litter: Array[Node3D] = []
+var collected_litter := [0,0,0,0]
+var litter_names := ["Bottle","Can","Cardboard","Scrap metal"]
+var litter_prices := [.15,.25,.10,.65]
+var recycling_cash := 0.0
+var recycling_label: Label
+var recycle_button: Button
+var pickup_button: Button
+var nearest_litter: Node3D
+var recycle_notice := ""
+var recycle_notice_time := 0.0
+var recycler_location := Vector3(-5,0,-59.5)
+
+func setup_recycling(root: Control):
+	recycling_label = Label.new()
+	root.add_child(recycling_label)
+	recycling_label.position = Vector2(22,112)
+	recycling_label.add_theme_font_size_override("font_size",18)
+	recycling_label.add_theme_color_override("font_shadow_color",Color.BLACK)
+	recycling_label.add_theme_constant_override("shadow_offset_x",2)
+	recycling_label.add_theme_constant_override("shadow_offset_y",2)
+	pickup_button = Button.new()
+	root.add_child(pickup_button)
+	pickup_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	pickup_button.position += Vector2(-230,-295)
+	pickup_button.size = Vector2(206,70)
+	pickup_button.hide()
+	pickup_button.pressed.connect(collect_litter)
+	recycle_button = Button.new()
+	root.add_child(recycle_button)
+	recycle_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	recycle_button.position += Vector2(-230,-205)
+	recycle_button.size = Vector2(206,70)
+	recycle_button.hide()
+	recycle_button.pressed.connect(sell_litter)
+	spawn_litter()
+
+func spawn_litter():
+	for i in range(24):
+		if litter.size()>=48: break
+		var p := Vector3.ZERO
+		match i%4:
+			0: p = Vector3(randf_range(-80,80),0,randf_range(1.4,2.1))
+			1: p = Vector3(randf_range(-80,80),0,randf_range(7.5,8.2))
+			2: p = Vector3(randf_range(-35,40),0,-46.3)
+			3: p = Vector3(randf_range(-35,40),0,57.4)
+		var kind := randi_range(0,3)
+		var item_node := Node3D.new()
+		add_child(item_node)
+		item_node.position = p
+		item_node.rotation.y = randf_range(0,TAU)
+		item_node.set_meta("kind",kind)
+		var shape := BoxMesh.new()
+		shape.size = Vector3(.42,.16,.32)
+		if kind<2:
+			var cylinder := CylinderMesh.new()
+			cylinder.top_radius = .12
+			cylinder.bottom_radius = .12
+			cylinder.height = .42 if kind==0 else .28
+			var model := mesh_at(cylinder,Vector3(0,.17,0),Color("#7dbbd3") if kind==0 else Color("#d95749"),item_node)
+			model.rotation.z = PI/2
+		else:
+			mesh_at(shape,Vector3(0,.12,0),Color("#ba9362") if kind==2 else Color("#9aa4ac"),item_node)
+		var marker := Label3D.new()
+		marker.text = "•"
+		marker.font_size = 48
+		marker.pixel_size = .008
+		marker.position.y = .65
+		marker.modulate = Color("#ffe18a")
+		marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		item_node.add_child(marker)
+		litter.append(item_node)
+
+func litter_count() -> int:
+	var count := 0
+	for n in collected_litter: count += int(n)
+	return count
+
+func litter_value() -> float:
+	var total := 0.0
+	for i in range(4): total += int(collected_litter[i])*float(litter_prices[i])
+	return total
+
+func collect_litter():
+	if not is_instance_valid(nearest_litter): return
+	if alien.position.distance_to(nearest_litter.position)>2.0 or litter_count()>=30: return
+	var kind := int(nearest_litter.get_meta("kind"))
+	collected_litter[kind] += 1
+	litter.erase(nearest_litter)
+	nearest_litter.queue_free()
+	nearest_litter = null
+	recycle_notice = "+1 "+litter_names[kind]
+	recycle_notice_time = 2.0
+
+func sell_litter():
+	if alien.position.distance_to(recycler_location)>4.0 or litter_count()==0: return
+	var amount := litter_value()
+	recycling_cash += amount
+	collected_litter = [0,0,0,0]
+	recycle_notice = "Recycled • +$%.2f" % amount
+	recycle_notice_time = 4.0
+
+func update_recycling(delta: float):
+	recycle_notice_time = maxf(0,recycle_notice_time-delta)
+	nearest_litter = null
+	var best := 2.0
+	for n in litter:
+		var distance := alien.position.distance_to(n.position)
+		if distance<best:
+			best = distance
+			nearest_litter = n
+	pickup_button.visible = is_instance_valid(nearest_litter) and litter_count()<30
+	if pickup_button.visible:
+		pickup_button.text = "Pick up "+litter_names[int(nearest_litter.get_meta("kind"))]
+	recycle_button.visible = alien.position.distance_to(recycler_location)<4.0
+	recycle_button.disabled = litter_count()==0
+	recycle_button.text = "Recycle • $%.2f" % litter_value()
+	recycling_label.text = "Cash $%.2f  |  Trash %d/30" % [recycling_cash,litter_count()]
+	if recycle_notice_time>0: recycling_label.text += "\n"+recycle_notice
