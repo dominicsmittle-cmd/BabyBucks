@@ -522,6 +522,7 @@ func _ready():
 	build_main_crosswalks()
 	build_shop_owners()
 	build_laundry_crew()
+	build_new_destinations()
 	for i in range(16):
 		var person := Node3D.new()
 		add_child(person)
@@ -713,7 +714,7 @@ func _ready():
 	night_panel.add_child(upgrade_section)
 	upgrade_button = management_button("",night_panel)
 	upgrade_button.pressed.connect(upgrade_house)
-	for i in range(2):
+	for i in range(1):
 		var buy_shop := management_button("",night_panel)
 		buy_shop.pressed.connect(purchase_shop.bind(i))
 		shop_buttons.append(buy_shop)
@@ -943,6 +944,7 @@ func blueprint_details():
 			box(Vector3(x-4+j*2,.115,22),Vector3(.08,.02,2.6),Color("#e5dfcf"))
 		for side in [-1.0,1.0]:
 			box(Vector3(x+side*3.95,1.65,15),Vector3(.15,3.3,4.7),Color("#a59c8c"))
+		if x > 0: continue
 		box(Vector3(x+4,.65,23),Vector3(.12,1.3,.12),Color("#806b50"))
 		box(Vector3(x+4,1.35,23),Vector3(1.7,.7,.12),Color("#f0e4d0"))
 		var sale := Label3D.new()
@@ -955,10 +957,10 @@ func blueprint_details():
 
 func visual_polish():
 	for x in [-8.0,7.0]:
-		var tint := Color("#a84e40") if x < 0 else Color("#376c93")
+		var tint := Color("#a84e40") if x < 0 else Color("#49394b")
 		box(Vector3(x,3.95,17.55),Vector3(7.8,.7,.22),tint)
 		var sign := Label3D.new()
-		sign.text = "GAS STATION" if x < 0 else "LAUNDROMAT"
+		sign.text = "GAS STATION" if x < 0 else "LARRY’S HQ"
 		sign.font_size = 72
 		sign.pixel_size = .012
 		sign.position = Vector3(x,3.95,17.69)
@@ -1682,8 +1684,8 @@ var town_event := ""
 
 func build_living_town():
 	# Dedicated service vehicle stays inside the gas station forecourt.
-	add_local_resident(PackedVector3Array([Vector3(11,0,23),Vector3(11,0,20),Vector3(7,0,18),Vector3(11,0,20),Vector3(11,0,23)]),Color("#896b9c"))
-	add_local_resident(PackedVector3Array([Vector3(3,0,23),Vector3(3,0,20),Vector3(7,0,18),Vector3(3,0,20),Vector3(3,0,23)]),Color("#b49a65"))
+	add_local_resident(PackedVector3Array([Vector3(11,0,23),Vector3(12,0,18.5),Vector3(7,0,18.5),Vector3(12,0,18.5),Vector3(14,0,8),Vector3(24,0,8),Vector3(14,0,8),Vector3(11,0,23)]),Color("#896b9c"))
+	add_local_resident(PackedVector3Array([Vector3(3,0,23),Vector3(3,0,18.5),Vector3(7,0,18.5),Vector3(3,0,18.5),Vector3(1,0,8),Vector3(-15,0,8),Vector3(1,0,8),Vector3(3,0,23)]),Color("#b49a65"))
 	# Reuse the existing postal worker rather than adding another character.
 	if local_residents.size() >= 3:
 		var idx := local_residents.size()-3
@@ -1784,7 +1786,7 @@ func walk_crossing(p: Node3D, delta: float, i: int) -> bool:
 		p.set_meta("crossed",true)
 	return true
 
-var shop_names := ["Gas station","Laundromat"]
+var shop_names := ["Gas station","Mafia headquarters"]
 var shop_prices := [1800,1200]
 var shop_owned := [false,false]
 var shop_moods := ["Greedy","Angry"]
@@ -1820,7 +1822,7 @@ func roll_shop_moods():
 		shop_chase[i] = null
 
 func purchase_shop(i: int):
-	if not closed or shop_owned[i] or wallet<shop_prices[i]+10 or reputation<85: return
+	if i != 0 or not closed or shop_owned[i] or wallet<shop_prices[i]+10 or reputation<85: return
 	wallet -= shop_prices[i]
 	shop_owned[i] = true
 	shop_chase[i] = null
@@ -1910,3 +1912,69 @@ func rename_stand():
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(360,150))
 	entry.grab_focus()
+
+func destination_sign(words: String, pos: Vector3, size_px: int = 56):
+	var sign := Label3D.new()
+	sign.text = words
+	sign.position = pos
+	sign.font_size = size_px
+	sign.pixel_size = .012
+	add_child(sign)
+
+func build_new_destinations():
+	# Permanent headquarters; no purchase or lending mechanics yet.
+	box(Vector3(7,3.15,17.72),Vector3(5.8,.5,.18),Color("#bd934f"))
+	destination_sign("LOAN SHARKS",Vector3(7,3.15,17.84),42)
+	# Store at the eastern end of the main street.
+	var x := 76.0
+	box(Vector3(x,.06,14),Vector3(15,.12,12),Color("#aaa69c"))
+	box(Vector3(x,1.9,17),Vector3(10,3.8,5),Color("#e7d4ac"))
+	box(Vector3(x,3.9,17),Vector3(10.5,.3,5.5),Color("#47655b"))
+	box(Vector3(x,3.35,14.43),Vector3(10,.8,.2),Color("#347e55"))
+	var front := Label3D.new()
+	front.text = "CONVENIENCE STORE"
+	front.font_size = 58
+	front.pixel_size = .012
+	front.position = Vector3(x,3.35,14.29)
+	front.rotation.y = PI
+	add_child(front)
+	for dx in [-3.2,3.2]:
+		box(Vector3(x+dx,1.65,14.43),Vector3(2.6,1.8,.12),Color("#78b4c0"))
+		box(Vector3(x+dx,2.65,14.3),Vector3(2.8,.16,.3),Color("#c65442"))
+	box(Vector3(x,1.15,14.4),Vector3(1.5,2.3,.15),Color("#476b72"))
+	for j in range(6):
+		box(Vector3(x-6+j*2.4,.14,10.5),Vector3(.07,.02,3.0),Color("#f5efdf"))
+	# Roadside bus shelter, decorative until passenger service is implemented.
+	var bx := 19.0
+	box(Vector3(bx,.12,1.0),Vector3(5,.2,2.2),Color("#c9c1b0"))
+	for dx in [-2.0,2.0]:
+		box(Vector3(bx+dx,1.4,.2),Vector3(.14,2.8,.14),Color("#31536a"))
+	box(Vector3(bx,2.85,.7),Vector3(4.5,.22,2.0),Color("#31536a"))
+	box(Vector3(bx,1.45,.1),Vector3(4,.12,.12),Color("#31536a"))
+	box(Vector3(bx,.65,.45),Vector3(3,.18,.6),Color("#b17e45"))
+	box(Vector3(bx-2.8,1.2,1),Vector3(.12,2.4,.12),Color("#31536a"))
+	box(Vector3(bx-2.8,2.35,1),Vector3(.9,.65,.14),Color("#386f9d"))
+	destination_sign("BUS",Vector3(bx-2.8,2.35,1.1),35)
+	# Flea market grounds, with space reserved for future gameplay.
+	var mx := -76.0
+	box(Vector3(mx,.055,15),Vector3(19,.1,12),Color("#c6b99e"))
+	for i in range(3):
+		var sx := mx-6+i*6
+		var tint: Color = [Color("#bf5146"),Color("#e0b04c"),Color("#477ba7")][i]
+		for dx in [-1.8,1.8]:
+			for dz in [-1.2,1.2]:
+				box(Vector3(sx+dx,1.35,16+dz),Vector3(.12,2.7,.12),Color("#80684d"))
+		box(Vector3(sx,2.75,16),Vector3(4.1,.2,2.8),tint)
+		box(Vector3(sx,.85,16),Vector3(3.4,.16,1.5),Color("#936d46"))
+		for j in range(3):
+			box(Vector3(sx-1+j,.99,16),Vector3(.55,.25,.55),Color("#d2a66b"))
+	box(Vector3(mx,2.5,10),Vector3(8,.85,.2),Color("#8b5936"))
+	for dx in [-3.8,3.8]:
+		box(Vector3(mx+dx,1.2,10),Vector3(.2,2.4,.2),Color("#8b5936"))
+	var market_sign := Label3D.new()
+	market_sign.text = "FLEA MARKET"
+	market_sign.font_size = 64
+	market_sign.pixel_size = .012
+	market_sign.position = Vector3(mx,2.5,9.86)
+	market_sign.rotation.y = PI
+	add_child(market_sign)
