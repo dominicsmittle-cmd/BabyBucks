@@ -2235,6 +2235,7 @@ func build_outer_loop():
 		ball(Vector3(x,.83,0),Vector3(.19,.58,.22),Color("#26384e"),bike_patrol)
 	bike_route = route
 	build_north_businesses()
+	build_south_district()
 	build_outer_traffic()
 
 func update_bike_patrol(delta: float):
@@ -2367,3 +2368,54 @@ func build_river_homes():
 		for j in range(3):
 			ball(Vector3(x-4+j*.8,.25,z+3),Vector3(.7,.5,.7),Color("#557d49"))
 		add_local_resident(PackedVector3Array([Vector3(x,0,-43),Vector3(x,0,-47),Vector3(x+4,0,-47),Vector3(x,0,-47),Vector3(x,0,-43)]),Color("#728b9c"))
+
+func build_south_district():
+	for side in [-1.0,1.0]:
+		var x: float = -72.0 if side<0 else 76.0
+		var junction: float = -53.0 if side<0 else 60.0
+		var access := Curve3D.new()
+		access.add_point(Vector3(junction,0,40),Vector3.ZERO,Vector3(side*5,0,0))
+		access.add_point(Vector3(x,0,49),Vector3(0,0,-5),Vector3(0,0,5))
+		access.add_point(Vector3(x,0,57))
+		town_strip(access.get_baked_points(),3.0,.14,Color("#b5ada0"))
+		town_strip(access.get_baked_points(),2.2,.20,Color("#515462"))
+		box(Vector3(x,.04,65),Vector3(18,.08,14),Color("#ad9878"))
+		for dx in [-8.5,8.5]:
+			box(Vector3(x+dx,.55,65),Vector3(.15,1.1,13),Color("#b7a58b"))
+		box(Vector3(x,.55,71.5),Vector3(17,1.1,.15),Color("#b7a58b"))
+		for j in range(5):
+			var px: float = x-7+j*3.5
+			box(Vector3(px,.45,59),Vector3(1.8,.9,.16),Color("#e4a34e"))
+			box(Vector3(px,.65,58.9),Vector3(1.8,.16,.06),Color("#f4e7d1"))
+		box(Vector3(x-4,.35,66),Vector3(3,.7,2),Color("#947653"))
+		box(Vector3(x+4,.25,68),Vector3(3,.5,2),Color("#aaa39a"))
+		destination_sign("CONSTRUCTION",Vector3(x,2.0,60),48)
+	box(Vector3(3,.095,57.4),Vector3(78,.08,1.4),Color("#c9c1b0"))
+	for i in range(4):
+		var x: float = [-31.0,-12.0,20.0,39.0][i]
+		var z: float = 66.0
+		box(Vector3(x,.035,z),Vector3(15,.07,14),Color("#78965e"))
+		var packed := load("res://houses/building-type-%s.glb" % next_house_design()) as PackedScene
+		if packed != null:
+			var home := packed.instantiate() as Node3D
+			add_child(home)
+			home.position = Vector3(x,0,z)
+			home.scale = Vector3.ONE*5.0
+			home.rotation.y = PI
+			vary_roof(home,Color.WHITE)
+		box(Vector3(x,.065,59.5),Vector3(1.6,.12,5),Color("#c9c1b0"))
+		box(Vector3(x+5,.065,61),Vector3(2.8,.12,7),Color("#b9b4aa"))
+		for side in [-1.0,1.0]:
+			box(Vector3(x+side*7.3,.35,z),Vector3(.12,.7,13),Color("#c6b69c"))
+		for j in range(3):
+			ball(Vector3(x-5+j*.8,.25,69),Vector3(.7,.5,.7),Color("#557d49"))
+		add_local_resident(PackedVector3Array([Vector3(x,0,62),Vector3(x,0,57.4),Vector3(x+6,0,57.4),Vector3(x,0,57.4),Vector3(x,0,62)]),Color("#728b9c"))
+	box(Vector3(4,.04,66),Vector3(12,.08,14),Color("#78965e"))
+	box(Vector3(4,.08,64),Vector3(1.5,.08,13),Color("#c9c1b0"))
+	for x in [0.0,8.0]:
+		imported_prop("tree-oak",Vector3(x,0,70),3.5,self)
+		box(Vector3(x,.55,65),Vector3(2,.18,.65),Color("#a77b50"))
+		for dx in [-.7,.7]:
+			box(Vector3(x+dx,.25,65),Vector3(.15,.5,.5),Color("#6d5947"))
+	box(Vector3(7,.9,69),Vector3(2.5,.15,.5),Color("#b96d53")).rotation.z = .12
+	box(Vector3(7,.4,69),Vector3(.3,.8,.6),Color("#6d5947"))
