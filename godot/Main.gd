@@ -3261,9 +3261,10 @@ func setup_home_mode(root: Control):
 	enter_home_button.pressed.connect(enter_home_mode)
 	home_controls = VBoxContainer.new()
 	root.add_child(home_controls)
-	home_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	home_controls.position += Vector2(24,-175)
-	home_controls.custom_minimum_size = Vector2(290,0)
+	home_controls.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	home_controls.position += Vector2(24,-125)
+	home_controls.custom_minimum_size = Vector2(310,0)
+	home_controls.add_theme_constant_override("separation",8)
 	home_summary = Label.new()
 	home_controls.add_child(home_summary)
 	for i in range(1):
@@ -3275,8 +3276,12 @@ func setup_home_mode(root: Control):
 	home_summary.add_theme_constant_override("shadow_offset_y",2)
 	dvd_buy = management_button("Buy milk crate • $10",home_controls)
 	dvd_buy.pressed.connect(buy_dvd_crate)
-	var leave := management_button("Leave tent",home_controls)
-	leave.pressed.connect(leave_home_mode)
+	var leave := management_button("Close computer / management",home_controls)
+	leave.pressed.connect(func():
+		if inside_mode:
+			home_computer_open = false
+			home_controls.hide()
+		else: leave_home_mode())
 	var rest := management_button("End day early",home_controls)
 	rest.pressed.connect(rest_at_home)
 	home_controls.hide()
@@ -3527,7 +3532,7 @@ func counter_crate_offer():
 		release_crate_customer()
 
 func order_crate_goods(i: int):
-	if i != 0 or not at_home_mode or not dvd_owned or recycling_cash<crate_costs[i]: return
+	if i != 0 or not at_home_mode or recycling_cash<crate_costs[i]: return
 	if crate_goods[i]+crate_orders[i]>=20: return
 	recycling_cash -= crate_costs[i]
 	crate_orders[i] += 1
@@ -3537,7 +3542,7 @@ func refresh_crate_orders():
 	for i in range(crate_order_buttons.size()):
 		var b := crate_order_buttons[i]
 		b.text = "%s $%.2f | %d stock / %d ordered" % [crate_names[i],crate_costs[i],crate_goods[i],crate_orders[i]]
-		b.disabled = not dvd_owned or recycling_cash<crate_costs[i] or crate_goods[i]+crate_orders[i]>=20
+		b.disabled = recycling_cash<crate_costs[i] or crate_goods[i]+crate_orders[i]>=20
 
 var mafia_chasing := false
 var mafia_loiter := 0.0
@@ -3716,6 +3721,18 @@ func setup_interior(root: Control):
 	interior_piece(Vector3(-2.48,.32,-1.85),Vector3(.35,.64,.65),Color("#a99f84"))
 	interior_piece(Vector3(-1.8,.06,-1.15),Vector3(.72,.1,.28),Color("#a69d86"))
 	setup_object_controls(root)
+	interior_piece(Vector3(2.35,.16,.9),Vector3(.32,.32,.32),Color("#66523b"))
+	var lantern_glass := interior_piece(Vector3(2.35,.43,.9),Vector3(.24,.3,.24),Color("#ffd68a"))
+	var glow := lantern_glass.material_override as StandardMaterial3D
+	glow.emission_enabled = true
+	glow.emission = Color("#ffd68a")
+	interior_piece(Vector3(2.35,.62,.9),Vector3(.34,.09,.34),Color("#66523b"))
+	var lantern := OmniLight3D.new()
+	interior_room.add_child(lantern)
+	lantern.position = Vector3(1.7,1.4,.7)
+	lantern.light_color = Color("#ffe1ae")
+	lantern.light_energy = 2.5
+	lantern.omni_range = 9
 	interior_room.hide()
 
 func interior_piece(pos: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
@@ -3733,6 +3750,10 @@ func open_interior():
 	if emergency_active or alien.position.distance_to(alien_home)>3: return
 	enter_home_mode()
 	inside_mode = true
+	inside_button.hide()
+	enter_home_button.hide()
+	for b in fishing_buttons: b.hide()
+	plaza_button.hide()
 	home_controls.hide()
 	interior_controls.hide()
 	stick_base.show()
@@ -4439,6 +4460,11 @@ func setup_object_controls(root: Control):
 
 func object_action(i: int):
 	if inside_mode:
+		if home_computer_open:
+			home_computer_open = false
+			home_controls.hide()
+			alien.position.y = 0
+			return
 		var p := alien.position-interior_origin
 		p.y = 0
 		if p.distance_to(Vector3(-1.8,0,-1.05))<1.15:
@@ -4473,13 +4499,15 @@ func show_object(i: int, words: String):
 	object_buttons[i].show()
 
 func update_walkable_home(delta: float):
-	for b in object_buttons: b.hide()
+	inside_button.hide()
+	enter_home_button.hide()
+	var desired: Array[String] = ["","",""]
 	refresh_crate_orders()
 	dvd_buy.disabled = dvd_owned or recycling_cash<10
 	dvd_buy.text = "Milk crate owned" if dvd_owned else "Buy milk crate • $10"
 	home_summary.text = "Computer • Cash $%.2f" % recycling_cash
 	if home_computer_open:
-		show_object(0,"Stand up")
+		apply_home_actions(["Stand up","",""])
 		update_interior_view()
 		return
 	var motion := (stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")).limit_length()
@@ -4502,14 +4530,15 @@ func update_walkable_home(delta: float):
 		alien.get_node("RightLeg").rotation.x = 0
 	sync_cozy_arms(alien)
 	var p := alien.position-interior_origin
-	if p.distance_to(Vector3(-1.8,0,-1.05))<1.15: show_object(0,"Use old computer")
+	if p.distance_to(Vector3(-1.8,0,-1.05))<1.15: desired[0] = "Use old computer"
 	elif p.distance_to(Vector3(-1.85,0,.25))<1.05:
-		show_object(0,"Sleep")
-		show_object(1,"Change sleeping roll")
+		desired[0] = "Sleep"
+		desired[1] = "Change sleeping roll"
 	elif p.distance_to(Vector3(2.05,0,-1.05))<1.2:
-		show_object(0,"Change outfit")
-		show_object(1,"Hair color")
-		show_object(2,"Skin tone")
+		desired[0] = "Change outfit"
+		desired[1] = "Hair color"
+		desired[2] = "Skin tone"
+	apply_home_actions(desired)
 	update_interior_view()
 	if p.z>2.1 and absf(p.x)<1: leave_home_mode()
 
@@ -4672,3 +4701,12 @@ func plaza_interact():
 		else:
 			recycle_notice = "Still looking? Time left: %d hours" % ceili((job.deadline-day*150.0-day_time)*24/150)
 	recycle_notice_time = 8
+
+func apply_home_actions(words: Array):
+	for i in range(object_buttons.size()):
+		var b := object_buttons[i]
+		if words[i]=="":
+			if b.visible: b.hide()
+		else:
+			if b.text!=words[i]: b.text = words[i]
+			if not b.visible: b.show()
