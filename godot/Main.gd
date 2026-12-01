@@ -3003,6 +3003,9 @@ func update_alien(delta: float):
 	if sleeping_transition:
 		update_sleep_transition(delta)
 		return
+	if inside_mode:
+		update_walkable_home(delta)
+		return
 	if active_business>=0:
 		update_business_room(delta)
 		return
@@ -3286,6 +3289,7 @@ func enter_home_mode():
 
 func leave_home_mode():
 	if inside_mode: close_interior()
+	for b in object_buttons: b.hide()
 	at_home_mode = false
 	home_controls.hide()
 	alien.show()
@@ -3701,6 +3705,15 @@ func setup_interior(root: Control):
 	interior_piece(Vector3(1.25,.78,-.25),Vector3(.65,1.45,.55),Color("#80684d"))
 	interior_piece(Vector3(1.25,.85,.04),Vector3(.43,.95,.035),Color("#b7d6df"))
 	interior_piece(Vector3(1.25,.23,.65),Vector3(.65,.4,.55),Color("#8b7258"))
+	interior_piece(Vector3(0,-.02,0),Vector3(6,.1,5),Color("#b7a489"))
+	interior_piece(Vector3(-2.1,.65,-1.6),Vector3(1.25,.15,.8),Color("#826447"))
+	for x in [-2.6,-1.6]:
+		interior_piece(Vector3(x,.3,-1.6),Vector3(.12,.6,.65),Color("#826447"))
+	interior_piece(Vector3(-2.1,.95,-1.85),Vector3(.8,.55,.12),Color("#303c48"))
+	interior_piece(Vector3(-2.1,.98,-1.77),Vector3(.65,.38,.03),Color("#7bb9ca"))
+	interior_piece(Vector3(-2.1,.74,-1.4),Vector3(.65,.06,.22),Color("#454c54"))
+	interior_piece(Vector3(-2.1,.35,-.8),Vector3(.65,.15,.65),Color("#526a75"))
+	setup_object_controls(root)
 	interior_room.hide()
 
 func interior_piece(pos: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
@@ -3719,19 +3732,21 @@ func open_interior():
 	enter_home_mode()
 	inside_mode = true
 	home_controls.hide()
-	interior_controls.show()
+	interior_controls.hide()
+	stick_base.show()
 	interior_room.show()
 	alien.position = interior_origin+Vector3(.25,0,.7)
 	alien.show()
 	update_interior_view()
 
 func update_interior_view():
-	view_camera.size = 5.6
+	view_camera.size = 8.5
 	view_camera.position = interior_origin+Vector3(4,9,12)
 	view_camera.look_at(interior_origin+Vector3(0,.4,0))
 	alien_status.text = "HOME • Tent interior"
 
 func close_interior():
+	home_computer_open = false
 	inside_mode = false
 	interior_room.hide()
 	interior_controls.hide()
@@ -3878,8 +3893,8 @@ func release_jail():
 	teleport_player(alien_home)
 
 var disguise_indices := [0,0,0]
-var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center"]
-var business_doors := [Vector3(-8,0,17.7),Vector3(7,0,17.7),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-61),Vector3(44,0,-59.2),Vector3(-5,0,-62.1)]
+var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center","Bait & tackle"]
+var business_doors := [Vector3(-8,0,17.7),Vector3(7,0,17.7),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-61),Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(4,0,63.0),Vector3(-62,0,-16.0)]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -3925,7 +3940,10 @@ func setup_business_rooms():
 			else:
 				for k in range(3):
 					room_piece(room,Vector3(x-.4+k*.4,1.3,-.8),Vector3(.25,.22,.35),interior_palette[k])
-		decorate_community_shop(room,i)
+		if i<7:
+			decorate_community_shop(room,i)
+		else:
+			decorate_main_building(room,i)
 		var sign := Label3D.new()
 		sign.text = "EXIT"
 		sign.font_size = 48
@@ -3954,6 +3972,10 @@ func check_business_door(delta: float):
 			enter_home_button.hide()
 			inside_button.hide()
 			dvd_sell.hide()
+			for b in fishing_buttons: b.hide()
+			yard_buy.hide()
+			crate_counter.hide()
+			crate_decline.hide()
 			break
 
 func update_business_room(delta: float):
@@ -3980,12 +4002,15 @@ func update_business_room(delta: float):
 	view_camera.position = room.position+Vector3(6,15,22)
 	view_camera.look_at(room.position)
 	alien_status.text = business_names[active_business]+" • Inside\nWalk to EXIT to leave"
+	update_main_building_controls(room)
 	if door_delay<=0 and absf(alien.position.x-room.position.x)<1.1 and alien.position.z>room.position.z+3.4:
 		leave_business_room()
 
 func leave_business_room():
 	if active_business<0: return
 	var index := active_business
+	for b in object_buttons: b.hide()
+	for b in fishing_buttons: b.hide()
 	business_rooms[index].hide()
 	active_business = -1
 	teleport_player(business_doors[index]+Vector3(0,0,1.8))
@@ -4318,8 +4343,8 @@ func setup_fishing_controls(root: Control):
 		fishing_buttons.append(b)
 
 func fishing_action(i: int):
-	if at_home_mode or emergency_active or jailed or police_escort or active_business>=0: return
-	var near_shop := alien.position.distance_to(fishing_shop_pos+Vector3(0,0,2.5))<3.5
+	if at_home_mode or emergency_active or jailed or police_escort or (active_business>=0 and active_business!=8): return
+	var near_shop := active_business==8 or alien.position.distance_to(fishing_shop_pos+Vector3(0,0,2.5))<3.5
 	if i==0 and near_shop and not fishing_pole and recycling_cash>=5:
 		recycling_cash -= 5
 		fishing_pole = true
@@ -4376,3 +4401,140 @@ func update_fishing(delta: float):
 		fishing_buttons[3].text = "Waiting for bite..." if fishing_timer>0 else ("Cast line • %d bait" % fishing_bait if fishing_pole else "Buy a fishing pole first")
 		fishing_buttons[3].disabled = not fishing_pole or fishing_bait<=0 or fishing_timer>0
 		fishing_buttons[3].show()
+
+var object_buttons: Array[Button] = []
+var home_computer_open := false
+var community_job := false
+var community_job_start := 0
+
+func setup_object_controls(root: Control):
+	for i in range(3):
+		var b := Button.new()
+		root.add_child(b)
+		b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		b.position += Vector2(-230,-380+i*70)
+		b.size = Vector2(206,64)
+		b.hide()
+		object_buttons.append(b)
+		b.pressed.connect(object_action.bind(i))
+
+func object_action(i: int):
+	if inside_mode:
+		var p := alien.position-interior_origin
+		p.y = 0
+		if p.distance_to(Vector3(-2.1,0,-.8))<1.15:
+			home_computer_open = not home_computer_open
+			home_controls.visible = home_computer_open
+			if home_computer_open:
+				alien.position = interior_origin+Vector3(-2.1,.35,-.8)
+				alien.rotation.y = PI
+				alien.get_node("LeftLeg").rotation.x = -PI/2
+				alien.get_node("RightLeg").rotation.x = -PI/2
+			else:
+				alien.position.y = 0
+		elif p.distance_to(Vector3(-.85,0,0))<1.05:
+			if i==0: rest_at_home()
+			else:
+				bed_index = (bed_index+1)%interior_palette.size()
+				paint_interior()
+		elif p.distance_to(Vector3(1.25,0,-.25))<1.2:
+			change_disguise(i)
+		elif p.distance_to(Vector3(.55,0,.9))<1:
+			rug_index = (rug_index+1)%interior_palette.size()
+			paint_interior()
+	elif active_business==7:
+		if i==0 and not community_job:
+			community_job = true
+			community_job_start = litter_count()
+		elif i==0 and community_job and litter_count()>=community_job_start+5:
+			recycling_cash += 3
+			community_job = false
+		elif i==1:
+			community_job = false
+
+func show_object(i: int, words: String):
+	object_buttons[i].text = words
+	object_buttons[i].show()
+
+func update_walkable_home(delta: float):
+	for b in object_buttons: b.hide()
+	refresh_crate_orders()
+	dvd_buy.disabled = dvd_owned or recycling_cash<10
+	dvd_buy.text = "Milk crate owned" if dvd_owned else "Buy milk crate • $10"
+	home_summary.text = "Computer • Cash $%.2f" % recycling_cash
+	if home_computer_open:
+		show_object(0,"Stand up")
+		update_interior_view()
+		return
+	var motion := (stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")).limit_length()
+	var right := view_camera.global_transform.basis.x
+	right.y = 0
+	var forward := -view_camera.global_transform.basis.z
+	forward.y = 0
+	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
+	alien.position += direction*delta*2.2
+	alien.position.x = clampf(alien.position.x,-2.7,2.7)
+	alien.position.z = clampf(alien.position.z,interior_origin.z-2.2,interior_origin.z+2.3)
+	alien.position.y = 0
+	if motion.length()>.08:
+		alien.rotation.y = atan2(direction.x,direction.z)
+		alien_stride += delta*9
+		alien.get_node("LeftLeg").rotation.x = sin(alien_stride)*.65
+		alien.get_node("RightLeg").rotation.x = -sin(alien_stride)*.65
+	else:
+		alien.get_node("LeftLeg").rotation.x = 0
+		alien.get_node("RightLeg").rotation.x = 0
+	sync_cozy_arms(alien)
+	var p := alien.position-interior_origin
+	if p.distance_to(Vector3(-2.1,0,-.8))<1.15: show_object(0,"Sit at computer")
+	elif p.distance_to(Vector3(-.85,0,0))<1.05:
+		show_object(0,"Sleep")
+		show_object(1,"Change bedding")
+	elif p.distance_to(Vector3(1.25,0,-.25))<1.2:
+		show_object(0,"Change outfit")
+		show_object(1,"Hair color")
+		show_object(2,"Skin tone")
+	elif p.distance_to(Vector3(.55,0,.9))<1: show_object(0,"Change rug")
+	update_interior_view()
+	if p.z>2.1 and absf(p.x)<1: leave_home_mode()
+
+func decorate_main_building(room: Node3D,index: int):
+	var tint := Color("#658d91") if index==7 else Color("#9a7954")
+	for x in [-3.7,3.7]:
+		room_piece(room,Vector3(x,.65,-2.9),Vector3(1.5,1.3,.6),tint)
+		for j in range(4):
+			room_piece(room,Vector3(x-.5+j*.3,1.4,-2.9),Vector3(.2,.35,.3),Color("#d4b778"))
+		room_piece(room,Vector3(x,.4,2),Vector3(1.5,.8,.7),Color("#526d77"))
+	var worker := Node3D.new()
+	room.add_child(worker)
+	worker.position = Vector3(0,0,-3.3)
+	build_cozy_person(worker,tint)
+	var sign := Label3D.new()
+	sign.text = "COMMUNITY JOBS" if index==7 else "RODS • BAIT • FISH"
+	sign.font_size = 48
+	sign.pixel_size = .012
+	sign.position = Vector3(0,2.4,-3.7)
+	room.add_child(sign)
+	if index==8:
+		for j in range(4):
+			room_piece(room,Vector3(-4.6,1.2,-1.8+j*.65),Vector3(.08,2.3,.08),Color("#8b6444"))
+	else:
+		room_piece(room,Vector3(4.7,1.6,0),Vector3(.1,1.2,2),Color("#b99b70"))
+
+func update_main_building_controls(room: Node3D):
+	for b in object_buttons: b.hide()
+	for b in fishing_buttons: b.hide()
+	if alien.position.distance_to(room.position+Vector3(0,0,-1.4))>2: return
+	if active_business==7:
+		show_object(0,"Cleanup job • $3" if not community_job else "Claim $3" if litter_count()>=community_job_start+5 else "Collect 5 trash (%d/5)" % maxi(0,litter_count()-community_job_start))
+		if community_job: show_object(1,"Cancel job")
+	elif active_business==8:
+		fishing_buttons[0].text = "Pole owned" if fishing_pole else "Fishing pole • $5"
+		fishing_buttons[0].disabled = fishing_pole or recycling_cash<5
+		fishing_buttons[1].text = "Bait • $0.50 (%d)" % fishing_bait
+		fishing_buttons[1].disabled = recycling_cash<.5
+		var value := 0.0
+		for j in range(3): value += fish_counts[j]*fish_values[j]
+		fishing_buttons[2].text = "Sell fish • $%.2f" % value
+		fishing_buttons[2].disabled = value<=0
+		for j in range(3): fishing_buttons[j].show()
