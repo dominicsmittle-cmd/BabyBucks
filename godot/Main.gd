@@ -2118,6 +2118,8 @@ func update_laundry_crew(delta: float):
 			var visitor := shop_chase[1]
 			if visitor.position.distance_to(shop_home[1])<9:
 				target = visitor.position+Vector3(-.8+i*1.6,0,-.7)
+		if is_instance_valid(alien) and mafia_chasing and not shop_owned[1]:
+			target = alien.position+Vector3(-.6+i*1.2,0,0)
 		var motion := target-p.position
 		if motion.length()>.035:
 			p.rotation.y = lerp_angle(p.rotation.y,atan2(motion.x,motion.z),minf(delta*5.0,1.0))
@@ -2976,6 +2978,7 @@ func setup_alien():
 	setup_recycling(root)
 	setup_home_mode(root)
 	setup_dvd_business(root)
+	setup_rare_market(root)
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
@@ -3070,6 +3073,7 @@ func update_alien(delta: float):
 		begin_emergency()
 	update_emergency(delta)
 	update_dvd_business(delta)
+	update_danger(delta)
 	update_recycling(delta)
 	bus_control.visible = not at_home_mode and alien.position.distance_to(hospital_bus)<4.5
 	enter_home_button.visible = not at_home_mode and alien.position.distance_to(alien_home)<3.0
@@ -3110,9 +3114,9 @@ func build_hospital_bus_stop():
 	destination_sign("BUS STOP",p+Vector3(0,2.1,.85),36)
 
 var litter: Array[Node3D] = []
-var collected_litter := [0,0,0,0]
-var litter_names := ["Bottle","Can","Cardboard","Scrap metal"]
-var litter_prices := [.10,.15,.05,.35]
+var collected_litter := [0,0,0,0,0,0]
+var litter_names := ["Bottle","Can","Cardboard","Scrap metal","Vintage watch","Rare figurine"]
+var litter_prices := [.10,.15,.05,.35,.50,.75]
 var recycling_cash := 0.0
 var recycling_label: Label
 var recycle_button: Button
@@ -3181,6 +3185,8 @@ func spawn_litter():
 		marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		item_node.add_child(marker)
 		litter.append(item_node)
+	if day%3==0 and litter.size()<8 and not litter.any(func(n): return int(n.get_meta("kind"))>=4):
+		spawn_rare_find()
 
 func litter_count() -> int:
 	var count := 0
@@ -3189,11 +3195,11 @@ func litter_count() -> int:
 
 func litter_value() -> float:
 	var total := 0.0
-	for i in range(4): total += int(collected_litter[i])*float(litter_prices[i])
+	for i in range(6): total += int(collected_litter[i])*float(litter_prices[i])
 	return total
 
 func collect_litter():
-	if not is_instance_valid(nearest_litter): return
+	if emergency_active or at_home_mode or not is_instance_valid(nearest_litter): return
 	if alien.position.distance_to(nearest_litter.position)>2.0 or litter_count()>=30: return
 	var kind := int(nearest_litter.get_meta("kind"))
 	collected_litter[kind] += 1
@@ -3207,7 +3213,7 @@ func sell_litter():
 	if alien.position.distance_to(recycler_location)>4.0 or litter_count()==0: return
 	var amount := litter_value()
 	recycling_cash += amount
-	collected_litter = [0,0,0,0]
+	collected_litter = [0,0,0,0,0,0]
 	recycle_notice = "Recycled • +$%.2f" % amount
 	recycle_notice_time = 4.0
 
@@ -3404,3 +3410,104 @@ func sell_mystery_dvd():
 	dvd_wait = 25
 	recycle_notice = "DVD sold • +$2"
 	recycle_notice_time = 3
+
+var mafia_chasing := false
+var mafia_loiter := 0.0
+var bear_guard: Node3D
+var bear_den := Vector3(77,0,39)
+var flea_location := Vector3(-76,0,13)
+var flea_button: Button
+var danger_cooldown := 0.0
+
+func setup_rare_market(root: Control):
+	flea_button = Button.new()
+	root.add_child(flea_button)
+	flea_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	flea_button.position += Vector2(-230,-205)
+	flea_button.size = Vector2(206,68)
+	flea_button.hide()
+	flea_button.pressed.connect(sell_rare_finds)
+	bear_guard = Node3D.new()
+	add_child(bear_guard)
+	bear_guard.position = bear_den
+	if not safe_static_model("wild-extra-bear",1.8,bear_guard):
+		ball(Vector3(0,.65,0),Vector3(1.05,1.05,1.65),Color("#73523a"),bear_guard)
+		ball(Vector3(0,.9,.75),Vector3(.7,.7,.7),Color("#73523a"),bear_guard)
+		for x in [-.25,.25]:
+			ball(Vector3(x,1.2,.7),Vector3(.24,.24,.22),Color("#73523a"),bear_guard)
+		for x in [-.36,.36]:
+			for z in [-.48,.48]:
+				ball(Vector3(x,.25,z),Vector3(.34,.5,.35),Color("#60432e"),bear_guard)
+
+func spawn_rare_find():
+	var kind := randi_range(4,5)
+	var n := Node3D.new()
+	add_child(n)
+	n.position = Vector3(8,0,20) if kind==4 else bear_den+Vector3(-2.5,0,1)
+	n.set_meta("kind",kind)
+	var shape := BoxMesh.new()
+	shape.size = Vector3(.35,.22,.35)
+	mesh_at(shape,Vector3(0,.14,0),Color("#d8b64b") if kind==4 else Color("#9d72bf"),n)
+	var marker := Label3D.new()
+	marker.text = "★"
+	marker.font_size = 48
+	marker.pixel_size = .008
+	marker.position.y = .65
+	marker.modulate = Color("#ffd56b")
+	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	n.add_child(marker)
+	litter.append(n)
+
+func rare_value() -> float:
+	return collected_litter[4]*2.5+collected_litter[5]*4.0
+
+func sell_rare_finds():
+	if at_home_mode or emergency_active or alien.position.distance_to(flea_location)>4: return
+	var amount := rare_value()
+	if amount<=0: return
+	recycling_cash += amount
+	collected_litter[4] = 0
+	collected_litter[5] = 0
+	recycle_notice = "Flea market • +$%.2f" % amount
+	recycle_notice_time = 4
+
+func update_danger(delta: float):
+	flea_button.visible = not at_home_mode and not emergency_active and alien.position.distance_to(flea_location)<4
+	flea_button.disabled = rare_value()<=0
+	flea_button.text = "Sell rare finds • $%.2f" % rare_value()
+	danger_cooldown = maxf(0,danger_cooldown-delta)
+	var distance := alien.position.distance_to(Vector3(7,0,19.5))
+	if at_home_mode or emergency_active or shop_owned[1] or distance>15:
+		mafia_chasing = false
+		mafia_loiter = 0
+	elif distance<7:
+		mafia_loiter += delta
+		if mafia_loiter>5 and not mafia_chasing:
+			mafia_chasing = true
+			recycle_notice = "Mafia: Get out of here!"
+			recycle_notice_time = 4
+	elif not mafia_chasing:
+		mafia_loiter = maxf(0,mafia_loiter-delta)
+	if mafia_chasing and danger_cooldown<=0:
+		for p in laundry_crew:
+			if p.position.distance_to(alien.position)<1.2:
+				var away := alien.position-Vector3(7,0,19.5)
+				away.y = 0
+				if away.length()<.1: away = Vector3.RIGHT
+				alien.position += away.normalized()*4
+				danger_cooldown = 3
+				break
+	var bear_target := bear_den
+	if not at_home_mode and not emergency_active and alien.position.distance_to(bear_den)<9:
+		bear_target = alien.position
+		if alien.position.distance_to(bear_guard.position)<5 and danger_cooldown<=0:
+			recycle_notice = "Bear nearby! Run!"
+			recycle_notice_time = 2
+		if alien.position.distance_to(bear_guard.position)<1.2 and danger_cooldown<=0:
+			danger_cooldown = 5
+			begin_emergency()
+	var direction := bear_target-bear_guard.position
+	direction.y = 0
+	if direction.length()>.1:
+		bear_guard.rotation.y = atan2(direction.x,direction.z)
+		bear_guard.position = bear_guard.position.move_toward(bear_target,delta*3.8)
