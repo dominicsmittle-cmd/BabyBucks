@@ -298,6 +298,8 @@ func surface_texture(tint: Color) -> ImageTexture:
 
 func mesh_at(mesh: Mesh, p: Vector3, tint: Color, parent: Node3D = self) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
+	if parent.has_meta("no_character_shadow") or (parent.get_parent() is Node3D and parent.get_parent().has_meta("no_character_shadow")):
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
@@ -346,7 +348,10 @@ func _ready():
 	sun.rotation_degrees = Vector3(-55,-35,0)
 	sun.shadow_enabled = true
 	sun.light_energy = 0.65
-	sun.directional_shadow_max_distance = 45.0
+	sun.directional_shadow_max_distance = 32.0
+	sun.shadow_opacity = .35
+	sun.shadow_bias = .12
+	sun.shadow_normal_bias = 1.2
 	var camera := Camera3D.new()
 	view_camera = camera
 	add_child(camera)
@@ -732,6 +737,7 @@ func _process(delta):
 	update_local_residents(delta)
 	update_living_town(delta)
 	update_bike_patrol(delta)
+	update_outer_traffic(delta)
 	update_shop_owners(delta)
 	update_laundry_crew(delta)
 	update_laundry_visitors(delta)
@@ -1521,6 +1527,7 @@ func sync_cozy_arms(p: Node3D):
 		p.get_node("RightArm").rotation.x = p.get_node("LeftLeg").rotation.x*.7
 
 func build_cozy_person(p: Node3D, tint: Color):
+	p.set_meta("no_character_shadow",true)
 	var skin: Color = [Color("#f0c8a3"),Color("#b87d58"),Color("#875137"),Color("#dfab89")][randi()%4]
 	var hair: Color = [Color("#46332e"),Color("#b47b42"),Color("#282b30"),Color("#9b9690")][randi()%4]
 	var face := ball(Vector3(0,1.32,0),Vector3(.71,.72,.67),skin,p)
@@ -2177,6 +2184,8 @@ func build_outer_loop():
 	for x in [-.17,.17]:
 		ball(Vector3(x,.83,0),Vector3(.19,.58,.22),Color("#26384e"),bike_patrol)
 	bike_route = route
+	build_north_businesses()
+	build_outer_traffic()
 
 func update_bike_patrol(delta: float):
 	if not is_instance_valid(bike_patrol):
@@ -2189,3 +2198,61 @@ func update_bike_patrol(delta: float):
 	var direction := next-p
 	if direction.length()>.01:
 		bike_patrol.rotation.y = atan2(direction.x,direction.z)
+
+var outer_cars: Array[Node3D] = []
+
+func build_outer_traffic():
+	for i in range(2):
+		var car := Node3D.new()
+		add_child(car)
+		if not imported_prop("sedan" if i == 0 else "suv",Vector3.ZERO,3.1,car):
+			car.queue_free()
+			continue
+		car.set_meta("distance",bike_route.get_baked_length()*(.15+i*.48))
+		car.set_meta("pace",4.5+i*.6)
+		outer_cars.append(car)
+	update_outer_traffic(0.0)
+
+func update_outer_traffic(delta: float):
+	var length := bike_route.get_baked_length()
+	if length < 1.0: return
+	for car in outer_cars:
+		var d: float = car.get_meta("distance")
+		var next_d := fposmod(d+delta*float(car.get_meta("pace")),length)
+		var pos := bike_route.sample_baked(next_d)
+		var tangent := (bike_route.sample_baked(fposmod(next_d+.4,length))-pos).normalized()
+		var target := pos+Vector3(-tangent.z,0,tangent.x)*1.2+Vector3(0,.20,0)
+		var blocked := false
+		for other in traffic:
+			if other.position.distance_to(target)<4.0: blocked = true
+		if is_instance_valid(bike_patrol) and bike_patrol.position.distance_to(target)<3.0: blocked = true
+		if blocked and delta>0: continue
+		car.set_meta("distance",next_d)
+		car.position = target
+		car.rotation.y = atan2(tangent.x,tangent.z)
+
+func build_north_businesses():
+	box(Vector3(1,.055,-45),Vector3(86,.10,1.8),Color("#c9c1b0"))
+	for i in range(3):
+		var x: float = -32.0+i*28.0
+		var tint: Color = [Color("#b96d53"),Color("#548b76"),Color("#8273a4")][i]
+		var title: String = ["BAKERY","GROCERY","CAFE"][i]
+		box(Vector3(x,.055,-39),Vector3(14,.10,10),Color("#d8cbb5"))
+		box(Vector3(x,1.65,-38),Vector3(10,3.3,6),Color("#eee0c7"))
+		box(Vector3(x,3.4,-38),Vector3(10.5,.3,6.5),tint)
+		box(Vector3(x,2.85,-41.08),Vector3(9,.65,.16),tint)
+		var sign := Label3D.new()
+		sign.text = title
+		sign.font_size = 56
+		sign.pixel_size = .012
+		sign.position = Vector3(x,2.85,-41.19)
+		sign.rotation.y = PI
+		add_child(sign)
+		box(Vector3(x,1.05,-41.08),Vector3(1.5,2.1,.16),Color("#45616b"))
+		for dx in [-3.0,3.0]:
+			box(Vector3(x+dx,1.6,-41.08),Vector3(2.6,1.5,.16),Color("#86b1bd"))
+			box(Vector3(x+dx,2.45,-41.45),Vector3(2.9,.15,.9),tint)
+		box(Vector3(x,.065,-43.5),Vector3(2,.12,3.0),Color("#c9c1b0"))
+		add_local_resident(PackedVector3Array([Vector3(x,0,-42),Vector3(x,0,-45),Vector3(x+6,0,-45),Vector3(x,0,-45),Vector3(x,0,-42)]),tint)
+		var visitor := local_residents[local_residents.size()-1]
+		visitor.set_meta("wait",randf_range(2,15))
