@@ -130,6 +130,7 @@ func refresh_offer():
 func refresh_status():
 	day_bar.value = day_time
 	status_label.text = "DAY %d  /  %s\nSales %d   •   Reputation %d%%   •   Stock %d" % [day,"Morning" if day_time < 45 else ("Afternoon" if day_time < 100 else "Evening"),sold,reputation,stock]
+	if day % 7 == 0: status_label.text += "\nTrash day • " + ("Collected" if sanitation_done else "Collection today")
 	if rain_today: status_label.text += "\nRain • " + ("Roof safe" if upgraded else ("Roof leaking" if property_tier == 3 else "Camping weather"))
 
 func restock():
@@ -188,6 +189,7 @@ func management_button(label_text: String, parent: Control) -> Button:
 func next_day():
 	closed = false
 	day += 1
+	reset_sanitation()
 	roll_shop_moods()
 	choose_weather()
 	day_time = 0
@@ -228,6 +230,7 @@ func finish_sale(accepted: bool):
 		inventory[item] -= 1
 		stock -= 1
 		sold += 1
+		trash_units += 1
 		wallet += offer
 		daily_revenue += offer
 		daily_cogs += costs[item]
@@ -528,6 +531,7 @@ func _ready():
 	build_neighborhood_part_one()
 	improve_business_access()
 	build_wild_edges()
+	build_sanitation()
 	build_living_town()
 	build_main_crosswalks()
 	build_shop_owners()
@@ -735,6 +739,7 @@ func _process(delta):
 	if closed:
 		return
 	day_time += delta
+	update_sanitation(delta)
 	customer_gap += delta
 	update_office(delta)
 	update_local_residents(delta)
@@ -843,7 +848,9 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 	var model := packed.instantiate() as Node3D
 	if model == null:
 		return false
-	parent.add_child(model)
+	var holder := Node3D.new()
+	parent.add_child(holder)
+	holder.add_child(model)
 	var bounds := AABB()
 	var found := false
 	for child in model.find_children("*","MeshInstance3D",true,false):
@@ -855,17 +862,17 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 					var mat := original.duplicate() as StandardMaterial3D
 					mat.albedo_color = Color("#795238") if original.albedo_color.r > original.albedo_color.g * 1.1 else Color("#63934b")
 					mesh_node.set_surface_override_material(surface,mat)
-		var local_transform := model.global_transform.affine_inverse() * mesh_node.global_transform
+		var local_transform := holder.global_transform.affine_inverse() * mesh_node.global_transform
 		var mesh_bounds: AABB = local_transform * mesh_node.get_aabb()
 		bounds = bounds.merge(mesh_bounds) if found else mesh_bounds
 		found = true
 	var span := maxf(bounds.size.x,maxf(bounds.size.y,bounds.size.z))
 	if not found or span < .001:
-		model.queue_free()
+		holder.queue_free()
 		return false
 	var factor := extent / span
-	model.scale = Vector3.ONE * factor
-	model.position = pos - Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z) * factor
+	holder.scale = Vector3.ONE * factor
+	holder.position = pos - Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z) * factor
 	return true
 
 func build_commercial_block():
@@ -1753,6 +1760,7 @@ func build_wild_edges():
 			prepare_wild_animation(a)
 		else:
 			ball(Vector3(0,.24,0),Vector3(.62,.38,.38),Color("#9a8067"),a)
+		a.set_meta("species",species)
 		a.set_meta("duck",duck)
 		a.set_meta("wait",wild_rng.randf_range(2,25))
 		a.set_meta("life",0.0)
@@ -1766,6 +1774,9 @@ func update_wild_edges(delta: float):
 			var idx := wild_animals.find(a)
 			var x := -72.0+idx*46.0 if duck else (-74.0 if idx%2==0 else 74.0)
 			var z := -27+sin(x*.065)*2 if duck else 8.0+float(idx/2)*8.0
+			if a.get_meta("species") == "corgi":
+				x = -18.0 + float(idx)*3.0
+				z = -42.0
 			a.position = Vector3(x,.06,z)
 			a.set_meta("home",a.position)
 			a.set_meta("target",a.position)
@@ -2273,7 +2284,7 @@ func build_riverside_district():
 		for j in range(4):
 			box(Vector3(53+dx-.45+j*.3,1.65,-59.32),Vector3(.07,1.1,.08),Color("#bac3c7"))
 	# Recycling yard farther west, with separate collection bays.
-	box(Vector3(-7,.04,-60),Vector3(24,.15,15),Color("#a8aa9c"))
+	box(Vector3(-9,.04,-60),Vector3(20,.15,15),Color("#a8aa9c"))
 	box(Vector3(-7,1.8,-65),Vector3(14,3.6,5),Color("#b8c5aa"))
 	box(Vector3(-7,3.7,-65),Vector3(14.5,.3,5.5),Color("#486e52"))
 	box(Vector3(-7,3.1,-62.43),Vector3(13,.8,.18),Color("#486e52"))
@@ -2291,8 +2302,8 @@ func build_riverside_district():
 	box(Vector3(-10,4,-65),Vector3(1.5,.6,1.2),Color("#929b97"))
 	for side in [-1.0,1.0]:
 		for j in range(13):
-			box(Vector3(-7+side*12,.7,-54-j),Vector3(.12,1.4,.12),Color("#737b72"))
-		box(Vector3(-7+side*12,1.1,-60),Vector3(.12,.1,12),Color("#737b72"))
+			box(Vector3(-9+side*10,.7,-54-j),Vector3(.12,1.4,.12),Color("#737b72"))
+		box(Vector3(-9+side*10,1.1,-60),Vector3(.12,.1,12),Color("#737b72"))
 
 var bike_patrol: Node3D
 var bike_distance := 0.0
@@ -2414,17 +2425,24 @@ func update_outer_traffic(delta: float):
 func build_north_businesses():
 	# Civic storefronts on the far side of the street, facing the home camera.
 	for i in range(4):
-		var x: float = [-68.0,-32.0,13.0,72.0][i]
+		var x: float = [-68.0,-37.0,13.0,72.0][i]
 		var z: float = -64.0
 		var tint: Color = [Color("#b84d43"),Color("#58969a"),Color("#676f78"),Color("#c49a58")][i]
-		var title: String = ["FIRE STATION","MEDICAL CLINIC","AUTO & TOW","MOTEL"][i]
-		var w: float = 13.0 if i==0 else 10.0
+		var title: String = ["FIRE STATION","HOSPITAL","AUTO & TOW","MOTEL"][i]
+		var w: float = 13.0 if i==0 else (19.0 if i==1 else 10.0)
 		box(Vector3(x,.055,z),Vector3(18,.10,13),Color("#d8cbb5"))
 		var asset: String = ["publicos/bombeiros","publicos/posto_saude","industrial/oficina","comercial/hotel"][i]
 		var building := Node3D.new()
 		add_child(building)
 		var loaded := false
-		if i != 3:
+		if i == 1:
+			box(Vector3(x,2.6,z),Vector3(19,5.2,8),Color("#e5e9e4"))
+			box(Vector3(x,5.3,z),Vector3(19.4,.3,8.4),tint)
+			for j in range(6):
+				box(Vector3(x-7.5+j*3,3.5,z+4.05),Vector3(1.8,1.5,.12),Color("#78a4ba"))
+			box(Vector3(x,1.2,z+4.08),Vector3(3,2.4,.16),Color("#456579"))
+			loaded = true
+		elif i != 3:
 			loaded = imported_prop("city/"+asset,Vector3.ZERO,w,building)
 		else:
 			build_roadside_motel(x,z)
@@ -2471,15 +2489,8 @@ func build_civic_expansions():
 		imported_prop("sedan" if i%2==0 else "suv",Vector3(x,.17,z),3.3,self)
 		box(Vector3(x+2,.18,z),Vector3(.08,.02,4),Color("#f3e9d6"))
 	box(Vector3(27,.09,-55),Vector3(5,.12,4),Color("#8e9397"))
-	# Clinic extension and ambulance entrance.
-	box(Vector3(-44,.06,-64),Vector3(9,.12,12),Color("#d8cbb5"))
-	box(Vector3(-44,2.0,-65),Vector3(8,4,8),Color("#e5e9e4"))
-	box(Vector3(-44,4.1,-65),Vector3(8.4,.3,8.4),Color("#58969a"))
-	destination_sign("URGENT CARE",Vector3(-44,3.2,-60.9),45)
-	for dx in [-2.5,2.5]:
-		box(Vector3(-44+dx,2,-60.9),Vector3(1.5,1.4,.12),Color("#78a4ba"))
-	box(Vector3(-44,1.1,-60.88),Vector3(1.8,2.2,.15),Color("#456579"))
-	box(Vector3(-44,.08,-56.5),Vector3(3,.12,8),Color("#c9c1b0"))
+	# Dedicated ambulance bay at the unified hospital.
+	box(Vector3(-44,.08,-56.5),Vector3(5,.12,5),Color("#777b80"))
 
 func build_roadside_motel(x: float,z: float):
 	box(Vector3(x,1.55,z),Vector3(16,3.1,5.5),Color("#f0dfbf"))
@@ -2659,3 +2670,75 @@ func nature_batch(mesh: Mesh, patches: Array[Vector3], dimensions: Vector3, low:
 	batch.material_override = mat
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(batch)
+
+var trash_units := 0
+var sanitation_done := false
+var sanitation_truck: Node3D
+var sanitation_bins: Array[Node3D] = []
+var sanitation_stops: Array[float] = []
+var sanitation_distance := 0.0
+var sanitation_pause := 0.0
+var sanitation_index := 0
+
+func build_sanitation():
+	sanitation_truck = Node3D.new()
+	add_child(sanitation_truck)
+	var body := BoxMesh.new()
+	body.size = Vector3(1.6,1.5,2.5)
+	mesh_at(body,Vector3(0,1.1,-.45),Color("#507c51"),sanitation_truck)
+	var cab := BoxMesh.new()
+	cab.size = Vector3(1.5,1.3,1.0)
+	mesh_at(cab,Vector3(0,1.0,1.25),Color("#e0e5dc"),sanitation_truck)
+	for x in [-.78,.78]:
+		for z in [-1.2,1.2]:
+			ball(Vector3(x,.35,z),Vector3(.35,.65,.65),Color("#252b30"),sanitation_truck)
+	sanitation_truck.hide()
+	var length := bike_route.get_baked_length()
+	if length < 1.0: return
+	for i in range(12):
+		var d := (float(i)+.5)*length/12.0
+		sanitation_stops.append(d)
+		var p := bike_route.sample_baked(d)
+		var t := (bike_route.sample_baked(minf(d+.3,length))-p).normalized()
+		var bin := Node3D.new()
+		add_child(bin)
+		bin.position = p+Vector3(-t.z,0,t.x)*3.1
+		var b := BoxMesh.new()
+		b.size = Vector3(.55,.8,.55)
+		mesh_at(b,Vector3(0,.4,0),Color("#385d42"),bin)
+		var lid := BoxMesh.new()
+		lid.size = Vector3(.62,.1,.62)
+		mesh_at(lid,Vector3(0,.85,0),Color("#273d32"),bin)
+		bin.hide()
+		sanitation_bins.append(bin)
+
+func reset_sanitation():
+	sanitation_done = false
+	sanitation_distance = 0.0
+	sanitation_pause = 0.0
+	sanitation_index = 0
+	if is_instance_valid(sanitation_truck): sanitation_truck.hide()
+	for bin in sanitation_bins: bin.visible = day % 7 == 0
+
+func update_sanitation(delta: float):
+	if day % 7 != 0 or sanitation_done or not is_instance_valid(sanitation_truck): return
+	if day_time < 5.0: return
+	var length := bike_route.get_baked_length()
+	if length < 1.0: return
+	sanitation_truck.show()
+	if sanitation_pause > 0.0:
+		sanitation_pause -= delta
+		return
+	sanitation_distance = minf(length,sanitation_distance+delta*5.0)
+	var p := bike_route.sample_baked(sanitation_distance)
+	var t := (bike_route.sample_baked(minf(sanitation_distance+.4,length))-p).normalized()
+	sanitation_truck.position = p+Vector3(-t.z,.2,t.x)*1.2
+	if t.length() > .01: sanitation_truck.rotation.y = atan2(t.x,t.z)
+	if sanitation_index < sanitation_stops.size() and sanitation_distance >= sanitation_stops[sanitation_index]:
+		sanitation_bins[sanitation_index].hide()
+		sanitation_index += 1
+		sanitation_pause = 1.4
+	if sanitation_distance >= length:
+		sanitation_done = true
+		trash_units = 0
+		sanitation_truck.hide()
