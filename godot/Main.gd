@@ -395,6 +395,7 @@ func _ready():
 			add_child(model)
 			model.scale = Vector3.ONE * 4.8
 			model.position = Vector3(hx,0,-6)
+			model.rotation.y = PI
 			vary_roof(model,[Color("#a66e54"),Color("#55788a"),Color("#78805a")][i])
 		else:
 			push_warning("Suburban model failed to load: " + variants[i])
@@ -2236,51 +2237,29 @@ func update_outer_traffic(delta: float):
 		car.rotation.y = atan2(tangent.x,tangent.z)
 
 func build_north_businesses():
-	box(Vector3(1,.055,-45),Vector3(86,.10,1.8),Color("#c9c1b0"))
+	# Civic storefronts on the far side of the street, facing the home camera.
 	for i in range(4):
-		var x: float = -33.0+i*22.0
+		var x: float = [-47.0,-27.0,12.5,55.0][i]
+		var z: float = -64.0
 		var tint: Color = [Color("#b84d43"),Color("#58969a"),Color("#676f78"),Color("#c49a58")][i]
 		var title: String = ["FIRE STATION","MEDICAL CLINIC","AUTO & TOW","MOTEL"][i]
-		var w: float = 15.0 if i==3 else 12.0
-		box(Vector3(x,.055,-39),Vector3(18,.10,10),Color("#d8cbb5"))
+		var w: float = 12.0 if i==3 else 10.0
+		box(Vector3(x,.055,z),Vector3(14,.10,12),Color("#d8cbb5"))
 		var asset: String = ["publicos/bombeiros","publicos/posto_saude","industrial/oficina","comercial/hotel"][i]
 		var building := Node3D.new()
 		add_child(building)
 		var loaded := imported_prop("city/"+asset,Vector3.ZERO,w,building)
-		building.position = Vector3(x,.12,-38)
-		if loaded:
-			destination_sign(title,Vector3(x,4.8,-41.8),52)
-		else:
-			box(Vector3(x,1.8,-38),Vector3(w,3.6,6),Color("#eee0c7"))
-			box(Vector3(x,3.75,-38),Vector3(w+.5,.3,6.5),tint)
-			box(Vector3(x,3.15,-41.08),Vector3(w-.5,.65,.16),tint)
-			var sign := Label3D.new()
-			sign.text = title
-			sign.font_size = 56
-			sign.pixel_size = .012
-			sign.position = Vector3(x,3.15,-41.19)
-			sign.rotation.y = PI
-			add_child(sign)
-			if i==0 or i==2:
-				for dx in [-3.0,3.0]:
-					box(Vector3(x+dx,1.35,-41.1),Vector3(4.6,2.7,.18),Color("#657078"))
-					for j in range(6):
-						box(Vector3(x+dx,.3+j*.4,-41.22),Vector3(4.5,.055,.08),Color("#aeb5b6"))
-				box(Vector3(x,.08,-43.2),Vector3(11,.12,3.6),Color("#aaaeb1"))
-			elif i==1:
-				box(Vector3(x,1.1,-41.12),Vector3(1.8,2.2,.18),Color("#45616b"))
-				for dx in [-3.5,3.5]:
-					box(Vector3(x+dx,1.65,-41.12),Vector3(3,1.6,.18),Color("#86b1bd"))
-				box(Vector3(x,4.3,-38),Vector3(1.8,.18,.65),Color("#b84d43"))
-				box(Vector3(x,4.3,-38),Vector3(.65,.18,1.8),Color("#b84d43"))
-			else:
-				for j in range(4):
-					var dx: float = -5.4+j*3.6
-					box(Vector3(x+dx,1.05,-41.12),Vector3(1.15,2.1,.18),Color("#775e48"))
-					box(Vector3(x+dx+1.2,1.65,-41.12),Vector3(1.1,1.15,.18),Color("#86b1bd"))
-					box(Vector3(x+dx,.08,-43.5),Vector3(.07,.04,2.5),Color("#f5eee0"))
-				box(Vector3(x,2.65,-41.55),Vector3(15,.18,1.4),tint)
-		box(Vector3(x,.065,-43.5),Vector3(2,.12,3.0),Color("#c9c1b0"))
-		add_local_resident(PackedVector3Array([Vector3(x,0,-42),Vector3(x,0,-45),Vector3(x+5,0,-45),Vector3(x,0,-45),Vector3(x,0,-42)]),tint)
+		building.position = Vector3(x,.12,z)
+		building.rotation.y = PI
+		if not loaded:
+			box(Vector3(x,1.8,z),Vector3(w,3.6,6),Color("#eee0c7"))
+			box(Vector3(x,3.75,z),Vector3(w+.5,.3,6.5),tint)
+			box(Vector3(x,1.1,z+3.08),Vector3(1.8,2.2,.18),Color("#45616b"))
+		destination_sign(title,Vector3(x,4.8,z+5.8),52)
+		var road_x: float = clampf(x,-40.0,47.0)
+		box(Vector3(x,.065,-56),Vector3(2,.12,5),Color("#c9c1b0"))
+		box(Vector3((x+road_x)*.5,.07,-54),Vector3(absf(x-road_x)+2,.12,2),Color("#c9c1b0"))
+		box(Vector3(road_x,.07,-53.8),Vector3(2,.12,1.6),Color("#c9c1b0"))
+		add_local_resident(PackedVector3Array([Vector3(x,0,-58),Vector3(x,0,-54),Vector3(road_x,0,-54),Vector3(x,0,-54),Vector3(x,0,-58)]),tint)
 		var visitor := local_residents[local_residents.size()-1]
 		visitor.set_meta("wait",randf_range(2,15))
