@@ -730,9 +730,14 @@ func _ready():
 	management_screen.hide()
 	hud.hide()
 	setup_alien()
+	load_progress()
+	save_ready = true
 
 func _process(delta):
 	update_alien(delta)
+	if save_ready:
+		save_elapsed += delta
+		if save_elapsed>=5.0: save_progress()
 	return
 
 func legacy_business_process(delta):
@@ -2970,8 +2975,16 @@ func setup_alien():
 	settings_panel.position += Vector2(-250,76)
 	settings_panel.custom_minimum_size = Vector2(230,90)
 	var settings_text := Label.new()
-	settings_text.text = "Settings\nMore options coming soon"
-	settings_panel.add_child(settings_text)
+	settings_text.text = "Settings • Autosave enabled"
+	var save_menu := VBoxContainer.new()
+	settings_panel.add_child(save_menu)
+	save_menu.add_child(settings_text)
+	var save_button := Button.new()
+	save_button.text = "Save game now"
+	save_menu.add_child(save_button)
+	save_button.pressed.connect(func():
+		if save_progress(): save_button.text = "Game saved!"
+		else: save_button.text = "Save failed • Retry")
 	settings_panel.hide()
 	gear.pressed.connect(func(): settings_panel.visible = not settings_panel.visible)
 	bus_control = Button.new()
@@ -3478,6 +3491,10 @@ func buy_dvd_crate():
 	recycling_cash -= 10
 	dvd_owned = true
 	dvd_stock = 0
+	build_owned_crate()
+
+func build_owned_crate():
+	if is_instance_valid(dvd_crate): return
 	dvd_crate = Node3D.new()
 	add_child(dvd_crate)
 	dvd_crate.position = dvd_location
@@ -4159,6 +4176,7 @@ func advance_alien_day():
 	if is_instance_valid(postal_worker):
 		postal_worker.position = postal_path[0]
 		postal_worker.hide()
+	if save_ready: save_progress()
 
 func setup_sleep_overlay(root: Control):
 	sleep_overlay = ColorRect.new()
@@ -5151,3 +5169,67 @@ func build_rescue_dog(parent: Node3D):
 		for z in [-.25,.25]:
 			ball(Vector3(x,.15,z),Vector3(.13,.3,.14),tint,parent)
 	ball(Vector3(0,.48,-.48),Vector3(.12,.35,.25),tint,parent)
+
+const SAVE_PATH := "user://baby_bucks_save.cfg"
+var save_ready := false
+var save_elapsed := 0.0
+const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","crate_orders","dvd_owned","dvd_stock","fishing_pole","fishing_bait","fish_counts","hat_owned","hat_equipped","disguise_indices","bed_index","rug_index","canvas_index","curfew_strikes","flyer_day","flyer_active","flyer_stops","postal_delivered","rain_today","hat_site","hat_offer","hat_price"]
+
+func save_progress() -> bool:
+	if not save_ready: return false
+	save_elapsed = 0
+	var config := ConfigFile.new()
+	config.set_value("meta","version",1)
+	for field in SAVE_FIELDS:
+		config.set_value("progress",field,get(field))
+	var pos := alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
+	config.set_value("progress","position",pos)
+	var err := config.save(SAVE_PATH+".tmp")
+	if err!=OK: return false
+	var dir := DirAccess.open("user://")
+	if dir==null: return false
+	if dir.file_exists("baby_bucks_save.cfg"):
+		if dir.file_exists("baby_bucks_save.bak"): dir.remove("baby_bucks_save.bak")
+		if dir.rename("baby_bucks_save.cfg","baby_bucks_save.bak")!=OK: return false
+	if dir.rename("baby_bucks_save.cfg.tmp","baby_bucks_save.cfg")!=OK: return false
+	return true
+
+func load_progress():
+	var config := ConfigFile.new()
+	if config.load(SAVE_PATH)!=OK:
+		if config.load("user://baby_bucks_save.bak")!=OK: return
+	for field in SAVE_FIELDS:
+		if config.has_section_key("progress",field):
+			var value: Variant = config.get_value("progress",field)
+			if typeof(value)==typeof(get(field)):
+				if field=="hat_owned": hat_owned.assign(value)
+				else: set(field,value)
+	if dvd_owned: build_owned_crate()
+	for i in range(3):
+		var chosen: int = disguise_indices[i]
+		disguise_indices[i] = posmod(chosen-1,4)
+		change_disguise(i)
+	if hat_equipped>=0 and hat_equipped<hat_names.size() and hat_owned.has(hat_equipped):
+		worn_hat = Node3D.new()
+		alien.add_child(worn_hat)
+		worn_hat.position = Vector3(0,1.65,0)
+		make_hat(worn_hat,hat_equipped)
+	if hat_site>=0 and hat_site<hat_sites.size():
+		hat_cart.position = hat_sites[hat_site]
+		hat_cart.show()
+		if is_instance_valid(hat_display): hat_display.queue_free()
+		hat_display = Node3D.new()
+		hat_cart.add_child(hat_display)
+		hat_display.position = Vector3(0,1.35,0)
+		make_hat(hat_display,hat_offer)
+	if flyer_active and flyer_day==day and flyer_stops>=0 and flyer_stops<3: show_flyer_marker()
+	var pos: Vector3 = config.get_value("progress","position",alien_home)
+	teleport_player(pos)
+	collision_cooldown = 10
+	refresh_crate_orders()
+	recycle_notice = "Saved game loaded"
+	recycle_notice_time = 5
+
+func _notification(what: int):
+	if what==NOTIFICATION_APPLICATION_PAUSED or what==NOTIFICATION_WM_CLOSE_REQUEST:
+		if save_ready: save_progress()
