@@ -2178,19 +2178,27 @@ func build_riverside_district():
 			box(Vector3(60+side*3.1,.85,-31+j*2),Vector3(.18,1.2,.18),Color("#7e8587"))
 		box(Vector3(60+side*3.1,1.35,-27),Vector3(.15,.15,9),Color("#7e8587"))
 	# Police station on the north side of the new road.
-	box(Vector3(32,.04,-60),Vector3(22,.15,15),Color("#aaaeb1"))
-	box(Vector3(32,2.1,-63),Vector3(13,4.2,7),Color("#e4e7e8"))
-	box(Vector3(32,4.3,-63),Vector3(13.5,.35,7.5),Color("#345d8d"))
-	box(Vector3(32,3.55,-59.43),Vector3(12,.85,.18),Color("#345d8d"))
-	destination_sign("POLICE STATION",Vector3(32,3.55,-59.31),62)
-	box(Vector3(32,1.15,-59.4),Vector3(1.8,2.3,.16),Color("#456579"))
+	box(Vector3(44,.04,-60),Vector3(18,.15,15),Color("#aaaeb1"))
+	box(Vector3(44,2.1,-63),Vector3(13,4.2,7),Color("#e4e7e8"))
+	box(Vector3(44,4.3,-63),Vector3(13.5,.35,7.5),Color("#345d8d"))
+	box(Vector3(44,3.55,-59.43),Vector3(12,.85,.18),Color("#345d8d"))
+	destination_sign("POLICE STATION",Vector3(44,3.55,-59.31),62)
+	box(Vector3(44,1.15,-59.4),Vector3(1.8,2.3,.16),Color("#456579"))
 	for dx in [-4.0,4.0]:
-		box(Vector3(32+dx,1.75,-59.4),Vector3(2.8,1.6,.15),Color("#78a4ba"))
-		box(Vector3(32+dx,1.75,-59.29),Vector3(.10,1.6,.10),Color("#e5e9e8"))
-		box(Vector3(32+dx,2.65,-59.15),Vector3(3.1,.18,.55),Color("#345d8d"))
-		make_police_bike(Vector3(32+dx,0,-55.8))
-	box(Vector3(32,2.5,-59.1),Vector3(2.4,.2,1.1),Color("#345d8d"))
-	box(Vector3(36,4.65,-63),Vector3(2,.6,1.5),Color("#8d999d"))
+		box(Vector3(44+dx,1.75,-59.4),Vector3(2.8,1.6,.15),Color("#78a4ba"))
+		box(Vector3(44+dx,1.75,-59.29),Vector3(.10,1.6,.10),Color("#e5e9e8"))
+		box(Vector3(44+dx,2.65,-59.15),Vector3(3.1,.18,.55),Color("#345d8d"))
+		make_police_bike(Vector3(44+dx,0,-55.8))
+	box(Vector3(44,2.5,-59.1),Vector3(2.4,.2,1.1),Color("#345d8d"))
+	box(Vector3(48,4.65,-63),Vector3(2,.6,1.5),Color("#8d999d"))
+	# Attached detention wing.
+	box(Vector3(53,1.6,-63),Vector3(5,3.2,7),Color("#aab3b9"))
+	box(Vector3(53,3.3,-63),Vector3(5.3,.3,7.3),Color("#345d8d"))
+	destination_sign("JAIL",Vector3(53,2.8,-59.4),40)
+	for dx in [-1.4,1.4]:
+		box(Vector3(53+dx,1.65,-59.43),Vector3(1.2,1.1,.12),Color("#45515c"))
+		for j in range(4):
+			box(Vector3(53+dx-.45+j*.3,1.65,-59.32),Vector3(.07,1.1,.08),Color("#bac3c7"))
 	# Recycling yard farther west, with separate collection bays.
 	box(Vector3(-7,.04,-60),Vector3(24,.15,15),Color("#a8aa9c"))
 	box(Vector3(-7,1.8,-65),Vector3(14,3.6,5),Color("#b8c5aa"))
@@ -2377,7 +2385,28 @@ func build_north_businesses():
 		var visitor := local_residents[local_residents.size()-1]
 		visitor.set_meta("wait",randf_range(2,15))
 
+	build_civic_expansions()
 	build_river_homes()
+
+func build_civic_expansions():
+	# Used-car forecourt beside the workshop.
+	box(Vector3(27,.09,-63),Vector3(12,.14,13),Color("#8e9397"))
+	destination_sign("USED CARS",Vector3(27,2.6,-56.5),48)
+	for i in range(4):
+		var x := 24.0+float(i%2)*5.5
+		var z := -66.0+float(i/2)*5.0
+		imported_prop("sedan" if i%2==0 else "suv",Vector3(x,.17,z),3.3,self)
+		box(Vector3(x+2,.18,z),Vector3(.08,.02,4),Color("#f3e9d6"))
+	box(Vector3(27,.09,-55),Vector3(5,.12,4),Color("#8e9397"))
+	# Clinic extension and ambulance entrance.
+	box(Vector3(-44,.06,-64),Vector3(9,.12,12),Color("#d8cbb5"))
+	box(Vector3(-44,2.0,-65),Vector3(8,4,8),Color("#e5e9e4"))
+	box(Vector3(-44,4.1,-65),Vector3(8.4,.3,8.4),Color("#58969a"))
+	destination_sign("URGENT CARE",Vector3(-44,3.2,-60.9),45)
+	for dx in [-2.5,2.5]:
+		box(Vector3(-44+dx,2,-60.9),Vector3(1.5,1.4,.12),Color("#78a4ba"))
+	box(Vector3(-44,1.1,-60.88),Vector3(1.8,2.2,.15),Color("#456579"))
+	box(Vector3(-44,.08,-56.5),Vector3(3,.12,8),Color("#c9c1b0"))
 
 func build_roadside_motel(x: float,z: float):
 	box(Vector3(x,1.55,z),Vector3(16,3.1,5.5),Color("#f0dfbf"))
