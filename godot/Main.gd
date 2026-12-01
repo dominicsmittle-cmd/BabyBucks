@@ -845,6 +845,7 @@ func legacy_business_process(delta):
 		sync_cozy_arms(p)
 
 func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -> bool:
+	if asset.begins_with("tree") and park_road_clearance(parent.to_global(pos)): return false
 	var path := "res://visuals/" + asset + ".glb"
 	if asset.begins_with("city/"):
 		path = "res://city_kit/" + asset.trim_prefix("city/") + ".glb"
@@ -1707,8 +1708,10 @@ func update_local_residents(delta: float):
 					p.set_meta("flee_until",clock+5.0)
 				continue
 		if j==0: p.set_meta("shop_checked",-1)
+		target = pedestrian_target(p.position,target)
 		var movement := target-p.position
 		if movement.length() < .08:
+			if p.position.distance_to(route[j])>.15: continue
 			p.set_meta("waypoint",(j+1)%route.size())
 			p.set_meta("wait",float(p.get_meta("home_wait",randf_range(1,4))) if j == 0 else 0.0)
 			continue
@@ -1738,7 +1741,8 @@ func build_wild_edges():
 						continue
 					if x > 0 and x < 65 and z > 7 and z < 36:
 						continue
-					if x < -59 and x > -86 and z > -22 and z < 0: continue
+					if x < -57 and x > -89 and z > -24 and z < 10: continue
+					if absf(z-4.7)<8: continue
 					forest.append(Vector3(x,0,z))
 	var trunk := CylinderMesh.new()
 	trunk.top_radius = .12
@@ -2385,6 +2389,9 @@ func build_outer_loop():
 				box(Vector3(x+side*3.4,.25,2.9+j*.72),Vector3(.65,.025,.36),Color("#f4eee0"))
 	for side in [-1.0,1.0]:
 		box(Vector3(-53+side*2.85,.4,-27),Vector3(.3,.6,11),Color("#b7b4aa"))
+		box(Vector3(-53+side*2.85,1.0,-27),Vector3(.16,.18,11),Color("#7e8587"))
+		for j in range(6):
+			box(Vector3(-53+side*2.85,.65,-32+j*2),Vector3(.16,1.3,.16),Color("#7e8587"))
 	bike_route = route
 	build_north_businesses()
 	build_south_district()
@@ -2609,7 +2616,7 @@ func build_nature_polish():
 		for z in [63.0,69.0]:
 			patches.append(Vector3(x,0,z))
 	for i in range(patches.size()-1,-1,-1):
-		if fishing_clearance(patches[i]): patches.remove_at(i)
+		if fishing_clearance(patches[i]) or park_road_clearance(patches[i]): patches.remove_at(i)
 	var shrub := SphereMesh.new()
 	shrub.radial_segments = 6
 	shrub.rings = 3
@@ -2630,7 +2637,7 @@ func build_nature_polish():
 		for x in range(int(zone.position.x),int(zone.end.x),4):
 			for z in range(int(zone.position.y),int(zone.end.y),4):
 				var candidate := Vector3(x+rng.randf_range(-.7,.7),0,z+rng.randf_range(-.7,.7))
-				if bike_route.get_closest_point(candidate).distance_to(candidate)>7.0 and not fishing_clearance(candidate):
+				if bike_route.get_closest_point(candidate).distance_to(candidate)>7.0 and not fishing_clearance(candidate) and not park_road_clearance(candidate):
 					grove.append(candidate)
 	var trunk := CylinderMesh.new()
 	trunk.top_radius = .12
@@ -3070,7 +3077,7 @@ func update_alien(delta: float):
 	sync_cozy_arms(alien)
 	recovery_time = maxf(0,recovery_time-delta)
 	var river_center := -27.0+sin(alien.position.x*.065)*2.0
-	var on_bridge := absf(alien.position.x-60)<2.7 or absf(alien.position.x+53)<2.7
+	var on_bridge := bridge_lane(alien.position,3.1)
 	if not at_home_mode and not emergency_active and absf(alien.position.z-river_center)<3.4 and not on_bridge and not on_fishing_dock(alien.position):
 		begin_emergency()
 	update_emergency(delta)
@@ -4825,9 +4832,9 @@ func world_blocked(p: Vector3, previous: Vector3) -> bool:
 
 func solid_walk(p: Vector3, step: Vector3) -> Vector3:
 	var next := p+Vector3(step.x,0,0)
-	if not world_blocked(next,p): p = next
+	if not world_blocked(next,p) and not bridge_edge_blocked(p,next): p = next
 	next = p+Vector3(0,0,step.z)
-	if not world_blocked(next,p): p = next
+	if not world_blocked(next,p) and not bridge_edge_blocked(p,next): p = next
 	return p
 
 func drive_emergency_route(vehicle: Node3D, destination: Vector3, delta: float, speed: float):
@@ -4893,3 +4900,27 @@ func update_flyer_job():
 			if is_instance_valid(flyer_marker): flyer_marker.queue_free()
 			recycle_notice = "Return to the plaza for $0.75"
 			recycle_notice_time = 10
+
+func park_road_clearance(p: Vector3) -> bool:
+	return p.x < -55 and p.x > -91 and p.z > -24 and p.z < 10
+
+func bridge_lane(p: Vector3, width: float) -> bool:
+	return absf(p.x+53)<width or absf(p.x-60)<width
+
+func bridge_edge_blocked(previous: Vector3, next: Vector3) -> bool:
+	return previous.z>-33 and previous.z<-21 and bridge_lane(previous,3.1) and not bridge_lane(next,2.65)
+
+func pedestrian_target(p: Vector3, target: Vector3) -> Vector3:
+	var north := target.z < -32
+	var south := target.z > -22
+	if not north and not south: return target
+	if (north and p.z>-32) or (south and p.z<-22):
+		var bridge := -53.0 if p.x<3.5 else 60.0
+		if p.z>-32 and p.z<-22 and bridge_lane(p,3.1):
+			bridge = -53.0 if p.x<3.5 else 60.0
+		if north:
+			if p.z>-21 and absf(p.x-bridge)>.12: return Vector3(bridge,0,-20)
+			return Vector3(bridge,0,-33)
+		if p.z<-33 and absf(p.x-bridge)>.12: return Vector3(bridge,0,-34)
+		return Vector3(bridge,0,-21)
+	return target
