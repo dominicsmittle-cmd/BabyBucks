@@ -59,7 +59,12 @@ jobs:
       - name: Export APK
         run: |
           mkdir -p build
-          godot --headless --path godot --editor --import
+          godot --headless --path godot --editor --import > /tmp/baby-import.log 2>&1 || { cat /tmp/baby-import.log; exit 1; }
+          cat /tmp/baby-import.log
+          if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/baby-import.log; then exit 1; fi
+          godot --headless --path godot --quit-after 120 > /tmp/baby-launch.log 2>&1 || { cat /tmp/baby-launch.log; exit 1; }
+          cat /tmp/baby-launch.log
+          if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/baby-launch.log; then exit 1; fi
           godot --headless --verbose --path godot --export-debug Android "$GITHUB_WORKSPACE/build/BabyBucks-3D-preview.apk"
           test -s build/BabyBucks-3D-preview.apk
       - uses: actions/upload-artifact@v4
