@@ -1746,23 +1746,13 @@ func build_wild_edges():
 		var a := Node3D.new()
 		add_child(a)
 		var duck := i < 4
-		var tint := Color("#e5d9b5") if duck else [Color("#9a8067"),Color("#c2a58a"),Color("#71675e"),Color("#d8c9b6")][i%4]
-		ball(Vector3(0,.24,0),Vector3(.62,.38,.38),tint,a)
-		ball(Vector3(0,.43,.24),Vector3(.26,.29,.26),Color("#58784d") if duck else tint,a)
-		if duck:
-			ball(Vector3(0,.4,.4),Vector3(.19,.09,.22),Color("#e5a340"),a)
+		var species: String = "duck" if duck else ["corgi","goat","boar","marmot","beaver"][i%5]
+		var extent: float = {"duck":.7,"corgi":.95,"goat":1.25,"boar":1.15,"marmot":.55,"beaver":.75}[species]
+		if imported_prop("gobkit-"+species,Vector3.ZERO,extent,a):
+			a.set_meta("gobkit",true)
+			prepare_wild_animation(a)
 		else:
-			for side in [-1.0,1.0]:
-				ball(Vector3(side*.09,.65,.24),Vector3(.10,.34,.11),tint,a)
-			ball(Vector3(0,.24,-.34),Vector3(.2,.2,.2),Color("#e6d8c4"),a)
-		a.scale = Vector3.ONE*1.45
-		for side in [-1.0,1.0]:
-			ball(Vector3(side*.12,.47,.34),Vector3(.055,.065,.055),Color("#292522"),a)
-			if duck:
-				ball(Vector3(side*.24,.26,-.03),Vector3(.16,.24,.43),Color("#a59b83"),a)
-			else:
-				ball(Vector3(side*.16,.10,-.12),Vector3(.23,.20,.34),tint,a)
-				ball(Vector3(side*.10,.09,.28),Vector3(.13,.13,.24),tint,a)
+			ball(Vector3(0,.24,0),Vector3(.62,.38,.38),Color("#9a8067"),a)
 		a.set_meta("duck",duck)
 		a.set_meta("wait",wild_rng.randf_range(2,25))
 		a.set_meta("life",0.0)
@@ -1783,6 +1773,7 @@ func update_wild_edges(delta: float):
 			a.show()
 		var rest := float(a.get_meta("rest",0.0))
 		if rest>0:
+			play_wild_animation(a,"idle")
 			a.set_meta("rest",rest-delta)
 			continue
 		var target: Vector3 = a.get_meta("target")
@@ -1794,11 +1785,54 @@ func update_wild_edges(delta: float):
 			a.set_meta("target",Vector3(x,.06,z))
 			a.set_meta("rest",wild_rng.randf_range(.8,4.5))
 			continue
+		play_wild_animation(a,"walk")
 		var motion := target-pos
 		a.rotation.y = lerp_angle(a.rotation.y,atan2(motion.x,motion.z),minf(delta*5,1))
 		a.position = pos.move_toward(target,delta*(.65 if duck else .95))
+		if a.get_meta("gobkit",false):
+			a.position.y = .06
+			continue
 		a.position.y = .06+sin(clock*3+a.get_instance_id()%19)*.025 if duck else .06+pow(maxf(0.0,sin(clock*6+a.get_instance_id()%19)),2.0)*.18
 
+
+func prepare_wild_animation(a: Node3D):
+	var players := a.find_children("*","AnimationPlayer",true,false)
+	if players.is_empty():
+		return
+	var player := players[0] as AnimationPlayer
+	var names := player.get_animation_list()
+	var library := AnimationLibrary.new()
+	for clip in ["idle","walk"]:
+		var anim: Animation
+		for n in names:
+			if String(n).to_lower().get_file() == clip:
+				anim = player.get_animation(n).duplicate() as Animation
+				break
+		if anim == null and not names.is_empty():
+			var source := player.get_animation(names[0])
+			var offset := 0.0 if clip == "idle" else 90.0/24.0
+			if source.length < offset+1.0:
+				continue
+			anim = Animation.new()
+			anim.length = 29.0/24.0
+			for k in range(source.get_track_count()):
+				var track := anim.add_track(source.track_get_type(k))
+				anim.track_set_path(track,source.track_get_path(k))
+				for key in range(source.track_get_key_count(k)):
+					var time := source.track_get_key_time(k,key)
+					if time >= offset-.001 and time <= offset+anim.length+.001:
+						anim.track_insert_key(track,maxf(0,time-offset),source.track_get_key_value(k,key))
+		if anim != null:
+			anim.loop_mode = Animation.LOOP_LINEAR
+			library.add_animation(clip,anim)
+	player.add_animation_library("wild",library)
+	a.set_meta("wild_player",player)
+	play_wild_animation(a,"idle")
+
+func play_wild_animation(a: Node3D, clip: String):
+	var player := a.get_meta("wild_player",null) as AnimationPlayer if a.has_meta("wild_player") else null
+	if player != null and player.has_animation("wild/"+clip) and player.current_animation != "wild/"+clip:
+		player.play("wild/"+clip,.12)
 
 func forest_batch(mesh: Mesh, positions: Array[Vector3], sizes: Array[float], foliage: bool):
 	var mm := MultiMesh.new()
