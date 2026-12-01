@@ -1072,14 +1072,14 @@ func pan_camera(relative: Vector2):
 	view_camera.position = camera_focus + Vector3(36,90,132)
 
 func _input(event: InputEvent):
-	if is_instance_valid(alien) and (not at_home_mode or inside_mode):
+	if not wall_map_open and is_instance_valid(alien) and (not at_home_mode or inside_mode):
 		alien_touch(event)
 		return
 	if event is InputEventScreenTouch and not event.pressed:
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
-	if inside_mode or (is_instance_valid(alien) and not at_home_mode): return
+	if not wall_map_open and (inside_mode or (is_instance_valid(alien) and not at_home_mode)): return
 	if closed or not is_instance_valid(view_camera):
 		return
 	if event is InputEventScreenTouch:
@@ -2943,6 +2943,9 @@ func setup_alien():
 	home.pressed.connect(func():
 		if emergency_active or police_escort or jailed: return
 		if active_business>=0: leave_business_room()
+		if wall_map_open:
+			close_wall_map()
+			return
 		if inside_mode:
 			leave_home_mode()
 			return
@@ -3016,6 +3019,7 @@ func move_alien_stick(point: Vector2):
 	stick_knob.position = Vector2(45,45)+stick_vector*45
 
 func update_alien(delta: float):
+	if wall_map_open: return
 	update_hat_controls()
 	if sleeping_transition:
 		update_sleep_transition(delta)
@@ -3088,7 +3092,7 @@ func update_alien(delta: float):
 	update_curfew(delta)
 	update_recycling(delta)
 	bus_control.visible = not at_home_mode and alien.position.distance_to(hospital_bus)<4.5
-	enter_home_button.visible = not at_home_mode and not emergency_active and not police_escort and not jailed and alien.position.distance_to(alien_home)<4.0
+	enter_home_button.hide()
 	inside_button.hide()
 	if not at_home_mode and not emergency_active and not police_escort and not jailed and motion.length()>.12 and alien.position.distance_to(tent.to_global(Vector3(-2,0,-2.25)))<1.0 and direction_3d.z<-.15 and door_delay<=0:
 		open_interior()
@@ -3731,6 +3735,7 @@ func setup_interior(root: Control):
 	interior_room = Node3D.new()
 	add_child(interior_room)
 	interior_room.position = interior_origin
+	setup_wall_map(root)
 	interior_piece(Vector3(0,.05,0),Vector3(6,.1,5),Color("#b7a489"))
 	interior_canvas = interior_piece(Vector3(0,1,-2.45),Vector3(6,2,.08),interior_palette[0])
 	interior_piece(Vector3(-2.95,.7,0),Vector3(.08,1.4,5),Color("#b29a72"))
@@ -4509,6 +4514,9 @@ func setup_object_controls(root: Control):
 
 func object_action(i: int):
 	if inside_mode:
+		if not home_computer_open and (alien.position-interior_origin).distance_to(Vector3(0,0,-1.65))<.85:
+			open_wall_map()
+			return
 		if home_computer_open:
 			home_computer_open = false
 			home_controls.hide()
@@ -4583,7 +4591,8 @@ func update_walkable_home(delta: float):
 		alien.get_node("RightLeg").rotation.x = 0
 	sync_cozy_arms(alien)
 	var p := alien.position-interior_origin
-	if p.distance_to(Vector3(-1.8,0,-1.05))<1.15: desired[0] = "Use old computer"
+	if p.distance_to(Vector3(0,0,-1.65))<.85: desired[0] = "Explore town map"
+	elif p.distance_to(Vector3(-1.8,0,-1.05))<1.15: desired[0] = "Use old computer"
 	elif p.distance_to(Vector3(-1.85,0,.25))<1.05:
 		desired[0] = "Sleep"
 		desired[1] = "Change sleeping roll"
@@ -5052,3 +5061,44 @@ func cycle_owned_hat():
 		alien.add_child(worn_hat)
 		worn_hat.position = Vector3(0,1.65,0)
 		make_hat(worn_hat,hat_equipped)
+
+var wall_map_open := false
+var wall_map_close: Button
+
+func setup_wall_map(root: Control):
+	room_piece(interior_room,Vector3(0,1.35,-2.39),Vector3(1.55,.95,.07),Color("#79563c"))
+	room_piece(interior_room,Vector3(0,1.35,-2.34),Vector3(1.43,.83,.035),Color("#e5d9b5"))
+	room_piece(interior_room,Vector3(0,1.48,-2.31),Vector3(1.4,.12,.025),Color("#73aebc"))
+	for x in [-.42,.42]:
+		room_piece(interior_room,Vector3(x,1.35,-2.29),Vector3(.065,.8,.025),Color("#a39b8a"))
+	for y in [1.12,1.65]:
+		room_piece(interior_room,Vector3(0,y,-2.29),Vector3(1.4,.055,.025),Color("#a39b8a"))
+	wall_map_close = Button.new()
+	root.add_child(wall_map_close)
+	wall_map_close.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	wall_map_close.position += Vector2(-230,-110)
+	wall_map_close.size = Vector2(206,70)
+	wall_map_close.text = "Close map"
+	wall_map_close.pressed.connect(close_wall_map)
+	wall_map_close.hide()
+
+func open_wall_map():
+	wall_map_open = true
+	stick_vector = Vector2.ZERO
+	stick_id = -1
+	stick_base.hide()
+	inside_button.hide()
+	hat_wear.hide()
+	home_controls.hide()
+	apply_home_actions(["","",""])
+	reset_camera()
+	view_camera.size = 65
+	alien_status.text = "TOWN MAP • Drag to explore\nPinch to zoom"
+	wall_map_close.show()
+
+func close_wall_map():
+	wall_map_open = false
+	fingers.clear()
+	wall_map_close.hide()
+	stick_base.show()
+	update_interior_view()
