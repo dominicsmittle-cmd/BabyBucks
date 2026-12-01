@@ -2943,6 +2943,7 @@ func setup_alien():
 	home.size = Vector2(140,48)
 	home.text = "Home view"
 	home.pressed.connect(func():
+		if emergency_active: return
 		if at_home_mode:
 			reset_camera()
 		else:
@@ -2974,6 +2975,7 @@ func setup_alien():
 	build_hospital_bus_stop()
 	setup_recycling(root)
 	setup_home_mode(root)
+	setup_dvd_business(root)
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
@@ -3040,8 +3042,8 @@ func update_alien(delta: float):
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
 		sync_cozy_arms(p)
-	var motion := Vector2.ZERO if at_home_mode else stick_vector
-	if not at_home_mode: motion += Input.get_vector("ui_left","ui_right","ui_up","ui_down")
+	var motion := Vector2.ZERO if at_home_mode or emergency_active else stick_vector
+	if not at_home_mode and not emergency_active: motion += Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	motion = motion.limit_length()
 	var right := view_camera.global_transform.basis.x
 	right.y = 0
@@ -3064,15 +3066,18 @@ func update_alien(delta: float):
 	recovery_time = maxf(0,recovery_time-delta)
 	var river_center := -27.0+sin(alien.position.x*.065)*2.0
 	var on_bridge := absf(alien.position.x-60)<2.7 or absf(alien.position.x+53)<2.7
-	if absf(alien.position.z-river_center)<3.4 and not on_bridge:
-		teleport_player(hospital_spawn)
-		recovery_time = 5.0
+	if not at_home_mode and not emergency_active and absf(alien.position.z-river_center)<3.4 and not on_bridge:
+		begin_emergency()
+	update_emergency(delta)
+	update_dvd_business(delta)
 	update_recycling(delta)
 	bus_control.visible = not at_home_mode and alien.position.distance_to(hospital_bus)<4.5
 	enter_home_button.visible = not at_home_mode and alien.position.distance_to(alien_home)<3.0
 	if at_home_mode:
 		pickup_button.hide()
 		recycle_button.hide()
+		dvd_buy.disabled = dvd_owned or recycling_cash<10
+		dvd_buy.text = "Milk crate owned" if dvd_owned else "Buy milk crate • $10"
 		home_summary.text = "Cash $%.2f  |  Trash %d/30\nDay %d • Explore town or rest" % [recycling_cash,litter_count(),day]
 	else:
 		camera_focus = camera_focus.lerp(alien.position,minf(delta*7,1))
@@ -3081,6 +3086,7 @@ func update_alien(delta: float):
 	sunlight.light_energy = lerpf(.65,.18,clampf((day_time-100)/50,0,1))
 	alien_status.text = "DAY %d  •  %s\n%s" % [day,"Morning" if day_time<45 else ("Afternoon" if day_time<100 else "Evening"),"Home • Tent" if alien.position.distance_to(alien_home)<5 else "Explore the neighborhood"]
 	if at_home_mode: alien_status.text = "DAY %d • Home\nTown management" % day
+	if emergency_active: alien_status.text = "PASSED OUT • Ambulance responding"
 	if recovery_time>0: alien_status.text = "HOSPITAL • Recovered\nBus stop nearby"
 	if rain_today:
 		for j in range(720):
@@ -3246,6 +3252,8 @@ func setup_home_mode(root: Control):
 	home_summary.add_theme_color_override("font_shadow_color",Color.BLACK)
 	home_summary.add_theme_constant_override("shadow_offset_x",2)
 	home_summary.add_theme_constant_override("shadow_offset_y",2)
+	dvd_buy = management_button("Buy milk crate • $10",home_controls)
+	dvd_buy.pressed.connect(buy_dvd_crate)
 	var leave := management_button("Leave tent",home_controls)
 	leave.pressed.connect(leave_home_mode)
 	var rest := management_button("End day early",home_controls)
@@ -3253,7 +3261,7 @@ func setup_home_mode(root: Control):
 	home_controls.hide()
 
 func enter_home_mode():
-	if alien.position.distance_to(alien_home)>3.0: return
+	if emergency_active or alien.position.distance_to(alien_home)>3.0: return
 	at_home_mode = true
 	teleport_player(alien_home)
 	alien.hide()
@@ -3276,3 +3284,123 @@ func rest_at_home():
 	if not at_home_mode: return
 	# Reuse the normal daily rollover exactly once.
 	day_time = 150.0
+
+var emergency_active := false
+var emergency_vehicle: Node3D
+var emergency_elapsed := 0.0
+var collision_cooldown := 0.0
+var dvd_owned := false
+var dvd_buy: Button
+var dvd_sell: Button
+var dvd_crate: Node3D
+var dvd_stock := 0
+var dvd_customer: Node3D
+var dvd_wait := 0.0
+var dvd_location := Vector3(1.5,0,-1.8)
+
+func begin_emergency():
+	if emergency_active: return
+	emergency_active = true
+	emergency_elapsed = 0
+	stick_vector = Vector2.ZERO
+	stick_id = -1
+	stick_knob.position = Vector2(45,45)
+	alien.rotation.z = PI/2
+	alien.position.y = .25
+	emergency_vehicle = Node3D.new()
+	add_child(emergency_vehicle)
+	emergency_vehicle.position = Vector3(-44,0,-56.5)
+	if not imported_prop("ambulance",Vector3.ZERO,3.3,emergency_vehicle):
+		var body := BoxMesh.new()
+		body.size = Vector3(1.6,1.7,3.3)
+		mesh_at(body,Vector3(0,.9,0),Color.WHITE,emergency_vehicle)
+	var beacon := OmniLight3D.new()
+	beacon.light_color = Color("#ff3333")
+	beacon.omni_range = 5
+	beacon.position.y = 2
+	emergency_vehicle.add_child(beacon)
+
+func update_emergency(delta: float):
+	collision_cooldown = maxf(0,collision_cooldown-delta)
+	if emergency_active:
+		emergency_elapsed += delta
+		var target := Vector3(alien.position.x,0,alien.position.z)
+		var direction := target-emergency_vehicle.position
+		if direction.length()>.1:
+			emergency_vehicle.rotation.y = atan2(direction.x,direction.z)
+		emergency_vehicle.position = emergency_vehicle.position.move_toward(target,delta*14)
+		if emergency_vehicle.position.distance_to(target)<2.0 or emergency_elapsed>18:
+			emergency_vehicle.queue_free()
+			emergency_active = false
+			alien.rotation.z = 0
+			teleport_player(hospital_spawn)
+			recovery_time = 5
+			collision_cooldown = 4
+		return
+	if at_home_mode or collision_cooldown>0: return
+	for car in traffic+outer_cars:
+		if alien.position.distance_to(car.position)<1.3:
+			collision_cooldown = 3
+			if randf()<.2:
+				begin_emergency()
+			else:
+				var away := alien.position-car.position
+				away.y = 0
+				if away.length()<.1: away = Vector3.RIGHT
+				alien.position += away.normalized()*1.8
+				recycle_notice = "Hit by a car!"
+				recycle_notice_time = 2
+			break
+
+func setup_dvd_business(root: Control):
+	dvd_sell = Button.new()
+	root.add_child(dvd_sell)
+	dvd_sell.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	dvd_sell.position += Vector2(-230,-385)
+	dvd_sell.size = Vector2(206,70)
+	dvd_sell.hide()
+	dvd_sell.pressed.connect(sell_mystery_dvd)
+
+func buy_dvd_crate():
+	if not at_home_mode or dvd_owned or recycling_cash<10: return
+	recycling_cash -= 10
+	dvd_owned = true
+	dvd_stock = 5
+	dvd_crate = Node3D.new()
+	add_child(dvd_crate)
+	dvd_crate.position = dvd_location
+	var base := BoxMesh.new()
+	base.size = Vector3(.85,.12,.65)
+	mesh_at(base,Vector3(0,.08,0),Color("#344b65"),dvd_crate)
+	for side in [-1.0,1.0]:
+		var wall := BoxMesh.new()
+		wall.size = Vector3(.08,.45,.65)
+		mesh_at(wall,Vector3(side*.39,.3,0),Color("#344b65"),dvd_crate)
+	for j in range(5):
+		var disc := BoxMesh.new()
+		disc.size = Vector3(.10,.35,.48)
+		mesh_at(disc,Vector3(-.24+j*.12,.3,0),Color("#ba925c"),dvd_crate)
+	destination_sign("MYSTERY DVDs",dvd_location+Vector3(0,.95,0),32)
+
+func update_dvd_business(delta: float):
+	dvd_sell.hide()
+	if not dvd_owned or at_home_mode or emergency_active or dvd_stock<=0: return
+	dvd_wait = maxf(0,dvd_wait-delta)
+	if alien.position.distance_to(dvd_location)>3: return
+	if dvd_wait>0: return
+	for p in walkers:
+		if p.position.distance_to(dvd_location)<6:
+			dvd_customer = p
+			dvd_sell.text = "Sell mystery DVD • $2"
+			dvd_sell.show()
+			break
+
+func sell_mystery_dvd():
+	if not dvd_owned or dvd_stock<=0 or dvd_wait>0 or emergency_active: return
+	if alien.position.distance_to(dvd_location)>3 or not is_instance_valid(dvd_customer): return
+	if dvd_customer.position.distance_to(dvd_location)>6: return
+	dvd_stock -= 1
+	recycling_cash += 2
+	dvd_wait = 25
+	recycle_notice = "DVD sold • +$2"
+	recycle_notice_time = 3
