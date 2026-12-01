@@ -3207,11 +3207,14 @@ func collect_litter():
 	if emergency_active or at_home_mode or not is_instance_valid(nearest_litter): return
 	if alien.position.distance_to(nearest_litter.position)>2.0 or litter_count()>=30: return
 	var kind := int(nearest_litter.get_meta("kind"))
-	collected_litter[kind] += 1
+	if kind>=4:
+		crate_goods[kind-3] += 1
+	else:
+		collected_litter[kind] += 1
 	litter.erase(nearest_litter)
 	nearest_litter.queue_free()
 	nearest_litter = null
-	recycle_notice = "+1 "+litter_names[kind]
+	recycle_notice = "+1 "+(crate_names[kind-3] if kind>=4 else litter_names[kind])
 	recycle_notice_time = 2.0
 
 func sell_litter():
@@ -3260,8 +3263,8 @@ func setup_home_mode(root: Control):
 	home_controls.custom_minimum_size = Vector2(290,0)
 	home_summary = Label.new()
 	home_controls.add_child(home_summary)
-	for i in range(3):
-		var order := management_button("Order "+items[i],home_controls)
+	for i in range(1):
+		var order := management_button("Order "+crate_names[i],home_controls)
 		order.pressed.connect(order_crate_goods.bind(i))
 		crate_order_buttons.append(order)
 	home_summary.add_theme_color_override("font_shadow_color",Color.BLACK)
@@ -3411,6 +3414,13 @@ func setup_dvd_business(root: Control):
 	crate_decline.text = "Decline"
 	crate_decline.pressed.connect(release_crate_customer)
 	crate_decline.hide()
+	yard_buy = Button.new()
+	root.add_child(yard_buy)
+	yard_buy.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	yard_buy.position += Vector2(-230,-385)
+	yard_buy.size = Vector2(206,70)
+	yard_buy.pressed.connect(buy_yard_item)
+	yard_buy.hide()
 
 func buy_dvd_crate():
 	if not at_home_mode or dvd_owned or recycling_cash<10: return
@@ -3433,14 +3443,15 @@ func buy_dvd_crate():
 		mesh_at(disc,Vector3(-.24+j*.12,.3,0),Color("#ba925c"),dvd_crate)
 	destination_sign("STREET SHOP",dvd_location+Vector3(0,.95,0),32)
 
+var crate_names := ["Mystery DVD","Watch","Rare collectible"]
 var crate_goods := [0,0,0]
 var crate_orders := [0,0,0]
 var crate_item := 0
 var crate_patience := 0.0
 var crate_offer := 0.0
 var crate_order_buttons: Array[Button] = []
-var crate_prices := [1.0,1.25,2.0]
-var crate_costs := [.25,.70,1.0]
+var crate_prices := [2.0,4.0,7.0]
+var crate_costs := [1.0,2.0,3.5]
 var crate_countered := false
 var crate_counter: Button
 var crate_decline: Button
@@ -3487,7 +3498,7 @@ func update_dvd_business(delta: float):
 	if crate_patience<=0:
 		release_crate_customer()
 		return
-	dvd_sell.text = "%s • %d left\nAccept $%.2f" % [items[crate_item],crate_goods[crate_item],crate_offer]
+	dvd_sell.text = "%s • %d left\nAccept $%.2f" % [crate_names[crate_item],crate_goods[crate_item],crate_offer]
 	dvd_sell.show()
 	crate_counter.visible = not crate_countered
 	crate_decline.show()
@@ -3497,7 +3508,7 @@ func sell_mystery_dvd():
 	if alien.position.distance_to(dvd_location)>3 or dvd_customer.position.distance_to(dvd_location)>1.5: return
 	crate_goods[crate_item] -= 1
 	recycling_cash += crate_offer
-	recycle_notice = "%s sold • +$%.2f" % [items[crate_item],crate_offer]
+	recycle_notice = "%s sold • +$%.2f" % [crate_names[crate_item],crate_offer]
 	recycle_notice_time = 3
 	release_crate_customer()
 
@@ -3510,7 +3521,7 @@ func counter_crate_offer():
 		release_crate_customer()
 
 func order_crate_goods(i: int):
-	if not at_home_mode or not dvd_owned or recycling_cash<crate_costs[i]: return
+	if i != 0 or not at_home_mode or not dvd_owned or recycling_cash<crate_costs[i]: return
 	if crate_goods[i]+crate_orders[i]>=20: return
 	recycling_cash -= crate_costs[i]
 	crate_orders[i] += 1
@@ -3519,7 +3530,7 @@ func order_crate_goods(i: int):
 func refresh_crate_orders():
 	for i in range(crate_order_buttons.size()):
 		var b := crate_order_buttons[i]
-		b.text = "%s $%.2f | %d stock / %d ordered" % [items[i],crate_costs[i],crate_goods[i],crate_orders[i]]
+		b.text = "%s $%.2f | %d stock / %d ordered" % [crate_names[i],crate_costs[i],crate_goods[i],crate_orders[i]]
 		b.disabled = not dvd_owned or recycling_cash<crate_costs[i] or crate_goods[i]+crate_orders[i]>=20
 
 var mafia_chasing := false
@@ -4204,9 +4215,13 @@ func update_community():
 		for event in community_events:
 			event.set_meta("scheduled",randf()<.22)
 			var sign := event.get_node("EventSign") as Label3D
-			sign.text = ["YARD SALE","BIRTHDAY PARTY","BBQ","NEIGHBORHOOD GATHERING"].pick_random()
+			sign.text = ["YARD SALE","YARD SALE","BIRTHDAY PARTY","BBQ","NEIGHBORHOOD GATHERING"].pick_random()
+			event.set_meta("sale_item",randi_range(0,2))
+			event.set_meta("sale_price",snappedf(crate_costs[int(event.get_meta("sale_item"))]*randf_range(.45,1.1),.05))
+			event.set_meta("sale_count",randi_range(1,3))
 	for event in community_events:
 		event.visible = event.get_meta("scheduled",false) and hour>=9 and hour<19
+	update_yard_shop()
 
 func decorate_community_shop(room: Node3D,index: int):
 	var colors := [Color("#a8b9aa"),Color("#93b4c2"),Color("#e5e8e4"),Color("#667d89"),Color("#bca68d"),Color("#7188a6"),Color("#75926d")]
@@ -4224,3 +4239,34 @@ func decorate_community_shop(room: Node3D,index: int):
 	sign.pixel_size = .012
 	sign.position = Vector3(0,2,-3.8)
 	room.add_child(sign)
+
+var yard_buy: Button
+var yard_target: Node3D
+
+func update_yard_shop():
+	yard_buy.hide()
+	yard_target = null
+	if at_home_mode or emergency_active or jailed or police_escort or active_business>=0: return
+	for event in community_events:
+		if not event.visible or event.position.distance_to(alien.position)>2.8: continue
+		if event.get_node("EventSign").text != "YARD SALE" or int(event.get_meta("sale_count",0))<=0: continue
+		yard_target = event
+		var i := int(event.get_meta("sale_item"))
+		var price := float(event.get_meta("sale_price"))
+		yard_buy.text = "Buy %s\n$%.2f" % [crate_names[i],price]
+		yard_buy.disabled = recycling_cash<price
+		yard_buy.show()
+		break
+
+func buy_yard_item():
+	if not is_instance_valid(yard_target) or not yard_target.visible or at_home_mode or emergency_active: return
+	if yard_target.position.distance_to(alien.position)>2.8 or int(yard_target.get_meta("sale_count",0))<=0: return
+	var price := float(yard_target.get_meta("sale_price"))
+	if recycling_cash<price: return
+	var i := int(yard_target.get_meta("sale_item"))
+	recycling_cash -= price
+	crate_goods[i] += 1
+	yard_target.set_meta("sale_count",int(yard_target.get_meta("sale_count"))-1)
+	recycle_notice = "Bought "+crate_names[i]
+	recycle_notice_time = 3
+	update_yard_shop()
