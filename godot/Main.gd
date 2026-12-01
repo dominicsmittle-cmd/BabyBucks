@@ -2400,6 +2400,7 @@ func build_outer_loop():
 	build_outer_traffic()
 
 func update_bike_patrol(delta: float):
+	if is_instance_valid(alien) and day_time>=112.5 and not at_home_mode and not jailed and not police_escort and is_instance_valid(bike_patrol) and bike_patrol.position.distance_to(alien.position)<45: return
 	if not is_instance_valid(bike_patrol):
 		return
 	var length := bike_route.get_baked_length()
@@ -2425,6 +2426,7 @@ func build_outer_traffic():
 			continue
 		car.set_meta("distance",bike_route.get_baked_length()*(.15+i*.48))
 		car.set_meta("pace",4.5+i*.6)
+		car.set_meta("police",i==0)
 		outer_cars.append(car)
 	update_outer_traffic(0.0)
 
@@ -2432,6 +2434,7 @@ func update_outer_traffic(delta: float):
 	var length := bike_route.get_baked_length()
 	if length < 1.0: return
 	for car in outer_cars:
+		if is_instance_valid(alien) and day_time>=112.5 and not at_home_mode and not jailed and not police_escort and car.get_meta("police",false) and car.position.distance_to(alien.position)<45: continue
 		var d: float = car.get_meta("distance")
 		var next_d := fposmod(d+delta*float(car.get_meta("pace")),length)
 		var pos := bike_route.sample_baked(next_d)
@@ -2945,7 +2948,7 @@ func setup_alien():
 	home.size = Vector2(140,48)
 	home.text = "Home view"
 	home.pressed.connect(func():
-		if emergency_active: return
+		if emergency_active or police_escort or jailed: return
 		if inside_mode:
 			leave_home_mode()
 			return
@@ -2983,6 +2986,7 @@ func setup_alien():
 	setup_dvd_business(root)
 	setup_rare_market(root)
 	setup_interior(root)
+	setup_curfew(root)
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
@@ -3017,6 +3021,8 @@ func update_alien(delta: float):
 	if day_time >= 150:
 		day_time = 0
 		day += 1
+		curfew_strikes = 0
+		if jailed: release_jail()
 		spawn_litter()
 		reset_sanitation()
 		roll_shop_moods()
@@ -3049,8 +3055,8 @@ func update_alien(delta: float):
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
 		sync_cozy_arms(p)
-	var motion := Vector2.ZERO if at_home_mode or emergency_active else stick_vector
-	if not at_home_mode and not emergency_active: motion += Input.get_vector("ui_left","ui_right","ui_up","ui_down")
+	var motion := Vector2.ZERO if at_home_mode or emergency_active or police_escort or jailed else stick_vector
+	if not at_home_mode and not emergency_active and not police_escort and not jailed: motion += Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	motion = motion.limit_length()
 	var right := view_camera.global_transform.basis.x
 	right.y = 0
@@ -3078,6 +3084,7 @@ func update_alien(delta: float):
 	update_emergency(delta)
 	update_dvd_business(delta)
 	update_danger(delta)
+	update_curfew(delta)
 	update_recycling(delta)
 	bus_control.visible = not at_home_mode and alien.position.distance_to(hospital_bus)<4.5
 	enter_home_button.visible = not at_home_mode and not emergency_active and alien.position.distance_to(alien_home)<3.0
@@ -3098,6 +3105,7 @@ func update_alien(delta: float):
 	if at_home_mode: alien_status.text = "DAY %d • Home\nTown management" % day
 	if emergency_active: alien_status.text = "PASSED OUT • Ambulance responding"
 	if recovery_time>0: alien_status.text = "HOSPITAL • Recovered\nBus stop nearby"
+	update_clock_label()
 	if rain_today:
 		for j in range(720):
 			var pos := Vector3(camera_focus.x+float(j%36)*2-35,fposmod(float(j)*1.73-clock*8,14),camera_focus.z+float(j/36)*2.7-26)
@@ -3273,7 +3281,7 @@ func setup_home_mode(root: Control):
 	home_controls.hide()
 
 func enter_home_mode():
-	if emergency_active or alien.position.distance_to(alien_home)>3.0: return
+	if emergency_active or police_escort or jailed or alien.position.distance_to(alien_home)>3.0: return
 	at_home_mode = true
 	teleport_player(alien_home)
 	alien.hide()
@@ -3350,7 +3358,7 @@ func update_emergency(delta: float):
 			recovery_time = 5
 			collision_cooldown = 4
 		return
-	if at_home_mode or collision_cooldown>0: return
+	if at_home_mode or police_escort or jailed or collision_cooldown>0: return
 	for car in traffic+outer_cars:
 		if alien.position.distance_to(car.position)<1.3:
 			collision_cooldown = 3
@@ -3609,3 +3617,125 @@ func close_interior():
 	interior_room.hide()
 	interior_controls.hide()
 	view_camera.size = 17
+
+var curfew_strikes := 0
+var police_escort := false
+var jailed := false
+var escort_vehicle: Node3D
+var clock_label: Label
+var jail_controls: VBoxContainer
+var jail_message: Label
+var jail_target := 0
+var jail_score := 0
+var jail_buttons: Array[Button] = []
+var jail_location := Vector3(53,0,-57.5)
+
+func setup_curfew(root: Control):
+	clock_label = Label.new()
+	root.add_child(clock_label)
+	clock_label.position = Vector2(22,160)
+	clock_label.add_theme_font_size_override("font_size",20)
+	clock_label.add_theme_color_override("font_shadow_color",Color.BLACK)
+	clock_label.add_theme_constant_override("shadow_offset_x",2)
+	clock_label.add_theme_constant_override("shadow_offset_y",2)
+	jail_controls = VBoxContainer.new()
+	root.add_child(jail_controls)
+	jail_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	jail_controls.position += Vector2(24,-250)
+	jail_controls.custom_minimum_size = Vector2(280,0)
+	jail_message = Label.new()
+	jail_controls.add_child(jail_message)
+	for i in range(3):
+		var b := management_button(["Red","Blue","Green"][i],jail_controls)
+		b.pressed.connect(func(): jail_pick(i))
+		jail_buttons.append(b)
+	var puzzle := management_button("New number puzzle",jail_controls)
+	puzzle.pressed.connect(new_jail_puzzle)
+	jail_controls.hide()
+
+func update_clock_label():
+	var minutes := (360+int(day_time/150.0*1440))%1440
+	var hour := int(minutes/60)
+	clock_label.text = "%02d:%02d  |  Curfew %d/3" % [hour,minutes%60,curfew_strikes]
+	if day_time>=112.5: clock_label.text += " • CURFEW"
+	elif day_time>=106.25: clock_label.text += " • Go home soon"
+
+func update_curfew(delta: float):
+	if jailed:
+		alien.position = jail_location
+		stick_base.hide()
+		run_control.hide()
+		pickup_button.hide()
+		recycle_button.hide()
+		flea_button.hide()
+		bus_control.hide()
+		return
+	if police_escort:
+		var destination := jail_location if curfew_strikes>=3 else alien_home
+		var direction := destination-escort_vehicle.position
+		if direction.length()>.1: escort_vehicle.rotation.y = atan2(direction.x,direction.z)
+		escort_vehicle.position = escort_vehicle.position.move_toward(destination,delta*12)
+		alien.position = escort_vehicle.position
+		if escort_vehicle.position.distance_to(destination)<.4:
+			escort_vehicle.queue_free()
+			police_escort = false
+			teleport_player(destination)
+			if curfew_strikes>=3:
+				jailed = true
+				jail_controls.show()
+				new_jail_puzzle()
+			else:
+				alien.show()
+				enter_home_mode()
+		return
+	if day_time<112.5 or at_home_mode or emergency_active: return
+	var police: Array[Node3D] = []
+	if is_instance_valid(bike_patrol): police.append(bike_patrol)
+	for car in outer_cars:
+		if car.get_meta("police",false): police.append(car)
+	for officer in police:
+		var direction := alien.position-officer.position
+		direction.y = 0
+		if direction.length()<45:
+			officer.position = officer.position.move_toward(alien.position,delta*7.5)
+			officer.rotation.y = atan2(direction.x,direction.z)
+			if direction.length()<1.7:
+				begin_police_escort(officer.position)
+				break
+
+func begin_police_escort(pos: Vector3):
+	curfew_strikes += 1
+	police_escort = true
+	stick_vector = Vector2.ZERO
+	stick_id = -1
+	alien.hide()
+	escort_vehicle = Node3D.new()
+	add_child(escort_vehicle)
+	escort_vehicle.position = pos
+	if not imported_prop("police",Vector3.ZERO,3.3,escort_vehicle):
+		var shape := BoxMesh.new()
+		shape.size = Vector3(1.6,1.2,3.3)
+		mesh_at(shape,Vector3(0,.65,0),Color("#344d73"),escort_vehicle)
+	recycle_notice = "Police escort • Violation %d/3" % curfew_strikes
+	recycle_notice_time = 6
+
+func new_jail_puzzle():
+	jail_target = randi_range(0,2)
+	var a := randi_range(1,8)
+	var answer := a+randi_range(1,8)
+	jail_message.text = "JAIL • Until 06:00\nScore: %d\n%d + %d = ?" % [jail_score,a,answer-a]
+	for i in range(3):
+		jail_buttons[i].text = str(answer+i-jail_target)
+
+func jail_pick(index: int):
+	if not jailed: return
+	if index==jail_target: jail_score += 1
+	new_jail_puzzle()
+
+func release_jail():
+	jailed = false
+	jail_controls.hide()
+	alien.show()
+	stick_base.show()
+	run_control.show()
+	teleport_player(alien_home)
