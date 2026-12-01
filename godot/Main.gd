@@ -2860,6 +2860,12 @@ var stick_knob: Panel
 var stick_id := -1
 var stick_vector := Vector2.ZERO
 var alien_running := false
+var run_control: Button
+var bus_control: Button
+var settings_panel: PanelContainer
+var recovery_time := 0.0
+var hospital_spawn := Vector3(-37,0,-57.8)
+var hospital_bus := Vector3(-29,0,-54.5)
 var alien_home := Vector3(-2,0,-11)
 var alien_stride := 0.0
 
@@ -2922,17 +2928,18 @@ func setup_alien():
 	knob_style.set_corner_radius_all(32)
 	stick_knob.add_theme_stylebox_override("panel",knob_style)
 	var run := Button.new()
+	run_control = run
 	root.add_child(run)
 	run.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	run.position += Vector2(-140,-110)
 	run.size = Vector2(116,78)
 	run.text = "RUN"
 	run.toggle_mode = true
-	run.toggled.connect(func(value: bool): alien_running = value)
+	run.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var home := Button.new()
 	root.add_child(home)
 	home.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	home.position += Vector2(-160,16)
+	home.position += Vector2(-220,16)
 	home.size = Vector2(140,48)
 	home.text = "Home view"
 	home.pressed.connect(func():
@@ -2941,6 +2948,31 @@ func setup_alien():
 		stick_vector = Vector2.ZERO
 		stick_id = -1
 		stick_knob.position = Vector2(45,45))
+	var gear := Button.new()
+	root.add_child(gear)
+	gear.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	gear.position += Vector2(-66,16)
+	gear.size = Vector2(48,48)
+	gear.text = "⚙"
+	settings_panel = PanelContainer.new()
+	root.add_child(settings_panel)
+	settings_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	settings_panel.position += Vector2(-250,76)
+	settings_panel.custom_minimum_size = Vector2(230,90)
+	var settings_text := Label.new()
+	settings_text.text = "Settings\nMore options coming soon"
+	settings_panel.add_child(settings_text)
+	settings_panel.hide()
+	gear.pressed.connect(func(): settings_panel.visible = not settings_panel.visible)
+	bus_control = Button.new()
+	root.add_child(bus_control)
+	bus_control.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	bus_control.position += Vector2(-230,-205)
+	bus_control.size = Vector2(206,68)
+	bus_control.text = "BUS • Go home"
+	bus_control.hide()
+	bus_control.pressed.connect(func(): teleport_player(alien_home))
+	build_hospital_bus_stop()
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
@@ -2948,6 +2980,12 @@ func setup_alien():
 func alien_touch(event: InputEvent):
 	if not is_instance_valid(stick_base): return
 	if event is InputEventScreenTouch:
+		if event.pressed and run_control.get_global_rect().has_point(event.position):
+			alien_running = not alien_running
+			run_control.set_pressed_no_signal(alien_running)
+			run_control.text = "RUN ON" if alien_running else "RUN"
+			get_viewport().set_input_as_handled()
+			return
 		if event.pressed and stick_id == -1 and stick_base.get_global_rect().has_point(event.position):
 			stick_id = event.index
 			move_alien_stick(event.position)
@@ -3021,12 +3059,36 @@ func update_alien(delta: float):
 		alien.get_node("LeftLeg").rotation.x = 0
 		alien.get_node("RightLeg").rotation.x = 0
 	sync_cozy_arms(alien)
+	recovery_time = maxf(0,recovery_time-delta)
+	var river_center := -27.0+sin(alien.position.x*.065)*2.0
+	var on_bridge := absf(alien.position.x-60)<2.7 or absf(alien.position.x+53)<2.7
+	if absf(alien.position.z-river_center)<3.4 and not on_bridge:
+		teleport_player(hospital_spawn)
+		recovery_time = 5.0
+	bus_control.visible = alien.position.distance_to(hospital_bus)<4.5
 	camera_focus = camera_focus.lerp(alien.position,minf(delta*7,1))
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
 	sunlight.light_energy = lerpf(.65,.18,clampf((day_time-100)/50,0,1))
 	alien_status.text = "DAY %d  •  %s\n%s" % [day,"Morning" if day_time<45 else ("Afternoon" if day_time<100 else "Evening"),"Home • Tent" if alien.position.distance_to(alien_home)<5 else "Explore the neighborhood"]
+	if recovery_time>0: alien_status.text = "HOSPITAL • Recovered\nBus stop nearby"
 	if rain_today:
 		for j in range(720):
 			var pos := Vector3(camera_focus.x+float(j%36)*2-35,fposmod(float(j)*1.73-clock*8,14),camera_focus.z+float(j/36)*2.7-26)
 			rain_mesh.multimesh.set_instance_transform(j,Transform3D(Basis.IDENTITY,pos))
+
+func teleport_player(target: Vector3):
+	alien.position = target
+	camera_focus = target
+	stick_vector = Vector2.ZERO
+	stick_id = -1
+	stick_knob.position = Vector2(45,45)
+
+func build_hospital_bus_stop():
+	var p := hospital_bus
+	box(p+Vector3(0,.08,0),Vector3(3.6,.16,1.8),Color("#c8c4b9"))
+	for x in [-1.5,1.5]:
+		box(p+Vector3(x,1.25,-.65),Vector3(.12,2.5,.12),Color("#526b76"))
+	box(p+Vector3(0,2.5,0),Vector3(3.5,.18,1.8),Color("#526b76"))
+	box(p+Vector3(0,.55,-.4),Vector3(2.5,.18,.55),Color("#a58a69"))
+	destination_sign("BUS STOP",p+Vector3(0,2.1,.85),36)
