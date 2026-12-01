@@ -39,22 +39,24 @@ jobs:
           cp -R /tmp/city-kit/*/models/. godot/city_kit/
           cp /tmp/city-kit/*/LICENSE godot/city_kit/LICENSE.txt
           test "$(find godot/city_kit -name '*.glb' | wc -l)" -ge 129
-      - name: Download Gobkit CC0 animated wildlife
+      - name: Extract uploaded Gobkit animated wildlife
         run: |
           command -v python3 >/dev/null 2>&1 || (apt-get update && apt-get install -y python3)
-          curl -fL --retry 3 https://gobkit.com/api/free -o /tmp/gobkit.json
+          mkdir -p godot/visuals
           python3 - <<'PY'
-          import json, pathlib, urllib.request, re
-          from urllib.parse import urlparse, unquote
-          data=json.load(open('/tmp/gobkit.json'))
-          urls=data['glbs']
-          for name in ['duck','corgi','goat','boar','marmot','beaver']:
-              matches=[u for u in urls if re.sub(r'[^a-z]', '', pathlib.Path(unquote(urlparse(u).path)).stem.lower()) == name]
-              if not matches:
-                  raise RuntimeError('Missing Gobkit model: '+name)
-              target=pathlib.Path('godot/visuals/gobkit-'+name+'.glb')
-              urllib.request.urlretrieve(matches[0],target)
-              assert target.read_bytes()[:4] == b'glTF'
+          import pathlib, zipfile, re
+          wanted=set(['duck','corgi','goat','boar','marmot','beaver'])
+          for archive in pathlib.Path('.').glob('gobkit-*.zip'):
+              with zipfile.ZipFile(archive) as z:
+                  for entry in z.namelist():
+                      p=pathlib.PurePosixPath(entry)
+                      name=re.sub(r'[^a-z]', '', p.stem.lower())
+                      if p.suffix.lower()=='.glb' and name in wanted:
+                          data=z.read(entry)
+                          assert data[:4]==b'glTF'
+                          pathlib.Path('godot/visuals/gobkit-'+name+'.glb').write_bytes(data)
+                          wanted.remove(name)
+          assert not wanted, 'Missing models: '+str(wanted)
           PY
       - name: Configure Godot container
         run: |
