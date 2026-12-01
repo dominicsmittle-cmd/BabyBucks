@@ -737,7 +737,7 @@ func _process(delta):
 	update_alien(delta)
 	if save_ready:
 		save_elapsed += delta
-		if save_elapsed>=5.0: save_progress()
+		if autosave_enabled and save_elapsed>=5.0: save_progress()
 	return
 
 func legacy_business_process(delta):
@@ -2975,16 +2975,53 @@ func setup_alien():
 	settings_panel.position += Vector2(-250,76)
 	settings_panel.custom_minimum_size = Vector2(230,90)
 	var settings_text := Label.new()
-	settings_text.text = "Settings • Autosave enabled"
+	settings_text.text = "Settings"
 	var save_menu := VBoxContainer.new()
 	settings_panel.add_child(save_menu)
 	save_menu.add_child(settings_text)
 	var save_button := Button.new()
-	save_button.text = "Save game now"
+	save_button.text = "Save game"
 	save_menu.add_child(save_button)
 	save_button.pressed.connect(func():
-		if save_progress(): save_button.text = "Game saved!"
-		else: save_button.text = "Save failed • Retry")
+		settings_text.text = "Game saved!" if save_progress() else "Save failed")
+	var load_button := Button.new()
+	load_button.text = "Load game"
+	save_menu.add_child(load_button)
+	load_button.pressed.connect(func():
+		var check := ConfigFile.new()
+		if check.load(SAVE_PATH)!=OK and check.load("user://baby_bucks_save.bak")!=OK:
+			settings_text.text = "No saved game"
+			return
+		save_ready = false
+		get_tree().reload_current_scene())
+	var options_button := Button.new()
+	options_button.text = "Options"
+	save_menu.add_child(options_button)
+	var options := VBoxContainer.new()
+	save_menu.add_child(options)
+	options.hide()
+	options_button.pressed.connect(func(): options.visible = not options.visible)
+	var autosave := CheckButton.new()
+	autosave.text = "Autosave"
+	autosave.button_pressed = autosave_enabled
+	options.add_child(autosave)
+	autosave.toggled.connect(func(enabled: bool): autosave_enabled = enabled)
+	var volume_label := Label.new()
+	volume_label.text = "Master volume"
+	options.add_child(volume_label)
+	var volume := HSlider.new()
+	volume.min_value = 0
+	volume.max_value = 1
+	volume.step = .05
+	volume.value = db_to_linear(AudioServer.get_bus_volume_db(0))
+	options.add_child(volume)
+	volume.value_changed.connect(func(value: float): AudioServer.set_bus_volume_db(0,linear_to_db(maxf(value,.0001))))
+	var quit_button := Button.new()
+	quit_button.text = "Save and quit"
+	save_menu.add_child(quit_button)
+	quit_button.pressed.connect(func():
+		if save_progress(): get_tree().quit()
+		else: settings_text.text = "Save failed • Retry")
 	settings_panel.hide()
 	gear.pressed.connect(func(): settings_panel.visible = not settings_panel.visible)
 	bus_control = Button.new()
@@ -5171,6 +5208,7 @@ func build_rescue_dog(parent: Node3D):
 	ball(Vector3(0,.48,-.48),Vector3(.12,.35,.25),tint,parent)
 
 const SAVE_PATH := "user://baby_bucks_save.cfg"
+var autosave_enabled := true
 var save_ready := false
 var save_elapsed := 0.0
 const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","crate_orders","dvd_owned","dvd_stock","fishing_pole","fishing_bait","fish_counts","hat_owned","hat_equipped","disguise_indices","bed_index","rug_index","canvas_index","curfew_strikes","flyer_day","flyer_active","flyer_stops","postal_delivered","rain_today","hat_site","hat_offer","hat_price"]
