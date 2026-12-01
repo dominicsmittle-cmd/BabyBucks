@@ -319,6 +319,8 @@ func box(p: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
 
 func ball(p: Vector3, dimensions: Vector3, tint: Color, parent: Node3D = self) -> MeshInstance3D:
 	var m := SphereMesh.new()
+	m.radial_segments = 12
+	m.rings = 6
 	var n := mesh_at(m,p,tint,parent)
 	n.scale = dimensions
 	return n
@@ -769,8 +771,6 @@ func _process(delta):
 				p.position = p.position.move_toward(Vector3(0,0,-2.35),delta*2.5)
 				p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 				p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
-		p.get_node("LeftArm").rotation.x = -sin(clock*9+i)*.35
-		p.get_node("RightArm").rotation.x = sin(clock*9+i)*.35
 				if p.position.distance_to(Vector3(0,0,-2.35)) < .08:
 					phase = 2
 					p.get_node("LeftLeg").rotation.x = 0
@@ -1575,6 +1575,8 @@ func update_local_residents(delta: float):
 		p.position = p.position.move_toward(target,delta*(4.0 if float(p.get_meta("flee_until",0.0))>clock else 2.2))
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
+		p.get_node("LeftArm").rotation.x = -sin(clock*9+i)*.35
+		p.get_node("RightArm").rotation.x = sin(clock*9+i)*.35
 
 var wild_animals: Array[Node3D] = []
 var wild_rng := RandomNumberGenerator.new()
