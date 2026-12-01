@@ -3099,7 +3099,7 @@ func build_hospital_bus_stop():
 var litter: Array[Node3D] = []
 var collected_litter := [0,0,0,0]
 var litter_names := ["Bottle","Can","Cardboard","Scrap metal"]
-var litter_prices := [.15,.25,.10,.65]
+var litter_prices := [.10,.15,.05,.35]
 var recycling_cash := 0.0
 var recycling_label: Label
 var recycle_button: Button
@@ -3134,10 +3134,10 @@ func setup_recycling(root: Control):
 	spawn_litter()
 
 func spawn_litter():
-	for i in range(24):
-		if litter.size()>=48: break
+	for i in range(randi_range(3,5)):
+		if litter.size()>=8: break
 		var p := Vector3.ZERO
-		match i%4:
+		match randi_range(0,3):
 			0: p = Vector3(randf_range(-80,80),0,randf_range(1.4,2.1))
 			1: p = Vector3(randf_range(-80,80),0,randf_range(7.5,8.2))
 			2: p = Vector3(randf_range(-35,40),0,-46.3)
