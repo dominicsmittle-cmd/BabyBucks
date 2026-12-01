@@ -1075,7 +1075,7 @@ func _input(event: InputEvent):
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
-	if is_instance_valid(alien) and not at_home_mode: return
+	if inside_mode or (is_instance_valid(alien) and not at_home_mode): return
 	if closed or not is_instance_valid(view_camera):
 		return
 	if event is InputEventScreenTouch:
@@ -2946,6 +2946,9 @@ func setup_alien():
 	home.text = "Home view"
 	home.pressed.connect(func():
 		if emergency_active: return
+		if inside_mode:
+			leave_home_mode()
+			return
 		if at_home_mode:
 			reset_camera()
 		else:
@@ -2979,6 +2982,7 @@ func setup_alien():
 	setup_home_mode(root)
 	setup_dvd_business(root)
 	setup_rare_market(root)
+	setup_interior(root)
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
@@ -3076,12 +3080,14 @@ func update_alien(delta: float):
 	update_danger(delta)
 	update_recycling(delta)
 	bus_control.visible = not at_home_mode and alien.position.distance_to(hospital_bus)<4.5
-	enter_home_button.visible = not at_home_mode and alien.position.distance_to(alien_home)<3.0
+	enter_home_button.visible = not at_home_mode and not emergency_active and alien.position.distance_to(alien_home)<3.0
+	inside_button.visible = enter_home_button.visible
 	if at_home_mode:
 		pickup_button.hide()
 		recycle_button.hide()
 		dvd_buy.disabled = dvd_owned or recycling_cash<10
 		dvd_buy.text = "Milk crate owned" if dvd_owned else "Buy milk crate • $10"
+		if inside_mode: update_interior_view()
 		home_summary.text = "Cash $%.2f  |  Trash %d/30\nDay %d • Explore town or rest" % [recycling_cash,litter_count(),day]
 	else:
 		camera_focus = camera_focus.lerp(alien.position,minf(delta*7,1))
@@ -3246,7 +3252,7 @@ func setup_home_mode(root: Control):
 	enter_home_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	enter_home_button.position += Vector2(-230,-205)
 	enter_home_button.size = Vector2(206,68)
-	enter_home_button.text = "Enter tent"
+	enter_home_button.text = "Management"
 	enter_home_button.pressed.connect(enter_home_mode)
 	home_controls = VBoxContainer.new()
 	root.add_child(home_controls)
@@ -3278,6 +3284,7 @@ func enter_home_mode():
 	reset_camera()
 
 func leave_home_mode():
+	if inside_mode: close_interior()
 	at_home_mode = false
 	home_controls.hide()
 	alien.show()
@@ -3511,3 +3518,94 @@ func update_danger(delta: float):
 	if direction.length()>.1:
 		bear_guard.rotation.y = atan2(direction.x,direction.z)
 		bear_guard.position = bear_guard.position.move_toward(bear_target,delta*3.8)
+
+var inside_mode := false
+var inside_button: Button
+var interior_controls: VBoxContainer
+var interior_room: Node3D
+var interior_bed: MeshInstance3D
+var interior_rug: MeshInstance3D
+var interior_canvas: MeshInstance3D
+var interior_info: Label
+var interior_palette := [Color("#b29a72"),Color("#64806c"),Color("#54758c"),Color("#ad7864")]
+var bed_index := 0
+var rug_index := 0
+var canvas_index := 0
+var interior_origin := Vector3(0,0,220)
+
+func setup_interior(root: Control):
+	inside_button = Button.new()
+	root.add_child(inside_button)
+	inside_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	inside_button.position += Vector2(-230,-295)
+	inside_button.size = Vector2(206,70)
+	inside_button.text = "Go inside"
+	inside_button.hide()
+	inside_button.pressed.connect(open_interior)
+	interior_controls = VBoxContainer.new()
+	root.add_child(interior_controls)
+	interior_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	interior_controls.position += Vector2(24,-240)
+	interior_controls.custom_minimum_size = Vector2(260,0)
+	interior_info = Label.new()
+	interior_controls.add_child(interior_info)
+	interior_info.text = "YOUR TENT • 1 room\nCustomize your living space"
+	var b := management_button("Change bedding",interior_controls)
+	b.pressed.connect(func():
+		bed_index = (bed_index+1)%interior_palette.size()
+		paint_interior())
+	var rug := management_button("Change floor mat",interior_controls)
+	rug.pressed.connect(func():
+		rug_index = (rug_index+1)%interior_palette.size()
+		paint_interior())
+	var wall := management_button("Change tent canvas",interior_controls)
+	wall.pressed.connect(func():
+		canvas_index = (canvas_index+1)%interior_palette.size()
+		paint_interior())
+	var exit := management_button("Go outside",interior_controls)
+	exit.pressed.connect(leave_home_mode)
+	interior_controls.hide()
+	interior_room = Node3D.new()
+	add_child(interior_room)
+	interior_room.position = interior_origin
+	interior_piece(Vector3(0,.05,0),Vector3(3.6,.1,3),Color("#b7a489"))
+	interior_canvas = interior_piece(Vector3(0,1,-1.45),Vector3(3.6,2,.08),interior_palette[0])
+	interior_piece(Vector3(-1.75,.7,0),Vector3(.08,1.4,3),Color("#b29a72"))
+	interior_bed = interior_piece(Vector3(-.85,.19,0),Vector3(.85,.28,2.15),interior_palette[0])
+	interior_piece(Vector3(-.85,.36,-.77),Vector3(.68,.16,.45),Color("#e4ddce"))
+	interior_rug = interior_piece(Vector3(.55,.12,.25),Vector3(1.15,.035,1.4),interior_palette[0])
+	interior_piece(Vector3(1.2,.28,-.95),Vector3(.65,.48,.65),Color("#826447"))
+	interior_piece(Vector3(1.2,.66,-.95),Vector3(.18,.28,.18),Color("#e6b76a"))
+	interior_room.hide()
+
+func interior_piece(pos: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
+	var shape := BoxMesh.new()
+	shape.size = dimensions
+	return mesh_at(shape,pos,tint,interior_room)
+
+func paint_interior():
+	for pair in [[interior_bed,bed_index],[interior_rug,rug_index],[interior_canvas,canvas_index]]:
+		var material := StandardMaterial3D.new()
+		material.albedo_color = interior_palette[int(pair[1])]
+		pair[0].material_override = material
+
+func open_interior():
+	if emergency_active or alien.position.distance_to(alien_home)>3: return
+	enter_home_mode()
+	inside_mode = true
+	home_controls.hide()
+	interior_controls.show()
+	interior_room.show()
+	update_interior_view()
+
+func update_interior_view():
+	view_camera.size = 5.6
+	view_camera.position = interior_origin+Vector3(4,9,12)
+	view_camera.look_at(interior_origin+Vector3(0,.4,0))
+	alien_status.text = "HOME • Tent interior"
+
+func close_interior():
+	inside_mode = false
+	interior_room.hide()
+	interior_controls.hide()
+	view_camera.size = 17
