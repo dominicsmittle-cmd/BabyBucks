@@ -385,7 +385,7 @@ func _ready():
 	var locations := [-22.0,22.0,34.0]
 	for i in range(locations.size()):
 		var hx: float = locations[i]
-		var path := "res://houses/building-type-%s.glb" % variants[i]
+		var path := "res://houses/building-type-%s.glb" % next_house_design()
 		var model: Node3D = null
 		if ResourceLoader.exists(path, "PackedScene"):
 			var packed := load(path) as PackedScene
@@ -1196,13 +1196,14 @@ func street_polish():
 		if absf(absf(x)-24)>3.5 and (x < 55.8 or x > 62.2):
 			box(Vector3(x,.085,8),Vector3(.025,.02,1.8),Color("#a99e8e"))
 	for hx in [-36.0,36.0]:
-		var packed := load("res://houses/building-type-a.glb") as PackedScene
+		var packed := load("res://houses/building-type-%s.glb" % next_house_design()) as PackedScene
 		if packed != null:
 			var home := packed.instantiate() as Node3D
 			add_child(home)
 			home.scale = Vector3.ONE*4.8
 			home.position = Vector3(hx,0,17)
 			home.rotation.y = PI
+			vary_roof(home,Color.WHITE)
 		box(Vector3(hx+3.5,.03,11),Vector3(2.4,.1,6.0),Color("#b9b4aa"))
 		for j in range(12):
 			box(Vector3(hx-5+j*.9,.55,24),Vector3(.78,1.1,.12),Color("#e2d9c6"))
@@ -1283,7 +1284,29 @@ func update_office(delta: float):
 			worker.get_node("RightLeg").rotation.x = -sin(clock*13+j)*.6
 			sync_cozy_arms(worker)
 
-func vary_roof(model: Node3D, tint: Color):
+var house_palette_index: int = 0
+var house_model_index: int = 0
+var house_designs: Array[String] = []
+
+func next_house_design() -> String:
+	if house_designs.is_empty():
+		for letter in "abcdefghijklmnopqrstuvwxzy":
+			var path := "res://houses/building-type-%s.glb" % letter
+			if ResourceLoader.exists(path,"PackedScene"):
+				house_designs.append(letter)
+	if house_designs.is_empty(): return "a"
+	var choice: String = house_designs[house_model_index % house_designs.size()]
+	house_model_index += 1
+	return choice
+
+func vary_roof(model: Node3D, _tint: Color):
+	var walls := ["#dce8eb","#f4e8cf","#a5aaa8","#9caf91","#e8ac90","#83a7ca","#b7a4cb","#eac56f","#ad6653","#a5d6c4","#d4b28b","#637e63","#e0d1bc","#a8b5c9","#c9a38e","#e0dfc4"]
+	var roofs := ["#416681","#934b3e","#343b42","#605344","#785247","#34475e","#65566e","#526b55","#41434a","#537f83","#8d5943","#403b35","#677e91","#806c55","#514d68","#97684d"]
+	var idx := house_palette_index % walls.size()
+	house_palette_index += 1
+	var wall := Color(walls[idx])
+	var roof := Color(roofs[idx])
+	var textures: Dictionary = {}
 	for child in model.find_children("*","MeshInstance3D",true,false):
 		var part := child as MeshInstance3D
 		if part.mesh == null: continue
@@ -1292,17 +1315,39 @@ func vary_roof(model: Node3D, tint: Color):
 			if original == null: continue
 			var mat := original.duplicate() as StandardMaterial3D
 			var c := original.albedo_color
-			if c.g > c.r*1.18 and c.g > c.b*1.08:
-				mat.albedo_color = tint
-			elif original.albedo_texture != null or original.vertex_color_use_as_albedo:
-				mat.albedo_color = Color(1.0,tint.g*.65+.35,tint.b*.65+.35)
+			if original.albedo_texture != null:
+				var key := original.albedo_texture.get_instance_id()
+				if not textures.has(key):
+					var img := original.albedo_texture.get_image()
+					if img != null:
+						if img.is_compressed(): img.decompress()
+						if not img.is_compressed():
+							img.convert(Image.FORMAT_RGBA8)
+							if img.get_width()>256 or img.get_height()>256:
+								img.resize(mini(img.get_width(),256),mini(img.get_height(),256),Image.INTERPOLATE_NEAREST)
+							for y in range(img.get_height()):
+								for x in range(img.get_width()):
+									var pixel := img.get_pixel(x,y)
+									var recolored := house_color(pixel,wall,roof)
+									img.set_pixel(x,y,recolored)
+							textures[key] = ImageTexture.create_from_image(img)
+				if textures.has(key): mat.albedo_texture = textures[key]
 			else:
-				continue
+				mat.albedo_color = house_color(c,wall,roof)
 			part.set_surface_override_material(i,mat)
+
+func house_color(c: Color, wall: Color, roof: Color) -> Color:
+	var target := c
+	if c.g > c.r*1.12 and c.g > c.b*1.06:
+		target = roof * clampf(c.v/.65,.45,1.25)
+	elif c.r > c.g*1.12 and c.r > c.b*1.04 and c.v>.35:
+		target = wall * clampf(c.v/.8,.45,1.2)
+	target.a = c.a
+	return target
 
 func final_neighborhood():
 	# Keep all additions inside the existing street and camera footprint.
-	var packed := load("res://houses/building-type-d.glb") as PackedScene
+	var packed := load("res://houses/building-type-%s.glb" % next_house_design()) as PackedScene
 	if packed != null:
 		var home := packed.instantiate() as Node3D
 		add_child(home)
@@ -1453,7 +1498,7 @@ func build_neighborhood_part_one():
 				box(Vector3(side*.5,.3,3.8),Vector3(.15,.6,.6),Color("#6d5947"))
 		for node in get_children().slice(start):
 			node.reparent(lot,false)
-		var packed := load("res://houses/building-type-%s.glb" % variants[i]) as PackedScene
+		var packed := load("res://houses/building-type-%s.glb" % next_house_design()) as PackedScene
 		if packed != null:
 			var home := packed.instantiate() as Node3D
 			lot.add_child(home)
@@ -2271,7 +2316,7 @@ func build_north_businesses():
 			town_strip(access.get_baked_points(),2.2,.18,Color("#515462"))
 			road_x = x
 		else:
-			box(Vector3(x,.12,-54.5),Vector3(4,.12,5),Color("#515462"))
+			box(Vector3(x,.10,-55.5),Vector3(4,.12,3.8),Color("#515462"))
 		if i<3:
 			box(Vector3(x+5,.12,-58),Vector3(5,.12,4),Color("#777b80"))
 			var vehicle: String = ["city/veiculos/caminhao_bombeiros","city/veiculos/ambulancia","suv"][i]
@@ -2298,20 +2343,27 @@ func build_roadside_motel(x: float,z: float):
 		box(Vector3(x+dx-1.7,.20,z+5),Vector3(.08,.02,3),Color("#f6efdc"))
 
 func build_river_homes():
+	box(Vector3(3,.095,-46.3),Vector3(82,.08,1.4),Color("#c9c1b0"))
+	box(Vector3(3,.095,-53.7),Vector3(82,.08,1.4),Color("#c9c1b0"))
 	for i in range(5):
 		var x: float = -35.0+i*17.0
 		var z: float = -40.0
 		var lot := Node3D.new()
 		add_child(lot)
 		lot.position = Vector3(x,0,z)
-		box(Vector3(x,.035,z),Vector3(12,.07,9),Color("#a6bb79"))
+		box(Vector3(x,.035,z),Vector3(12,.07,9),Color("#78965e"))
 		var variant: String = ["a","d","n","a","d"][i]
-		var packed := load("res://houses/building-type-%s.glb" % variant) as PackedScene
+		var packed := load("res://houses/building-type-%s.glb" % next_house_design()) as PackedScene
 		if packed != null:
 			var home := packed.instantiate() as Node3D
 			lot.add_child(home)
 			home.scale = Vector3.ONE*4.0
-			home.rotation.y = 0.0
+			home.rotation.y = PI
 			vary_roof(home,[Color("#9a7257"),Color("#65869b"),Color("#8c768f"),Color("#687e60"),Color("#b39161")][i])
-		box(Vector3(x,.065,-46),Vector3(1.6,.12,5),Color("#c9c1b0"))
+		box(Vector3(x,.065,-45.5),Vector3(1.6,.12,4),Color("#c9c1b0"))
+		box(Vector3(x+4,.065,-44.5),Vector3(2.3,.12,5),Color("#b9b4aa"))
+		for side in [-1.0,1.0]:
+			box(Vector3(x+side*5.8,.35,z),Vector3(.12,.7,8.5),Color("#c6b69c"))
+		for j in range(3):
+			ball(Vector3(x-4+j*.8,.25,z+3),Vector3(.7,.5,.7),Color("#557d49"))
 		add_local_resident(PackedVector3Array([Vector3(x,0,-43),Vector3(x,0,-47),Vector3(x+4,0,-47),Vector3(x,0,-47),Vector3(x,0,-43)]),Color("#728b9c"))
