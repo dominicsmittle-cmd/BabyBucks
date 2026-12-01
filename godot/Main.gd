@@ -2239,16 +2239,21 @@ func update_outer_traffic(delta: float):
 func build_north_businesses():
 	# Civic storefronts on the far side of the street, facing the home camera.
 	for i in range(4):
-		var x: float = [-47.0,-27.0,12.5,55.0][i]
+		var x: float = [-68.0,-32.0,13.0,72.0][i]
 		var z: float = -64.0
 		var tint: Color = [Color("#b84d43"),Color("#58969a"),Color("#676f78"),Color("#c49a58")][i]
 		var title: String = ["FIRE STATION","MEDICAL CLINIC","AUTO & TOW","MOTEL"][i]
-		var w: float = 12.0 if i==3 else 10.0
-		box(Vector3(x,.055,z),Vector3(14,.10,12),Color("#d8cbb5"))
+		var w: float = 13.0 if i==0 else 10.0
+		box(Vector3(x,.055,z),Vector3(18,.10,13),Color("#d8cbb5"))
 		var asset: String = ["publicos/bombeiros","publicos/posto_saude","industrial/oficina","comercial/hotel"][i]
 		var building := Node3D.new()
 		add_child(building)
-		var loaded := imported_prop("city/"+asset,Vector3.ZERO,w,building)
+		var loaded := false
+		if i != 3:
+			loaded = imported_prop("city/"+asset,Vector3.ZERO,w,building)
+		else:
+			build_roadside_motel(x,z)
+			loaded = true
 		building.position = Vector3(x,.12,z)
 		building.rotation.y = PI
 		if not loaded:
@@ -2257,9 +2262,56 @@ func build_north_businesses():
 			box(Vector3(x,1.1,z+3.08),Vector3(1.8,2.2,.18),Color("#45616b"))
 		destination_sign(title,Vector3(x,4.8,z+5.8),52)
 		var road_x: float = clampf(x,-40.0,47.0)
+		if i==0 or i==3:
+			var access := Curve3D.new()
+			access.add_point(Vector3(-53 if i==0 else 60,0,-37),Vector3.ZERO,Vector3(-5 if i==0 else 5,0,0))
+			access.add_point(Vector3(x,0,-46),Vector3(0,0,5),Vector3(0,0,-5))
+			access.add_point(Vector3(x,0,-57))
+			town_strip(access.get_baked_points(),3.0,.12,Color("#b5ada0"))
+			town_strip(access.get_baked_points(),2.2,.18,Color("#515462"))
+			road_x = x
+		else:
+			box(Vector3(x,.12,-54.5),Vector3(4,.12,5),Color("#515462"))
+		if i<3:
+			box(Vector3(x+5,.12,-58),Vector3(5,.12,4),Color("#777b80"))
+			var vehicle: String = ["city/veiculos/caminhao_bombeiros","city/veiculos/ambulancia","suv"][i]
+			imported_prop(vehicle,Vector3(x+5,.19,-58),3.5,self)
 		box(Vector3(x,.065,-56),Vector3(2,.12,5),Color("#c9c1b0"))
 		box(Vector3((x+road_x)*.5,.07,-54),Vector3(absf(x-road_x)+2,.12,2),Color("#c9c1b0"))
 		box(Vector3(road_x,.07,-53.8),Vector3(2,.12,1.6),Color("#c9c1b0"))
 		add_local_resident(PackedVector3Array([Vector3(x,0,-58),Vector3(x,0,-54),Vector3(road_x,0,-54),Vector3(x,0,-54),Vector3(x,0,-58)]),tint)
 		var visitor := local_residents[local_residents.size()-1]
 		visitor.set_meta("wait",randf_range(2,15))
+
+	build_river_homes()
+
+func build_roadside_motel(x: float,z: float):
+	box(Vector3(x,1.55,z),Vector3(16,3.1,5.5),Color("#f0dfbf"))
+	box(Vector3(x,3.25,z),Vector3(16.5,.3,6),Color("#bd7952"))
+	box(Vector3(x,2.6,z+3.2),Vector3(16,.18,1.5),Color("#bd7952"))
+	for j in range(4):
+		var dx := -6.0+j*4.0
+		box(Vector3(x+dx,1.05,z+2.8),Vector3(1.15,2.1,.15),Color("#795c48"))
+		box(Vector3(x+dx+1.4,1.6,z+2.8),Vector3(1.25,1.2,.15),Color("#85b3c3"))
+		box(Vector3(x+dx-1.4,1.3,z+3.65),Vector3(.16,2.6,.16),Color("#f0dfbf"))
+		box(Vector3(x+dx,.14,z+5),Vector3(3.5,.1,3),Color("#777b80"))
+		box(Vector3(x+dx-1.7,.20,z+5),Vector3(.08,.02,3),Color("#f6efdc"))
+
+func build_river_homes():
+	for i in range(5):
+		var x: float = -35.0+i*17.0
+		var z: float = -40.0
+		var lot := Node3D.new()
+		add_child(lot)
+		lot.position = Vector3(x,0,z)
+		box(Vector3(x,.035,z),Vector3(12,.07,9),Color("#a6bb79"))
+		var variant: String = ["a","d","n","a","d"][i]
+		var packed := load("res://houses/building-type-%s.glb" % variant) as PackedScene
+		if packed != null:
+			var home := packed.instantiate() as Node3D
+			lot.add_child(home)
+			home.scale = Vector3.ONE*4.0
+			home.rotation.y = 0.0
+			vary_roof(home,[Color("#9a7257"),Color("#65869b"),Color("#8c768f"),Color("#687e60"),Color("#b39161")][i])
+		box(Vector3(x,.065,-46),Vector3(1.6,.12,5),Color("#c9c1b0"))
+		add_local_resident(PackedVector3Array([Vector3(x,0,-43),Vector3(x,0,-47),Vector3(x+4,0,-47),Vector3(x,0,-47),Vector3(x,0,-43)]),Color("#728b9c"))
