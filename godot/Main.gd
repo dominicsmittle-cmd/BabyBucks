@@ -1639,7 +1639,46 @@ func add_local_resident(route: PackedVector3Array, tint: Color):
 	local_residents.append(p)
 	local_routes.append(route)
 
+var travelers: Array[Node3D] = []
+var traveler_next := 12.0
+
+func update_travelers(delta: float):
+	traveler_next -= delta
+	if traveler_next<=0 and travelers.size()<3:
+		traveler_next = randf_range(20,40)
+		var p := Node3D.new()
+		add_child(p)
+		build_cozy_person(p,Color("#b48b68"))
+		p.position = Vector3(72,0,-58)
+		p.set_meta("step",0)
+		p.set_meta("pause",0.0)
+		var label := Label3D.new()
+		label.text = "Traveler"
+		label.font_size = 32
+		label.pixel_size = .009
+		label.position.y = 2
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		p.add_child(label)
+		travelers.append(p)
+	var route := PackedVector3Array([Vector3(72,0,-54),Vector3(72,0,-46),Vector3(64,0,-40),Vector3(60,0,-37),Vector3(56,0,-33),Vector3(56,0,-20),Vector3(56,0,0),Vector3(40,0,2),Vector3(15,0,2),Vector3(0,0,2),Vector3(-30,0,2),Vector3(-60,0,2),Vector3(-89,0,2)])
+	for p in travelers.duplicate():
+		var step: int = p.get_meta("step")
+		var motion := route[step]-p.position
+		if motion.length()<.12:
+			if step+1>=route.size():
+				travelers.erase(p)
+				p.queue_free()
+			else:
+				p.set_meta("step",step+1)
+			continue
+		p.rotation.y = lerp_angle(p.rotation.y,atan2(motion.x,motion.z),minf(delta*7,1))
+		p.position = p.position.move_toward(route[step],delta*2.7)
+		p.get_node("LeftLeg").rotation.x = sin(clock*10)*.5
+		p.get_node("RightLeg").rotation.x = -sin(clock*10)*.5
+		sync_cozy_arms(p)
+
 func update_local_residents(delta: float):
+	update_travelers(delta)
 	for i in range(local_residents.size()):
 		var p := local_residents[i]
 		var wait: float = p.get_meta("wait")
