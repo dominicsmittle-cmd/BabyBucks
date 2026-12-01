@@ -581,7 +581,7 @@ func _ready():
 	var cfg := ConfigFile.new()
 	if cfg.load("user://business.cfg") == OK:
 		stand_name = str(cfg.get_value("business","name",stand_name))
-	label.text = stand_name + "  ✎"
+	label.text = stand_name + ("  ✎" if not cfg.has_section_key("business","name") else "")
 	label.pressed.connect(rename_stand)
 	label.size = Vector2(416,40)
 	label.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
@@ -1479,38 +1479,39 @@ func build_neighborhood_part_one():
 	for j in range(4):
 		box(Vector3(59,.11,11+j*2.1),Vector3(.08,.025,.85),Color("#f4df9a"))
 	box(Vector3(60.1,.11,9.5),Vector3(1.8,.025,.10),Color("#f4eee0"))
-	box(Vector3(53,.075,23),Vector3(16,.12,9),Color("#aaa9a2"))
-	box(Vector3(53,2,29),Vector3(10,4,6),Color("#e4e2d8"))
-	box(Vector3(53,4.15,29),Vector3(10.6,.3,6.6),Color("#315e83"))
-	box(Vector3(53,3.45,25.94),Vector3(9,.8,.16),Color("#315e83"))
+	box(Vector3(48,.075,23),Vector3(16,.12,9),Color("#aaa9a2"))
+	box(Vector3(48,2,29),Vector3(10,4,6),Color("#e4e2d8"))
+	box(Vector3(48,4.15,29),Vector3(10.6,.3,6.6),Color("#315e83"))
+	box(Vector3(48,3.45,25.94),Vector3(9,.8,.16),Color("#315e83"))
 	var sign := Label3D.new()
 	sign.text = "POST OFFICE"
 	sign.font_size = 64
 	sign.pixel_size = .012
-	sign.position = Vector3(53,3.45,25.83)
+	sign.position = Vector3(48,3.45,25.83)
 	sign.rotation.y = PI
 	add_child(sign)
-	for x in [50.0,56.0]:
+	for x in [45.0,51.0]:
 		box(Vector3(x,1.7,25.93),Vector3(2,1.6,.12),Color("#7195a6"))
-	box(Vector3(53,1.1,25.92),Vector3(1.5,2.2,.12),Color("#43596a"))
-	box(Vector3(47,.65,24),Vector3(.65,1.3,.65),Color("#315e83"))
-	imported_prop("suv",Vector3(56,0,22),3.3,self)
-	box(Vector3(53,3.45,32.08),Vector3(9,.8,.16),Color("#315e83"))
+	box(Vector3(48,1.1,25.92),Vector3(1.5,2.2,.12),Color("#43596a"))
+	box(Vector3(42,.65,24),Vector3(.65,1.3,.65),Color("#315e83"))
+	imported_prop("suv",Vector3(51,0,22),3.3,self)
+	box(Vector3(48,3.45,32.08),Vector3(9,.8,.16),Color("#315e83"))
 	var rear_sign := Label3D.new()
 	rear_sign.text = "POST OFFICE"
 	rear_sign.font_size = 64
 	rear_sign.pixel_size = .012
-	rear_sign.position = Vector3(53,3.45,32.19)
+	rear_sign.position = Vector3(48,3.45,32.19)
 	add_child(rear_sign)
-	for px in [50.0,56.0]:
+	for px in [45.0,51.0]:
 		box(Vector3(px,1.7,32.08),Vector3(2,1.6,.16),Color("#7195a6"))
-	box(Vector3(53,1.1,32.08),Vector3(1.5,2.2,.16),Color("#43596a"))
-	box(Vector3(53,2.65,32.55),Vector3(3.2,.2,1.2),Color("#315e83"))
+	box(Vector3(48,1.1,32.08),Vector3(1.5,2.2,.16),Color("#43596a"))
+	box(Vector3(48,2.65,32.55),Vector3(3.2,.2,1.2),Color("#315e83"))
 	for j in range(5):
-		box(Vector3(47.5+j*3.0,.15,22),Vector3(.08,.025,3.5),Color("#f6f0dd"))
+		box(Vector3(42.5+j*3.0,.15,22),Vector3(.08,.025,3.5),Color("#f6f0dd"))
 	for j in range(3):
-		box(Vector3(57+j*.55,.35,32.8),Vector3(.48,.65,.5),Color("#b78b58"))
-	add_local_resident(PackedVector3Array([Vector3(53,0,25),Vector3(59,0,20),Vector3(59,0,11),Vector3(54,0,8),Vector3(30,0,8),Vector3(0,0,8),Vector3(-20,0,8),Vector3(0,0,8),Vector3(54,0,8),Vector3(59,0,20),Vector3(53,0,25)]),Color("#315e83"))
+		box(Vector3(52+j*.55,.35,32.8),Vector3(.48,.65,.5),Color("#b78b58"))
+	box(Vector3(48,.055,36),Vector3(2,.1,8),Color("#c9c1b0"))
+	add_local_resident(PackedVector3Array([Vector3(48,0,25),Vector3(59,0,20),Vector3(59,0,11),Vector3(54,0,8),Vector3(30,0,8),Vector3(0,0,8),Vector3(-20,0,8),Vector3(0,0,8),Vector3(54,0,8),Vector3(59,0,20),Vector3(48,0,25)]),Color("#315e83"))
 
 func add_local_resident(route: PackedVector3Array, tint: Color):
 	var p := Node3D.new()
@@ -1698,7 +1699,7 @@ func build_living_town():
 		postal_worker = local_residents[idx]
 		local_residents.remove_at(idx)
 		local_routes.remove_at(idx)
-		postal_path = PackedVector3Array([Vector3(53,0,25),Vector3(59,0,20),Vector3(59,0,10),Vector3(59,0,8),Vector3(24,0,8),Vector3(24,0,2),Vector3(0,0,2),Vector3(0,0,-2),Vector3(0,0,2),Vector3(24,0,2),Vector3(24,0,8),Vector3(59,0,8),Vector3(59,0,20),Vector3(53,0,25)])
+		postal_path = PackedVector3Array([Vector3(48,0,25),Vector3(59,0,20),Vector3(59,0,10),Vector3(59,0,8),Vector3(24,0,8),Vector3(24,0,2),Vector3(0,0,2),Vector3(0,0,-2),Vector3(0,0,2),Vector3(24,0,2),Vector3(24,0,8),Vector3(59,0,8),Vector3(59,0,20),Vector3(48,0,25)])
 		postal_worker.position = postal_path[0]
 		postal_worker.hide()
 	for x in range(-30,35,10):
@@ -1909,7 +1910,7 @@ func rename_stand():
 	add_child(dialog)
 	dialog.confirmed.connect(func():
 		stand_name = entry.text.strip_edges() if not entry.text.strip_edges().is_empty() else "My Street Stand"
-		stand_title.text = stand_name + "  ✎"
+		stand_title.text = stand_name
 		business_heading.text = stand_name + "  /  BUSINESS DESK"
 		var cfg := ConfigFile.new()
 		cfg.set_value("business","name",stand_name)
@@ -2118,9 +2119,23 @@ func make_police_bike(p: Vector3) -> Node3D:
 	return bike
 
 func build_outer_loop():
-	var points := PackedVector3Array([Vector3(-53,0,-50),Vector3(-53,0,-12),Vector3(-53,0,4.7),Vector3(-53,0,41),Vector3(-51,0,48),Vector3(-45,0,53),Vector3(50,0,53),Vector3(57,0,49),Vector3(60,0,42),Vector3(60,0,4.7)])
+	var route := Curve3D.new()
+	route.add_point(Vector3(-53,0,-50))
+	route.add_point(Vector3(-53,0,40),Vector3(0,0,-5),Vector3(0,0,7))
+	route.add_point(Vector3(-40,0,53),Vector3(-7,0,0),Vector3(7,0,0))
+	route.add_point(Vector3(47,0,53),Vector3(-7,0,0),Vector3(7,0,0))
+	route.add_point(Vector3(60,0,40),Vector3(0,0,7),Vector3(0,0,-7))
+	route.add_point(Vector3(60,0,4.7))
+	var points := route.get_baked_points()
 	town_strip(points,3.7,.12,Color("#b5ada0"))
 	town_strip(points,2.7,.18,Color("#515462"))
+	for i in range(1,int(route.get_baked_length()/3.0)):
+		var d := float(i)*3.0
+		var p := route.sample_baked(d)
+		if absf(p.z-4.7)<5: continue
+		var tangent := route.sample_baked(d+.3)-p
+		var mark := box(p+Vector3(0,.21,0),Vector3(.10,.025,1.5),Color("#e9d89d"))
+		mark.rotation.y = atan2(tangent.x,tangent.z)
 	for x in [-53.0,60.0]:
 		box(Vector3(x,.19,4.7),Vector3(5.5,.08,8.4),Color("#515462")).material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		for j in range(6):
@@ -2128,11 +2143,6 @@ func build_outer_loop():
 				box(Vector3(x-2.1+j*.84,.25,z),Vector3(.42,.025,.65),Color("#f4eee0"))
 			for side in [-1.0,1.0]:
 				box(Vector3(x+side*3.4,.25,2.9+j*.72),Vector3(.65,.025,.36),Color("#f4eee0"))
-	for x in range(-44,51,4):
-		box(Vector3(x,.21,53),Vector3(1.8,.025,.10),Color("#e9d89d"))
-	for z in range(-46,42,4):
-		if absf(z-4.7)>5:
-			box(Vector3(-53,.21,z),Vector3(.10,.025,1.8),Color("#e9d89d"))
 	for side in [-1.0,1.0]:
 		box(Vector3(-53+side*2.85,.4,-27),Vector3(.3,.6,11),Color("#b7b4aa"))
 	bike_patrol = make_police_bike(Vector3(32,0,-50))
@@ -2142,8 +2152,11 @@ func build_outer_loop():
 	ball(Vector3(0,2.02,-.03),Vector3(.45,.22,.45),Color("#24496e"),bike_patrol)
 	for x in [-.17,.17]:
 		ball(Vector3(x,.83,0),Vector3(.19,.58,.22),Color("#26384e"),bike_patrol)
-	for p in [Vector3(32,0,-50),Vector3(60,0,-50),Vector3(60,0,42),Vector3(57,0,49),Vector3(50,0,53),Vector3(-45,0,53),Vector3(-51,0,48),Vector3(-53,0,41),Vector3(-53,0,-50),Vector3(32,0,-50)]:
-		bike_route.add_point(p)
+	bike_route.add_point(Vector3(32,0,-50))
+	bike_route.add_point(Vector3(60,0,-50))
+	for i in range(points.size()-1,-1,-1):
+		bike_route.add_point(points[i])
+	bike_route.add_point(Vector3(32,0,-50))
 
 func update_bike_patrol(delta: float):
 	if not is_instance_valid(bike_patrol):
