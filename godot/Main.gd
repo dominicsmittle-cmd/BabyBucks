@@ -540,6 +540,7 @@ func _ready():
 	build_sanitation()
 	build_residential_details()
 	build_community_update()
+	build_fishing_shop()
 	build_laundry_visitors()
 	for i in range(16):
 		var person := Node3D.new()
@@ -2584,15 +2585,7 @@ func build_south_district():
 		for j in range(3):
 			ball(Vector3(x-5+j*.8,.25,69),Vector3(.7,.5,.7),Color("#557d49"))
 		add_household(PackedVector3Array([Vector3(x,0,62),Vector3(x,0,57.4),Vector3(x+6,0,57.4),Vector3(x,0,57.4),Vector3(x,0,62)]),Color("#728b9c"))
-	box(Vector3(4,.04,66),Vector3(12,.08,14),Color("#78965e"))
-	box(Vector3(4,.08,64),Vector3(1.5,.08,13),Color("#c9c1b0"))
-	for x in [0.0,8.0]:
-		imported_prop("tree-oak",Vector3(x,0,70),3.5,self)
-		box(Vector3(x,.55,65),Vector3(2,.18,.65),Color("#a77b50"))
-		for dx in [-.7,.7]:
-			box(Vector3(x+dx,.25,65),Vector3(.15,.5,.5),Color("#6d5947"))
-	box(Vector3(7,.9,69),Vector3(2.5,.15,.5),Color("#b96d53")).rotation.z = .12
-	box(Vector3(7,.4,69),Vector3(.3,.8,.6),Color("#6d5947"))
+	build_community_center()
 
 func build_nature_polish():
 	var rng := RandomNumberGenerator.new()
@@ -2971,6 +2964,7 @@ func setup_alien():
 	setup_recycling(root)
 	setup_home_mode(root)
 	setup_dvd_business(root)
+	setup_fishing_controls(root)
 	setup_rare_market(root)
 	setup_interior(root)
 	setup_curfew(root)
@@ -3094,6 +3088,7 @@ func update_alien(delta: float):
 	update_clock_label()
 	update_daylight()
 	update_community()
+	update_fishing(delta)
 	check_business_door(delta)
 	if rain_today:
 		for j in range(720):
@@ -4270,3 +4265,114 @@ func buy_yard_item():
 	recycle_notice = "Bought "+crate_names[i]
 	recycle_notice_time = 3
 	update_yard_shop()
+
+var fishing_shop_pos := Vector3(-62,0,-18)
+var fishing_bank := Vector3(-62,0,-22)
+var fishing_pole := false
+var fishing_bait := 0
+var fish_counts := [0,0,0]
+var fish_names := ["Bluegill","Trout","Bass"]
+var fish_values := [1.0,2.0,3.5]
+var fishing_timer := 0.0
+var fishing_buttons: Array[Button] = []
+var fishing_start := Vector3.ZERO
+
+func build_community_center():
+	box(Vector3(4,.04,66),Vector3(12,.08,14),Color("#78965e"))
+	box(Vector3(4,1.7,67),Vector3(10,3.4,7),Color("#e4d5bd"))
+	box(Vector3(4,3.5,67),Vector3(10.5,.35,7.5),Color("#527c83"))
+	box(Vector3(4,1.15,63.43),Vector3(1.8,2.3,.15),Color("#456579"))
+	for x in [1.0,7.0]:
+		box(Vector3(x,1.8,63.43),Vector3(2.1,1.4,.15),Color("#83b4c6"))
+	box(Vector3(4,.08,60.5),Vector3(2,.1,5.5),Color("#c9c1b0"))
+	destination_sign("COMMUNITY CENTER",Vector3(4,2.9,63.25),42)
+	box(Vector3(8,.9,60),Vector3(1.6,1.8,.16),Color("#876c4e"))
+	destination_sign("NOTICE BOARD",Vector3(8,1.8,59.8),30)
+
+func build_fishing_shop():
+	var p := fishing_shop_pos
+	box(p+Vector3(0,1.3,0),Vector3(5,2.6,3.6),Color("#c3a37c"))
+	box(p+Vector3(0,2.75,0),Vector3(5.4,.3,4),Color("#426c73"))
+	box(p+Vector3(0,1.0,1.85),Vector3(1.1,2,.12),Color("#765a42"))
+	for x in [-1.6,1.6]:
+		box(p+Vector3(x,1.45,1.85),Vector3(1.2,.9,.12),Color("#8ab6c5"))
+	destination_sign("BAIT & TACKLE",p+Vector3(0,2.35,2),38)
+	box(p+Vector3(0,.09,2.8),Vector3(5,.15,2),Color("#a77b50"))
+	var owner := Node3D.new()
+	add_child(owner)
+	owner.position = p+Vector3(1.7,0,2.7)
+	build_cozy_person(owner,Color("#547c68"))
+	destination_sign("Fishing shop",owner.position+Vector3(0,2,0),25)
+	box(fishing_bank+Vector3(0,.12,0),Vector3(2.5,.22,2),Color("#a77b50"))
+	destination_sign("FISHING SPOT",fishing_bank+Vector3(0,1.2,0),30)
+
+func setup_fishing_controls(root: Control):
+	for i in range(4):
+		var b := Button.new()
+		root.add_child(b)
+		b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		b.position += Vector2(-230,-460+i*65)
+		b.size = Vector2(206,60)
+		b.pressed.connect(fishing_action.bind(i))
+		b.hide()
+		fishing_buttons.append(b)
+
+func fishing_action(i: int):
+	if at_home_mode or emergency_active or jailed or police_escort or active_business>=0: return
+	var near_shop := alien.position.distance_to(fishing_shop_pos+Vector3(0,0,2.5))<3.5
+	if i==0 and near_shop and not fishing_pole and recycling_cash>=5:
+		recycling_cash -= 5
+		fishing_pole = true
+	elif i==1 and near_shop and recycling_cash>=.5:
+		recycling_cash -= .5
+		fishing_bait += 1
+	elif i==2 and near_shop:
+		var value := 0.0
+		for j in range(3):
+			value += fish_counts[j]*fish_values[j]
+			fish_counts[j] = 0
+		recycling_cash += value
+		recycle_notice = "Fish sold • +$%.2f" % value
+		recycle_notice_time = 4
+	elif i==3 and alien.position.distance_to(fishing_bank)<2.0 and fishing_pole and fishing_bait>0 and fishing_timer<=0:
+		fishing_bait -= 1
+		fishing_timer = randf_range(3,7)
+		fishing_start = alien.position
+		recycle_notice = "Waiting for a bite..."
+		recycle_notice_time = 8
+
+func update_fishing(delta: float):
+	for b in fishing_buttons: b.hide()
+	if at_home_mode or emergency_active or jailed or police_escort or active_business>=0:
+		fishing_timer = 0
+		return
+	if fishing_timer>0:
+		if alien.position.distance_to(fishing_start)>1.0:
+			fishing_timer = 0
+			recycle_notice = "Fishing cancelled"
+			recycle_notice_time = 3
+		else:
+			fishing_timer -= delta
+			if fishing_timer<=0:
+				if randf()<.8:
+					var roll := randf()
+					var kind := 0 if roll<.6 else (1 if roll<.9 else 2)
+					fish_counts[kind] += 1
+					recycle_notice = "Caught a "+fish_names[kind]+"!"
+				else:
+					recycle_notice = "The fish got away!"
+				recycle_notice_time = 4
+	if alien.position.distance_to(fishing_shop_pos+Vector3(0,0,2.5))<3.5:
+		fishing_buttons[0].text = "Pole owned" if fishing_pole else "Fishing pole • $5"
+		fishing_buttons[0].disabled = fishing_pole or recycling_cash<5
+		fishing_buttons[1].text = "Bait • $0.50 (%d)" % fishing_bait
+		fishing_buttons[1].disabled = recycling_cash<.5
+		var value := 0.0
+		for j in range(3): value += fish_counts[j]*fish_values[j]
+		fishing_buttons[2].text = "Sell fish • $%.2f" % value
+		fishing_buttons[2].disabled = value<=0
+		for j in range(3): fishing_buttons[j].show()
+	elif alien.position.distance_to(fishing_bank)<2.0:
+		fishing_buttons[3].text = "Waiting for bite..." if fishing_timer>0 else ("Cast line • %d bait" % fishing_bait if fishing_pole else "Buy a fishing pole first")
+		fishing_buttons[3].disabled = not fishing_pole or fishing_bait<=0 or fishing_timer>0
+		fishing_buttons[3].show()
