@@ -2949,6 +2949,7 @@ func setup_alien():
 	home.text = "Home view"
 	home.pressed.connect(func():
 		if emergency_active or police_escort or jailed: return
+		if active_business>=0: leave_business_room()
 		if inside_mode:
 			leave_home_mode()
 			return
@@ -2987,6 +2988,7 @@ func setup_alien():
 	setup_rare_market(root)
 	setup_interior(root)
 	setup_curfew(root)
+	setup_business_rooms()
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
@@ -3016,6 +3018,9 @@ func move_alien_stick(point: Vector2):
 	stick_knob.position = Vector2(45,45)+stick_vector*45
 
 func update_alien(delta: float):
+	if active_business>=0:
+		update_business_room(delta)
+		return
 	clock += delta
 	day_time += delta*.4
 	if day_time >= 150:
@@ -3106,6 +3111,7 @@ func update_alien(delta: float):
 	if emergency_active: alien_status.text = "PASSED OUT • Ambulance responding"
 	if recovery_time>0: alien_status.text = "HOSPITAL • Recovered\nBus stop nearby"
 	update_clock_label()
+	check_business_door(delta)
 	if rain_today:
 		for j in range(720):
 			var pos := Vector3(camera_focus.x+float(j%36)*2-35,fposmod(float(j)*1.73-clock*8,14),camera_focus.z+float(j/36)*2.7-26)
@@ -3553,7 +3559,7 @@ func setup_interior(root: Control):
 	interior_controls = VBoxContainer.new()
 	root.add_child(interior_controls)
 	interior_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	interior_controls.position += Vector2(24,-240)
+	interior_controls.position += Vector2(24,-380)
 	interior_controls.custom_minimum_size = Vector2(260,0)
 	interior_info = Label.new()
 	interior_controls.add_child(interior_info)
@@ -3570,6 +3576,12 @@ func setup_interior(root: Control):
 	wall.pressed.connect(func():
 		canvas_index = (canvas_index+1)%interior_palette.size()
 		paint_interior())
+	var shirt := management_button("Closet • Change outfit",interior_controls)
+	shirt.pressed.connect(func(): change_disguise(0))
+	var hair := management_button("Mirror • Hair color",interior_controls)
+	hair.pressed.connect(func(): change_disguise(1))
+	var skin := management_button("Mirror • Skin tone",interior_controls)
+	skin.pressed.connect(func(): change_disguise(2))
 	var exit := management_button("Go outside",interior_controls)
 	exit.pressed.connect(leave_home_mode)
 	interior_controls.hide()
@@ -3584,6 +3596,9 @@ func setup_interior(root: Control):
 	interior_rug = interior_piece(Vector3(.55,.12,.25),Vector3(1.15,.035,1.4),interior_palette[0])
 	interior_piece(Vector3(1.2,.28,-.95),Vector3(.65,.48,.65),Color("#826447"))
 	interior_piece(Vector3(1.2,.66,-.95),Vector3(.18,.28,.18),Color("#e6b76a"))
+	interior_piece(Vector3(1.25,.78,-.25),Vector3(.65,1.45,.55),Color("#80684d"))
+	interior_piece(Vector3(1.25,.85,.04),Vector3(.43,.95,.035),Color("#b7d6df"))
+	interior_piece(Vector3(1.25,.23,.65),Vector3(.65,.4,.55),Color("#8b7258"))
 	interior_room.hide()
 
 func interior_piece(pos: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
@@ -3604,6 +3619,8 @@ func open_interior():
 	home_controls.hide()
 	interior_controls.show()
 	interior_room.show()
+	alien.position = interior_origin+Vector3(.25,0,.7)
+	alien.show()
 	update_interior_view()
 
 func update_interior_view():
@@ -3616,6 +3633,7 @@ func close_interior():
 	inside_mode = false
 	interior_room.hide()
 	interior_controls.hide()
+	alien.position = alien_home
 	view_camera.size = 17
 
 var curfew_strikes := 0
@@ -3739,3 +3757,117 @@ func release_jail():
 	stick_base.show()
 	run_control.show()
 	teleport_player(alien_home)
+
+var disguise_indices := [0,0,0]
+var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center"]
+var business_doors := [Vector3(-8,0,17.7),Vector3(7,0,17.7),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-61),Vector3(44,0,-59.2),Vector3(-5,0,-62.1)]
+var business_rooms: Array[Node3D] = []
+var active_business := -1
+var door_delay := 0.0
+
+func change_disguise(kind: int):
+	disguise_indices[kind] = (disguise_indices[kind]+1)%4
+	var palette := [Color("#536c91"),Color("#a35b4c"),Color("#63836b"),Color("#c4a36b")]
+	if kind==1: palette = [Color("#46332e"),Color("#b47b42"),Color("#282b30"),Color("#9b9690")]
+	if kind==2: palette = [Color("#f0c8a3"),Color("#b87d58"),Color("#875137"),Color("#dfab89")]
+	var tint: Color = palette[disguise_indices[kind]]
+	var meshes: Array[MeshInstance3D] = []
+	for child in alien.get_children():
+		if child is MeshInstance3D:
+			var m := child as MeshInstance3D
+			if (kind==0 and absf(m.position.y-.81)<.05) or (kind==1 and absf(m.position.y-1.54)<.05) or (kind==2 and absf(m.position.y-1.32)<.06): meshes.append(m)
+		elif child.name in ["LeftArm","RightArm"] and kind!=1:
+			for part in child.get_children():
+				if part is MeshInstance3D and ((kind==0 and part.position.y>-.2) or (kind==2 and part.position.y<-.2)): meshes.append(part)
+	for m in meshes:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = tint
+		m.material_override = mat
+
+func room_piece(parent: Node3D,pos: Vector3,dimensions: Vector3,tint: Color):
+	var shape := BoxMesh.new()
+	shape.size = dimensions
+	mesh_at(shape,pos,tint,parent)
+
+func setup_business_rooms():
+	for i in range(business_names.size()):
+		var room := Node3D.new()
+		add_child(room)
+		room.position = Vector3(i*18,0,250)
+		room_piece(room,Vector3(0,-.05,0),Vector3(10,.1,8),Color("#d2c7b5"))
+		room_piece(room,Vector3(0,1,-4),Vector3(10,2,.15),Color("#e4ded2"))
+		room_piece(room,Vector3(-5,1,0),Vector3(.15,2,8),Color("#d8d2c5"))
+		room_piece(room,Vector3(0,.55,-2.5),Vector3(4,1.1,.8),Color("#89765e"))
+		for j in range(3):
+			var x := -3.5+j*3.5
+			room_piece(room,Vector3(x,.6,-.8),Vector3(1.4,1.2,.7),Color("#8198a0") if i==1 else Color("#9b866e"))
+			if i==1:
+				room_piece(room,Vector3(x,.65,-.42),Vector3(.8,.7,.08),Color("#354f61"))
+			else:
+				for k in range(3):
+					room_piece(room,Vector3(x-.4+k*.4,1.3,-.8),Vector3(.25,.22,.35),interior_palette[k])
+		var sign := Label3D.new()
+		sign.text = "EXIT"
+		sign.font_size = 48
+		sign.pixel_size = .012
+		sign.position = Vector3(0,.4,3.7)
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		room.add_child(sign)
+		room.hide()
+		business_rooms.append(room)
+
+func check_business_door(delta: float):
+	door_delay = maxf(0,door_delay-delta)
+	if door_delay>0 or at_home_mode or emergency_active or police_escort or jailed: return
+	for i in range(business_doors.size()):
+		if alien.position.distance_to(business_doors[i])<.65:
+			active_business = i
+			var room := business_rooms[i]
+			room.show()
+			teleport_player(room.position+Vector3(0,0,2.5))
+			view_camera.size = 10
+			door_delay = 1
+			pickup_button.hide()
+			recycle_button.hide()
+			flea_button.hide()
+			bus_control.hide()
+			enter_home_button.hide()
+			inside_button.hide()
+			dvd_sell.hide()
+			break
+
+func update_business_room(delta: float):
+	door_delay = maxf(0,door_delay-delta)
+	var room := business_rooms[active_business]
+	var right := view_camera.global_transform.basis.x
+	right.y = 0
+	var forward := -view_camera.global_transform.basis.z
+	forward.y = 0
+	var motion := (stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")).limit_length()
+	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
+	alien.position += direction*delta*2.8
+	alien.position.x = clampf(alien.position.x,room.position.x-4.5,room.position.x+4.5)
+	alien.position.z = clampf(alien.position.z,room.position.z-3.5,room.position.z+3.9)
+	if motion.length()>.08:
+		alien.rotation.y = atan2(direction.x,direction.z)
+		alien_stride += delta*9
+		alien.get_node("LeftLeg").rotation.x = sin(alien_stride)*.65
+		alien.get_node("RightLeg").rotation.x = -sin(alien_stride)*.65
+	else:
+		alien.get_node("LeftLeg").rotation.x = 0
+		alien.get_node("RightLeg").rotation.x = 0
+	sync_cozy_arms(alien)
+	view_camera.position = room.position+Vector3(6,15,22)
+	view_camera.look_at(room.position)
+	alien_status.text = business_names[active_business]+" • Inside\nWalk to EXIT to leave"
+	if door_delay<=0 and absf(alien.position.x-room.position.x)<1.1 and alien.position.z>room.position.z+3.4:
+		leave_business_room()
+
+func leave_business_room():
+	if active_business<0: return
+	var index := active_business
+	business_rooms[index].hide()
+	active_business = -1
+	teleport_player(business_doors[index]+Vector3(0,0,1.8))
+	view_camera.size = 17
+	door_delay = 2
