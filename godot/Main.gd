@@ -4645,8 +4645,13 @@ func setup_plaza_controls(root: Control):
 	plaza_button.hide()
 
 func update_plaza_quests(delta: float):
-	plaza_button.hide()
-	if at_home_mode or emergency_active or jailed or police_escort: return
+	if at_home_mode or emergency_active or jailed or police_escort:
+		plaza_button.hide()
+		return
+	var desired := ""
+	if flyer_active and flyer_day!=day:
+		flyer_active = false
+		if is_instance_valid(flyer_marker): flyer_marker.queue_free()
 	var now := day*150.0+day_time
 	for job in plaza_jobs:
 		if job.state==1 and now>=job.deadline:
@@ -4661,7 +4666,7 @@ func update_plaza_quests(delta: float):
 		plaza_day = day
 		var pool := local_residents.duplicate()
 		pool.shuffle()
-		for i in range(mini(randi_range(0,4),pool.size())):
+		for i in range(pool.size()):
 			var npc: Node3D = pool[i]
 			if not npc.has_meta("resident_name"): continue
 			var busy := false
@@ -4679,7 +4684,8 @@ func update_plaza_quests(delta: float):
 			label.position.y = 2.6
 			npc.add_child(label)
 			npc.set_meta("plaza_quest",true)
-			plaza_jobs.append({"npc":npc,"label":label,"day":day,"state":0,"kind":kind,"reward":[3.0,2.0,6.0][kind],"spot":Vector3(4+i*1.5-2,0,63),"cross_stage":0,"bridge":-53.0 if npc.position.x<0 else 60.0,"deadline":0.0,"marker":null,"found":false})
+			plaza_jobs.append({"npc":npc,"label":label,"day":day,"state":0,"kind":kind,"reward":[3.0,2.0,6.0][kind],"spot":Vector3(2,0,63),"cross_stage":0,"bridge":-53.0 if npc.position.x<0 else 60.0,"deadline":0.0,"marker":null,"found":false})
+			break
 	plaza_selected = -1
 	for i in range(plaza_jobs.size()):
 		var job := plaza_jobs[i]
@@ -4702,28 +4708,29 @@ func update_plaza_quests(delta: float):
 				npc.get_node("LeftLeg").rotation.x = sin(clock*9)*.5
 				npc.get_node("RightLeg").rotation.x = -sin(clock*9)*.5
 				sync_cozy_arms(npc)
-			if npc.position.distance_to(job.spot)<1 and alien.position.distance_to(npc.position)<2:
+			if npc.position.distance_to(job.spot)<1 and alien.position.distance_to(npc.position)<3:
 				plaza_selected = i
-				plaza_button.text = "Talk • "+str(npc.get_meta("resident_name"))
-				plaza_button.show()
+				desired = "Talk • "+str(npc.get_meta("resident_name"))
 		elif job.state==1:
 			if is_instance_valid(job.marker) and alien.position.distance_to(job.marker.position)<2:
 				plaza_selected = i
-				plaza_button.text = "Rescue dog" if job.kind==0 else "Pick up watch"
-				plaza_button.show()
+				desired = "Rescue dog" if job.kind==0 else "Pick up watch"
 			elif alien.position.distance_to(npc.position)<2:
 				plaza_selected = i
-				plaza_button.text = "Turn in quest"
-				plaza_button.show()
+				desired = "Turn in quest"
 	if plaza_selected<0 and alien.position.distance_to(Vector3(4,0,65))<2:
-		plaza_button.text = "Deliver flyers • $0.75" if flyer_day!=day else "Read daily news"
-		if flyer_active: plaza_button.text = "Finish flyer route" if flyer_stops>=3 else "Flyers delivered %d/3" % flyer_stops
-		plaza_button.show()
+		desired = "Deliver flyers • $0.75" if flyer_day!=day else "Read daily news"
+		if flyer_active: desired = "Finish flyer route" if flyer_stops>=3 else "Flyers delivered %d/3" % flyer_stops
+	if desired.is_empty():
+		if plaza_button.visible: plaza_button.hide()
+	else:
+		if plaza_button.text!=desired: plaza_button.text = desired
+		if not plaza_button.visible: plaza_button.show()
 	update_flyer_job()
 
 func plaza_interact():
 	if plaza_selected<0:
-		if flyer_active and flyer_stops>=3:
+		if flyer_active and flyer_day==day and flyer_stops>=3:
 			flyer_active = false
 			flyer_day = day
 			recycling_cash += .75
