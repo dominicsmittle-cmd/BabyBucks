@@ -3022,11 +3022,19 @@ func setup_alien():
 	options.add_child(volume)
 	volume.value_changed.connect(func(value: float): AudioServer.set_bus_volume_db(0,linear_to_db(maxf(value,.0001))))
 	var quit_button := Button.new()
-	quit_button.text = "Save and quit"
+	quit_button.text = "Quit"
 	save_menu.add_child(quit_button)
 	quit_button.pressed.connect(func():
-		if save_progress(): get_tree().quit()
-		else: settings_text.text = "Save failed • Retry")
+		var confirm := ConfirmationDialog.new()
+		confirm.title = "Quit game?"
+		confirm.dialog_text = "Unsaved progress will be lost."
+		confirm.ok_button_text = "Quit without saving"
+		settings_panel.add_child(confirm)
+		confirm.confirmed.connect(func():
+			save_ready = false
+			get_tree().quit())
+		confirm.canceled.connect(confirm.queue_free)
+		confirm.popup_centered())
 	settings_panel.hide()
 	gear.pressed.connect(func(): settings_panel.visible = not settings_panel.visible)
 	bus_control = Button.new()
@@ -5277,4 +5285,4 @@ func load_progress():
 
 func _notification(what: int):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:
-		if save_ready: save_progress()
+		save_ready = false
