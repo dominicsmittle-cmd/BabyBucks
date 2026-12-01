@@ -3376,10 +3376,7 @@ func update_emergency(delta: float):
 	if emergency_active:
 		emergency_elapsed += delta
 		var target := hospital_spawn if ambulance_loaded else Vector3(alien.position.x,0,alien.position.z)
-		var direction := target-emergency_vehicle.position
-		if direction.length()>.1:
-			emergency_vehicle.rotation.y = atan2(direction.x,direction.z)
-		emergency_vehicle.position = emergency_vehicle.position.move_toward(target,delta*14)
+		drive_emergency_route(emergency_vehicle,target,delta,18.0 if ambulance_loaded else 28.0)
 		if ambulance_loaded:
 			alien.position = emergency_vehicle.position
 			if emergency_vehicle.position.distance_to(target)<.5:
@@ -3845,9 +3842,7 @@ func update_curfew(delta: float):
 		return
 	if police_escort:
 		var destination := jail_location if curfew_strikes>=3 else alien_home
-		var direction := destination-escort_vehicle.position
-		if direction.length()>.1: escort_vehicle.rotation.y = atan2(direction.x,direction.z)
-		escort_vehicle.position = escort_vehicle.position.move_toward(destination,delta*12)
+		drive_emergency_route(escort_vehicle,destination,delta,16.0)
 		alien.position = escort_vehicle.position
 		if escort_vehicle.position.distance_to(destination)<.4:
 			escort_vehicle.queue_free()
@@ -4641,6 +4636,7 @@ func update_plaza_quests(delta: float):
 	for job in plaza_jobs:
 		if job.state==1 and now>=job.deadline:
 			job.state = 3
+			if is_instance_valid(job.label): job.label.queue_free()
 			if is_instance_valid(job.marker): job.marker.queue_free()
 		if job.state==0 and job.day!=day:
 			job.state = 3
@@ -4660,6 +4656,7 @@ func update_plaza_quests(delta: float):
 			var kind := randi_range(0,2)
 			var label := Label3D.new()
 			label.text = "!"
+			label.hide()
 			label.modulate = Color.YELLOW
 			label.font_size = 64
 			label.pixel_size = .012
@@ -4667,15 +4664,22 @@ func update_plaza_quests(delta: float):
 			label.position.y = 2.6
 			npc.add_child(label)
 			npc.set_meta("plaza_quest",true)
-			plaza_jobs.append({"npc":npc,"label":label,"day":day,"state":0,"kind":kind,"reward":[3.0,2.0,6.0][kind],"spot":Vector3(4+i*1.5-2,0,62),"deadline":0.0,"marker":null,"found":false})
+			plaza_jobs.append({"npc":npc,"label":label,"day":day,"state":0,"kind":kind,"reward":[3.0,2.0,6.0][kind],"spot":Vector3(4+i*1.5-2,0,63),"cross_stage":0,"bridge":-53.0 if npc.position.x<0 else 60.0,"deadline":0.0,"marker":null,"found":false})
 	plaza_selected = -1
 	for i in range(plaza_jobs.size()):
 		var job := plaza_jobs[i]
 		var npc: Node3D = job.npc
 		if job.state==0:
 			var target: Vector3 = job.spot
-			if npc.position.z < -31: target = Vector3(-53 if npc.position.x<0 else 60,0,-31)
-			if npc.position.z>=-31 and npc.position.z<-22: target = Vector3(-53 if npc.position.x<0 else 60,0,-21)
+			if job.cross_stage==0:
+				if npc.position.z < -22:
+					target = Vector3(job.bridge,0,-34)
+					if npc.position.distance_to(target)<.2: job.cross_stage = 1
+				else: job.cross_stage = 2
+			elif job.cross_stage==1:
+				target = Vector3(job.bridge,0,-20)
+				if npc.position.distance_to(target)<.2: job.cross_stage = 2
+			job.label.visible = npc.position.distance_to(job.spot)<1
 			var motion := target-npc.position
 			if motion.length()>.15:
 				npc.position = npc.position.move_toward(target,delta*2.8)
@@ -4788,3 +4792,38 @@ func solid_walk(p: Vector3, step: Vector3) -> Vector3:
 	next = p+Vector3(0,0,step.z)
 	if not world_blocked(next,p): p = next
 	return p
+
+func drive_emergency_route(vehicle: Node3D, destination: Vector3, delta: float, speed: float):
+	if not vehicle.has_meta("road_destination") or vehicle.get_meta("road_destination")!=destination:
+		var route: Array[Vector3] = []
+		var start := bike_route.get_closest_offset(vehicle.position)
+		var finish := bike_route.get_closest_offset(destination)
+		var length := bike_route.get_baked_length()
+		var forward := fposmod(finish-start,length)
+		var backward := fposmod(start-finish,length)
+		var sign_dir := 1.0 if forward<=backward else -1.0
+		var distance := minf(forward,backward)
+		route.append(bike_route.sample_baked(start))
+		var d := 2.0
+		while d<distance:
+			route.append(bike_route.sample_baked(fposmod(start+d*sign_dir,length)))
+			d += 2.0
+		route.append(bike_route.sample_baked(finish))
+		route.append(destination)
+		vehicle.set_meta("road_destination",destination)
+		vehicle.set_meta("road_points",route)
+		vehicle.set_meta("road_index",0)
+	var points: Array = vehicle.get_meta("road_points")
+	var index: int = vehicle.get_meta("road_index")
+	var remaining := speed*delta
+	while index<points.size() and remaining>0:
+		var target: Vector3 = points[index]
+		var direction := target-vehicle.position
+		var distance := direction.length()
+		if distance>.05: vehicle.rotation.y = atan2(direction.x,direction.z)
+		vehicle.position = vehicle.position.move_toward(target,remaining)
+		if distance<=remaining:
+			remaining -= distance
+			index += 1
+		else: remaining = 0
+	vehicle.set_meta("road_index",index)
