@@ -1468,8 +1468,10 @@ func build_neighborhood_part_one():
 		var p := river[i]
 		if absf(p.x-60)<5 or absf(p.x+53)<5: continue
 		var side := -1.0 if i%12 == 0 else 1.0
-		imported_prop("tree-oak-dark",p+Vector3(0,0,side*5.5),3.5+float(i%5)*.3,self)
-		ball(p+Vector3(1,.2,side*3.9),Vector3(.8,.5,.6),Color("#8c9387"))
+		if not fishing_clearance(p+Vector3(0,0,side*5.5)):
+			imported_prop("tree-oak-dark",p+Vector3(0,0,side*5.5),3.5+float(i%5)*.3,self)
+		if not fishing_clearance(p+Vector3(1,0,side*3.9)):
+			ball(p+Vector3(1,.2,side*3.9),Vector3(.8,.5,.6),Color("#8c9387"))
 
 	var colors := [Color("#a46e50"),Color("#536e83"),Color("#84775d"),Color("#826078"),Color("#596d55")]
 	var variants := ["a","d","n","d","a"]
@@ -2605,6 +2607,8 @@ func build_nature_polish():
 	for x in [-46.0,49.0]:
 		for z in [63.0,69.0]:
 			patches.append(Vector3(x,0,z))
+	for i in range(patches.size()-1,-1,-1):
+		if fishing_clearance(patches[i]): patches.remove_at(i)
 	var shrub := SphereMesh.new()
 	shrub.radial_segments = 6
 	shrub.rings = 3
@@ -2625,7 +2629,7 @@ func build_nature_polish():
 		for x in range(int(zone.position.x),int(zone.end.x),4):
 			for z in range(int(zone.position.y),int(zone.end.y),4):
 				var candidate := Vector3(x+rng.randf_range(-.7,.7),0,z+rng.randf_range(-.7,.7))
-				if bike_route.get_closest_point(candidate).distance_to(candidate)>7.0:
+				if bike_route.get_closest_point(candidate).distance_to(candidate)>7.0 and not fishing_clearance(candidate):
 					grove.append(candidate)
 	var trunk := CylinderMesh.new()
 	trunk.top_radius = .12
@@ -3065,7 +3069,7 @@ func update_alien(delta: float):
 	recovery_time = maxf(0,recovery_time-delta)
 	var river_center := -27.0+sin(alien.position.x*.065)*2.0
 	var on_bridge := absf(alien.position.x-60)<2.7 or absf(alien.position.x+53)<2.7
-	if not at_home_mode and not emergency_active and absf(alien.position.z-river_center)<3.4 and not on_bridge:
+	if not at_home_mode and not emergency_active and absf(alien.position.z-river_center)<3.4 and not on_bridge and not on_fishing_dock(alien.position):
 		begin_emergency()
 	update_emergency(delta)
 	update_dvd_business(delta)
@@ -3917,7 +3921,7 @@ func release_jail():
 
 var disguise_indices := [0,0,0]
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center","Bait & tackle"]
-var business_doors := [Vector3(-8,0,17.7),Vector3(7,0,17.7),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-61),Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(0,0,400),Vector3(-62,0,-37.0)]
+var business_doors := [Vector3(-8,0,17.7),Vector3(7,0,17.7),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-61),Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(0,0,400),Vector3(-76,0,-37.0)]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -4314,8 +4318,8 @@ func buy_yard_item():
 	recycle_notice_time = 3
 	update_yard_shop()
 
-var fishing_shop_pos := Vector3(-62,0,-39)
-var fishing_bank := Vector3(-62,0,-33)
+var fishing_shop_pos := Vector3(-76,0,-39)
+var fishing_bank := Vector3(-76,0,-33)
 var fishing_pole := false
 var fishing_bait := 0
 var fish_counts := [0,0,0]
@@ -4324,7 +4328,21 @@ var fish_values := [1.0,2.0,3.5]
 var fishing_timer := 0.0
 var fishing_buttons: Array[Button] = []
 var fishing_start := Vector3.ZERO
-var dock_positions := [Vector3(-62,0,-33),Vector3(-38,0,-34),Vector3(0,0,-34),Vector3(35,0,-33)]
+var dock_positions := [dock_tip(-76),dock_tip(-26.5),dock_tip(7.5),dock_tip(41.5)]
+
+func dock_tip(x: float) -> Vector3:
+	return Vector3(x,0,-27+sin(x*.065)*2-1.5)
+
+func on_fishing_dock(p: Vector3) -> bool:
+	for tip in dock_positions:
+		if absf(p.x-tip.x)<1.35 and p.z>=tip.z-5.5 and p.z<=tip.z+.45: return true
+	return false
+
+func fishing_clearance(p: Vector3) -> bool:
+	if absf(p.x+76)<5 and p.z>-43 and p.z<-30: return true
+	for tip in dock_positions:
+		if absf(p.x-tip.x)<2.7 and absf(p.z-tip.z)<7: return true
+	return false
 var dock_rates := [.65,.35,.20,.45]
 var dock_day := -1
 var cast_dock := 0
@@ -4350,6 +4368,7 @@ func build_community_center():
 
 func build_fishing_shop():
 	var p := fishing_shop_pos
+	box(p+Vector3(0,.06,0),Vector3(8,.12,7),Color("#c9c1b0"))
 	box(p+Vector3(0,1.3,0),Vector3(5,2.6,3.6),Color("#c3a37c"))
 	box(p+Vector3(0,2.75,0),Vector3(5.4,.3,4),Color("#426c73"))
 	box(p+Vector3(0,1.0,1.85),Vector3(1.1,2,.12),Color("#765a42"))
@@ -4364,8 +4383,12 @@ func build_fishing_shop():
 	destination_sign("Fishing shop",owner.position+Vector3(0,2,0),25)
 	for i in range(dock_positions.size()):
 		var p2: Vector3 = dock_positions[i]
-		box(p2+Vector3(0,.12,0),Vector3(3,.22,5),Color("#a77b50"))
-		destination_sign("DOCK %d" % (i+1),p2+Vector3(0,1.2,-1),30)
+		box(p2+Vector3(0,.18,-2.5),Vector3(2.8,.24,6),Color("#a77b50"))
+		for side in [-1.0,1.0]:
+			for z in [-4.5,-2.5,-.2]:
+				box(p2+Vector3(side*1.2,.12,z),Vector3(.18,.8,.18),Color("#73563b"))
+		box(p2+Vector3(0,.08,-6.2),Vector3(1.5,.1,2),Color("#c9c1b0"))
+		destination_sign("DOCK %d" % (i+1),p2+Vector3(0,1.2,-4),30)
 
 func setup_fishing_controls(root: Control):
 	for i in range(4):
