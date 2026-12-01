@@ -524,6 +524,7 @@ func _ready():
 	build_laundry_crew()
 	build_new_destinations()
 	build_riverside_district()
+	build_outer_loop()
 	build_laundry_visitors()
 	for i in range(16):
 		var person := Node3D.new()
@@ -740,6 +741,7 @@ func _process(delta):
 	update_office(delta)
 	update_local_residents(delta)
 	update_living_town(delta)
+	update_bike_patrol(delta)
 	update_shop_owners(delta)
 	update_laundry_crew(delta)
 	update_laundry_visitors(delta)
@@ -1410,7 +1412,7 @@ func build_neighborhood_part_one():
 	town_strip(river,2.4,.045,Color("#69aec4"))
 	for i in range(0,181,6):
 		var p := river[i]
-		if absf(p.x-60)<5: continue
+		if absf(p.x-60)<5 or absf(p.x+43)<5: continue
 		var side := -1.0 if i%12 == 0 else 1.0
 		imported_prop("tree-oak-dark",p+Vector3(0,0,side*5.5),3.5+float(i%5)*.3,self)
 		ball(p+Vector3(1,.2,side*3.9),Vector3(.8,.5,.6),Color("#8c9387"))
@@ -1566,6 +1568,8 @@ func build_wild_edges():
 					var x: float = side*(56.0+col*4.1+wild_rng.randf_range(-1.4,1.4))
 					var z: float = 4.7+band*(9.0+row*4.1)+wild_rng.randf_range(-1.4,1.4)
 					if x > 56 and x < 67 and z < -10: continue
+					if x < -65 and x > -87 and z > 8 and z < 23: continue
+					if absf(z-39)<4 or absf(z-(-50))<4: continue
 					if absf(z-(-27+sin(x*.065)*2)) < 6.5:
 						continue
 					if x > 0 and x < 65 and z > 7 and z < 36:
@@ -2044,10 +2048,10 @@ func update_laundry_visitors(delta: float):
 func build_riverside_district():
 	# Road connects to the existing main street, with a bridge over the river.
 	box(Vector3(60,.09,-23),Vector3(5.4,.18,55),Color("#515462"))
-	box(Vector3(24,.09,-50),Vector3(77,.18,5.4),Color("#515462"))
-	for z in range(-47,3,4):
+	box(Vector3(8.5,.09,-50),Vector3(108,.18,5.4),Color("#515462"))
+	for z in range(-47,0,4):
 		box(Vector3(60,.20,z),Vector3(.10,.025,1.8),Color("#e9d89d"))
-	for x in range(-12,59,4):
+	for x in range(-41,59,4):
 		box(Vector3(x,.20,-50),Vector3(1.8,.025,.10),Color("#e9d89d"))
 	for side in [-1.0,1.0]:
 		box(Vector3(60+side*2.85,.32,-27),Vector3(.65,.45,9),Color("#b7b4aa"))
@@ -2063,26 +2067,93 @@ func build_riverside_district():
 	box(Vector3(32,1.15,-59.4),Vector3(1.8,2.3,.16),Color("#456579"))
 	for dx in [-4.0,4.0]:
 		box(Vector3(32+dx,1.75,-59.4),Vector3(2.8,1.6,.15),Color("#78a4ba"))
-		var cruiser := Node3D.new()
-		add_child(cruiser)
-		cruiser.position = Vector3(32+dx,0,-55.8)
-		if imported_prop("sedan",Vector3.ZERO,3.1,cruiser):
-			var roof_light := box(cruiser.position+Vector3(0,1.05,0),Vector3(.7,.12,.22),Color("#315fce"))
-			roof_light.material_override.emission_enabled = true
-			roof_light.material_override.emission = Color("#315fce")
+		box(Vector3(32+dx,1.75,-59.29),Vector3(.10,1.6,.10),Color("#e5e9e8"))
+		box(Vector3(32+dx,2.65,-59.15),Vector3(3.1,.18,.55),Color("#345d8d"))
+		make_police_bike(Vector3(32+dx,0,-55.8))
+	box(Vector3(32,2.5,-59.1),Vector3(2.4,.2,1.1),Color("#345d8d"))
+	box(Vector3(36,4.65,-63),Vector3(2,.6,1.5),Color("#8d999d"))
 	# Recycling yard farther west, with separate collection bays.
 	box(Vector3(-7,.04,-60),Vector3(24,.15,15),Color("#a8aa9c"))
 	box(Vector3(-7,1.8,-65),Vector3(14,3.6,5),Color("#b8c5aa"))
 	box(Vector3(-7,3.7,-65),Vector3(14.5,.3,5.5),Color("#486e52"))
 	box(Vector3(-7,3.1,-62.43),Vector3(13,.8,.18),Color("#486e52"))
 	destination_sign("RECYCLING CENTER",Vector3(-7,3.1,-62.31),60)
-	for i in range(3):
-		var bx := -14.0+i*7
-		var tint: Color = [Color("#447ba3"),Color("#56834f"),Color("#bd974a")][i]
-		box(Vector3(bx,.75,-58),Vector3(4.5,1.5,2.8),tint)
-		box(Vector3(bx,1.55,-58),Vector3(4.7,.15,3),tint.darkened(.2))
-		destination_sign(["PAPER","GLASS","METAL"][i],Vector3(bx,1.0,-56.55),38)
+	box(Vector3(-13,.85,-58),Vector3(4.5,1.7,2.8),Color("#486e52"))
+	box(Vector3(-13,1.75,-58),Vector3(4.7,.18,3),Color("#344f3b"))
+	box(Vector3(-5,1.35,-62.35),Vector3(4,2.7,.16),Color("#777f80"))
+	for j in range(8):
+		box(Vector3(-5,.2+j*.32,-62.24),Vector3(4,.05,.08),Color("#aab1af"))
+	box(Vector3(-11,1.9,-62.3),Vector3(3,1.3,.16),Color("#789ca4"))
+	box(Vector3(-11,1.9,-62.18),Vector3(.12,1.3,.08),Color("#e4e7e1"))
+	box(Vector3(-.5,1.15,-62.3),Vector3(1.3,2.3,.15),Color("#56635d"))
+	for dx in [-6.8,6.8]:
+		box(Vector3(-7+dx,1.8,-62.22),Vector3(.25,3.6,.25),Color("#738574"))
+	box(Vector3(-10,4,-65),Vector3(1.5,.6,1.2),Color("#929b97"))
 	for side in [-1.0,1.0]:
 		for j in range(13):
 			box(Vector3(-7+side*12,.7,-54-j),Vector3(.12,1.4,.12),Color("#737b72"))
 		box(Vector3(-7+side*12,1.1,-60),Vector3(.12,.1,12),Color("#737b72"))
+
+var bike_patrol: Node3D
+var bike_distance := 0.0
+var bike_route := Curve3D.new()
+
+func make_police_bike(p: Vector3) -> Node3D:
+	var bike := Node3D.new()
+	add_child(bike)
+	bike.position = p
+	for z in [-.65,.65]:
+		var wheel := TorusMesh.new()
+		wheel.inner_radius = .30
+		wheel.outer_radius = .39
+		var w := mesh_at(wheel,Vector3(0,.39,z),Color("#252b30"),bike)
+		w.rotation.z = PI/2
+		ball(Vector3(0,.39,z),Vector3(.15,.15,.15),Color("#a9b3b9"),bike)
+	for pair in [[Vector3(0,.39,-.65),Vector3(0,.9,0)],[Vector3(0,.9,0),Vector3(0,.39,.65)],[Vector3(0,.39,-.65),Vector3(0,.39,.65)],[Vector3(0,.39,.65),Vector3(0,1.05,.48)]]:
+		var m := CylinderMesh.new()
+		m.top_radius = .045
+		m.bottom_radius = .045
+		m.height = pair[0].distance_to(pair[1])
+		var tube := mesh_at(m,(pair[0]+pair[1])/2,Color("#315b89"),bike)
+		tube.quaternion = Quaternion(Vector3.UP,(pair[1]-pair[0]).normalized())
+	ball(Vector3(0,.93,-.12),Vector3(.22,.10,.32),Color("#252b30"),bike)
+	ball(Vector3(0,1.07,.48),Vector3(.65,.08,.10),Color("#252b30"),bike)
+	return bike
+
+func build_outer_loop():
+	var points := PackedVector3Array([Vector3(-43,0,-50),Vector3(-43,0,-12),Vector3(-43,0,4.7),Vector3(-43,0,27),Vector3(-41,0,34),Vector3(-35,0,39),Vector3(50,0,39),Vector3(57,0,35),Vector3(60,0,28),Vector3(60,0,4.7)])
+	town_strip(points,2.7,.18,Color("#515462"))
+	for x in [-43.0,60.0]:
+		box(Vector3(x,.19,4.7),Vector3(5.5,.08,8.4),Color("#515462")).material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		for j in range(6):
+			for z in [1.1,8.3]:
+				box(Vector3(x-2.1+j*.84,.25,z),Vector3(.42,.025,.65),Color("#f4eee0"))
+			for side in [-1.0,1.0]:
+				box(Vector3(x+side*3.4,.25,2.9+j*.72),Vector3(.65,.025,.36),Color("#f4eee0"))
+	for x in range(-34,51,4):
+		box(Vector3(x,.21,39),Vector3(1.8,.025,.10),Color("#e9d89d"))
+	for z in range(-46,28,4):
+		if absf(z-4.7)>5:
+			box(Vector3(-43,.21,z),Vector3(.10,.025,1.8),Color("#e9d89d"))
+	for side in [-1.0,1.0]:
+		box(Vector3(-43+side*2.85,.4,-27),Vector3(.3,.6,11),Color("#b7b4aa"))
+	bike_patrol = make_police_bike(Vector3(32,0,-50))
+	ball(Vector3(0,1.35,-.1),Vector3(.45,.65,.38),Color("#24496e"),bike_patrol)
+	ball(Vector3(0,1.85,-.03),Vector3(.38,.42,.38),Color("#d7aa85"),bike_patrol)
+	ball(Vector3(0,2.02,-.03),Vector3(.45,.22,.45),Color("#24496e"),bike_patrol)
+	for x in [-.17,.17]:
+		ball(Vector3(x,.83,0),Vector3(.19,.58,.22),Color("#26384e"),bike_patrol)
+	for p in [Vector3(32,0,-50),Vector3(60,0,-50),Vector3(60,0,28),Vector3(57,0,35),Vector3(50,0,39),Vector3(-35,0,39),Vector3(-41,0,34),Vector3(-43,0,27),Vector3(-43,0,-50),Vector3(32,0,-50)]:
+		bike_route.add_point(p)
+
+func update_bike_patrol(delta: float):
+	if not is_instance_valid(bike_patrol):
+		return
+	var length := bike_route.get_baked_length()
+	bike_distance = fposmod(bike_distance+delta*3.2,length)
+	var p := bike_route.sample_baked(bike_distance)
+	var next := bike_route.sample_baked(fposmod(bike_distance+.3,length))
+	bike_patrol.position = p+Vector3(0,.20,0)
+	var direction := next-p
+	if direction.length()>.01:
+		bike_patrol.rotation.y = atan2(direction.x,direction.z)
