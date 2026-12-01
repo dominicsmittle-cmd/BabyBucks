@@ -2067,12 +2067,6 @@ func update_laundry_visitors(delta: float):
 
 func build_riverside_district():
 	# Road connects to the existing main street, with a bridge over the river.
-	box(Vector3(60,.09,-23),Vector3(5.4,.18,55),Color("#515462"))
-	box(Vector3(3.5,.09,-50),Vector3(118,.18,5.4),Color("#515462"))
-	for z in range(-47,0,4):
-		box(Vector3(60,.20,z),Vector3(.10,.025,1.8),Color("#e9d89d"))
-	for x in range(-51,59,4):
-		box(Vector3(x,.20,-50),Vector3(1.8,.025,.10),Color("#e9d89d"))
 	for side in [-1.0,1.0]:
 		box(Vector3(60+side*2.85,.32,-27),Vector3(.65,.45,9),Color("#b7b4aa"))
 		for j in range(5):
@@ -2142,12 +2136,16 @@ func make_police_bike(p: Vector3) -> Node3D:
 
 func build_outer_loop():
 	var route := Curve3D.new()
-	route.add_point(Vector3(-53,0,-50))
-	route.add_point(Vector3(-53,0,40),Vector3(0,0,-5),Vector3(0,0,7))
-	route.add_point(Vector3(-40,0,53),Vector3(-7,0,0),Vector3(7,0,0))
-	route.add_point(Vector3(47,0,53),Vector3(-7,0,0),Vector3(7,0,0))
-	route.add_point(Vector3(60,0,40),Vector3(0,0,7),Vector3(0,0,-7))
-	route.add_point(Vector3(60,0,4.7))
+	route.add_point(Vector3(32,0,-50),Vector3.ZERO,Vector3(5,0,0))
+	route.add_point(Vector3(47,0,-50),Vector3(-5,0,0),Vector3(7,0,0))
+	route.add_point(Vector3(60,0,-37),Vector3(0,0,-7),Vector3(0,0,7))
+	route.add_point(Vector3(60,0,40),Vector3(0,0,-7),Vector3(0,0,7))
+	route.add_point(Vector3(47,0,53),Vector3(7,0,0),Vector3(-7,0,0))
+	route.add_point(Vector3(-40,0,53),Vector3(7,0,0),Vector3(-7,0,0))
+	route.add_point(Vector3(-53,0,40),Vector3(0,0,7),Vector3(0,0,-7))
+	route.add_point(Vector3(-53,0,-37),Vector3(0,0,7),Vector3(0,0,-7))
+	route.add_point(Vector3(-40,0,-50),Vector3(-7,0,0),Vector3(7,0,0))
+	route.add_point(Vector3(32,0,-50),Vector3(-5,0,0))
 	var points := route.get_baked_points()
 	town_strip(points,3.7,.12,Color("#b5ada0"))
 	town_strip(points,2.7,.18,Color("#515462"))
@@ -2174,11 +2172,7 @@ func build_outer_loop():
 	ball(Vector3(0,2.02,-.03),Vector3(.45,.22,.45),Color("#24496e"),bike_patrol)
 	for x in [-.17,.17]:
 		ball(Vector3(x,.83,0),Vector3(.19,.58,.22),Color("#26384e"),bike_patrol)
-	bike_route.add_point(Vector3(32,0,-50))
-	bike_route.add_point(Vector3(60,0,-50))
-	for i in range(points.size()-1,-1,-1):
-		bike_route.add_point(points[i])
-	bike_route.add_point(Vector3(32,0,-50))
+	bike_route = route
 
 func update_bike_patrol(delta: float):
 	if not is_instance_valid(bike_patrol):
