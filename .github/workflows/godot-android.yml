@@ -25,7 +25,7 @@ jobs:
           fi
           mkdir -p godot/visuals
           base=https://raw.githubusercontent.com/Hidencod/tge-assets/e5bd31ec8b339b25d66dd5816a21dd517bd1ae87/packs
-          for item in sedan suv sedan-sports; do
+          for item in sedan suv sedan-sports taxi van delivery police ambulance firetruck; do
             curl -fL --retry 3 "$base/car-kit/$item.glb" -o "godot/visuals/$item.glb" || exit 1
           done
           for item in tree-oak tree-oak-dark plant-bush tent-detailedopen; do
