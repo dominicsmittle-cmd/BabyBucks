@@ -31,6 +31,14 @@ jobs:
           for item in tree-oak tree-oak-dark plant-bush tent-detailedopen; do
             curl -fL --retry 3 "$base/nature-kit/$item.glb" -o "godot/visuals/$item.glb" || exit 1
           done
+      - name: Import CC0 Low Poly City Kit
+        run: |
+          curl -fL --retry 3 "https://codeload.github.com/kayquer/kit-cidade-lowpoly/zip/refs/heads/main" -o /tmp/city-kit.zip
+          unzip -q /tmp/city-kit.zip '*/models/*.glb' '*/LICENSE' -d /tmp/city-kit
+          mkdir -p godot/city_kit
+          cp -R /tmp/city-kit/*/models/. godot/city_kit/
+          cp /tmp/city-kit/*/LICENSE godot/city_kit/LICENSE.txt
+          test "$(find godot/city_kit -name '*.glb' | wc -l)" -ge 129
       - name: Configure Godot container
         run: |
           mkdir -p "$HOME/.config/godot" "$HOME/.local/share/godot/export_templates"
