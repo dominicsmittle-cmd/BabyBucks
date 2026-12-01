@@ -523,6 +523,7 @@ func _ready():
 	build_shop_owners()
 	build_laundry_crew()
 	build_new_destinations()
+	build_laundry_visitors()
 	for i in range(16):
 		var person := Node3D.new()
 		add_child(person)
@@ -740,6 +741,7 @@ func _process(delta):
 	update_living_town(delta)
 	update_shop_owners(delta)
 	update_laundry_crew(delta)
+	update_laundry_visitors(delta)
 	sunlight.light_energy = (.45 if rain_today else .65) if day_time < 100 else lerpf(.45 if rain_today else .65,.15,clampf((day_time-100)/50,0,1))
 	refresh_status()
 	if day_time >= 150 and phase == 0:
@@ -957,10 +959,10 @@ func blueprint_details():
 
 func visual_polish():
 	for x in [-8.0,7.0]:
-		var tint := Color("#a84e40") if x < 0 else Color("#49394b")
+		var tint := Color("#a84e40") if x < 0 else Color("#376c93")
 		box(Vector3(x,3.95,17.55),Vector3(7.8,.7,.22),tint)
 		var sign := Label3D.new()
-		sign.text = "GAS STATION" if x < 0 else "LARRY’S HQ"
+		sign.text = "GAS STATION" if x < 0 else "LAUNDROMAT"
 		sign.font_size = 72
 		sign.pixel_size = .012
 		sign.position = Vector3(x,3.95,17.69)
@@ -1041,8 +1043,8 @@ func pan_camera(relative: Vector2):
 	right.y = 0
 	forward.y = 0
 	camera_focus += (-right.normalized()*relative.x + forward.normalized()*relative.y)*units
-	camera_focus.x = clampf(camera_focus.x,-34,43)
-	camera_focus.z = clampf(camera_focus.z,-22,30)
+	camera_focus.x = clampf(camera_focus.x,-88,88)
+	camera_focus.z = clampf(camera_focus.z,-32,48)
 	view_camera.position = camera_focus + Vector3(12,30,44)
 
 func _input(event: InputEvent):
@@ -1064,15 +1066,15 @@ func _unhandled_input(event: InputEvent):
 			fingers[event.index] = event.position
 			var new_distance: float = fingers[ids[0]].distance_to(fingers[ids[1]])
 			if old_distance > 4 and new_distance > 4:
-				view_camera.size = clampf(view_camera.size * old_distance / new_distance,9,35)
+				view_camera.size = clampf(view_camera.size * old_distance / new_distance,7,100)
 		elif fingers.size() == 1:
 			fingers[event.index] = event.position
 			pan_camera(event.relative)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			view_camera.size = clampf(view_camera.size*.9,9,35)
+			view_camera.size = clampf(view_camera.size*.9,7,100)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			view_camera.size = clampf(view_camera.size*1.1,9,35)
+			view_camera.size = clampf(view_camera.size*1.1,7,100)
 
 func advance_traffic(car: Node3D, delta: float):
 	var dir: float = car.get_meta("dir")
@@ -1668,8 +1670,7 @@ func improve_business_access():
 	box(Vector3(12.0,.16,21.0),Vector3(1.0,.12,5.8),Color("#e4d8c1"))
 	for j in range(4):
 		box(Vector3(12,.23,23.0+j*.36),Vector3(.85,.025,.18),Color("#f5efdf"))
-	var laundry_walk := side_route.get_closest_point(Vector3(12,0,28))
-	add_local_resident(PackedVector3Array([Vector3(laundry_walk.x,0,laundry_walk.z-3.0),Vector3(12,0,23),Vector3(12,0,18.5),Vector3(7,0,18.5),Vector3(12,0,18.5),Vector3(12,0,23)]),Color("#758b9b"))
+
 
 var postal_delivered := false
 var postal_worker: Node3D
@@ -1683,12 +1684,9 @@ var town_lights: Array[MeshInstance3D] = []
 var town_event := ""
 
 func build_living_town():
-	# Dedicated service vehicle stays inside the gas station forecourt.
-	add_local_resident(PackedVector3Array([Vector3(11,0,23),Vector3(12,0,18.5),Vector3(7,0,18.5),Vector3(12,0,18.5),Vector3(14,0,8),Vector3(24,0,8),Vector3(14,0,8),Vector3(11,0,23)]),Color("#896b9c"))
-	add_local_resident(PackedVector3Array([Vector3(3,0,23),Vector3(3,0,18.5),Vector3(7,0,18.5),Vector3(3,0,18.5),Vector3(1,0,8),Vector3(-15,0,8),Vector3(1,0,8),Vector3(3,0,23)]),Color("#b49a65"))
 	# Reuse the existing postal worker rather than adding another character.
-	if local_residents.size() >= 3:
-		var idx := local_residents.size()-3
+	if local_residents.size() >= 1:
+		var idx := local_residents.size()-1
 		postal_worker = local_residents[idx]
 		local_residents.remove_at(idx)
 		local_routes.remove_at(idx)
@@ -1923,8 +1921,7 @@ func destination_sign(words: String, pos: Vector3, size_px: int = 56):
 
 func build_new_destinations():
 	# Permanent headquarters; no purchase or lending mechanics yet.
-	box(Vector3(7,3.15,17.72),Vector3(5.8,.5,.18),Color("#bd934f"))
-	destination_sign("LOAN SHARKS",Vector3(7,3.15,17.84),42)
+	# Larry operates discreetly behind the laundromat.
 	# Store at the eastern end of the main street.
 	var x := 76.0
 	box(Vector3(x,.06,14),Vector3(15,.12,12),Color("#aaa69c"))
@@ -1978,3 +1975,65 @@ func build_new_destinations():
 	market_sign.position = Vector3(mx,2.5,9.86)
 	market_sign.rotation.y = PI
 	add_child(market_sign)
+
+var laundry_visitors: Array[Node3D] = []
+var laundry_visit_clock := 4.0
+
+func build_laundry_visitors():
+	# A visible washer through each front window.
+	for x in [4.4,9.6]:
+		box(Vector3(x,1.05,17.58),Vector3(1.25,1.25,.22),Color("#dce5e5"))
+		ball(Vector3(x,1.05,17.72),Vector3(.78,.78,.12),Color("#58778a"))
+	for i in range(3):
+		var p := Node3D.new()
+		add_child(p)
+		ball(Vector3(0,1.35,0),Vector3(.48,.52,.48),Color("#d7aa85"),p)
+		var tint: Color = [Color("#b35e63"),Color("#588d79"),Color("#8176ad")][i]
+		ball(Vector3(0,.85,0),Vector3(.58,.78,.43),tint,p)
+		for x in [-.14,.14]:
+			var leg := ball(Vector3(x,.3,0),Vector3(.22,.6,.23),Color("#303944"),p)
+			leg.name = "LeftLeg" if x < 0 else "RightLeg"
+		var basket := ball(Vector3(.4,.8,.15),Vector3(.45,.35,.4),Color("#e4d6b8"),p)
+		basket.name = "LaundryBasket"
+		p.set_meta("stage",-1)
+		p.hide()
+		laundry_visitors.append(p)
+
+func update_laundry_visitors(delta: float):
+	laundry_visit_clock -= delta
+	if laundry_visit_clock <= 0:
+		laundry_visit_clock = randf_range(12,24)
+		for p in laundry_visitors:
+			if int(p.get_meta("stage")) == -1:
+				p.position = Vector3(12,0,8)
+				p.set_meta("stage",0)
+				p.show()
+				break
+	var route := PackedVector3Array([Vector3(12,0,18.5),Vector3(7,0,18.5),Vector3(12,0,18.5),Vector3(12,0,8)])
+	for p in laundry_visitors:
+		var stage: int = p.get_meta("stage")
+		if stage < 0: continue
+		if stage == 4:
+			var remaining: float = p.get_meta("wash") - delta
+			p.set_meta("wash",remaining)
+			if remaining <= 0:
+				p.set_meta("stage",2)
+				p.show()
+			continue
+		var target := route[stage]
+		var motion := target-p.position
+		if motion.length() < .08:
+			if stage == 1:
+				p.hide()
+				p.set_meta("stage",4)
+				p.set_meta("wash",randf_range(8,16))
+			elif stage == 3:
+				p.hide()
+				p.set_meta("stage",-1)
+			else:
+				p.set_meta("stage",stage+1)
+			continue
+		p.rotation.y = atan2(motion.x,motion.z)
+		p.position = p.position.move_toward(target,delta*2.3)
+		p.get_node("LeftLeg").rotation.x = sin(clock*9)*.5
+		p.get_node("RightLeg").rotation.x = -sin(clock*9)*.5
