@@ -3001,16 +3001,16 @@ func setup_alien():
 	options_button.pressed.connect(func(): options.visible = not options.visible)
 	var autosave := CheckButton.new()
 	autosave.text = "Autosave on sleep"
-	var prefs := ConfigFile.new()
-	if prefs.load("user://baby_bucks_options.cfg")==OK:
-		autosave_enabled = bool(prefs.get_value("options","sleep_autosave",true))
+	var sleep_prefs := ConfigFile.new()
+	if sleep_prefs.load("user://baby_bucks_options.cfg")==OK:
+		autosave_enabled = bool(sleep_prefs.get_value("options","sleep_autosave",true))
 	autosave.button_pressed = autosave_enabled
 	options.add_child(autosave)
 	autosave.toggled.connect(func(enabled: bool):
 		autosave_enabled = enabled
-		var prefs := ConfigFile.new()
-		prefs.set_value("options","sleep_autosave",enabled)
-		prefs.save("user://baby_bucks_options.cfg"))
+		var updated_sleep_prefs := ConfigFile.new()
+		updated_sleep_prefs.set_value("options","sleep_autosave",enabled)
+		updated_sleep_prefs.save("user://baby_bucks_options.cfg"))
 	var volume_label := Label.new()
 	volume_label.text = "Master volume"
 	options.add_child(volume_label)
