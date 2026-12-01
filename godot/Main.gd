@@ -2233,26 +2233,42 @@ func update_outer_traffic(delta: float):
 
 func build_north_businesses():
 	box(Vector3(1,.055,-45),Vector3(86,.10,1.8),Color("#c9c1b0"))
-	for i in range(3):
-		var x: float = -32.0+i*28.0
-		var tint: Color = [Color("#b96d53"),Color("#548b76"),Color("#8273a4")][i]
-		var title: String = ["BAKERY","GROCERY","CAFE"][i]
-		box(Vector3(x,.055,-39),Vector3(14,.10,10),Color("#d8cbb5"))
-		box(Vector3(x,1.65,-38),Vector3(10,3.3,6),Color("#eee0c7"))
-		box(Vector3(x,3.4,-38),Vector3(10.5,.3,6.5),tint)
-		box(Vector3(x,2.85,-41.08),Vector3(9,.65,.16),tint)
+	for i in range(4):
+		var x: float = -33.0+i*22.0
+		var tint: Color = [Color("#b84d43"),Color("#58969a"),Color("#676f78"),Color("#c49a58")][i]
+		var title: String = ["FIRE STATION","MEDICAL CLINIC","AUTO & TOW","MOTEL"][i]
+		var w: float = 15.0 if i==3 else 12.0
+		box(Vector3(x,.055,-39),Vector3(18,.10,10),Color("#d8cbb5"))
+		box(Vector3(x,1.8,-38),Vector3(w,3.6,6),Color("#eee0c7"))
+		box(Vector3(x,3.75,-38),Vector3(w+.5,.3,6.5),tint)
+		box(Vector3(x,3.15,-41.08),Vector3(w-.5,.65,.16),tint)
 		var sign := Label3D.new()
 		sign.text = title
 		sign.font_size = 56
 		sign.pixel_size = .012
-		sign.position = Vector3(x,2.85,-41.19)
+		sign.position = Vector3(x,3.15,-41.19)
 		sign.rotation.y = PI
 		add_child(sign)
-		box(Vector3(x,1.05,-41.08),Vector3(1.5,2.1,.16),Color("#45616b"))
-		for dx in [-3.0,3.0]:
-			box(Vector3(x+dx,1.6,-41.08),Vector3(2.6,1.5,.16),Color("#86b1bd"))
-			box(Vector3(x+dx,2.45,-41.45),Vector3(2.9,.15,.9),tint)
+		if i==0 or i==2:
+			for dx in [-3.0,3.0]:
+				box(Vector3(x+dx,1.35,-41.1),Vector3(4.6,2.7,.18),Color("#657078"))
+				for j in range(6):
+					box(Vector3(x+dx,.3+j*.4,-41.22),Vector3(4.5,.055,.08),Color("#aeb5b6"))
+			box(Vector3(x,.08,-43.2),Vector3(11,.12,3.6),Color("#aaaeb1"))
+		elif i==1:
+			box(Vector3(x,1.1,-41.12),Vector3(1.8,2.2,.18),Color("#45616b"))
+			for dx in [-3.5,3.5]:
+				box(Vector3(x+dx,1.65,-41.12),Vector3(3,1.6,.18),Color("#86b1bd"))
+			box(Vector3(x,4.3,-38),Vector3(1.8,.18,.65),Color("#b84d43"))
+			box(Vector3(x,4.3,-38),Vector3(.65,.18,1.8),Color("#b84d43"))
+		else:
+			for j in range(4):
+				var dx: float = -5.4+j*3.6
+				box(Vector3(x+dx,1.05,-41.12),Vector3(1.15,2.1,.18),Color("#775e48"))
+				box(Vector3(x+dx+1.2,1.65,-41.12),Vector3(1.1,1.15,.18),Color("#86b1bd"))
+				box(Vector3(x+dx,.08,-43.5),Vector3(.07,.04,2.5),Color("#f5eee0"))
+			box(Vector3(x,2.65,-41.55),Vector3(15,.18,1.4),tint)
 		box(Vector3(x,.065,-43.5),Vector3(2,.12,3.0),Color("#c9c1b0"))
-		add_local_resident(PackedVector3Array([Vector3(x,0,-42),Vector3(x,0,-45),Vector3(x+6,0,-45),Vector3(x,0,-45),Vector3(x,0,-42)]),tint)
+		add_local_resident(PackedVector3Array([Vector3(x,0,-42),Vector3(x,0,-45),Vector3(x+5,0,-45),Vector3(x,0,-45),Vector3(x,0,-42)]),tint)
 		var visitor := local_residents[local_residents.size()-1]
 		visitor.set_meta("wait",randf_range(2,15))
