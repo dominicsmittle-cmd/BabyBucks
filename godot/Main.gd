@@ -730,7 +730,9 @@ func _ready():
 	management_screen.hide()
 	hud.hide()
 	setup_alien()
+	save_defaults = capture_progress()
 	load_progress()
+	spawn_litter()
 	save_ready = true
 
 func _process(delta):
@@ -2985,13 +2987,7 @@ func setup_alien():
 	var load_button := Button.new()
 	load_button.text = "Load game"
 	save_menu.add_child(load_button)
-	load_button.pressed.connect(func():
-		var check := ConfigFile.new()
-		if check.load(SAVE_PATH)!=OK and check.load("user://baby_bucks_save.bak")!=OK:
-			settings_text.text = "No saved game"
-			return
-		save_ready = false
-		get_tree().reload_current_scene())
+	load_button.pressed.connect(show_load_history)
 	var options_button := Button.new()
 	options_button.text = "Options"
 	save_menu.add_child(options_button)
@@ -3252,7 +3248,6 @@ func setup_recycling(root: Control):
 	recycle_button.size = Vector2(206,70)
 	recycle_button.hide()
 	recycle_button.pressed.connect(sell_litter)
-	spawn_litter()
 
 func spawn_litter():
 	for i in range(randi_range(3,5)):
@@ -3559,7 +3554,12 @@ func build_owned_crate():
 		var disc := BoxMesh.new()
 		disc.size = Vector3(.10,.35,.48)
 		mesh_at(disc,Vector3(-.24+j*.12,.3,0),Color("#ba925c"),dvd_crate)
-	destination_sign("STREET SHOP",dvd_location+Vector3(0,.95,0),32)
+	var sign := Label3D.new()
+	sign.text = "STREET SHOP"
+	sign.font_size = 32
+	sign.pixel_size = .012
+	sign.position.y = .95
+	dvd_crate.add_child(sign)
 
 var crate_names := ["Mystery DVD","Watch","Rare collectible"]
 var crate_goods := [0,0,0]
@@ -4282,7 +4282,7 @@ func update_sleep_transition(delta: float):
 			stick_base.show()
 			apply_home_actions(["","",""])
 			if autosave_enabled and save_ready:
-				recycle_notice = "Game saved" if save_progress() else "Autosave failed"
+				recycle_notice = "Game saved" if save_progress(true) else "Autosave failed"
 				recycle_notice_time = 5
 
 var community_lights: Array[MeshInstance3D] = []
@@ -5222,46 +5222,191 @@ func build_rescue_dog(parent: Node3D):
 			ball(Vector3(x,.15,z),Vector3(.13,.3,.14),tint,parent)
 	ball(Vector3(0,.48,-.48),Vector3(.12,.35,.25),tint,parent)
 
-const SAVE_PATH := "user://baby_bucks_save.cfg"
+const SAVE_HISTORY_PATH := "user://baby_bucks_save_history.cfg"
+const SAVE_LIMIT := 5
+const LEGACY_SAVE_PATHS := ["user://baby_bucks_save.cfg", "user://baby_bucks_save.bak"]
 var autosave_enabled := true
 var save_ready := false
-var save_elapsed := 0.0
+var save_defaults := {}
 const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","crate_orders","dvd_owned","dvd_stock","fishing_pole","fishing_bait","fish_counts","hat_owned","hat_equipped","disguise_indices","bed_index","rug_index","canvas_index","curfew_strikes","flyer_day","flyer_active","flyer_stops","postal_delivered","rain_today","hat_site","hat_offer","hat_price"]
 
-func save_progress() -> bool:
-	if not save_ready: return false
-	save_elapsed = 0
-	var config := ConfigFile.new()
-	config.set_value("meta","version",1)
+func capture_progress() -> Dictionary:
+	var progress := {}
 	for field in SAVE_FIELDS:
-		config.set_value("progress",field,get(field))
-	var pos := alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
-	config.set_value("progress","position",pos)
-	var err := config.save(SAVE_PATH+".tmp")
-	if err!=OK: return false
-	var dir := DirAccess.open("user://")
-	if dir==null: return false
-	if dir.file_exists("baby_bucks_save.cfg"):
-		if dir.file_exists("baby_bucks_save.bak"): dir.remove("baby_bucks_save.bak")
-		if dir.rename("baby_bucks_save.cfg","baby_bucks_save.bak")!=OK: return false
-	if dir.rename("baby_bucks_save.cfg.tmp","baby_bucks_save.cfg")!=OK: return false
+		progress[field] = get(field)
+	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
+	return progress.duplicate(true)
+
+func save_progress(autosave: bool = false) -> bool:
+	if not save_ready: return false
+	var history := read_save_history()
+	history.push_front({
+		"progress": capture_progress(),
+		"saved_at": Time.get_datetime_string_from_system(false, true),
+		"kind": "Sleep autosave" if autosave else "Manual save",
+	})
+	if history.size() > SAVE_LIMIT:
+		history.resize(SAVE_LIMIT)
+	var config := ConfigFile.new()
+	config.set_value("history", "entries", history)
+	var temporary_path := SAVE_HISTORY_PATH + ".tmp"
+	if config.save(temporary_path) != OK:
+		return false
+	if DirAccess.rename_absolute(temporary_path, SAVE_HISTORY_PATH) != OK:
+		DirAccess.remove_absolute(temporary_path)
+		return false
+	# Both legacy files have been imported by this point if they were readable.
+	for path in LEGACY_SAVE_PATHS:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
 	return true
 
-func load_progress():
+func read_save_history() -> Array[Dictionary]:
+	var history: Array[Dictionary] = []
 	var config := ConfigFile.new()
-	if config.load(SAVE_PATH)!=OK:
-		if config.load("user://baby_bucks_save.bak")!=OK: return
+	if config.load(SAVE_HISTORY_PATH) == OK:
+		var entries: Variant = config.get_value("history", "entries", [])
+		if entries is Array:
+			for entry in entries:
+				if entry is Dictionary and valid_saved_progress(entry.get("progress")):
+					history.append(entry)
+					if history.size() == SAVE_LIMIT: break
+		if not history.is_empty(): return history
+	for i in range(LEGACY_SAVE_PATHS.size()):
+		config.clear()
+		if config.load(LEGACY_SAVE_PATHS[i]) != OK or not config.has_section("progress"):
+			continue
+		var progress := {}
+		for field in config.get_section_keys("progress"):
+			progress[field] = config.get_value("progress", field)
+		if valid_saved_progress(progress):
+			history.append({"progress": progress, "kind": "Previous save" if i == 0 else "Previous backup"})
+	return history
+
+func valid_saved_progress(progress: Variant) -> bool:
+	if not progress is Dictionary or not progress.get("day") is int or progress.day < 1:
+		return false
+	var position: Variant = progress.get("position", alien_home)
+	if not position is Vector3 or not position.is_finite():
+		return false
 	for field in SAVE_FIELDS:
-		if config.has_section_key("progress",field):
-			var value: Variant = config.get_value("progress",field)
-			if typeof(value)==typeof(get(field)):
-				if field=="hat_owned": hat_owned.assign(value)
-				else: set(field,value)
+		var default_value: Variant = save_defaults[field]
+		var value: Variant = progress.get(field, default_value)
+		if typeof(value) != typeof(default_value):
+			return false
+		if value is float and not is_finite(value):
+			return false
+		if value is Array:
+			if field != "hat_owned" and value.size() != default_value.size():
+				return false
+			for entry in value:
+				if not entry is int or entry < 0:
+					return false
+				if field == "hat_owned" and entry >= hat_names.size():
+					return false
+	for field in ["bed_index", "rug_index", "canvas_index"]:
+		if progress.get(field, 0) < 0 or progress.get(field, 0) >= interior_palette.size():
+			return false
+	var offer_index: int = progress.get("hat_offer", 0)
+	return offer_index >= 0 and offer_index < hat_names.size()
+
+func show_load_history():
+	var dialog := AcceptDialog.new()
+	dialog.title = "Load game"
+	dialog.ok_button_text = "Back"
+	settings_panel.add_child(dialog)
+	var saves := VBoxContainer.new()
+	saves.custom_minimum_size.x = 320
+	dialog.add_child(saves)
+	var history := read_save_history()
+	if history.is_empty():
+		dialog.dialog_text = "No saved games yet."
+	for entry in history:
+		var headline := "Day %d • %s" % [entry.progress.day, entry.get("kind", "Saved game")]
+		var timestamp: String = str(entry.get("saved_at", ""))
+		var button := management_button(headline if timestamp.is_empty() else headline + "\n" + timestamp, saves)
+		button.custom_minimum_size.y = 48
+		button.pressed.connect(func():
+			dialog.hide()
+			settings_panel.hide()
+			reset_for_load()
+			restore_progress(entry.progress)
+			spawn_litter())
+	dialog.visibility_changed.connect(func():
+		if not dialog.visible:
+			dialog.queue_free())
+	dialog.popup_centered()
+
+func load_progress():
+	var history := read_save_history()
+	if not history.is_empty():
+		restore_progress(history[0].progress)
+
+# Leave active gameplay modes without replacing the neighborhood scene.
+func reset_for_load():
+	if wall_map_open: close_wall_map()
+	if active_business >= 0: leave_business_room()
+	if inside_mode: close_interior()
+	at_home_mode = false
+	sleeping_transition = false
+	emergency_active = false
+	ambulance_loaded = false
+	police_escort = false
+	jailed = false
+	recovery_time = 0.0
+	mafia_chasing = false
+	mafia_loiter = 0.0
+	danger_cooldown = 0.0
+	fishing_timer = 0.0
+	release_crate_customer()
+	clear_foot_police()
+	for node in [emergency_vehicle, escort_vehicle, flyer_marker]:
+		if is_instance_valid(node): node.queue_free()
+	flyer_marker = null
+	for job in plaza_jobs:
+		job.npc.remove_meta("plaza_quest")
+		if is_instance_valid(job.label): job.label.queue_free()
+		if is_instance_valid(job.marker): job.marker.queue_free()
+	plaza_jobs.clear()
+	plaza_day = -1
+	plaza_selected = -1
+	community_job = false
+	community_event_day = -1
+	dock_day = -1
+	for item_node in litter:
+		item_node.queue_free()
+	litter.clear()
+	nearest_litter = null
+	for control in [inside_button, home_controls, jail_controls, sleep_overlay, dvd_sell, crate_counter,
+			crate_decline, plaza_button, yard_buy, pickup_button]:
+		control.hide()
+	apply_home_actions(["", "", ""])
+	alien.rotation = Vector3.ZERO
+	alien.show()
+	stick_base.show()
+	run_control.show()
+	view_camera.size = 17
+	door_delay = 1.0
+
+func restore_progress(progress: Dictionary):
+	var values := save_defaults.duplicate(true)
+	values.merge(progress.duplicate(true), true)
+	for field in SAVE_FIELDS:
+		if field == "hat_owned":
+			hat_owned.assign(values[field])
+		else:
+			set(field, values[field])
 	if dvd_owned: build_owned_crate()
+	elif is_instance_valid(dvd_crate):
+		dvd_crate.queue_free()
+		dvd_crate = null
+	paint_interior()
 	for i in range(3):
 		var chosen: int = disguise_indices[i]
 		disguise_indices[i] = posmod(chosen-1,4)
 		change_disguise(i)
+	if is_instance_valid(worn_hat): worn_hat.queue_free()
+	worn_hat = null
 	if hat_equipped>=0 and hat_equipped<hat_names.size() and hat_owned.has(hat_equipped):
 		worn_hat = Node3D.new()
 		alien.add_child(worn_hat)
@@ -5275,11 +5420,23 @@ func load_progress():
 		hat_cart.add_child(hat_display)
 		hat_display.position = Vector3(0,1.35,0)
 		make_hat(hat_display,hat_offer)
+	else:
+		hat_cart.hide()
 	if flyer_active and flyer_day==day and flyer_stops>=0 and flyer_stops<3: show_flyer_marker()
-	var pos: Vector3 = config.get_value("progress","position",alien_home)
-	teleport_player(pos)
+	teleport_player(values.position)
+	view_camera.position = camera_focus + Vector3(36,90,132)
+	view_camera.look_at(camera_focus)
 	collision_cooldown = 10
+	postal_step = 0
+	if is_instance_valid(postal_worker):
+		postal_worker.position = postal_path[0]
+		postal_worker.hide()
+	reset_sanitation()
+	roll_shop_moods()
+	rain_mesh.visible = rain_today
 	refresh_crate_orders()
+	update_clock_label()
+	update_daylight()
 	recycle_notice = "Saved game loaded"
 	recycle_notice_time = 5
 
