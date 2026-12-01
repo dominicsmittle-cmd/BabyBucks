@@ -1663,7 +1663,7 @@ func update_travelers(delta: float):
 	var route := PackedVector3Array([Vector3(72,0,-54),Vector3(72,0,-46),Vector3(64,0,-40),Vector3(60,0,-37),Vector3(56,0,-33),Vector3(56,0,-20),Vector3(56,0,0),Vector3(40,0,2),Vector3(15,0,2),Vector3(0,0,2),Vector3(-30,0,2),Vector3(-60,0,2),Vector3(-89,0,2)])
 	for p in travelers.duplicate():
 		var step: int = p.get_meta("step")
-		var motion := route[step]-p.position
+		var motion: Vector3 = route[step]-p.position
 		if motion.length()<.12:
 			if step+1>=route.size():
 				travelers.erase(p)
