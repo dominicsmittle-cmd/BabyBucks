@@ -1656,7 +1656,7 @@ func build_wild_edges():
 				for band in [-1.0,1.0]:
 					var x: float = side*(56.0+col*4.1+wild_rng.randf_range(-1.4,1.4))
 					var z: float = 4.7+band*(9.0+row*4.1)+wild_rng.randf_range(-1.4,1.4)
-					if absf(x-60)<6: continue
+					if absf(x-60)<8 or absf(x+53)<8: continue
 					if x > 65 and x < 87 and z > 7 and z < 22: continue
 					if x < -65 and x > -87 and z > 8 and z < 23: continue
 					if absf(z-53)<5 or absf(z-(-50))<4: continue
@@ -1691,6 +1691,14 @@ func build_wild_edges():
 			for side in [-1.0,1.0]:
 				ball(Vector3(side*.09,.65,.24),Vector3(.10,.34,.11),tint,a)
 			ball(Vector3(0,.24,-.34),Vector3(.2,.2,.2),Color("#e6d8c4"),a)
+		a.scale = Vector3.ONE*1.45
+		for side in [-1.0,1.0]:
+			ball(Vector3(side*.12,.47,.34),Vector3(.055,.065,.055),Color("#292522"),a)
+			if duck:
+				ball(Vector3(side*.24,.26,-.03),Vector3(.16,.24,.43),Color("#a59b83"),a)
+			else:
+				ball(Vector3(side*.16,.10,-.12),Vector3(.23,.20,.34),tint,a)
+				ball(Vector3(side*.10,.09,.28),Vector3(.13,.13,.24),tint,a)
 		a.set_meta("duck",duck)
 		a.set_meta("wait",wild_rng.randf_range(2,25))
 		a.set_meta("life",0.0)
@@ -1701,34 +1709,24 @@ func update_wild_edges(delta: float):
 	for a in wild_animals:
 		var duck: bool = a.get_meta("duck")
 		if not a.visible:
-			var wait: float = a.get_meta("wait")
-			wait -= delta
-			a.set_meta("wait",wait)
-			if wait <= 0:
-				var x := wild_rng.randf_range(-72,72)
-				var z := -27+sin(x*.065)*2 if duck else (wild_rng.randf_range(-21,-17) if wild_rng.randf()<.5 else wild_rng.randf_range(35,39))
-				if not duck:
-					x = wild_rng.randf_range(-82,-65) if wild_rng.randf()<.5 else wild_rng.randf_range(66,82)
-				a.position = Vector3(x,.06,z)
-				a.set_meta("life",wild_rng.randf_range(18,40))
-				a.set_meta("dir",1.0 if wild_rng.randf()<.5 else -1.0)
-				a.show()
-			continue
-		var life: float = a.get_meta("life")
+			var x := wild_rng.randf_range(-70,70) if duck else (-76.0 if wild_rng.randf()<.5 else 76.0)
+			a.position = Vector3(x,.06,-27+sin(x*.065)*2 if duck else wild_rng.randf_range(30,38))
+			a.set_meta("dir",1.0 if wild_rng.randf()<.5 else -1.0)
+			a.show()
 		var direction: float = a.get_meta("dir")
-		a.set_meta("life",life-delta)
-		a.position.x += direction*delta*(.65 if duck else 1.1)
-		a.rotation.y = direction*PI/2
+		var limit := 80.0 if duck else 82.0
+		var lower := -80.0 if duck else (68.0 if a.position.x>0 else -82.0)
+		var upper := limit if duck or a.position.x>0 else -68.0
+		a.position.x = clampf(a.position.x+direction*delta*(.85 if duck else .8),lower,upper)
+		if a.position.x<=lower or a.position.x>=upper:
+			a.set_meta("dir",-direction)
+		a.rotation.y = lerp_angle(a.rotation.y,direction*PI/2,minf(delta*4.0,1.0))
 		if duck:
 			a.position.z = -27+sin(a.position.x*.065)*2
+			a.position.y = .06+sin(clock*3.0+a.position.x)*.035
 		else:
-			a.position.y = .06+absf(sin(clock*5+a.position.x))*.13
-		if not duck and (absf(a.position.x)<65 or absf(a.position.x)>83):
-			a.set_meta("dir",-direction)
-			a.position.x = signf(a.position.x)*clampf(absf(a.position.x),65,83)
-		if life <= 0 or absf(a.position.x)>85:
-			a.hide()
-			a.set_meta("wait",wild_rng.randf_range(8,35))
+			a.position.y = .06+pow(maxf(0.0,sin(clock*5.0+a.position.x)),2.0)*.24
+
 
 func forest_batch(mesh: Mesh, positions: Array[Vector3], sizes: Array[float], foliage: bool):
 	var mm := MultiMesh.new()
@@ -1943,15 +1941,19 @@ func update_shop_owners(delta: float):
 		if i==0 and not shop_owned[i] and not is_instance_valid(shop_chase[i]):
 			target = shop_home[i]+Vector3(sin(clock*.35)*3.0,0,1.5+sin(clock*.35)*1.2)
 		var movement := target-p.position
-		if movement.length()>.1:
-			p.rotation.y = atan2(movement.x,movement.z)
-			p.position = p.position.move_toward(target,delta*3.0)
-			p.get_node("LeftLeg").rotation.x = sin(clock*12)*.5
-			p.get_node("RightLeg").rotation.x = -sin(clock*12)*.5
+		if movement.length()>.035:
+			p.rotation.y = lerp_angle(p.rotation.y,atan2(movement.x,movement.z),minf(delta*5.0,1.0))
+			var step := minf(movement.length(),delta*minf(3.0,movement.length()*3.0))
+			p.position += movement.normalized()*step
+			var stride := minf(step/maxf(delta,.001)/2.0,1.0)
+			var phase := float(p.get_meta("walk_phase",0.0))+step*7.0
+			p.set_meta("walk_phase",phase)
+			p.get_node("LeftLeg").rotation.x = sin(phase)*.5*stride
+			p.get_node("RightLeg").rotation.x = -sin(phase)*.5*stride
 			sync_cozy_arms(p)
 		else:
-			p.get_node("LeftLeg").rotation.x = 0
-			p.get_node("RightLeg").rotation.x = 0
+			p.get_node("LeftLeg").rotation.x = lerpf(p.get_node("LeftLeg").rotation.x,0.0,minf(delta*10.0,1.0))
+			p.get_node("RightLeg").rotation.x = lerpf(p.get_node("RightLeg").rotation.x,0.0,minf(delta*10.0,1.0))
 			sync_cozy_arms(p)
 			if shop_owned[i]: p.hide()
 
@@ -1978,15 +1980,19 @@ func update_laundry_crew(delta: float):
 			if visitor.position.distance_to(shop_home[1])<9:
 				target = visitor.position+Vector3(-.8+i*1.6,0,-.7)
 		var motion := target-p.position
-		if motion.length()>.15:
-			p.rotation.y = atan2(motion.x,motion.z)
-			p.position = p.position.move_toward(target,delta*3.4)
-			p.get_node("LeftLeg").rotation.x = sin(clock*11+i)*.5
-			p.get_node("RightLeg").rotation.x = -sin(clock*11+i)*.5
+		if motion.length()>.035:
+			p.rotation.y = lerp_angle(p.rotation.y,atan2(motion.x,motion.z),minf(delta*5.0,1.0))
+			var step := minf(motion.length(),delta*minf(3.4,motion.length()*3.0))
+			p.position += motion.normalized()*step
+			var stride := minf(step/maxf(delta,.001)/2.0,1.0)
+			var phase := float(p.get_meta("walk_phase",0.0))+step*7.0
+			p.set_meta("walk_phase",phase)
+			p.get_node("LeftLeg").rotation.x = sin(phase)*.5*stride
+			p.get_node("RightLeg").rotation.x = -sin(phase)*.5*stride
 			sync_cozy_arms(p)
 		else:
-			p.get_node("LeftLeg").rotation.x = 0
-			p.get_node("RightLeg").rotation.x = 0
+			p.get_node("LeftLeg").rotation.x = lerpf(p.get_node("LeftLeg").rotation.x,0.0,minf(delta*10.0,1.0))
+			p.get_node("RightLeg").rotation.x = lerpf(p.get_node("RightLeg").rotation.x,0.0,minf(delta*10.0,1.0))
 			sync_cozy_arms(p)
 			if shop_owned[1]: p.hide()
 
@@ -2254,6 +2260,9 @@ func update_bike_patrol(delta: float):
 	bike_patrol.position = p+Vector3(0,.20,0)
 	var direction := next-p
 	if direction.length()>.01:
+		var tangent := direction.normalized()
+		var shoulder := Vector3(-tangent.z,0,tangent.x)*2.8
+		bike_patrol.position += shoulder
 		bike_patrol.rotation.y = atan2(direction.x,direction.z)
 
 var outer_cars: Array[Node3D] = []
@@ -2282,7 +2291,7 @@ func update_outer_traffic(delta: float):
 		var blocked := false
 		for other in traffic:
 			if other.position.distance_to(target)<4.0: blocked = true
-		if is_instance_valid(bike_patrol) and bike_patrol.position.distance_to(target)<3.0: blocked = true
+		if is_instance_valid(bike_patrol) and bike_patrol.position.distance_to(target)<1.15: blocked = true
 		if blocked and delta>0: continue
 		car.set_meta("distance",next_d)
 		car.position = target
@@ -2462,7 +2471,9 @@ func build_nature_polish():
 	for zone in zones:
 		for x in range(int(zone.position.x),int(zone.end.x),4):
 			for z in range(int(zone.position.y),int(zone.end.y),4):
-				grove.append(Vector3(x+rng.randf_range(-.7,.7),0,z+rng.randf_range(-.7,.7)))
+				var candidate := Vector3(x+rng.randf_range(-.7,.7),0,z+rng.randf_range(-.7,.7))
+				if bike_route.get_closest_point(candidate).distance_to(candidate)>7.0:
+					grove.append(candidate)
 	var trunk := CylinderMesh.new()
 	trunk.top_radius = .12
 	trunk.bottom_radius = .24
