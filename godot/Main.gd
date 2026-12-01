@@ -3079,7 +3079,7 @@ func update_alien(delta: float):
 	update_curfew(delta)
 	update_recycling(delta)
 	bus_control.visible = not at_home_mode and alien.position.distance_to(hospital_bus)<4.5
-	enter_home_button.hide()
+	enter_home_button.visible = not at_home_mode and not emergency_active and not police_escort and not jailed and alien.position.distance_to(alien_home)<4.0
 	inside_button.hide()
 	if not at_home_mode and not emergency_active and not police_escort and not jailed and motion.length()>.12 and alien.position.distance_to(tent.to_global(Vector3(-2,0,-2.25)))<1.0 and direction_3d.z<-.15 and door_delay<=0:
 		open_interior()
@@ -3267,11 +3267,16 @@ func setup_home_mode(root: Control):
 	enter_home_button.position += Vector2(-230,-205)
 	enter_home_button.size = Vector2(206,68)
 	enter_home_button.text = "Management"
-	enter_home_button.pressed.connect(enter_home_mode)
+	enter_home_button.pressed.connect(func():
+		if alien.position.distance_to(alien_home)<4.0:
+			open_interior()
+			if inside_mode:
+				home_computer_open = true
+				home_controls.show())
 	home_controls = VBoxContainer.new()
 	root.add_child(home_controls)
 	home_controls.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	home_controls.position += Vector2(24,-125)
+	home_controls.position += Vector2(24,-70)
 	home_controls.custom_minimum_size = Vector2(310,0)
 	home_controls.add_theme_constant_override("separation",8)
 	home_summary = Label.new()
@@ -3293,6 +3298,10 @@ func setup_home_mode(root: Control):
 		else: leave_home_mode())
 	var rest := management_button("End day early",home_controls)
 	rest.pressed.connect(rest_at_home)
+	var close_jobs := management_button("Odd jobs • Town plaza",home_controls)
+	close_jobs.pressed.connect(func():
+		recycle_notice = "Visit the plaza noticeboard for paid deliveries."
+		recycle_notice_time = 8)
 	home_controls.hide()
 
 func enter_home_mode():
@@ -3323,6 +3332,8 @@ func rest_at_home():
 	if not at_home_mode or sleeping_transition or emergency_active or jailed: return
 	if not inside_mode: open_interior()
 	sleeping_transition = true
+	home_computer_open = false
+	apply_home_actions(["","",""])
 	sleep_elapsed = 0
 	sleep_advanced = false
 	interior_controls.hide()
@@ -4168,7 +4179,11 @@ func update_sleep_transition(delta: float):
 		if sleep_elapsed>=4.6:
 			sleeping_transition = false
 			sleep_overlay.hide()
-			interior_controls.show()
+			interior_controls.hide()
+			home_controls.hide()
+			home_computer_open = false
+			stick_base.show()
+			apply_home_actions(["","",""])
 
 var community_lights: Array[MeshInstance3D] = []
 var community_events: Array[Node3D] = []
@@ -4701,11 +4716,26 @@ func update_plaza_quests(delta: float):
 				plaza_button.text = "Turn in quest"
 				plaza_button.show()
 	if plaza_selected<0 and alien.position.distance_to(Vector3(4,0,65))<2:
-		plaza_button.text = "Read daily news"
+		plaza_button.text = "Deliver flyers • $0.75" if flyer_day!=day else "Read daily news"
+		if flyer_active: plaza_button.text = "Finish flyer route" if flyer_stops>=3 else "Flyers delivered %d/3" % flyer_stops
 		plaza_button.show()
+	update_flyer_job()
 
 func plaza_interact():
 	if plaza_selected<0:
+		if flyer_active and flyer_stops>=3:
+			flyer_active = false
+			flyer_day = day
+			recycling_cash += .75
+			recycle_notice = "Flyer route complete • +$0.75"
+			recycle_notice_time = 8
+			return
+		if not flyer_active and flyer_day!=day:
+			flyer_active = true
+			flyer_stops = 0
+			flyer_day = day
+			show_flyer_marker()
+			return
 		recycle_notice = "Day %d • %s • Check docks for today's bite rates" % [day,"Rain" if rain_today else "Clear weather"]
 		recycle_notice_time = 8
 		return
@@ -4827,3 +4857,32 @@ func drive_emergency_route(vehicle: Node3D, destination: Vector3, delta: float, 
 			index += 1
 		else: remaining = 0
 	vehicle.set_meta("road_index",index)
+
+var flyer_day := -1
+var flyer_active := false
+var flyer_stops := 0
+var flyer_marker: Label3D
+var flyer_locations := [Vector3(-15,0,56),Vector3(60,0,12),Vector3(12,0,9)]
+
+func show_flyer_marker():
+	if is_instance_valid(flyer_marker): flyer_marker.queue_free()
+	flyer_marker = Label3D.new()
+	add_child(flyer_marker)
+	flyer_marker.text = "DELIVER FLYER"
+	flyer_marker.font_size = 52
+	flyer_marker.pixel_size = .014
+	flyer_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	flyer_marker.modulate = Color.YELLOW
+	flyer_marker.position = flyer_locations[flyer_stops]+Vector3(0,2,0)
+	recycle_notice = "Flyer delivery %d/3 • Follow the yellow marker" % (flyer_stops+1)
+	recycle_notice_time = 10
+
+func update_flyer_job():
+	if not flyer_active or flyer_stops>=3: return
+	if alien.position.distance_to(flyer_locations[flyer_stops])<2:
+		flyer_stops += 1
+		if flyer_stops<3: show_flyer_marker()
+		else:
+			if is_instance_valid(flyer_marker): flyer_marker.queue_free()
+			recycle_notice = "Return to the plaza for $0.75"
+			recycle_notice_time = 10
