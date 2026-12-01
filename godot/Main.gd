@@ -523,6 +523,7 @@ func _ready():
 	build_shop_owners()
 	build_laundry_crew()
 	build_new_destinations()
+	build_riverside_district()
 	build_laundry_visitors()
 	for i in range(16):
 		var person := Node3D.new()
@@ -1044,7 +1045,7 @@ func pan_camera(relative: Vector2):
 	forward.y = 0
 	camera_focus += (-right.normalized()*relative.x + forward.normalized()*relative.y)*units
 	camera_focus.x = clampf(camera_focus.x,-88,88)
-	camera_focus.z = clampf(camera_focus.z,-32,48)
+	camera_focus.z = clampf(camera_focus.z,-68,48)
 	view_camera.position = camera_focus + Vector3(12,30,44)
 
 func _input(event: InputEvent):
@@ -1409,6 +1410,7 @@ func build_neighborhood_part_one():
 	town_strip(river,2.4,.045,Color("#69aec4"))
 	for i in range(0,181,6):
 		var p := river[i]
+		if absf(p.x-60)<5: continue
 		var side := -1.0 if i%12 == 0 else 1.0
 		imported_prop("tree-oak-dark",p+Vector3(0,0,side*5.5),3.5+float(i%5)*.3,self)
 		ball(p+Vector3(1,.2,side*3.9),Vector3(.8,.5,.6),Color("#8c9387"))
@@ -1563,6 +1565,7 @@ func build_wild_edges():
 				for band in [-1.0,1.0]:
 					var x: float = side*(56.0+col*4.1+wild_rng.randf_range(-1.4,1.4))
 					var z: float = 4.7+band*(9.0+row*4.1)+wild_rng.randf_range(-1.4,1.4)
+					if x > 56 and x < 67 and z < -10: continue
 					if absf(z-(-27+sin(x*.065)*2)) < 6.5:
 						continue
 					if x > 0 and x < 65 and z > 7 and z < 36:
@@ -2037,3 +2040,49 @@ func update_laundry_visitors(delta: float):
 		p.position = p.position.move_toward(target,delta*2.3)
 		p.get_node("LeftLeg").rotation.x = sin(clock*9)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9)*.5
+
+func build_riverside_district():
+	# Road connects to the existing main street, with a bridge over the river.
+	box(Vector3(60,.09,-23),Vector3(5.4,.18,55),Color("#515462"))
+	box(Vector3(24,.09,-50),Vector3(77,.18,5.4),Color("#515462"))
+	for z in range(-47,3,4):
+		box(Vector3(60,.20,z),Vector3(.10,.025,1.8),Color("#e9d89d"))
+	for x in range(-12,59,4):
+		box(Vector3(x,.20,-50),Vector3(1.8,.025,.10),Color("#e9d89d"))
+	for side in [-1.0,1.0]:
+		box(Vector3(60+side*2.85,.32,-27),Vector3(.65,.45,9),Color("#b7b4aa"))
+		for j in range(5):
+			box(Vector3(60+side*3.1,.85,-31+j*2),Vector3(.18,1.2,.18),Color("#7e8587"))
+		box(Vector3(60+side*3.1,1.35,-27),Vector3(.15,.15,9),Color("#7e8587"))
+	# Police station on the north side of the new road.
+	box(Vector3(32,.04,-60),Vector3(22,.15,15),Color("#aaaeb1"))
+	box(Vector3(32,2.1,-63),Vector3(13,4.2,7),Color("#e4e7e8"))
+	box(Vector3(32,4.3,-63),Vector3(13.5,.35,7.5),Color("#345d8d"))
+	box(Vector3(32,3.55,-59.43),Vector3(12,.85,.18),Color("#345d8d"))
+	destination_sign("POLICE STATION",Vector3(32,3.55,-59.31),62)
+	box(Vector3(32,1.15,-59.4),Vector3(1.8,2.3,.16),Color("#456579"))
+	for dx in [-4.0,4.0]:
+		box(Vector3(32+dx,1.75,-59.4),Vector3(2.8,1.6,.15),Color("#78a4ba"))
+		var cruiser := Node3D.new()
+		add_child(cruiser)
+		cruiser.position = Vector3(32+dx,0,-55.8)
+		if imported_prop("sedan",Vector3.ZERO,3.1,cruiser):
+			var roof_light := box(cruiser.position+Vector3(0,1.05,0),Vector3(.7,.12,.22),Color("#315fce"))
+			roof_light.material_override.emission_enabled = true
+			roof_light.material_override.emission = Color("#315fce")
+	# Recycling yard farther west, with separate collection bays.
+	box(Vector3(-7,.04,-60),Vector3(24,.15,15),Color("#a8aa9c"))
+	box(Vector3(-7,1.8,-65),Vector3(14,3.6,5),Color("#b8c5aa"))
+	box(Vector3(-7,3.7,-65),Vector3(14.5,.3,5.5),Color("#486e52"))
+	box(Vector3(-7,3.1,-62.43),Vector3(13,.8,.18),Color("#486e52"))
+	destination_sign("RECYCLING CENTER",Vector3(-7,3.1,-62.31),60)
+	for i in range(3):
+		var bx := -14.0+i*7
+		var tint: Color = [Color("#447ba3"),Color("#56834f"),Color("#bd974a")][i]
+		box(Vector3(bx,.75,-58),Vector3(4.5,1.5,2.8),tint)
+		box(Vector3(bx,1.55,-58),Vector3(4.7,.15,3),tint.darkened(.2))
+		destination_sign(["PAPER","GLASS","METAL"][i],Vector3(bx,1.0,-56.55),38)
+	for side in [-1.0,1.0]:
+		for j in range(13):
+			box(Vector3(-7+side*12,.7,-54-j),Vector3(.12,1.4,.12),Color("#737b72"))
+		box(Vector3(-7+side*12,1.1,-60),Vector3(.12,.1,12),Color("#737b72"))
