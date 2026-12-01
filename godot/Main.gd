@@ -2977,6 +2977,7 @@ func setup_alien():
 	build_hospital_bus_stop()
 	setup_recycling(root)
 	setup_home_mode(root)
+	setup_hat_cart(root)
 	setup_dvd_business(root)
 	setup_fishing_controls(root)
 	setup_plaza_controls(root)
@@ -3015,6 +3016,7 @@ func move_alien_stick(point: Vector2):
 	stick_knob.position = Vector2(45,45)+stick_vector*45
 
 func update_alien(delta: float):
+	update_hat_controls()
 	if sleeping_transition:
 		update_sleep_transition(delta)
 		return
@@ -4125,6 +4127,7 @@ var sleep_caption: Label
 func advance_alien_day():
 	day_time = 0
 	day += 1
+	roll_hat_cart()
 	curfew_strikes = 0
 	if jailed: release_jail()
 	spawn_litter()
@@ -4924,3 +4927,131 @@ func pedestrian_target(p: Vector3, target: Vector3) -> Vector3:
 		if p.z<-33 and absf(p.x-bridge)>.12: return Vector3(bridge,0,-34)
 		return Vector3(bridge,0,-21)
 	return target
+
+var hat_cart: Node3D
+var hat_buy: Button
+var hat_wear: Button
+var hat_sign: Label3D
+var hat_display: Node3D
+var worn_hat: Node3D
+var hat_owned: Array[int] = []
+var hat_equipped := -1
+var hat_offer := 0
+var hat_price := 1.0
+var hat_names := ["Red baseball cap","Blue beanie","Straw sunhat","Green bucket hat","Black top hat","Purple cap"]
+var hat_colors := [Color("#b84e48"),Color("#386b9b"),Color("#d5b478"),Color("#466e50"),Color("#25252d"),Color("#78518c")]
+var hat_sites := [Vector3(-72,0,-7),Vector3(9,0,65),Vector3(-8,0,65),Vector3(-78,0,-19),Vector3(-67,0,-5),Vector3(12,0,65)]
+var hat_site := -1
+
+func setup_hat_cart(root: Control):
+	hat_cart = Node3D.new()
+	add_child(hat_cart)
+	room_piece(hat_cart,Vector3(0,.65,0),Vector3(2.1,1.1,1.15),Color("#a67c52"))
+	room_piece(hat_cart,Vector3(0,1.25,0),Vector3(2.3,.15,1.35),Color("#e7c99a"))
+	for x in [-.95,.95]:
+		room_piece(hat_cart,Vector3(x,1.95,-.45),Vector3(.1,1.4,.1),Color("#70543c"))
+		for z in [-.55,.55]:
+			ball(Vector3(x,.3,z),Vector3(.45,.6,.6),Color("#34343a"),hat_cart)
+	for i in range(6):
+		room_piece(hat_cart,Vector3(-.95+i*.38,2.65,0),Vector3(.38,.13,1.55),Color("#c65b54") if i%2==0 else Color("#f6e6c6"))
+	var vendor := Node3D.new()
+	hat_cart.add_child(vendor)
+	vendor.position = Vector3(0,0,-1.25)
+	build_cozy_person(vendor,Color("#82624e"))
+	hat_sign = Label3D.new()
+	hat_cart.add_child(hat_sign)
+	hat_sign.position = Vector3(0,3.15,0)
+	hat_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	hat_sign.font_size = 48
+	hat_sign.pixel_size = .012
+	hat_buy = Button.new()
+	root.add_child(hat_buy)
+	hat_buy.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	hat_buy.position += Vector2(-300,-45)
+	hat_buy.size = Vector2(276,64)
+	hat_buy.pressed.connect(buy_daily_hat)
+	hat_buy.hide()
+	hat_wear = Button.new()
+	root.add_child(hat_wear)
+	hat_wear.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	hat_wear.position += Vector2(-300,-125)
+	hat_wear.size = Vector2(276,64)
+	hat_wear.pressed.connect(cycle_owned_hat)
+	hat_wear.hide()
+	roll_hat_cart()
+
+func roll_hat_cart():
+	if not is_instance_valid(hat_cart): return
+	var sites: Array[int] = []
+	for i in range(hat_sites.size()):
+		if i==hat_site: continue
+		var p: Vector3 = hat_sites[i]
+		var clear := true
+		for rect in world_solids:
+			if rect.grow(2.0).has_point(Vector2(p.x,p.z)): clear = false
+		if clear: sites.append(i)
+	if not sites.is_empty():
+		hat_site = sites.pick_random()
+		hat_cart.position = hat_sites[hat_site]
+	elif hat_site<0:
+		hat_cart.hide()
+		return
+	hat_cart.show()
+	var offers: Array[int] = []
+	for i in range(hat_names.size()):
+		if i!=hat_offer and not hat_owned.has(i): offers.append(i)
+	if offers.is_empty():
+		for i in range(hat_names.size()):
+			if i!=hat_offer: offers.append(i)
+	hat_offer = offers.pick_random()
+	hat_price = float(randi_range(2,10))*.25
+	hat_sign.text = "HAT CART"
+	if is_instance_valid(hat_display): hat_display.queue_free()
+	hat_display = Node3D.new()
+	hat_cart.add_child(hat_display)
+	hat_display.position = Vector3(0,1.35,0)
+	make_hat(hat_display,hat_offer)
+
+func make_hat(parent: Node3D, kind: int):
+	var tint: Color = hat_colors[kind]
+	match kind:
+		0,5:
+			ball(Vector3(0,.14,0),Vector3(.76,.32,.74),tint,parent)
+			ball(Vector3(0,.04,.35),Vector3(.65,.08,.55),tint,parent)
+		1:
+			ball(Vector3(0,.19,0),Vector3(.75,.46,.72),tint,parent)
+			ball(Vector3(0,.02,0),Vector3(.79,.13,.76),tint,parent)
+		2,3:
+			ball(Vector3(0,.03,0),Vector3(1.05 if kind==2 else .92,.09,1.05 if kind==2 else .92),tint,parent)
+			ball(Vector3(0,.19,0),Vector3(.65,.36,.65),tint,parent)
+		4:
+			ball(Vector3(0,.03,0),Vector3(.95,.09,.95),tint,parent)
+			room_piece(parent,Vector3(0,.29,0),Vector3(.56,.52,.56),tint)
+
+func update_hat_controls():
+	if not is_instance_valid(hat_buy): return
+	var near := not inside_mode and not at_home_mode and active_business<0 and not emergency_active and not jailed and not police_escort and hat_cart.visible and alien.position.distance_to(hat_cart.position)<3.2
+	hat_buy.visible = near
+	if near:
+		hat_buy.text = "Owned • "+hat_names[hat_offer] if hat_owned.has(hat_offer) else "%s • $%.2f" % [hat_names[hat_offer],hat_price]
+		hat_buy.disabled = hat_owned.has(hat_offer) or recycling_cash<hat_price
+	hat_wear.visible = inside_mode and not sleeping_transition and not home_computer_open and alien.position.distance_to(interior_origin+Vector3(2.05,0,-1.05))<1.2 and not hat_owned.is_empty()
+	if hat_wear.visible: hat_wear.text = "Hat: "+("None" if hat_equipped<0 else hat_names[hat_equipped])
+
+func buy_daily_hat():
+	if not hat_buy.visible or hat_owned.has(hat_offer) or recycling_cash<hat_price: return
+	recycling_cash -= hat_price
+	hat_owned.append(hat_offer)
+	recycle_notice = "Hat purchased! Equip it at your mirror."
+	recycle_notice_time = 8
+
+func cycle_owned_hat():
+	if not hat_wear.visible: return
+	var index := hat_owned.find(hat_equipped)+1
+	hat_equipped = hat_owned[index] if index<hat_owned.size() else -1
+	if is_instance_valid(worn_hat): worn_hat.queue_free()
+	if hat_equipped>=0:
+		worn_hat = Node3D.new()
+		alien.add_child(worn_hat)
+		worn_hat.position = Vector3(0,1.65,0)
+		make_hat(worn_hat,hat_equipped)
