@@ -725,8 +725,14 @@ func _ready():
 	var next := management_button("OPEN FOR BUSINESS  /  NEXT DAY",night_panel)
 	next.pressed.connect(next_day)
 	management_screen.hide()
+	hud.hide()
+	setup_alien()
 
 func _process(delta):
+	update_alien(delta)
+	return
+
+func legacy_business_process(delta):
 	clock += delta
 	update_wild_edges(delta)
 	for car in traffic:
@@ -1062,10 +1068,14 @@ func pan_camera(relative: Vector2):
 	view_camera.position = camera_focus + Vector3(36,90,132)
 
 func _input(event: InputEvent):
+	if is_instance_valid(alien):
+		alien_touch(event)
+		return
 	if event is InputEventScreenTouch and not event.pressed:
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
+	if is_instance_valid(alien): return
 	if closed or not is_instance_valid(view_camera):
 		return
 	if event is InputEventScreenTouch:
@@ -2841,3 +2851,171 @@ func add_pack_prop(pack: String, keywords: Array, pos: Vector3, extent: float, p
 				break
 	if not choices.is_empty():
 		imported_prop(choices.pick_random(),pos,extent,parent)
+
+var alien: Node3D
+var alien_hud: CanvasLayer
+var alien_status: Label
+var stick_base: Panel
+var stick_knob: Panel
+var stick_id := -1
+var stick_vector := Vector2.ZERO
+var alien_running := false
+var alien_home := Vector3(-2,0,-11)
+var alien_stride := 0.0
+
+func setup_alien():
+	crate.hide()
+	stand.hide()
+	shed.hide()
+	shack.hide()
+	tent.show()
+	alien = Node3D.new()
+	add_child(alien)
+	alien.position = alien_home
+	build_cozy_person(alien,Color("#637d99"))
+	# Keep the original limb pivots, replace the human head with an alien face.
+	for n in alien.get_children():
+		if n is MeshInstance3D and n.position.y > 1.1:
+			n.hide()
+	ball(Vector3(0,1.40,0),Vector3(.82,.88,.72),Color("#9bcf83"),alien)
+	for side in [-1.0,1.0]:
+		var eye := ball(Vector3(side*.19,1.48,.30),Vector3(.25,.32,.13),Color("#202c35"),alien)
+		eye.rotation.z = side*.24
+		ball(Vector3(side*.19-.035,1.55,.365),Vector3(.055,.065,.025),Color("#e5f5df"),alien)
+	ball(Vector3(0,1.20,.32),Vector3(.12,.035,.035),Color("#4b7751"),alien)
+	alien.scale = Vector3.ONE*.95
+	view_camera.size = 15
+	alien_hud = CanvasLayer.new()
+	add_child(alien_hud)
+	var root := Control.new()
+	alien_hud.add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	alien_status = Label.new()
+	root.add_child(alien_status)
+	alien_status.position = Vector2(20,16)
+	alien_status.add_theme_font_size_override("font_size",22)
+	alien_status.add_theme_color_override("font_shadow_color",Color.BLACK)
+	alien_status.add_theme_constant_override("shadow_offset_x",2)
+	alien_status.add_theme_constant_override("shadow_offset_y",2)
+	stick_base = Panel.new()
+	root.add_child(stick_base)
+	stick_base.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	stick_base.position += Vector2(24,-180)
+	stick_base.size = Vector2(150,150)
+	stick_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#23364288")
+	style.border_color = Color("#ffffff77")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(80)
+	stick_base.add_theme_stylebox_override("panel",style)
+	stick_knob = Panel.new()
+	stick_base.add_child(stick_knob)
+	stick_knob.size = Vector2(60,60)
+	stick_knob.position = Vector2(45,45)
+	stick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var knob_style := StyleBoxFlat.new()
+	knob_style.bg_color = Color("#d6e7e3bb")
+	knob_style.set_corner_radius_all(32)
+	stick_knob.add_theme_stylebox_override("panel",knob_style)
+	var run := Button.new()
+	root.add_child(run)
+	run.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	run.position += Vector2(-140,-110)
+	run.size = Vector2(116,78)
+	run.text = "RUN"
+	run.toggle_mode = true
+	run.toggled.connect(func(value: bool): alien_running = value)
+	var home := Button.new()
+	root.add_child(home)
+	home.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	home.position += Vector2(-160,16)
+	home.size = Vector2(140,48)
+	home.text = "TENT"
+	home.pressed.connect(func(): alien.position = alien_home)
+	camera_focus = alien.position
+	view_camera.position = camera_focus+Vector3(0,12,16)
+	view_camera.look_at(camera_focus+Vector3(0,1,0))
+
+func alien_touch(event: InputEvent):
+	if not is_instance_valid(stick_base): return
+	if event is InputEventScreenTouch:
+		if event.pressed and stick_id == -1 and stick_base.get_global_rect().has_point(event.position):
+			stick_id = event.index
+			move_alien_stick(event.position)
+		elif not event.pressed and event.index == stick_id:
+			stick_id = -1
+			stick_vector = Vector2.ZERO
+			stick_knob.position = Vector2(45,45)
+	elif event is InputEventScreenDrag and event.index == stick_id:
+		move_alien_stick(event.position)
+
+func move_alien_stick(point: Vector2):
+	var offset := point-stick_base.get_global_rect().get_center()
+	stick_vector = (offset/55.0).limit_length()
+	stick_knob.position = Vector2(45,45)+stick_vector*45
+
+func update_alien(delta: float):
+	clock += delta
+	day_time += delta*.4
+	if day_time >= 150:
+		day_time = 0
+		day += 1
+		reset_sanitation()
+		roll_shop_moods()
+		choose_weather()
+		postal_delivered = false
+		postal_step = 0
+		if is_instance_valid(postal_worker):
+			postal_worker.position = postal_path[0]
+			postal_worker.hide()
+	update_wild_edges(delta)
+	for car in traffic: advance_traffic(car,delta)
+	update_sanitation(delta)
+	update_office(delta)
+	update_local_residents(delta)
+	update_living_town(delta)
+	update_bike_patrol(delta)
+	update_outer_traffic(delta)
+	update_shop_owners(delta)
+	update_laundry_crew(delta)
+	update_laundry_visitors(delta)
+	for i in range(walkers.size()):
+		var p := walkers[i]
+		var dir: float = p.get_meta("walk_dir",1.0)
+		if walk_crossing(p,delta,i): continue
+		p.position.x += delta*float(p.get_meta("speed"))*dir
+		if absf(p.position.x)>89:
+			p.position.x = -dir*89
+			p.set_meta("crossed",false)
+		p.rotation.y = dir*PI/2
+		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
+		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
+		sync_cozy_arms(p)
+	var motion := stick_vector
+	motion += Input.get_vector("ui_left","ui_right","ui_up","ui_down")
+	motion = motion.limit_length()
+	var direction_3d := Vector3(motion.x,0,motion.y)
+	var speed := 5.5 if alien_running else 2.8
+	if motion.length()>.08:
+		alien.position += direction_3d*speed*delta
+		alien.position.x = clampf(alien.position.x,-87,87)
+		alien.position.z = clampf(alien.position.z,-70,70)
+		alien.rotation.y = lerp_angle(alien.rotation.y,atan2(direction_3d.x,direction_3d.z),minf(delta*14,1))
+		alien_stride += delta*(15.0 if alien_running else 9.0)
+		alien.get_node("LeftLeg").rotation.x = sin(alien_stride)*.65
+		alien.get_node("RightLeg").rotation.x = -sin(alien_stride)*.65
+	else:
+		alien.get_node("LeftLeg").rotation.x = 0
+		alien.get_node("RightLeg").rotation.x = 0
+	sync_cozy_arms(alien)
+	camera_focus = camera_focus.lerp(alien.position,minf(delta*7,1))
+	view_camera.position = camera_focus+Vector3(0,12,16)
+	view_camera.look_at(camera_focus+Vector3(0,1,0))
+	sunlight.light_energy = lerpf(.65,.18,clampf((day_time-100)/50,0,1))
+	alien_status.text = "DAY %d  •  %s\n%s" % [day,"Morning" if day_time<45 else ("Afternoon" if day_time<100 else "Evening"),"Home • Tent" if alien.position.distance_to(alien_home)<5 else "Explore the neighborhood"]
+	if rain_today:
+		for j in range(720):
+			var pos := Vector3(camera_focus.x+float(j%36)*2-35,fposmod(float(j)*1.73-clock*8,14),camera_focus.z+float(j/36)*2.7-26)
+			rain_mesh.multimesh.set_instance_transform(j,Transform3D(Basis.IDENTITY,pos))
