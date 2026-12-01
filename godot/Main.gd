@@ -1068,7 +1068,7 @@ func pan_camera(relative: Vector2):
 	forward.y = 0
 	camera_focus += (-right.normalized()*relative.x + forward.normalized()*relative.y)*units
 	camera_focus.x = clampf(camera_focus.x,-88,88)
-	camera_focus.z = clampf(camera_focus.z,-68,48)
+	camera_focus.z = clampf(camera_focus.z,-72,72)
 	view_camera.position = camera_focus + Vector3(36,90,132)
 
 func _input(event: InputEvent):
@@ -3276,12 +3276,7 @@ func setup_home_mode(root: Control):
 	enter_home_button.position += Vector2(-230,-205)
 	enter_home_button.size = Vector2(206,68)
 	enter_home_button.text = "Management"
-	enter_home_button.pressed.connect(func():
-		if alien.position.distance_to(alien_home)<4.0:
-			open_interior()
-			if inside_mode:
-				home_computer_open = true
-				home_controls.show())
+	enter_home_button.pressed.connect(enter_home_mode)
 	home_controls = VBoxContainer.new()
 	root.add_child(home_controls)
 	home_controls.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
@@ -3314,7 +3309,7 @@ func setup_home_mode(root: Control):
 	home_controls.hide()
 
 func enter_home_mode():
-	if emergency_active or police_escort or jailed or alien.position.distance_to(alien_home)>3.0: return
+	if emergency_active or police_escort or jailed or alien.position.distance_to(alien_home)>4.0: return
 	at_home_mode = true
 	teleport_player(alien_home)
 	alien.hide()
@@ -4563,9 +4558,11 @@ func update_walkable_home(delta: float):
 	dvd_buy.text = "Milk crate owned" if dvd_owned else "Buy milk crate • $10"
 	home_summary.text = "Computer • Cash $%.2f" % recycling_cash
 	if home_computer_open:
+		stick_base.hide()
 		apply_home_actions(["Stand up","",""])
 		update_interior_view()
 		return
+	stick_base.show()
 	var motion := (stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")).limit_length()
 	var right := view_camera.global_transform.basis.x
 	right.y = 0
@@ -4973,9 +4970,9 @@ func setup_hat_cart(root: Control):
 	hat_buy.hide()
 	hat_wear = Button.new()
 	root.add_child(hat_wear)
-	hat_wear.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	hat_wear.position += Vector2(-300,-125)
-	hat_wear.size = Vector2(276,64)
+	hat_wear.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	hat_wear.position += Vector2(-230,-165)
+	hat_wear.size = Vector2(206,48)
 	hat_wear.pressed.connect(cycle_owned_hat)
 	hat_wear.hide()
 	roll_hat_cart()
