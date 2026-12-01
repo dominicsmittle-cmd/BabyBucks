@@ -39,6 +39,22 @@ jobs:
           cp -R /tmp/city-kit/*/models/. godot/city_kit/
           cp /tmp/city-kit/*/LICENSE godot/city_kit/LICENSE.txt
           test "$(find godot/city_kit -name '*.glb' | wc -l)" -ge 129
+      - name: Download Gobkit CC0 animated wildlife
+        run: |
+          curl -fL --retry 3 https://gobkit.com/api/free -o /tmp/gobkit.json
+          python3 - <<'PY'
+          import json, pathlib, urllib.request, re
+          from urllib.parse import urlparse, unquote
+          data=json.load(open('/tmp/gobkit.json'))
+          urls=data['glbs']
+          for name in ['duck','corgi','goat','boar','marmot','beaver']:
+              matches=[u for u in urls if re.sub(r'[^a-z]', '', pathlib.Path(unquote(urlparse(u).path)).stem.lower()) == name]
+              if not matches:
+                  raise RuntimeError('Missing Gobkit model: '+name)
+              target=pathlib.Path('godot/visuals/gobkit-'+name+'.glb')
+              urllib.request.urlretrieve(matches[0],target)
+              assert target.read_bytes()[:4] == b'glTF'
+          PY
       - name: Configure Godot container
         run: |
           mkdir -p "$HOME/.config/godot" "$HOME/.local/share/godot/export_templates"
