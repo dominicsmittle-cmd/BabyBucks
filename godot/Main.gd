@@ -338,6 +338,7 @@ func group_since(parent: Node3D, start: int):
 
 func _ready():
 	var env := WorldEnvironment.new()
+	day_environment = env
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
 	env.environment.background_color = Color("#b9def5")
@@ -2400,7 +2401,7 @@ func build_outer_loop():
 	build_outer_traffic()
 
 func update_bike_patrol(delta: float):
-	if is_instance_valid(alien) and day_time>=112.5 and not at_home_mode and not jailed and not police_escort and is_instance_valid(bike_patrol) and bike_patrol.position.distance_to(alien.position)<45: return
+	if is_instance_valid(alien) and day_time>=112.5 and not at_home_mode and not jailed and not police_escort and is_instance_valid(bike_patrol) and foot_police.has(bike_patrol): return
 	if not is_instance_valid(bike_patrol):
 		return
 	var length := bike_route.get_baked_length()
@@ -2434,7 +2435,7 @@ func update_outer_traffic(delta: float):
 	var length := bike_route.get_baked_length()
 	if length < 1.0: return
 	for car in outer_cars:
-		if is_instance_valid(alien) and day_time>=112.5 and not at_home_mode and not jailed and not police_escort and car.get_meta("police",false) and car.position.distance_to(alien.position)<45: continue
+		if is_instance_valid(alien) and day_time>=112.5 and not at_home_mode and not jailed and not police_escort and car.get_meta("police",false) and foot_police.has(car): continue
 		var d: float = car.get_meta("distance")
 		var next_d := fposmod(d+delta*float(car.get_meta("pace")),length)
 		var pos := bike_route.sample_baked(next_d)
@@ -2989,6 +2990,7 @@ func setup_alien():
 	setup_interior(root)
 	setup_curfew(root)
 	setup_business_rooms()
+	setup_second_bear()
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
@@ -3111,6 +3113,7 @@ func update_alien(delta: float):
 	if emergency_active: alien_status.text = "PASSED OUT • Ambulance responding"
 	if recovery_time>0: alien_status.text = "HOSPITAL • Recovered\nBus stop nearby"
 	update_clock_label()
+	update_daylight()
 	check_business_door(delta)
 	if rain_today:
 		for j in range(720):
@@ -3205,8 +3208,10 @@ func spawn_litter():
 		marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		item_node.add_child(marker)
 		litter.append(item_node)
-	if day%3==0 and litter.size()<8 and not litter.any(func(n): return int(n.get_meta("kind"))>=4):
-		spawn_rare_find()
+	if (day==1 or day%2==0) and not litter.any(func(n): return int(n.get_meta("kind"))==4):
+		spawn_rare_find(4)
+	if (day==1 or day%4==0) and not litter.any(func(n): return int(n.get_meta("kind"))==5):
+		spawn_rare_find(5)
 
 func litter_count() -> int:
 	var count := 0
@@ -3329,6 +3334,7 @@ func begin_emergency():
 	if emergency_active: return
 	emergency_active = true
 	emergency_elapsed = 0
+	ambulance_loaded = false
 	stick_vector = Vector2.ZERO
 	stick_id = -1
 	stick_knob.position = Vector2(45,45)
@@ -3351,18 +3357,27 @@ func update_emergency(delta: float):
 	collision_cooldown = maxf(0,collision_cooldown-delta)
 	if emergency_active:
 		emergency_elapsed += delta
-		var target := Vector3(alien.position.x,0,alien.position.z)
+		var target := hospital_spawn if ambulance_loaded else Vector3(alien.position.x,0,alien.position.z)
 		var direction := target-emergency_vehicle.position
 		if direction.length()>.1:
 			emergency_vehicle.rotation.y = atan2(direction.x,direction.z)
 		emergency_vehicle.position = emergency_vehicle.position.move_toward(target,delta*14)
-		if emergency_vehicle.position.distance_to(target)<2.0 or emergency_elapsed>18:
-			emergency_vehicle.queue_free()
-			emergency_active = false
-			alien.rotation.z = 0
-			teleport_player(hospital_spawn)
-			recovery_time = 5
-			collision_cooldown = 4
+		if ambulance_loaded:
+			alien.position = emergency_vehicle.position
+			if emergency_vehicle.position.distance_to(target)<.5:
+				emergency_vehicle.queue_free()
+				emergency_active = false
+				ambulance_loaded = false
+				alien.rotation.z = 0
+				alien.show()
+				teleport_player(hospital_spawn)
+				recovery_time = 5
+				collision_cooldown = 4
+		elif emergency_vehicle.position.distance_to(target)<2:
+			ambulance_loaded = true
+			alien.hide()
+			recycle_notice = "Ambulance • On the way to hospital"
+			recycle_notice_time = 15
 		return
 	if at_home_mode or police_escort or jailed or collision_cooldown>0: return
 	for car in traffic+outer_cars:
@@ -3460,11 +3475,10 @@ func setup_rare_market(root: Control):
 			for z in [-.48,.48]:
 				ball(Vector3(x,.25,z),Vector3(.34,.5,.35),Color("#60432e"),bear_guard)
 
-func spawn_rare_find():
-	var kind := randi_range(4,5)
+func spawn_rare_find(kind: int):
 	var n := Node3D.new()
 	add_child(n)
-	n.position = Vector3(8,0,20) if kind==4 else bear_den+Vector3(-2.5,0,1)
+	n.position = Vector3(8,0,20) if kind==4 else bear_den+Vector3(-5,0,1)
 	n.set_meta("kind",kind)
 	var shape := BoxMesh.new()
 	shape.size = Vector3(.35,.22,.35)
@@ -3518,13 +3532,14 @@ func update_danger(delta: float):
 				alien.position += away.normalized()*4
 				danger_cooldown = 3
 				break
+	update_second_bear(delta)
 	var bear_target := bear_den
 	if not at_home_mode and not emergency_active and alien.position.distance_to(bear_den)<9:
 		bear_target = alien.position
 		if alien.position.distance_to(bear_guard.position)<5 and danger_cooldown<=0:
 			recycle_notice = "Bear nearby! Run!"
 			recycle_notice_time = 2
-		if alien.position.distance_to(bear_guard.position)<1.2 and danger_cooldown<=0:
+		if alien.position.distance_to(bear_guard.position)<1.2:
 			danger_cooldown = 5
 			begin_emergency()
 	var direction := bear_target-bear_guard.position
@@ -3674,7 +3689,7 @@ func setup_curfew(root: Control):
 func update_clock_label():
 	var minutes := (360+int(day_time/150.0*1440))%1440
 	var hour := int(minutes/60)
-	clock_label.text = "%02d:%02d  |  Curfew %d/3" % [hour,minutes%60,curfew_strikes]
+	clock_label.text = "%d:%02d %s  |  Curfew %d/3" % [12 if hour%12==0 else hour%12,minutes%60,"AM" if hour<12 else "PM",curfew_strikes]
 	if day_time>=112.5: clock_label.text += " • CURFEW"
 	elif day_time>=106.25: clock_label.text += " • Go home soon"
 
@@ -3706,20 +3721,37 @@ func update_curfew(delta: float):
 				alien.show()
 				enter_home_mode()
 		return
-	if day_time<112.5 or at_home_mode or emergency_active: return
+	if day_time<112.5 or at_home_mode or emergency_active:
+		clear_foot_police()
+		return
 	var police: Array[Node3D] = []
 	if is_instance_valid(bike_patrol): police.append(bike_patrol)
 	for car in outer_cars:
 		if car.get_meta("police",false): police.append(car)
-	for officer in police:
+	for vehicle in police:
+		if vehicle.position.distance_to(alien.position)<18 and not foot_police.has(vehicle):
+			var officer := Node3D.new()
+			add_child(officer)
+			build_cozy_person(officer,Color("#273e67"))
+			officer.position = vehicle.position+Vector3(1,0,0)
+			foot_police[vehicle] = officer
+	for vehicle in foot_police.keys():
+		var officer: Node3D = foot_police[vehicle]
 		var direction := alien.position-officer.position
 		direction.y = 0
-		if direction.length()<45:
-			officer.position = officer.position.move_toward(alien.position,delta*7.5)
-			officer.rotation.y = atan2(direction.x,direction.z)
-			if direction.length()<1.7:
-				begin_police_escort(officer.position)
-				break
+		if direction.length()>32:
+			officer.queue_free()
+			foot_police.erase(vehicle)
+			continue
+		officer.rotation.y = atan2(direction.x,direction.z)
+		officer.position = officer.position.move_toward(alien.position,delta*3.3)
+		officer.get_node("LeftLeg").rotation.x = sin(clock*12)*.65
+		officer.get_node("RightLeg").rotation.x = -sin(clock*12)*.65
+		sync_cozy_arms(officer)
+		if direction.length()<1.2:
+			begin_police_escort(officer.position)
+			clear_foot_police()
+			break
 
 func begin_police_escort(pos: Vector3):
 	curfew_strikes += 1
@@ -3871,3 +3903,51 @@ func leave_business_room():
 	teleport_player(business_doors[index]+Vector3(0,0,1.8))
 	view_camera.size = 17
 	door_delay = 2
+
+var day_environment: WorldEnvironment
+var ambulance_loaded := false
+var foot_police := {}
+var second_bear: Node3D
+var second_den := Vector3(-77,0,38)
+
+func clear_foot_police():
+	for officer in foot_police.values():
+		officer.queue_free()
+	foot_police.clear()
+
+func update_daylight():
+	var hour := fposmod(6.0+day_time/150.0*24.0,24.0)
+	var daylight := clampf(sin((hour-6.0)/12.0*PI),0,1)
+	var twilight := clampf(1.0-absf(hour-18.0)/2.0,0,1)
+	var sky_color := Color("#111b36").lerp(Color("#b9def5"),daylight)
+	sky_color = sky_color.lerp(Color("#dc8b65"),twilight*.65)
+	day_environment.environment.background_color = sky_color
+	day_environment.environment.ambient_light_color = Color("#6c80b4").lerp(Color("#fff1de"),daylight)
+	day_environment.environment.ambient_light_energy = lerpf(.12,.48,daylight)
+	sunlight.light_energy = lerpf(.035,.65,daylight)
+	sunlight.rotation_degrees.x = -15-daylight*50
+
+func setup_second_bear():
+	second_bear = Node3D.new()
+	add_child(second_bear)
+	second_bear.position = second_den
+	if not safe_static_model("wild-extra-bear",1.8,second_bear):
+		ball(Vector3(0,.65,0),Vector3(1.05,1.05,1.65),Color("#60432e"),second_bear)
+		ball(Vector3(0,.9,.75),Vector3(.7,.7,.7),Color("#60432e"),second_bear)
+		for x in [-.25,.25]:
+			ball(Vector3(x,1.2,.7),Vector3(.24,.24,.22),Color("#60432e"),second_bear)
+		for x in [-.36,.36]:
+			for z in [-.48,.48]:
+				ball(Vector3(x,.25,z),Vector3(.34,.5,.35),Color("#60432e"),second_bear)
+
+func update_second_bear(delta: float):
+	var target := second_den
+	if not at_home_mode and not emergency_active and not jailed and not police_escort and alien.position.distance_to(second_den)<9:
+		target = alien.position
+		if second_bear.position.distance_to(alien.position)<1.2:
+			begin_emergency()
+	var direction := target-second_bear.position
+	direction.y = 0
+	if direction.length()>.1:
+		second_bear.rotation.y = atan2(direction.x,direction.z)
+		second_bear.position = second_bear.position.move_toward(target,delta*3.8)
