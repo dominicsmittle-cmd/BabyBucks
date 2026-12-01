@@ -358,6 +358,8 @@ func _ready():
 	camera.position = Vector3(12,30,43)
 	camera.look_at(Vector3(0,0,-1))
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.near = .1
+	camera.far = 500.0
 	camera.size = 35.0
 	camera.current = true
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
@@ -830,6 +832,8 @@ func _process(delta):
 
 func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -> bool:
 	var path := "res://visuals/" + asset + ".glb"
+	if asset.begins_with("city/"):
+		path = "res://city_kit/" + asset.trim_prefix("city/") + ".glb"
 	if not ResourceLoader.exists(path, "PackedScene"):
 		return false
 	var packed := load(path) as PackedScene
@@ -1036,7 +1040,7 @@ func reset_camera():
 	fingers.clear()
 	camera_focus = Vector3(0,0,-7)
 	view_camera.size = 17.0
-	view_camera.position = camera_focus + Vector3(12,30,44)
+	view_camera.position = camera_focus + Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
 
 func pan_camera(relative: Vector2):
@@ -1048,7 +1052,7 @@ func pan_camera(relative: Vector2):
 	camera_focus += (-right.normalized()*relative.x + forward.normalized()*relative.y)*units
 	camera_focus.x = clampf(camera_focus.x,-88,88)
 	camera_focus.z = clampf(camera_focus.z,-68,48)
-	view_camera.position = camera_focus + Vector3(12,30,44)
+	view_camera.position = camera_focus + Vector3(36,90,132)
 
 func _input(event: InputEvent):
 	if event is InputEventScreenTouch and not event.pressed:
@@ -2239,35 +2243,43 @@ func build_north_businesses():
 		var title: String = ["FIRE STATION","MEDICAL CLINIC","AUTO & TOW","MOTEL"][i]
 		var w: float = 15.0 if i==3 else 12.0
 		box(Vector3(x,.055,-39),Vector3(18,.10,10),Color("#d8cbb5"))
-		box(Vector3(x,1.8,-38),Vector3(w,3.6,6),Color("#eee0c7"))
-		box(Vector3(x,3.75,-38),Vector3(w+.5,.3,6.5),tint)
-		box(Vector3(x,3.15,-41.08),Vector3(w-.5,.65,.16),tint)
-		var sign := Label3D.new()
-		sign.text = title
-		sign.font_size = 56
-		sign.pixel_size = .012
-		sign.position = Vector3(x,3.15,-41.19)
-		sign.rotation.y = PI
-		add_child(sign)
-		if i==0 or i==2:
-			for dx in [-3.0,3.0]:
-				box(Vector3(x+dx,1.35,-41.1),Vector3(4.6,2.7,.18),Color("#657078"))
-				for j in range(6):
-					box(Vector3(x+dx,.3+j*.4,-41.22),Vector3(4.5,.055,.08),Color("#aeb5b6"))
-			box(Vector3(x,.08,-43.2),Vector3(11,.12,3.6),Color("#aaaeb1"))
-		elif i==1:
-			box(Vector3(x,1.1,-41.12),Vector3(1.8,2.2,.18),Color("#45616b"))
-			for dx in [-3.5,3.5]:
-				box(Vector3(x+dx,1.65,-41.12),Vector3(3,1.6,.18),Color("#86b1bd"))
-			box(Vector3(x,4.3,-38),Vector3(1.8,.18,.65),Color("#b84d43"))
-			box(Vector3(x,4.3,-38),Vector3(.65,.18,1.8),Color("#b84d43"))
+		var asset: String = ["publicos/bombeiros","publicos/posto_saude","industrial/oficina","comercial/hotel"][i]
+		var building := Node3D.new()
+		add_child(building)
+		var loaded := imported_prop("city/"+asset,Vector3.ZERO,w,building)
+		building.position = Vector3(x,.12,-38)
+		if loaded:
+			destination_sign(title,Vector3(x,4.8,-41.8),52)
 		else:
-			for j in range(4):
-				var dx: float = -5.4+j*3.6
-				box(Vector3(x+dx,1.05,-41.12),Vector3(1.15,2.1,.18),Color("#775e48"))
-				box(Vector3(x+dx+1.2,1.65,-41.12),Vector3(1.1,1.15,.18),Color("#86b1bd"))
-				box(Vector3(x+dx,.08,-43.5),Vector3(.07,.04,2.5),Color("#f5eee0"))
-			box(Vector3(x,2.65,-41.55),Vector3(15,.18,1.4),tint)
+			box(Vector3(x,1.8,-38),Vector3(w,3.6,6),Color("#eee0c7"))
+			box(Vector3(x,3.75,-38),Vector3(w+.5,.3,6.5),tint)
+			box(Vector3(x,3.15,-41.08),Vector3(w-.5,.65,.16),tint)
+			var sign := Label3D.new()
+			sign.text = title
+			sign.font_size = 56
+			sign.pixel_size = .012
+			sign.position = Vector3(x,3.15,-41.19)
+			sign.rotation.y = PI
+			add_child(sign)
+			if i==0 or i==2:
+				for dx in [-3.0,3.0]:
+					box(Vector3(x+dx,1.35,-41.1),Vector3(4.6,2.7,.18),Color("#657078"))
+					for j in range(6):
+						box(Vector3(x+dx,.3+j*.4,-41.22),Vector3(4.5,.055,.08),Color("#aeb5b6"))
+				box(Vector3(x,.08,-43.2),Vector3(11,.12,3.6),Color("#aaaeb1"))
+			elif i==1:
+				box(Vector3(x,1.1,-41.12),Vector3(1.8,2.2,.18),Color("#45616b"))
+				for dx in [-3.5,3.5]:
+					box(Vector3(x+dx,1.65,-41.12),Vector3(3,1.6,.18),Color("#86b1bd"))
+				box(Vector3(x,4.3,-38),Vector3(1.8,.18,.65),Color("#b84d43"))
+				box(Vector3(x,4.3,-38),Vector3(.65,.18,1.8),Color("#b84d43"))
+			else:
+				for j in range(4):
+					var dx: float = -5.4+j*3.6
+					box(Vector3(x+dx,1.05,-41.12),Vector3(1.15,2.1,.18),Color("#775e48"))
+					box(Vector3(x+dx+1.2,1.65,-41.12),Vector3(1.1,1.15,.18),Color("#86b1bd"))
+					box(Vector3(x+dx,.08,-43.5),Vector3(.07,.04,2.5),Color("#f5eee0"))
+				box(Vector3(x,2.65,-41.55),Vector3(15,.18,1.4),tint)
 		box(Vector3(x,.065,-43.5),Vector3(2,.12,3.0),Color("#c9c1b0"))
 		add_local_resident(PackedVector3Array([Vector3(x,0,-42),Vector3(x,0,-45),Vector3(x+5,0,-45),Vector3(x,0,-45),Vector3(x,0,-42)]),tint)
 		var visitor := local_residents[local_residents.size()-1]
