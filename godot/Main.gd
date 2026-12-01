@@ -3704,22 +3704,17 @@ func setup_interior(root: Control):
 	interior_piece(Vector3(0,.05,0),Vector3(6,.1,5),Color("#b7a489"))
 	interior_canvas = interior_piece(Vector3(0,1,-2.45),Vector3(6,2,.08),interior_palette[0])
 	interior_piece(Vector3(-2.95,.7,0),Vector3(.08,1.4,5),Color("#b29a72"))
-	interior_bed = interior_piece(Vector3(-.85,.19,0),Vector3(.85,.28,2.15),interior_palette[0])
-	interior_piece(Vector3(-.85,.36,-.77),Vector3(.68,.16,.45),Color("#e4ddce"))
-	interior_rug = interior_piece(Vector3(.55,.12,.25),Vector3(1.15,.035,1.4),interior_palette[0])
-	interior_piece(Vector3(1.2,.28,-.95),Vector3(.65,.48,.65),Color("#826447"))
-	interior_piece(Vector3(1.2,.66,-.95),Vector3(.18,.28,.18),Color("#e6b76a"))
-	interior_piece(Vector3(1.25,.78,-.25),Vector3(.65,1.45,.55),Color("#80684d"))
-	interior_piece(Vector3(1.25,.85,.04),Vector3(.43,.95,.035),Color("#b7d6df"))
-	interior_piece(Vector3(1.25,.23,.65),Vector3(.65,.4,.55),Color("#8b7258"))
-	interior_piece(Vector3(0,-.02,0),Vector3(6,.1,5),Color("#b7a489"))
-	interior_piece(Vector3(-2.1,.65,-1.6),Vector3(1.25,.15,.8),Color("#826447"))
-	for x in [-2.6,-1.6]:
-		interior_piece(Vector3(x,.3,-1.6),Vector3(.12,.6,.65),Color("#826447"))
-	interior_piece(Vector3(-2.1,.95,-1.85),Vector3(.8,.55,.12),Color("#303c48"))
-	interior_piece(Vector3(-2.1,.98,-1.77),Vector3(.65,.38,.03),Color("#7bb9ca"))
-	interior_piece(Vector3(-2.1,.74,-1.4),Vector3(.65,.06,.22),Color("#454c54"))
-	interior_piece(Vector3(-2.1,.35,-.8),Vector3(.65,.15,.65),Color("#526a75"))
+	interior_bed = interior_piece(Vector3(-1.85,.09,.25),Vector3(.85,.12,2.0),interior_palette[0])
+	interior_piece(Vector3(-1.85,.17,-.48),Vector3(.65,.12,.36),Color("#d5c8a8"))
+	interior_rug = interior_piece(Vector3(0,-.03,0),Vector3(.01,.01,.01),interior_palette[0])
+	# Small mirror propped against the tent wall.
+	interior_piece(Vector3(2.35,.55,-1.5),Vector3(.58,1.1,.12),Color("#80684d"))
+	interior_piece(Vector3(2.35,.55,-1.41),Vector3(.46,.88,.04),Color("#b7d6df"))
+	# Old beige CRT and tower directly on the ground.
+	interior_piece(Vector3(-1.8,.36,-1.85),Vector3(.88,.72,.65),Color("#b5aa8c"))
+	interior_piece(Vector3(-1.8,.39,-1.51),Vector3(.68,.48,.04),Color("#344c43"))
+	interior_piece(Vector3(-2.48,.32,-1.85),Vector3(.35,.64,.65),Color("#a99f84"))
+	interior_piece(Vector3(-1.8,.06,-1.15),Vector3(.72,.1,.28),Color("#a69d86"))
 	setup_object_controls(root)
 	interior_room.hide()
 
@@ -4112,7 +4107,7 @@ func update_sleep_transition(delta: float):
 	sleep_elapsed += delta
 	update_interior_view()
 	if sleep_elapsed<1.1:
-		var target := interior_origin+Vector3(-.85,0,.65)
+		var target := interior_origin+Vector3(-1.85,0,.65)
 		var direction := target-alien.position
 		alien.position = alien.position.move_toward(target,delta*1.8)
 		if direction.length()>.03: alien.rotation.y = atan2(direction.x,direction.z)
@@ -4446,26 +4441,23 @@ func object_action(i: int):
 	if inside_mode:
 		var p := alien.position-interior_origin
 		p.y = 0
-		if p.distance_to(Vector3(-2.1,0,-.8))<1.15:
+		if p.distance_to(Vector3(-1.8,0,-1.05))<1.15:
 			home_computer_open = not home_computer_open
 			home_controls.visible = home_computer_open
 			if home_computer_open:
-				alien.position = interior_origin+Vector3(-2.1,.35,-.8)
+				alien.position = interior_origin+Vector3(-1.8,0,-.85)
 				alien.rotation.y = PI
 				alien.get_node("LeftLeg").rotation.x = -PI/2
 				alien.get_node("RightLeg").rotation.x = -PI/2
 			else:
 				alien.position.y = 0
-		elif p.distance_to(Vector3(-.85,0,0))<1.05:
+		elif p.distance_to(Vector3(-1.85,0,.25))<1.05:
 			if i==0: rest_at_home()
 			else:
 				bed_index = (bed_index+1)%interior_palette.size()
 				paint_interior()
-		elif p.distance_to(Vector3(1.25,0,-.25))<1.2:
+		elif p.distance_to(Vector3(2.05,0,-1.05))<1.2:
 			change_disguise(i)
-		elif p.distance_to(Vector3(.55,0,.9))<1:
-			rug_index = (rug_index+1)%interior_palette.size()
-			paint_interior()
 	elif active_business==7:
 		if i==0 and not community_job:
 			community_job = true
@@ -4510,15 +4502,14 @@ func update_walkable_home(delta: float):
 		alien.get_node("RightLeg").rotation.x = 0
 	sync_cozy_arms(alien)
 	var p := alien.position-interior_origin
-	if p.distance_to(Vector3(-2.1,0,-.8))<1.15: show_object(0,"Sit at computer")
-	elif p.distance_to(Vector3(-.85,0,0))<1.05:
+	if p.distance_to(Vector3(-1.8,0,-1.05))<1.15: show_object(0,"Use old computer")
+	elif p.distance_to(Vector3(-1.85,0,.25))<1.05:
 		show_object(0,"Sleep")
-		show_object(1,"Change bedding")
-	elif p.distance_to(Vector3(1.25,0,-.25))<1.2:
+		show_object(1,"Change sleeping roll")
+	elif p.distance_to(Vector3(2.05,0,-1.05))<1.2:
 		show_object(0,"Change outfit")
 		show_object(1,"Hair color")
 		show_object(2,"Skin tone")
-	elif p.distance_to(Vector3(.55,0,.9))<1: show_object(0,"Change rug")
 	update_interior_view()
 	if p.z>2.1 and absf(p.x)<1: leave_home_mode()
 
