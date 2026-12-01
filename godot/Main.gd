@@ -2991,6 +2991,7 @@ func setup_alien():
 	setup_curfew(root)
 	setup_business_rooms()
 	setup_second_bear()
+	setup_sleep_overlay(root)
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
@@ -3020,25 +3021,16 @@ func move_alien_stick(point: Vector2):
 	stick_knob.position = Vector2(45,45)+stick_vector*45
 
 func update_alien(delta: float):
+	if sleeping_transition:
+		update_sleep_transition(delta)
+		return
 	if active_business>=0:
 		update_business_room(delta)
 		return
 	clock += delta
 	day_time += delta*.4
 	if day_time >= 150:
-		day_time = 0
-		day += 1
-		curfew_strikes = 0
-		if jailed: release_jail()
-		spawn_litter()
-		reset_sanitation()
-		roll_shop_moods()
-		choose_weather()
-		postal_delivered = false
-		postal_step = 0
-		if is_instance_valid(postal_worker):
-			postal_worker.position = postal_path[0]
-			postal_worker.hide()
+		advance_alien_day()
 	update_wild_edges(delta)
 	for car in traffic: advance_traffic(car,delta)
 	update_sanitation(delta)
@@ -3313,9 +3305,18 @@ func leave_home_mode():
 	reset_camera()
 
 func rest_at_home():
-	if not at_home_mode: return
-	# Reuse the normal daily rollover exactly once.
-	day_time = 150.0
+	if not at_home_mode or sleeping_transition or emergency_active or jailed: return
+	if not inside_mode: open_interior()
+	sleeping_transition = true
+	sleep_elapsed = 0
+	sleep_advanced = false
+	interior_controls.hide()
+	home_controls.hide()
+	alien.show()
+	alien.position = interior_origin+Vector3(.25,0,.7)
+	sleep_overlay.show()
+	sleep_overlay.color.a = 0
+	sleep_caption.text = ""
 
 var emergency_active := false
 var emergency_vehicle: Node3D
@@ -3597,6 +3598,8 @@ func setup_interior(root: Control):
 	hair.pressed.connect(func(): change_disguise(1))
 	var skin := management_button("Mirror • Skin tone",interior_controls)
 	skin.pressed.connect(func(): change_disguise(2))
+	var sleep := management_button("Go to bed • End day",interior_controls)
+	sleep.pressed.connect(rest_at_home)
 	var exit := management_button("Go outside",interior_controls)
 	exit.pressed.connect(leave_home_mode)
 	interior_controls.hide()
@@ -3951,3 +3954,75 @@ func update_second_bear(delta: float):
 	if direction.length()>.1:
 		second_bear.rotation.y = atan2(direction.x,direction.z)
 		second_bear.position = second_bear.position.move_toward(target,delta*3.8)
+
+var sleeping_transition := false
+var sleep_elapsed := 0.0
+var sleep_advanced := false
+var sleep_overlay: ColorRect
+var sleep_caption: Label
+
+func advance_alien_day():
+	day_time = 0
+	day += 1
+	curfew_strikes = 0
+	if jailed: release_jail()
+	spawn_litter()
+	reset_sanitation()
+	roll_shop_moods()
+	choose_weather()
+	postal_delivered = false
+	postal_step = 0
+	if is_instance_valid(postal_worker):
+		postal_worker.position = postal_path[0]
+		postal_worker.hide()
+
+func setup_sleep_overlay(root: Control):
+	sleep_overlay = ColorRect.new()
+	root.add_child(sleep_overlay)
+	sleep_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sleep_overlay.color = Color(0,0,0,0)
+	sleep_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	sleep_overlay.z_index = 100
+	sleep_caption = Label.new()
+	sleep_overlay.add_child(sleep_caption)
+	sleep_caption.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sleep_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sleep_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	sleep_caption.add_theme_font_size_override("font_size",28)
+	sleep_overlay.hide()
+
+func update_sleep_transition(delta: float):
+	sleep_elapsed += delta
+	update_interior_view()
+	if sleep_elapsed<1.1:
+		var target := interior_origin+Vector3(-.85,0,.65)
+		var direction := target-alien.position
+		alien.position = alien.position.move_toward(target,delta*1.8)
+		if direction.length()>.03: alien.rotation.y = atan2(direction.x,direction.z)
+		alien.get_node("LeftLeg").rotation.x = sin(sleep_elapsed*10)*.5
+		alien.get_node("RightLeg").rotation.x = -sin(sleep_elapsed*10)*.5
+	elif sleep_elapsed<2.1:
+		alien.get_node("LeftLeg").rotation.x = 0
+		alien.get_node("RightLeg").rotation.x = 0
+		alien.rotation = Vector3(-PI/2,0,0)
+		alien.position = interior_origin+Vector3(-.85,.46,.65)
+		sleep_overlay.color.a = clampf(sleep_elapsed-1.1,0,1)
+		sleep_caption.text = "Good night..."
+	elif sleep_elapsed<3.4:
+		sleep_overlay.color.a = 1
+		if not sleep_advanced:
+			advance_alien_day()
+			sleep_advanced = true
+		sleep_caption.text = "Day %d • 6:00 AM" % day
+		update_daylight()
+	else:
+		alien.rotation = Vector3.ZERO
+		alien.position = interior_origin+Vector3(.25,0,.7)
+		sleep_overlay.color.a = clampf(1-(sleep_elapsed-3.4)/1.2,0,1)
+		sleep_caption.text = "Good morning!"
+		update_daylight()
+		update_clock_label()
+		if sleep_elapsed>=4.6:
+			sleeping_transition = false
+			sleep_overlay.hide()
+			interior_controls.show()
