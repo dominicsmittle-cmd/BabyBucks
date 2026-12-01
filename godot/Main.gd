@@ -1579,9 +1579,6 @@ func build_neighborhood_part_one():
 	add_local_resident(PackedVector3Array([Vector3(48,0,25),Vector3(59,0,20),Vector3(59,0,11),Vector3(54,0,8),Vector3(30,0,8),Vector3(0,0,8),Vector3(-20,0,8),Vector3(0,0,8),Vector3(54,0,8),Vector3(59,0,20),Vector3(48,0,25)]),Color("#315e83"))
 
 func sync_cozy_arms(p: Node3D):
-	if p.has_node("ImportedCharacter"):
-		p.get_node("ImportedCharacter").position.y = absf(sin(clock*9.0+p.get_instance_id()%17))*.055
-		p.get_node("ImportedCharacter").rotation.z = sin(clock*9.0+p.get_instance_id()%17)*.035
 	if p.has_node("LeftArm") and p.has_node("RightArm"):
 		p.get_node("LeftArm").rotation.x = p.get_node("RightLeg").rotation.x*.7
 		p.get_node("RightArm").rotation.x = p.get_node("LeftLeg").rotation.x*.7
@@ -1613,18 +1610,6 @@ func build_cozy_person(p: Node3D, tint: Color):
 		ball(Vector3(side*.035,-.13,0),Vector3(.22,.34,.23),tint,arm)
 		ball(Vector3(side*.065,-.31,0),Vector3(.17,.24,.18),skin,arm)
 	ball(Vector3(0,1.19,.30),Vector3(.13,.035,.04),Color("#a46252"),p)
-	var visual := Node3D.new()
-	visual.name = "ImportedCharacter"
-	p.add_child(visual)
-	var choices := ResourceLoader.list_directory("res://visuals/")
-	var models: Array[String] = []
-	for file in choices:
-		if file.begins_with("npc-") and file.ends_with(".glb"): models.append(file.trim_suffix(".glb"))
-	if not models.is_empty() and safe_static_model(models.pick_random(),1.65,visual):
-		for child in p.get_children():
-			if child != visual and child is Node3D: child.hide()
-	else:
-		visual.queue_free()
 
 var household_count := 0
 var household_names := ["Miller","Parker","Garcia","Bennett","Wilson","Brooks","Reed","Hayes","Kim","Patel","Rivera","Morgan","Clark","Young"]
@@ -1798,6 +1783,8 @@ func update_wild_edges(delta: float):
 			a.show()
 		var rest := float(a.get_meta("rest",0.0))
 		if rest>0:
+			a.rotation.z = 0.0
+			a.position.y = .06
 			play_wild_animation(a,"idle")
 			a.set_meta("rest",rest-delta)
 			continue
@@ -1815,7 +1802,8 @@ func update_wild_edges(delta: float):
 		a.rotation.y = lerp_angle(a.rotation.y,atan2(motion.x,motion.z),minf(delta*5,1))
 		a.position = pos.move_toward(target,delta*(.65 if duck else .95))
 		if a.get_meta("gobkit",false):
-			a.position.y = .06
+			a.position.y = .06 + absf(sin(clock*8.0+float(a.get_instance_id()%19)))*.045
+			a.rotation.z = sin(clock*8.0+float(a.get_instance_id()%19))*.055
 			continue
 		a.position.y = .06+sin(clock*3+a.get_instance_id()%19)*.025 if duck else .06+pow(maxf(0.0,sin(clock*6+a.get_instance_id()%19)),2.0)*.18
 
