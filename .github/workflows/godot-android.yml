@@ -57,6 +57,14 @@ jobs:
                           pathlib.Path('godot/visuals/gobkit-'+name+'.glb').write_bytes(data)
                           wanted.remove(name)
           assert not wanted, 'Missing models: '+str(wanted)
+          for archive in sorted(pathlib.Path(".").glob("gobkit-*animal*.zip")):
+              with zipfile.ZipFile(archive) as z:
+                  for entry in z.namelist():
+                      p=pathlib.PurePosixPath(entry)
+                      if p.suffix.lower() != ".glb": continue
+                      name=re.sub(r"[^a-z0-9]", "", p.stem.lower())
+                      dest=pathlib.Path("godot/visuals/wild-extra-"+name+".glb")
+                      if not dest.exists(): dest.write_bytes(z.read(entry))
           PY
       - name: Import NPC character and animation packs
         run: |
@@ -85,7 +93,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, zipfile, re
           out=pathlib.Path("godot/visuals")
-          for prefix,archive in [("furniture","kenney_furniture-kit.zip"),("nature","gobkit-nature-kit.zip"),("survival","kenney_survival-kit.zip")]:
+          for prefix,archive in [("car","kenney_car-kit.zip"),("furniture","kenney_furniture-kit.zip"),("nature","gobkit-nature-kit.zip"),("survival","kenney_survival-kit.zip")]:
               with zipfile.ZipFile(archive) as z:
                   for e in z.namelist():
                       p=pathlib.PurePosixPath(e)

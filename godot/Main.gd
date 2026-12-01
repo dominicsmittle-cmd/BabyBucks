@@ -1748,13 +1748,24 @@ func build_wild_edges():
 		sizes.append(wild_rng.randf_range(.8,1.5))
 	forest_batch(trunk,forest,sizes,false)
 	forest_batch(crown,forest,sizes,true)
-	for i in range(12):
+	var extra_species: Array[String] = []
+	for file in ResourceLoader.list_directory("res://visuals/"):
+		if file.begins_with("wild-extra-") and file.ends_with(".glb"):
+			var animal_name := file.trim_prefix("wild-extra-").trim_suffix(".glb")
+			if animal_name in ["rabbit","fox","deer","hedgehog","squirrel","raccoon","badger","wolf","bear","cat","sheep","pig","cow","horse","chicken","frog","turtle"]: extra_species.append(animal_name)
+	extra_species.shuffle()
+	for i in range(12+mini(6,extra_species.size())):
 		var a := Node3D.new()
 		add_child(a)
 		var duck := i < 4
 		var species: String = "duck" if duck else ["corgi","goat","boar","marmot","beaver"][i%5]
 		var extent: float = {"duck":.7,"corgi":.95,"goat":1.25,"boar":1.15,"marmot":.55,"beaver":.75}[species]
-		if safe_static_model("gobkit-"+species,extent,a):
+		var asset := "gobkit-"+species
+		if i >= 12:
+			species = extra_species[i-12]
+			asset = "wild-extra-"+species
+			extent = float({"rabbit":.55,"fox":1.05,"deer":1.65,"hedgehog":.35,"squirrel":.4,"raccoon":.7,"badger":.8,"wolf":1.4,"bear":1.8,"cat":.65,"sheep":1.2,"pig":1.1,"cow":1.7,"horse":1.8,"chicken":.5,"frog":.3,"turtle":.4}.get(species,.8))
+		if safe_static_model(asset,extent,a):
 			a.set_meta("gobkit",true)
 		else:
 			ball(Vector3(0,.24,0),Vector3(.62,.38,.38),Color("#9a8067"),a)
@@ -1771,7 +1782,7 @@ func update_wild_edges(delta: float):
 		if not a.visible:
 			var idx := wild_animals.find(a)
 			var x := -72.0+idx*46.0 if duck else (-74.0 if idx%2==0 else 74.0)
-			var z := -27+sin(x*.065)*2 if duck else 8.0+float(idx/2)*8.0
+			var z := -27+sin(x*.065)*2 if duck else 8.0+float(idx%6)*5.0
 			if a.get_meta("species") == "corgi":
 				x = -18.0 + float(idx)*3.0
 				z = -42.0
@@ -2813,6 +2824,8 @@ func build_residential_details():
 	add_pack_prop("survival",["backpack","bedroll","crate"],Vector3(-4,0,-4),.75,tent)
 	add_pack_prop("furniture",["desk","table"],Vector3(-2,0,-4),1.2,shed)
 	add_pack_prop("furniture",["chair"],Vector3(-3,0,-4),.8,shed)
+	add_pack_prop("survival",["campfire","lantern"],Vector3(1,0,-4),.55,tent)
+	add_pack_prop("furniture",["shelf","cabinet"],Vector3(-4,0,-5),1.3,shed)
 	for i in range(10):
 		var x := -43.0+float(i)*9.0
 		var z := -27.0+sin(x*.065)*2.0+5.1
