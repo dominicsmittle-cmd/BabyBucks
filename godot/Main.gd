@@ -875,8 +875,8 @@ func build_commercial_block():
 		for j in range(3):
 			box(Vector3(x-2.6+j*2.6,1.45,17.35),Vector3(1.7,1.65,.1),Color("#555e60"))
 			for k in range(3):
-				var plank := box(Vector3(x-2.6+j*2.6,1.05+k*.38,17.44),Vector3(1.85,.22,.09),Color("#88745b"))
-				plank.rotation_degrees.z = -8+k*5
+				var plank := box(Vector3(x-2.6+j*2.6,1.05+k*.38,17.44),Vector3(1.65,.18,.04),Color("#d6d2c7"))
+				plank.rotation_degrees.z = 0
 
 	for x in [-10.0,-6.0]:
 		box(Vector3(x,.85,19.6),Vector3(.65,1.7,.55),Color("#a76c52"))
@@ -1412,7 +1412,7 @@ func build_neighborhood_part_one():
 	town_strip(river,2.4,.045,Color("#69aec4"))
 	for i in range(0,181,6):
 		var p := river[i]
-		if absf(p.x-60)<5 or absf(p.x+43)<5: continue
+		if absf(p.x-60)<5 or absf(p.x+53)<5: continue
 		var side := -1.0 if i%12 == 0 else 1.0
 		imported_prop("tree-oak-dark",p+Vector3(0,0,side*5.5),3.5+float(i%5)*.3,self)
 		ball(p+Vector3(1,.2,side*3.9),Vector3(.8,.5,.6),Color("#8c9387"))
@@ -1567,9 +1567,10 @@ func build_wild_edges():
 				for band in [-1.0,1.0]:
 					var x: float = side*(56.0+col*4.1+wild_rng.randf_range(-1.4,1.4))
 					var z: float = 4.7+band*(9.0+row*4.1)+wild_rng.randf_range(-1.4,1.4)
-					if x > 56 and x < 67 and z < -10: continue
+					if absf(x-60)<6: continue
+					if x > 65 and x < 87 and z > 7 and z < 22: continue
 					if x < -65 and x > -87 and z > 8 and z < 23: continue
-					if absf(z-39)<4 or absf(z-(-50))<4: continue
+					if absf(z-53)<5 or absf(z-(-50))<4: continue
 					if absf(z-(-27+sin(x*.065)*2)) < 6.5:
 						continue
 					if x > 0 and x < 65 and z > 7 and z < 36:
@@ -1987,10 +1988,6 @@ var laundry_visitors: Array[Node3D] = []
 var laundry_visit_clock := 4.0
 
 func build_laundry_visitors():
-	# A visible washer through each front window.
-	for x in [4.4,9.6]:
-		box(Vector3(x,1.05,17.58),Vector3(1.25,1.25,.22),Color("#dce5e5"))
-		ball(Vector3(x,1.05,17.72),Vector3(.78,.78,.12),Color("#58778a"))
 	for i in range(3):
 		var p := Node3D.new()
 		add_child(p)
@@ -2048,10 +2045,10 @@ func update_laundry_visitors(delta: float):
 func build_riverside_district():
 	# Road connects to the existing main street, with a bridge over the river.
 	box(Vector3(60,.09,-23),Vector3(5.4,.18,55),Color("#515462"))
-	box(Vector3(8.5,.09,-50),Vector3(108,.18,5.4),Color("#515462"))
+	box(Vector3(3.5,.09,-50),Vector3(118,.18,5.4),Color("#515462"))
 	for z in range(-47,0,4):
 		box(Vector3(60,.20,z),Vector3(.10,.025,1.8),Color("#e9d89d"))
-	for x in range(-41,59,4):
+	for x in range(-51,59,4):
 		box(Vector3(x,.20,-50),Vector3(1.8,.025,.10),Color("#e9d89d"))
 	for side in [-1.0,1.0]:
 		box(Vector3(60+side*2.85,.32,-27),Vector3(.65,.45,9),Color("#b7b4aa"))
@@ -2121,29 +2118,31 @@ func make_police_bike(p: Vector3) -> Node3D:
 	return bike
 
 func build_outer_loop():
-	var points := PackedVector3Array([Vector3(-43,0,-50),Vector3(-43,0,-12),Vector3(-43,0,4.7),Vector3(-43,0,27),Vector3(-41,0,34),Vector3(-35,0,39),Vector3(50,0,39),Vector3(57,0,35),Vector3(60,0,28),Vector3(60,0,4.7)])
+	var points := PackedVector3Array([Vector3(-53,0,-50),Vector3(-53,0,-12),Vector3(-53,0,4.7),Vector3(-53,0,41),Vector3(-51,0,48),Vector3(-45,0,53),Vector3(50,0,53),Vector3(57,0,49),Vector3(60,0,42),Vector3(60,0,4.7)])
+	town_strip(points,3.7,.12,Color("#b5ada0"))
 	town_strip(points,2.7,.18,Color("#515462"))
-	for x in [-43.0,60.0]:
+	for x in [-53.0,60.0]:
 		box(Vector3(x,.19,4.7),Vector3(5.5,.08,8.4),Color("#515462")).material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		for j in range(6):
 			for z in [1.1,8.3]:
 				box(Vector3(x-2.1+j*.84,.25,z),Vector3(.42,.025,.65),Color("#f4eee0"))
 			for side in [-1.0,1.0]:
 				box(Vector3(x+side*3.4,.25,2.9+j*.72),Vector3(.65,.025,.36),Color("#f4eee0"))
-	for x in range(-34,51,4):
-		box(Vector3(x,.21,39),Vector3(1.8,.025,.10),Color("#e9d89d"))
-	for z in range(-46,28,4):
+	for x in range(-44,51,4):
+		box(Vector3(x,.21,53),Vector3(1.8,.025,.10),Color("#e9d89d"))
+	for z in range(-46,42,4):
 		if absf(z-4.7)>5:
-			box(Vector3(-43,.21,z),Vector3(.10,.025,1.8),Color("#e9d89d"))
+			box(Vector3(-53,.21,z),Vector3(.10,.025,1.8),Color("#e9d89d"))
 	for side in [-1.0,1.0]:
-		box(Vector3(-43+side*2.85,.4,-27),Vector3(.3,.6,11),Color("#b7b4aa"))
+		box(Vector3(-53+side*2.85,.4,-27),Vector3(.3,.6,11),Color("#b7b4aa"))
 	bike_patrol = make_police_bike(Vector3(32,0,-50))
+	bike_patrol.scale = Vector3.ONE*1.25
 	ball(Vector3(0,1.35,-.1),Vector3(.45,.65,.38),Color("#24496e"),bike_patrol)
 	ball(Vector3(0,1.85,-.03),Vector3(.38,.42,.38),Color("#d7aa85"),bike_patrol)
 	ball(Vector3(0,2.02,-.03),Vector3(.45,.22,.45),Color("#24496e"),bike_patrol)
 	for x in [-.17,.17]:
 		ball(Vector3(x,.83,0),Vector3(.19,.58,.22),Color("#26384e"),bike_patrol)
-	for p in [Vector3(32,0,-50),Vector3(60,0,-50),Vector3(60,0,28),Vector3(57,0,35),Vector3(50,0,39),Vector3(-35,0,39),Vector3(-41,0,34),Vector3(-43,0,27),Vector3(-43,0,-50),Vector3(32,0,-50)]:
+	for p in [Vector3(32,0,-50),Vector3(60,0,-50),Vector3(60,0,42),Vector3(57,0,49),Vector3(50,0,53),Vector3(-45,0,53),Vector3(-51,0,48),Vector3(-53,0,41),Vector3(-53,0,-50),Vector3(32,0,-50)]:
 		bike_route.add_point(p)
 
 func update_bike_patrol(delta: float):
