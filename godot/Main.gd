@@ -1319,6 +1319,7 @@ func next_house_design() -> String:
 	return choice
 
 func vary_roof(model: Node3D, _tint: Color):
+	model.set_meta("solid_house",true)
 	var walls := ["#dce8eb","#f4e8cf","#a5aaa8","#9caf91","#e8ac90","#83a7ca","#b7a4cb","#eac56f","#ad6653","#a5d6c4","#d4b28b","#637e63","#e0d1bc","#a8b5c9","#c9a38e","#e0dfc4"]
 	var roofs := ["#416681","#934b3e","#343b42","#605344","#785247","#34475e","#65566e","#526b55","#41434a","#537f83","#8d5943","#403b35","#677e91","#806c55","#514d68","#97684d"]
 	var idx := house_palette_index % walls.size()
@@ -2859,6 +2860,7 @@ var alien_home := Vector3(-2,0,-11)
 var alien_stride := 0.0
 
 func setup_alien():
+	collect_world_solids(self)
 	crate.hide()
 	stand.hide()
 	shed.hide()
@@ -3055,7 +3057,7 @@ func update_alien(delta: float):
 	var direction_3d := right.normalized()*motion.x-forward.normalized()*motion.y
 	var speed := 5.5 if alien_running else 2.8
 	if motion.length()>.08:
-		alien.position += direction_3d*speed*delta
+		alien.position = solid_walk(alien.position,direction_3d*speed*delta)
 		alien.position.x = clampf(alien.position.x,-87,87)
 		alien.position.z = clampf(alien.position.z,-70,70)
 		alien.rotation.y = lerp_angle(alien.rotation.y,atan2(direction_3d.x,direction_3d.z),minf(delta*14,1))
@@ -3077,10 +3079,11 @@ func update_alien(delta: float):
 	update_curfew(delta)
 	update_recycling(delta)
 	bus_control.visible = not at_home_mode and alien.position.distance_to(hospital_bus)<4.5
-	enter_home_button.visible = not at_home_mode and not emergency_active and alien.position.distance_to(alien_home)<3.0
-	inside_button.text = "Enter tent"
-	inside_button.position = Vector2(get_viewport().get_visible_rect().size.x-230,get_viewport().get_visible_rect().size.y-295)
-	inside_button.visible = enter_home_button.visible
+	enter_home_button.hide()
+	inside_button.hide()
+	if not at_home_mode and not emergency_active and not police_escort and not jailed and motion.length()>.12 and alien.position.distance_to(Vector3(-2,0,-2.25))<.55 and direction_3d.z<-.15 and door_delay<=0:
+		open_interior()
+		return
 	if at_home_mode:
 		pickup_button.hide()
 		recycle_button.hide()
@@ -3304,6 +3307,7 @@ func enter_home_mode():
 	reset_camera()
 
 func leave_home_mode():
+	var was_inside := inside_mode
 	if inside_mode: close_interior()
 	for b in object_buttons: b.hide()
 	at_home_mode = false
@@ -3311,7 +3315,8 @@ func leave_home_mode():
 	alien.show()
 	stick_base.show()
 	run_control.show()
-	teleport_player(alien_home)
+	teleport_player(Vector3(-2,0,-.9) if was_inside else alien_home)
+	door_delay = 2.0
 	reset_camera()
 
 func rest_at_home():
@@ -3755,8 +3760,10 @@ func paint_interior():
 		pair[0].material_override = material
 
 func open_interior():
-	if emergency_active or alien.position.distance_to(alien_home)>3: return
-	enter_home_mode()
+	if emergency_active or police_escort or jailed: return
+	at_home_mode = true
+	enter_home_button.hide()
+	run_control.hide()
 	inside_mode = true
 	inside_button.hide()
 	enter_home_button.hide()
@@ -3989,7 +3996,7 @@ func check_business_door(delta: float):
 	door_delay = maxf(0,door_delay-delta)
 	if door_delay>0 or at_home_mode or emergency_active or police_escort or jailed: return
 	for i in range(business_doors.size()):
-		if alien.position.distance_to(business_doors[i])<.65:
+		if alien.position.distance_to(business_doors[i])<.38 and stick_vector.length()>.15 and (view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y).z<-.12:
 			active_business = i
 			var room := business_rooms[i]
 			room.show()
@@ -4739,3 +4746,41 @@ func apply_home_actions(words: Array):
 		else:
 			if b.text!=words[i]: b.text = words[i]
 			if not b.visible: b.show()
+
+var world_solids: Array[Rect2] = []
+
+func collect_world_solids(node: Node):
+	if node is Node3D and node.has_meta("solid_house"):
+		var bounds := AABB()
+		var first := true
+		for child in node.find_children("*","MeshInstance3D",true,false):
+			var m := child as MeshInstance3D
+			var b := m.global_transform*m.get_aabb()
+			bounds = b if first else bounds.merge(b)
+			first = false
+		if not first:
+			world_solids.append(Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z)).grow(-.15))
+		return
+	if node is MeshInstance3D:
+		var m := node as MeshInstance3D
+		if m.mesh is BoxMesh:
+			var b := m.global_transform*m.get_aabb()
+			if b.position.y<.85 and b.end.y>.45 and b.size.y>.45 and minf(b.size.x,b.size.z)<.45 and maxf(b.size.x,b.size.z)>.35:
+				world_solids.append(Rect2(Vector2(b.position.x,b.position.z),Vector2(b.size.x,b.size.z)))
+	for child in node.get_children():
+		collect_world_solids(child)
+
+func world_blocked(p: Vector3, previous: Vector3) -> bool:
+	var point := Vector2(p.x,p.z)
+	var old := Vector2(previous.x,previous.z)
+	for rect in world_solids:
+		var expanded := rect.grow(.23)
+		if expanded.has_point(point) and not expanded.has_point(old): return true
+	return false
+
+func solid_walk(p: Vector3, step: Vector3) -> Vector3:
+	var next := p+Vector3(step.x,0,0)
+	if not world_blocked(next,p): p = next
+	next = p+Vector3(0,0,step.z)
+	if not world_blocked(next,p): p = next
+	return p
