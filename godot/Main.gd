@@ -735,9 +735,7 @@ func _ready():
 
 func _process(delta):
 	update_alien(delta)
-	if save_ready:
-		save_elapsed += delta
-		if autosave_enabled and save_elapsed>=5.0: save_progress()
+
 	return
 
 func legacy_business_process(delta):
@@ -3002,10 +3000,17 @@ func setup_alien():
 	options.hide()
 	options_button.pressed.connect(func(): options.visible = not options.visible)
 	var autosave := CheckButton.new()
-	autosave.text = "Autosave"
+	autosave.text = "Autosave on sleep"
+	var prefs := ConfigFile.new()
+	if prefs.load("user://baby_bucks_options.cfg")==OK:
+		autosave_enabled = bool(prefs.get_value("options","sleep_autosave",true))
 	autosave.button_pressed = autosave_enabled
 	options.add_child(autosave)
-	autosave.toggled.connect(func(enabled: bool): autosave_enabled = enabled)
+	autosave.toggled.connect(func(enabled: bool):
+		autosave_enabled = enabled
+		var prefs := ConfigFile.new()
+		prefs.set_value("options","sleep_autosave",enabled)
+		prefs.save("user://baby_bucks_options.cfg"))
 	var volume_label := Label.new()
 	volume_label.text = "Master volume"
 	options.add_child(volume_label)
@@ -4213,7 +4218,6 @@ func advance_alien_day():
 	if is_instance_valid(postal_worker):
 		postal_worker.position = postal_path[0]
 		postal_worker.hide()
-	if save_ready: save_progress()
 
 func setup_sleep_overlay(root: Control):
 	sleep_overlay = ColorRect.new()
@@ -4269,6 +4273,9 @@ func update_sleep_transition(delta: float):
 			home_computer_open = false
 			stick_base.show()
 			apply_home_actions(["","",""])
+			if autosave_enabled and save_ready:
+				recycle_notice = "Game saved" if save_progress() else "Autosave failed"
+				recycle_notice_time = 5
 
 var community_lights: Array[MeshInstance3D] = []
 var community_events: Array[Node3D] = []
@@ -5269,5 +5276,5 @@ func load_progress():
 	recycle_notice_time = 5
 
 func _notification(what: int):
-	if what==NOTIFICATION_APPLICATION_PAUSED or what==NOTIFICATION_WM_CLOSE_REQUEST:
+	if what==NOTIFICATION_WM_CLOSE_REQUEST:
 		if save_ready: save_progress()
