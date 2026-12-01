@@ -769,6 +769,8 @@ func _process(delta):
 				p.position = p.position.move_toward(Vector3(0,0,-2.35),delta*2.5)
 				p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 				p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
+		p.get_node("LeftArm").rotation.x = -sin(clock*9+i)*.35
+		p.get_node("RightArm").rotation.x = sin(clock*9+i)*.35
 				if p.position.distance_to(Vector3(0,0,-2.35)) < .08:
 					phase = 2
 					p.get_node("LeftLeg").rotation.x = 0
@@ -1517,11 +1519,29 @@ func add_local_resident(route: PackedVector3Array, tint: Color):
 	var p := Node3D.new()
 	add_child(p)
 	p.position = route[0]
-	ball(Vector3(0,1.35,0),Vector3(.48,.52,.48),Color("#d7aa85"),p)
-	ball(Vector3(0,.85,0),Vector3(.58,.78,.43),tint,p)
+	var skin: Color = [Color("#f0c8a3"),Color("#b87d58"),Color("#875137"),Color("#dfab89")][randi()%4]
+	var hair: Color = [Color("#46332e"),Color("#b47b42"),Color("#282b30"),Color("#9b9690")][randi()%4]
+	ball(Vector3(0,1.32,0),Vector3(.71,.72,.67),skin,p)
+	ball(Vector3(0,1.54,-.06),Vector3(.72,.38,.66),hair,p)
+	ball(Vector3(0,.81,0),Vector3(.59,.63,.43),tint,p)
+	for x in [-.25,.25]:
+		ball(Vector3(x,1.31,0),Vector3(.19,.22,.19),skin,p)
 	for x in [-.14,.14]:
-		var leg := ball(Vector3(x,.3,0),Vector3(.22,.6,.23),Color("#303944"),p)
+		ball(Vector3(x,1.36,.305),Vector3(.075,.1,.045),Color("#302b32"),p)
+		var leg := Node3D.new()
+		p.add_child(leg)
+		leg.position = Vector3(x,.55,0)
 		leg.name = "LeftLeg" if x < 0 else "RightLeg"
+		ball(Vector3(0,-.2,0),Vector3(.22,.44,.23),Color("#384450"),leg)
+		ball(Vector3(0,-.44,.055),Vector3(.25,.19,.34),Color("#373137"),leg)
+	for side in [-1,1]:
+		var arm := Node3D.new()
+		p.add_child(arm)
+		arm.position = Vector3(side*.29,1.0,0)
+		arm.name = "LeftArm" if side < 0 else "RightArm"
+		ball(Vector3(side*.035,-.13,0),Vector3(.22,.34,.23),tint,arm)
+		ball(Vector3(side*.065,-.31,0),Vector3(.17,.24,.18),skin,arm)
+	ball(Vector3(0,1.19,.30),Vector3(.13,.035,.04),Color("#a46252"),p)
 	p.set_meta("waypoint",1)
 	p.set_meta("wait",randf_range(0,3))
 	local_residents.append(p)
