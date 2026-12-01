@@ -3655,7 +3655,7 @@ func rare_value() -> float:
 
 func sell_rare_finds():
 	if at_home_mode or emergency_active or alien.position.distance_to(flea_location)>4: return
-	var amount := rare_value()+crate_goods[1]*2.5+crate_goods[2]*4.0
+	var amount: float = rare_value()+float(crate_goods[1])*2.5+float(crate_goods[2])*4.0
 	if amount<=0: return
 	recycling_cash += amount
 	collected_litter[4] = 0
@@ -3667,7 +3667,7 @@ func sell_rare_finds():
 
 func update_danger(delta: float):
 	flea_button.visible = not at_home_mode and not emergency_active and alien.position.distance_to(flea_location)<4
-	var flea_total := rare_value()+crate_goods[1]*2.5+crate_goods[2]*4.0
+	var flea_total: float = rare_value()+float(crate_goods[1])*2.5+float(crate_goods[2])*4.0
 	flea_button.disabled = flea_total<=0
 	flea_button.text = "Sell rare finds • $%.2f" % flea_total
 	danger_cooldown = maxf(0,danger_cooldown-delta)
