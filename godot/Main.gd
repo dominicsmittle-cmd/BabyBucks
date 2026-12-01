@@ -535,19 +535,7 @@ func _ready():
 		person.scale = Vector3.ONE*randf_range(.72,.88)
 		person.set_meta("speed",randf_range(2.0,3.0))
 		person.set_meta("walk_dir",1.0 if i%2==0 else -1.0)
-		var skin: Color = [Color("#dfb08b"),Color("#9b6545"),Color("#f1c8a3"),Color("#69452f")].pick_random()
-		person.set_meta("skin",skin)
-		var face := ball(Vector3(0,1.35,0),Vector3(.6,.65,.6),skin,person)
-		person.set_meta("head",face)
-		ball(Vector3(0,1.55,-.03),Vector3(.62,.32,.62),Color("#4a352b"),person)
-		ball(Vector3(0,.85,0),Vector3(.65,.85,.48),[Color("#769db9"),Color("#bd7759"),Color("#55865b"),Color("#ad83b4")].pick_random(),person)
-		for ex in [-.11,.11]:
-			ball(Vector3(ex,1.39,.27),Vector3(.065,.085,.04),Color("#302b2b"),person)
-		for x in [-.16,.16]:
-			var leg := ball(Vector3(x,.3,0),Vector3(.23,.65,.25),Color("#574866"),person)
-			leg.name = "LeftLeg" if x < 0 else "RightLeg"
-			ball(Vector3(0,-.44,.32),Vector3(.95,.32,1.3),Color("#34343c"),leg)
-			ball(Vector3(x*2.3,.85,0),Vector3(.18,.55,.18),skin,person)
+		build_cozy_person(person,[Color("#769db9"),Color("#bd7759"),Color("#55865b"),Color("#ad83b4")].pick_random())
 		var hat_color: Color = [Color("#b84e48"),Color("#386b9b"),Color("#d5a449"),Color("#78518c"),Color("#466e50")].pick_random()
 		match i % 5:
 			0:
@@ -771,10 +759,12 @@ func _process(delta):
 				p.position = p.position.move_toward(Vector3(0,0,-2.35),delta*2.5)
 				p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 				p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
+				sync_cozy_arms(p)
 				if p.position.distance_to(Vector3(0,0,-2.35)) < .08:
 					phase = 2
 					p.get_node("LeftLeg").rotation.x = 0
 					p.get_node("RightLeg").rotation.x = 0
+					sync_cozy_arms(p)
 					personality = randi_range(0,6)
 					counters = 0
 					mood = ["Irritated","Downhearted","Curious","Worried","Confident","Rushed","Happy"][personality]
@@ -800,6 +790,7 @@ func _process(delta):
 				p.rotation.y = 0
 				p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 				p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
+				sync_cozy_arms(p)
 				p.position = p.position.move_toward(Vector3(0,0,2.2),delta*2.5)
 				if p.position.distance_to(Vector3(0,0,2.2)) < .08:
 					customer = null
@@ -829,6 +820,7 @@ func _process(delta):
 		p.rotation.y = dir*PI/2
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
+		sync_cozy_arms(p)
 
 func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -> bool:
 	var path := "res://visuals/" + asset + ".glb"
@@ -1254,18 +1246,15 @@ func build_office():
 		add_child(worker)
 		worker.position = Vector3(ox,0,-6)
 		worker.hide()
-		ball(Vector3(0,1.35,0),Vector3(.48,.52,.48),Color("#d7aa85"),worker)
-		ball(Vector3(0,.85,0),Vector3(.58,.78,.43),Color("#394d62"),worker)
-		for x in [-.14,.14]:
-			var leg := ball(Vector3(x,.3,0),Vector3(.22,.6,.23),Color("#303944"),worker)
-			leg.name = "LeftLeg" if x < 0 else "RightLeg"
+		build_cozy_person(worker,[Color("#394d62"),Color("#677e70"),Color("#986f59"),Color("#75668c"),Color("#527c91"),Color("#a17d45")][j])
+		worker.set_meta("pace",randf_range(2.0,3.1))
 		office_workers.append(worker)
 
 func update_office(delta: float):
 	for j in range(office_workers.size()):
 		var worker := office_workers[j]
-		var start := 45.0 + j*1.4
-		if day_time < start or day_time > 85.0+j*1.4:
+		var start := 45.0 + j*4.5
+		if day_time < start or day_time > 85.0+j*3.0:
 			worker.hide()
 			worker.position = Vector3(-40,0,-6)
 			continue
@@ -1278,9 +1267,10 @@ func update_office(delta: float):
 		var movement := target-worker.position
 		if movement.length() > .05:
 			worker.rotation.y = atan2(movement.x,movement.z)
-			worker.position = worker.position.move_toward(target,delta*4.2)
+			worker.position = worker.position.move_toward(target,delta*float(worker.get_meta("pace",2.5)))
 			worker.get_node("LeftLeg").rotation.x = sin(clock*13+j)*.6
 			worker.get_node("RightLeg").rotation.x = -sin(clock*13+j)*.6
+			sync_cozy_arms(worker)
 
 func vary_roof(model: Node3D, tint: Color):
 	for child in model.find_children("*","MeshInstance3D",true,false):
@@ -1513,15 +1503,29 @@ func build_neighborhood_part_one():
 	for j in range(3):
 		box(Vector3(52+j*.55,.35,32.8),Vector3(.48,.65,.5),Color("#b78b58"))
 	box(Vector3(48,.055,36),Vector3(2,.1,8),Color("#c9c1b0"))
+	box(Vector3(52.5,.065,39),Vector3(10,.12,2),Color("#c9c1b0"))
+	box(Vector3(48,.07,33.3),Vector3(5,.14,2.4),Color("#c9c1b0"))
+	for dx in [-2.0,2.0]:
+		box(Vector3(48+dx,1.3,33.0),Vector3(.22,2.6,.22),Color("#e7e2d4"))
+		box(Vector3(48+dx*1.5,.35,34.4),Vector3(.8,.7,.8),Color("#9b7756"))
+		ball(Vector3(48+dx*1.5,.9,34.4),Vector3(.9,.85,.9),Color("#658b50"))
+	box(Vector3(48,2.65,33.0),Vector3(5,.24,2.1),Color("#315e83"))
+	for px in [45.0,51.0]:
+		box(Vector3(px,1.7,32.18),Vector3(.10,1.6,.10),Color("#e7e2d4"))
+	box(Vector3(53,.65,34.8),Vector3(.65,1.3,.65),Color("#315e83"))
 	add_local_resident(PackedVector3Array([Vector3(48,0,25),Vector3(59,0,20),Vector3(59,0,11),Vector3(54,0,8),Vector3(30,0,8),Vector3(0,0,8),Vector3(-20,0,8),Vector3(0,0,8),Vector3(54,0,8),Vector3(59,0,20),Vector3(48,0,25)]),Color("#315e83"))
 
-func add_local_resident(route: PackedVector3Array, tint: Color):
-	var p := Node3D.new()
-	add_child(p)
-	p.position = route[0]
+func sync_cozy_arms(p: Node3D):
+	if p.has_node("LeftArm") and p.has_node("RightArm"):
+		p.get_node("LeftArm").rotation.x = p.get_node("RightLeg").rotation.x*.7
+		p.get_node("RightArm").rotation.x = p.get_node("LeftLeg").rotation.x*.7
+
+func build_cozy_person(p: Node3D, tint: Color):
 	var skin: Color = [Color("#f0c8a3"),Color("#b87d58"),Color("#875137"),Color("#dfab89")][randi()%4]
 	var hair: Color = [Color("#46332e"),Color("#b47b42"),Color("#282b30"),Color("#9b9690")][randi()%4]
-	ball(Vector3(0,1.32,0),Vector3(.71,.72,.67),skin,p)
+	var face := ball(Vector3(0,1.32,0),Vector3(.71,.72,.67),skin,p)
+	p.set_meta("head",face)
+	p.set_meta("skin",skin)
 	ball(Vector3(0,1.54,-.06),Vector3(.72,.38,.66),hair,p)
 	ball(Vector3(0,.81,0),Vector3(.59,.63,.43),tint,p)
 	for x in [-.25,.25]:
@@ -1542,6 +1546,12 @@ func add_local_resident(route: PackedVector3Array, tint: Color):
 		ball(Vector3(side*.035,-.13,0),Vector3(.22,.34,.23),tint,arm)
 		ball(Vector3(side*.065,-.31,0),Vector3(.17,.24,.18),skin,arm)
 	ball(Vector3(0,1.19,.30),Vector3(.13,.035,.04),Color("#a46252"),p)
+
+func add_local_resident(route: PackedVector3Array, tint: Color):
+	var p := Node3D.new()
+	add_child(p)
+	p.position = route[0]
+	build_cozy_person(p,tint)
 	p.set_meta("waypoint",1)
 	p.set_meta("wait",randf_range(0,3))
 	local_residents.append(p)
@@ -1575,8 +1585,7 @@ func update_local_residents(delta: float):
 		p.position = p.position.move_toward(target,delta*(4.0 if float(p.get_meta("flee_until",0.0))>clock else 2.2))
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
-		p.get_node("LeftArm").rotation.x = -sin(clock*9+i)*.35
-		p.get_node("RightArm").rotation.x = sin(clock*9+i)*.35
+		sync_cozy_arms(p)
 
 var wild_animals: Array[Node3D] = []
 var wild_rng := RandomNumberGenerator.new()
@@ -1757,6 +1766,7 @@ func update_living_town(delta: float):
 		postal_worker.position = postal_worker.position.move_toward(destination,delta*3.2)
 		postal_worker.get_node("LeftLeg").rotation.x = sin(clock*10)*.5
 		postal_worker.get_node("RightLeg").rotation.x = -sin(clock*10)*.5
+		sync_cozy_arms(postal_worker)
 
 var fuel_active: Node3D
 var fuel_return := 0.0
@@ -1810,6 +1820,7 @@ func walk_crossing(p: Node3D, delta: float, i: int) -> bool:
 	p.position.z = move_toward(p.position.z,target,delta*2.5)
 	p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 	p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
+	sync_cozy_arms(p)
 	if absf(p.position.z-target)<.02:
 		p.set_meta("crossing",false)
 		p.set_meta("crossed",true)
@@ -1830,11 +1841,7 @@ func build_shop_owners():
 		var p := Node3D.new()
 		add_child(p)
 		p.position = shop_home[i]
-		ball(Vector3(0,1.35,0),Vector3(.48,.52,.48),Color("#d7aa85"),p)
-		ball(Vector3(0,.85,0),Vector3(.65,.78,.48),Color("#784d42"),p)
-		for x in [-.14,.14]:
-			var leg := ball(Vector3(x,.3,0),Vector3(.22,.6,.23),Color("#303944"),p)
-			leg.name = "LeftLeg" if x<0 else "RightLeg"
+		build_cozy_person(p,Color("#784d42"))
 		var label := Label3D.new()
 		label.position = Vector3(0,1.95,0)
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -1879,9 +1886,11 @@ func update_shop_owners(delta: float):
 			p.position = p.position.move_toward(target,delta*3.0)
 			p.get_node("LeftLeg").rotation.x = sin(clock*12)*.5
 			p.get_node("RightLeg").rotation.x = -sin(clock*12)*.5
+			sync_cozy_arms(p)
 		else:
 			p.get_node("LeftLeg").rotation.x = 0
 			p.get_node("RightLeg").rotation.x = 0
+			sync_cozy_arms(p)
 			if shop_owned[i]: p.hide()
 
 var laundry_crew: Array[Node3D] = []
@@ -1891,13 +1900,9 @@ func build_laundry_crew():
 		var p := Node3D.new()
 		add_child(p)
 		p.position = Vector3(5+i*4,0,19.5)
-		ball(Vector3(0,1.35,0),Vector3(.48,.52,.48),Color("#c69b78"),p)
-		ball(Vector3(0,1.6,0),Vector3(.68,.13,.68),Color("#30343d"),p)
-		ball(Vector3(0,1.72,0),Vector3(.45,.25,.45),Color("#30343d"),p)
-		ball(Vector3(0,.85,0),Vector3(.62,.78,.45),Color("#353b48"),p)
-		for x in [-.14,.14]:
-			var leg := ball(Vector3(x,.3,0),Vector3(.22,.6,.23),Color("#242831"),p)
-			leg.name = "LeftLeg" if x<0 else "RightLeg"
+		build_cozy_person(p,Color("#353b48"))
+		ball(Vector3(0,1.65,0),Vector3(.85,.10,.85),Color("#30343d"),p)
+		ball(Vector3(0,1.78,0),Vector3(.56,.28,.56),Color("#30343d"),p)
 		laundry_crew.append(p)
 
 func update_laundry_crew(delta: float):
@@ -1916,9 +1921,11 @@ func update_laundry_crew(delta: float):
 			p.position = p.position.move_toward(target,delta*3.4)
 			p.get_node("LeftLeg").rotation.x = sin(clock*11+i)*.5
 			p.get_node("RightLeg").rotation.x = -sin(clock*11+i)*.5
+			sync_cozy_arms(p)
 		else:
 			p.get_node("LeftLeg").rotation.x = 0
 			p.get_node("RightLeg").rotation.x = 0
+			sync_cozy_arms(p)
 			if shop_owned[1]: p.hide()
 
 func rename_stand():
@@ -2014,12 +2021,8 @@ func build_laundry_visitors():
 	for i in range(3):
 		var p := Node3D.new()
 		add_child(p)
-		ball(Vector3(0,1.35,0),Vector3(.48,.52,.48),Color("#d7aa85"),p)
 		var tint: Color = [Color("#b35e63"),Color("#588d79"),Color("#8176ad")][i]
-		ball(Vector3(0,.85,0),Vector3(.58,.78,.43),tint,p)
-		for x in [-.14,.14]:
-			var leg := ball(Vector3(x,.3,0),Vector3(.22,.6,.23),Color("#303944"),p)
-			leg.name = "LeftLeg" if x < 0 else "RightLeg"
+		build_cozy_person(p,tint)
 		var basket := ball(Vector3(.4,.8,.15),Vector3(.45,.35,.4),Color("#e4d6b8"),p)
 		basket.name = "LaundryBasket"
 		p.set_meta("stage",-1)
@@ -2064,6 +2067,7 @@ func update_laundry_visitors(delta: float):
 		p.position = p.position.move_toward(target,delta*2.3)
 		p.get_node("LeftLeg").rotation.x = sin(clock*9)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9)*.5
+		sync_cozy_arms(p)
 
 func build_riverside_district():
 	# Road connects to the existing main street, with a bridge over the river.
