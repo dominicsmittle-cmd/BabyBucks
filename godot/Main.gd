@@ -826,7 +826,12 @@ func legacy_business_process(delta):
 			continue
 		if walk_crossing(p,delta,i): continue
 		var old_x := p.position.x
-		p.position.x += delta*float(p.get_meta("speed"))*dir
+		var pace: float = p.get_meta("speed")
+		for other in walkers:
+			if other==p: continue
+			var gap := (other.position.x-p.position.x)*dir
+			if gap>0 and gap<.85 and absf(other.position.z-p.position.z)<.5 and other.get_meta("walk_dir",1.0)==dir: pace = minf(pace,float(other.get_meta("speed"))*.85)
+		p.position.x += delta*pace*dir
 		if phase == 0 and day_time < 150 and stock > 0 and p.position.z < 3 and old_x* p.position.x <= 0:
 			until_customer -= 1
 			if until_customer <= 0:
@@ -3037,7 +3042,15 @@ func update_alien(delta: float):
 	if day_time >= 150:
 		advance_alien_day()
 	update_wild_edges(delta)
-	for car in traffic: advance_traffic(car,delta)
+	for car in traffic:
+		var before := car.position
+		advance_traffic(car,delta)
+		var stalled: float = car.get_meta("stalled",0.0)
+		stalled = stalled+delta if before.distance_to(car.position)<.005 else 0.0
+		if stalled>12 and int(car.get_meta("route_mode",0))==0:
+			car.set_meta("take_loop",false)
+			stalled = 0
+		car.set_meta("stalled",stalled)
 	update_sanitation(delta)
 	update_office(delta)
 	update_local_residents(delta)
@@ -3368,7 +3381,7 @@ var dvd_wait := 0.0
 var dvd_location := Vector3(1.5,0,-1.8)
 
 func begin_emergency():
-	if emergency_active: return
+	if emergency_active or police_escort or jailed or at_home_mode or collision_cooldown>0: return
 	emergency_active = true
 	emergency_elapsed = 0
 	ambulance_loaded = false
@@ -3405,8 +3418,8 @@ func update_emergency(delta: float):
 				alien.rotation.z = 0
 				alien.show()
 				teleport_player(hospital_spawn)
-				recovery_time = 5
-				collision_cooldown = 4
+				recovery_time = 20
+				collision_cooldown = 20
 		elif emergency_vehicle.position.distance_to(target)<2:
 			ambulance_loaded = true
 			alien.hide()
@@ -3501,14 +3514,17 @@ func release_crate_customer():
 	crate_countered = false
 
 func update_dvd_business(delta: float):
-	dvd_sell.hide()
-	crate_counter.hide()
-	crate_decline.hide()
 	if not dvd_owned or at_home_mode or emergency_active or police_escort or jailed or alien.position.distance_to(dvd_location)>3:
+		dvd_sell.hide()
+		crate_counter.hide()
+		crate_decline.hide()
 		if is_instance_valid(dvd_customer): release_crate_customer()
 		return
 	dvd_wait = maxf(0,dvd_wait-delta)
 	if not is_instance_valid(dvd_customer):
+		dvd_sell.hide()
+		crate_counter.hide()
+		crate_decline.hide()
 		if dvd_wait>0 or crate_goods[0]+crate_goods[1]+crate_goods[2]==0: return
 		for p in walkers:
 			if p.position.distance_to(dvd_location)<6 and randf()<delta*1.8:
@@ -3622,18 +3638,21 @@ func rare_value() -> float:
 
 func sell_rare_finds():
 	if at_home_mode or emergency_active or alien.position.distance_to(flea_location)>4: return
-	var amount := rare_value()
+	var amount := rare_value()+crate_goods[1]*2.5+crate_goods[2]*4.0
 	if amount<=0: return
 	recycling_cash += amount
 	collected_litter[4] = 0
 	collected_litter[5] = 0
+	crate_goods[1] = 0
+	crate_goods[2] = 0
 	recycle_notice = "Flea market • +$%.2f" % amount
 	recycle_notice_time = 4
 
 func update_danger(delta: float):
 	flea_button.visible = not at_home_mode and not emergency_active and alien.position.distance_to(flea_location)<4
-	flea_button.disabled = rare_value()<=0
-	flea_button.text = "Sell rare finds • $%.2f" % rare_value()
+	var flea_total := rare_value()+crate_goods[1]*2.5+crate_goods[2]*4.0
+	flea_button.disabled = flea_total<=0
+	flea_button.text = "Sell rare finds • $%.2f" % flea_total
 	danger_cooldown = maxf(0,danger_cooldown-delta)
 	var distance := alien.position.distance_to(Vector3(7,0,19.5))
 	if at_home_mode or emergency_active or shop_owned[1] or distance>15:
@@ -3874,9 +3893,10 @@ func update_curfew(delta: float):
 				new_jail_puzzle()
 			else:
 				alien.show()
-				enter_home_mode()
+				collision_cooldown = 15
+				open_interior()
 		return
-	if day_time<112.5 or at_home_mode or emergency_active:
+	if day_time<112.5 or at_home_mode or emergency_active or recovery_time>0 or collision_cooldown>0 or alien.position.distance_to(alien_home)<5:
 		clear_foot_police()
 		return
 	var police: Array[Node3D] = []
@@ -4322,9 +4342,10 @@ var yard_buy: Button
 var yard_target: Node3D
 
 func update_yard_shop():
-	yard_buy.hide()
 	yard_target = null
-	if at_home_mode or emergency_active or jailed or police_escort or active_business>=0: return
+	if at_home_mode or emergency_active or jailed or police_escort or active_business>=0:
+		yard_buy.hide()
+		return
 	for event in community_events:
 		if not event.visible or event.position.distance_to(alien.position)>2.8: continue
 		if event.get_node("EventSign").text != "YARD SALE" or int(event.get_meta("sale_count",0))<=0: continue
@@ -4335,6 +4356,7 @@ func update_yard_shop():
 		yard_buy.disabled = recycling_cash<price
 		yard_buy.show()
 		break
+	if not is_instance_valid(yard_target): yard_buy.hide()
 
 func buy_yard_item():
 	if not is_instance_valid(yard_target) or not yard_target.visible or at_home_mode or emergency_active: return
@@ -4461,8 +4483,8 @@ func update_fishing(delta: float):
 	if dock_day!=day:
 		dock_day = day
 		for i in range(dock_rates.size()): dock_rates[i] = randf_range(.20,.80)
-	for b in fishing_buttons: b.hide()
 	if at_home_mode or emergency_active or jailed or police_escort or active_business>=0:
+		for b in fishing_buttons: b.hide()
 		fishing_timer = 0
 		return
 	if fishing_timer>0:
@@ -4481,7 +4503,10 @@ func update_fishing(delta: float):
 				else:
 					recycle_notice = "The fish got away!"
 				recycle_notice_time = 4
-	if alien.position.distance_to(fishing_shop_pos+Vector3(0,0,2.5))<3.5:
+	var near_shop := alien.position.distance_to(fishing_shop_pos+Vector3(0,0,2.5))<3.5
+	for j in range(3): fishing_buttons[j].visible = near_shop
+	fishing_buttons[3].visible = not near_shop and nearest_dock()>=0
+	if near_shop:
 		fishing_buttons[0].text = "Pole owned" if fishing_pole else "Fishing pole • $5"
 		fishing_buttons[0].disabled = fishing_pole or recycling_cash<5
 		fishing_buttons[1].text = "Bait • $0.50 (%d)" % fishing_bait
@@ -4628,9 +4653,12 @@ func decorate_main_building(room: Node3D,index: int):
 		room_piece(room,Vector3(4.7,1.6,0),Vector3(.1,1.2,2),Color("#b99b70"))
 
 func update_main_building_controls(room: Node3D):
-	for b in object_buttons: b.hide()
-	for b in fishing_buttons: b.hide()
-	if alien.position.distance_to(room.position+Vector3(0,0,-1.4))>2: return
+	var near := alien.position.distance_to(room.position+Vector3(0,0,-1.4))<=2
+	for j in range(3): fishing_buttons[j].visible = near and active_business==8
+	fishing_buttons[3].hide()
+	if not near:
+		for b in object_buttons: b.hide()
+		return
 	if active_business==7:
 		show_object(0,"Cleanup job • $3" if not community_job else "Claim $3" if litter_count()>=community_job_start+5 else "Collect 5 trash (%d/5)" % maxi(0,litter_count()-community_job_start))
 		if community_job: show_object(1,"Cancel job")
@@ -4672,6 +4700,7 @@ func update_plaza_quests(delta: float):
 	for job in plaza_jobs:
 		if job.state==1 and now>=job.deadline:
 			job.state = 3
+			job.npc.remove_meta("plaza_quest")
 			if is_instance_valid(job.label): job.label.queue_free()
 			if is_instance_valid(job.marker): job.marker.queue_free()
 		if job.state==0 and job.day!=day:
@@ -4728,7 +4757,12 @@ func update_plaza_quests(delta: float):
 				plaza_selected = i
 				desired = "Talk • "+str(npc.get_meta("resident_name"))
 		elif job.state==1:
-			if is_instance_valid(job.marker) and alien.position.distance_to(job.marker.position)<2:
+			if job.kind==0 and job.found and is_instance_valid(job.marker):
+				var follow: Vector3 = alien.position-job.marker.position
+				if follow.length()>1.4:
+					job.marker.position = job.marker.position.move_toward(pedestrian_target(job.marker.position,alien.position),delta*5.8)
+					job.marker.rotation.y = atan2(follow.x,follow.z)
+			if not job.found and is_instance_valid(job.marker) and alien.position.distance_to(job.marker.position)<2:
 				plaza_selected = i
 				desired = "Rescue dog" if job.kind==0 else "Pick up watch"
 			elif alien.position.distance_to(npc.position)<2:
@@ -4766,7 +4800,6 @@ func plaza_interact():
 	if job.state==0:
 		job.state = 1
 		job.deadline = day*150.0+day_time+150
-		job.npc.remove_meta("plaza_quest")
 		job.label.text = "?"
 		if job.kind<2:
 			var marker := Node3D.new()
@@ -4778,17 +4811,21 @@ func plaza_interact():
 			sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			marker.add_child(sign)
 			job.marker = marker
+			if job.kind==0: build_rescue_dog(marker)
 		recycle_notice = ["Find my dog in the woods","Find my missing watch","Bring me a trout"][job.kind]+" • 24 hours • $%.2f" % job.reward
 	elif job.state==1:
-		if is_instance_valid(job.marker) and alien.position.distance_to(job.marker.position)<2:
-			job.marker.queue_free()
-			job.marker = null
+		if not job.found and is_instance_valid(job.marker) and alien.position.distance_to(job.marker.position)<2:
+			if job.kind!=0:
+				job.marker.queue_free()
+				job.marker = null
 			job.found = true
 			recycle_notice = "Found it! Return to the resident."
 		elif job.found or (job.kind==2 and fish_counts[1]>0):
 			if job.kind==2: fish_counts[1]-=1
 			recycling_cash += job.reward
 			job.state = 2
+			job.npc.remove_meta("plaza_quest")
+			if is_instance_valid(job.marker): job.marker.queue_free()
 			job.label.queue_free()
 			recycle_notice = "Quest complete • +$%.2f" % job.reward
 		else:
@@ -4917,7 +4954,7 @@ func bridge_lane(p: Vector3, width: float) -> bool:
 	return absf(p.x+53)<width or absf(p.x-60)<width
 
 func bridge_edge_blocked(previous: Vector3, next: Vector3) -> bool:
-	return previous.z>-33 and previous.z<-21 and bridge_lane(previous,3.1) and not bridge_lane(next,2.65)
+	return previous.z>-33 and previous.z<-21 and bridge_lane(previous,3.1) and not bridge_lane(next,2.65) and minf(absf(next.x+53),absf(next.x-60))>minf(absf(previous.x+53),absf(previous.x-60))+.001
 
 func pedestrian_target(p: Vector3, target: Vector3) -> Vector3:
 	var north := target.z < -32
@@ -5102,3 +5139,15 @@ func close_wall_map():
 	wall_map_close.hide()
 	stick_base.show()
 	update_interior_view()
+
+func build_rescue_dog(parent: Node3D):
+	var tint := Color("#b78a59")
+	ball(Vector3(0,.35,0),Vector3(.43,.43,.8),tint,parent)
+	ball(Vector3(0,.55,.43),Vector3(.43,.43,.42),tint,parent)
+	ball(Vector3(0,.48,.64),Vector3(.27,.22,.25),Color("#eee0c7"),parent)
+	ball(Vector3(0,.51,.76),Vector3(.12,.1,.09),Color("#302923"),parent)
+	for x in [-.16,.16]:
+		ball(Vector3(x,.59,.4),Vector3(.15,.32,.16),Color("#79563e"),parent)
+		for z in [-.25,.25]:
+			ball(Vector3(x,.15,z),Vector3(.13,.3,.14),tint,parent)
+	ball(Vector3(0,.48,-.48),Vector3(.12,.35,.25),tint,parent)
