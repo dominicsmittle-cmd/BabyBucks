@@ -539,6 +539,7 @@ func _ready():
 	build_outer_loop()
 	build_sanitation()
 	build_residential_details()
+	build_community_update()
 	build_laundry_visitors()
 	for i in range(16):
 		var person := Node3D.new()
@@ -1379,21 +1380,8 @@ func final_neighborhood():
 	imported_prop("tree-oak-dark",Vector3(43,0,-13),3.7,self)
 	for j in range(5):
 		ball(Vector3(43+j*.7,.25,-3),Vector3(.65,.5,.65),Color("#557d49"))
-	# Pocket park beside the western home.
+	# Former pocket park is now an open community yard.
 	box(Vector3(-46,.015,18),Vector3(7,.1,12),Color("#829b65"))
-	box(Vector3(-46,.08,15),Vector3(1.5,.08,12),Color("#b9b09b"))
-	box(Vector3(-46,.08,19),Vector3(6.5,.08,1.4),Color("#b9b09b"))
-	for z in [16.0,22.0]:
-		box(Vector3(-48,.55,z),Vector3(1.8,.15,.55),Color("#9a6945"))
-		box(Vector3(-48,.95,z-.24),Vector3(1.8,.55,.12),Color("#9a6945"))
-		for x in [-48.65,-47.35]:
-			box(Vector3(x,.27,z),Vector3(.12,.54,.4),Color("#59605b"))
-	for x in [-44.5,-42.5]:
-		for z in [20.0,22.0]:
-			box(Vector3(x,1.3,z),Vector3(.13,2.6,.13),Color("#9d7750"))
-	box(Vector3(-43.5,2.6,21),Vector3(2.3,.15,2.3),Color("#bf7054"))
-	var slide := box(Vector3(-43.5,1.2,23),Vector3(.75,.12,2.8),Color("#d9ad45"))
-	slide.rotation_degrees.x = 35
 	# Starter stall countertop and camping equipment.
 	var start := get_child_count()
 	box(Vector3(0,.72,0),Vector3(1.48,.12,1.02),Color("#d5ad78"))
@@ -1745,6 +1733,7 @@ func build_wild_edges():
 						continue
 					if x > 0 and x < 65 and z > 7 and z < 36:
 						continue
+					if x < -59 and x > -86 and z > -22 and z < 0: continue
 					forest.append(Vector3(x,0,z))
 	var trunk := CylinderMesh.new()
 	trunk.top_radius = .12
@@ -1943,7 +1932,7 @@ func build_living_town():
 
 func update_living_town(delta: float):
 	for lamp in town_lights:
-		lamp.visible = day_time > 100 or rain_today
+		lamp.visible = day_time >= 93.75 and day_time < 150 or rain_today
 	if not is_instance_valid(postal_worker): return
 	if postal_delivered and postal_step == 0: return
 	if day_time < 8: return
@@ -2297,7 +2286,7 @@ func build_riverside_district():
 		box(Vector3(44+dx,1.75,-59.4),Vector3(2.8,1.6,.15),Color("#78a4ba"))
 		box(Vector3(44+dx,1.75,-59.29),Vector3(.10,1.6,.10),Color("#e5e9e8"))
 		box(Vector3(44+dx,2.65,-59.15),Vector3(3.1,.18,.55),Color("#345d8d"))
-		make_police_bike(Vector3(44+dx,0,-55.8))
+		# Patrol cars replace parked bikes.
 	box(Vector3(44,2.5,-59.1),Vector3(2.4,.2,1.1),Color("#345d8d"))
 	box(Vector3(48,4.65,-63),Vector3(2,.6,1.5),Color("#8d999d"))
 	# Attached detention wing.
@@ -2387,13 +2376,6 @@ func build_outer_loop():
 				box(Vector3(x+side*3.4,.25,2.9+j*.72),Vector3(.65,.025,.36),Color("#f4eee0"))
 	for side in [-1.0,1.0]:
 		box(Vector3(-53+side*2.85,.4,-27),Vector3(.3,.6,11),Color("#b7b4aa"))
-	bike_patrol = make_police_bike(Vector3(32,0,-50))
-	bike_patrol.scale = Vector3.ONE*1.25
-	ball(Vector3(0,1.35,-.1),Vector3(.45,.65,.38),Color("#24496e"),bike_patrol)
-	ball(Vector3(0,1.85,-.03),Vector3(.38,.42,.38),Color("#d7aa85"),bike_patrol)
-	ball(Vector3(0,2.02,-.03),Vector3(.45,.22,.45),Color("#24496e"),bike_patrol)
-	for x in [-.17,.17]:
-		ball(Vector3(x,.83,0),Vector3(.19,.58,.22),Color("#26384e"),bike_patrol)
 	bike_route = route
 	build_north_businesses()
 	build_south_district()
@@ -2419,15 +2401,14 @@ func update_bike_patrol(delta: float):
 var outer_cars: Array[Node3D] = []
 
 func build_outer_traffic():
-	for i in range(2):
+	for i in range(4):
 		var car := Node3D.new()
 		add_child(car)
-		if not imported_prop(["police","ambulance"][i],Vector3.ZERO,3.1,car):
-			car.queue_free()
-			continue
-		car.set_meta("distance",bike_route.get_baked_length()*(.15+i*.48))
+		if not imported_prop("ambulance" if i==3 else "police",Vector3.ZERO,3.1,car):
+			room_piece(car,Vector3(0,.65,0),Vector3(1.5,1.3,3.1),Color("#344d73"))
+		car.set_meta("distance",bike_route.get_baked_length()*(.10+i*.25))
 		car.set_meta("pace",4.5+i*.6)
-		car.set_meta("police",i==0)
+		car.set_meta("police",i<3)
 		outer_cars.append(car)
 	update_outer_traffic(0.0)
 
@@ -3100,12 +3081,13 @@ func update_alien(delta: float):
 		view_camera.position = camera_focus+Vector3(36,90,132)
 		view_camera.look_at(camera_focus)
 	sunlight.light_energy = lerpf(.65,.18,clampf((day_time-100)/50,0,1))
-	alien_status.text = "DAY %d  •  %s\n%s" % [day,"Morning" if day_time<45 else ("Afternoon" if day_time<100 else "Evening"),"Home • Tent" if alien.position.distance_to(alien_home)<5 else "Explore the neighborhood"]
+	alien_status.text = "DAY %d  •  %s\n%s" % [day,community_period(),"Home • Tent" if alien.position.distance_to(alien_home)<5 else "Explore the neighborhood"]
 	if at_home_mode: alien_status.text = "DAY %d • Home\nTown management" % day
 	if emergency_active: alien_status.text = "PASSED OUT • Ambulance responding"
 	if recovery_time>0: alien_status.text = "HOSPITAL • Recovered\nBus stop nearby"
 	update_clock_label()
 	update_daylight()
+	update_community()
 	check_business_door(delta)
 	if rain_today:
 		for j in range(720):
@@ -3841,6 +3823,7 @@ func setup_business_rooms():
 			else:
 				for k in range(3):
 					room_piece(room,Vector3(x-.4+k*.4,1.3,-.8),Vector3(.25,.22,.35),interior_palette[k])
+		decorate_community_shop(room,i)
 		var sign := Label3D.new()
 		sign.text = "EXIT"
 		sign.font_size = 48
@@ -3920,8 +3903,8 @@ func clear_foot_police():
 
 func update_daylight():
 	var hour := fposmod(6.0+day_time/150.0*24.0,24.0)
-	var daylight := clampf(sin((hour-6.0)/12.0*PI),0,1)
-	var twilight := clampf(1.0-absf(hour-18.0)/2.0,0,1)
+	var daylight := smoothstep(6.0,8.0,hour)*(1.0-smoothstep(21.0,23.5,hour))
+	var twilight := clampf(1.0-absf(hour-21.75)/.75,0,1)
 	var sky_color := Color("#111b36").lerp(Color("#b9def5"),daylight)
 	sky_color = sky_color.lerp(Color("#dc8b65"),twilight*.65)
 	day_environment.environment.background_color = sky_color
@@ -4026,3 +4009,122 @@ func update_sleep_transition(delta: float):
 			sleeping_transition = false
 			sleep_overlay.hide()
 			interior_controls.show()
+
+var community_lights: Array[MeshInstance3D] = []
+var community_events: Array[Node3D] = []
+var community_event_day := -1
+
+func community_period() -> String:
+	var hour := fposmod(6.0+day_time/150.0*24.0,24.0)
+	if hour<6 or hour>=23.5: return "Night"
+	if hour<12: return "Morning"
+	if hour<21: return "Afternoon"
+	return "Evening"
+
+func community_lamp(p: Vector3):
+	box(p+Vector3(0,1.5,0),Vector3(.12,3,.12),Color("#46525b"))
+	box(p+Vector3(0,3,0),Vector3(.45,.2,.45),Color("#46525b"))
+	var glow := box(p+Vector3(0,2.85,0),Vector3(.32,.15,.32),Color("#ffdfa0"))
+	glow.material_override.emission_enabled = true
+	glow.material_override.emission = Color("#ffdfa0")
+	glow.hide()
+	community_lights.append(glow)
+	var pool := CylinderMesh.new()
+	pool.top_radius = 2.8
+	pool.bottom_radius = 2.8
+	pool.height = .012
+	var patch := mesh_at(pool,p+Vector3(0,.24,0),Color("#ffdf9a"))
+	var mat := patch.material_override as StandardMaterial3D
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1,.78,.38,.16)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	patch.hide()
+	community_lights.append(patch)
+
+func build_community_update():
+	# West of the bridge road, south of the river.
+	box(Vector3(-72,.035,-11),Vector3(25,.08,20),Color("#78965e"))
+	box(Vector3(-72,.09,-11),Vector3(23,.09,1.5),Color("#c8bca6"))
+	box(Vector3(-72,.09,-11),Vector3(1.5,.09,20),Color("#c8bca6"))
+	destination_sign("RIVERSIDE PARK",Vector3(-72,2,-1.5),52)
+	box(Vector3(-79,.11,-14),Vector3(9,.12,8),Color("#6c8d88"))
+	for z in [-17.8,-10.2]:
+		box(Vector3(-79,.18,z),Vector3(9,.025,.10),Color.WHITE)
+	for x in [-83.4,-74.6]:
+		box(Vector3(x,.18,-14),Vector3(.10,.025,8),Color.WHITE)
+		box(Vector3(x,1.5,-14),Vector3(.12,3,.12),Color("#68757a"))
+		box(Vector3(x,2.8,-14),Vector3(.15,.7,1.2),Color.WHITE)
+		var hoop := TorusMesh.new()
+		hoop.inner_radius = .22
+		hoop.outer_radius = .30
+		mesh_at(hoop,Vector3(x+(.4 if x< -79 else -.4),2.45,-14),Color("#d77a43"))
+	for x in [-68.0,-65.0]:
+		for z in [-17.0,-14.0]:
+			box(Vector3(x,1.2,z),Vector3(.13,2.4,.13),Color("#9d7750"))
+	box(Vector3(-66.5,2.4,-15.5),Vector3(3.4,.2,3.4),Color("#bf7054"))
+	box(Vector3(-66.5,1.2,-12.6),Vector3(.85,.15,3.5),Color("#d9ad45")).rotation_degrees.x = 35
+	for x in [-80.0,-65.0]:
+		box(Vector3(x,.65,-5),Vector3(2.3,.15,1.2),Color("#a77b50"))
+		for z in [-5.9,-4.1]:
+			box(Vector3(x,.4,z),Vector3(2.3,.15,.4),Color("#a77b50"))
+		community_lamp(Vector3(x,0,-8))
+	box(Vector3(-72,.16,-21.5),Vector3(2.5,.3,3),Color("#a77b50"))
+	for x in range(-44,50,12):
+		community_lamp(Vector3(x,0,1.1))
+	for x in [-53.0,60.0]:
+		for z in [-43.0,-17.0,17.0,39.0]:
+			community_lamp(Vector3(x+4,0,z))
+	var yards := [Vector3(-22,0,-3),Vector3(22,0,-3),Vector3(34,0,-3),Vector3(46,0,-3),Vector3(-36,0,12),Vector3(36,0,12)]
+	for i in range(5):
+		yards.append(Vector3(-35+i*17+2.5,0,-44))
+	for x in [-31.0,-12.0,20.0,39.0]:
+		yards.append(Vector3(x+2.5,0,60))
+	for p in yards:
+		box(p+Vector3(0,.06,0),Vector3(2.8,.1,2.2),Color("#b7aa92"))
+		var event := Node3D.new()
+		add_child(event)
+		event.position = p
+		room_piece(event,Vector3(0,.65,0),Vector3(2.1,.15,.85),Color("#b18b60"))
+		for x in [-.8,.8]:
+			room_piece(event,Vector3(x,.3,0),Vector3(.12,.6,.12),Color("#725c48"))
+		for j in range(3):
+			room_piece(event,Vector3(-.6+j*.6,.85,0),Vector3(.35,.25,.35),Color("#b96d53"))
+		var sign := Label3D.new()
+		sign.name = "EventSign"
+		sign.font_size = 42
+		sign.pixel_size = .008
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sign.position = Vector3(0,1.7,0)
+		event.add_child(sign)
+		event.hide()
+		community_events.append(event)
+
+func update_community():
+	var hour := fposmod(6.0+day_time/150.0*24.0,24.0)
+	for lamp in community_lights:
+		lamp.visible = hour>=21 or hour<6
+	if community_event_day != day:
+		community_event_day = day
+		for event in community_events:
+			event.set_meta("scheduled",randf()<.22)
+			var sign := event.get_node("EventSign") as Label3D
+			sign.text = ["YARD SALE","BIRTHDAY PARTY","BBQ","NEIGHBORHOOD GATHERING"].pick_random()
+	for event in community_events:
+		event.visible = event.get_meta("scheduled",false) and hour>=9 and hour<19
+
+func decorate_community_shop(room: Node3D,index: int):
+	var colors := [Color("#a8b9aa"),Color("#93b4c2"),Color("#e5e8e4"),Color("#667d89"),Color("#bca68d"),Color("#7188a6"),Color("#75926d")]
+	var tint: Color = colors[index]
+	for x in [-3.8,3.8]:
+		room_piece(room,Vector3(x,.45,1.0),Vector3(1.1,.9,1.8),tint)
+		room_piece(room,Vector3(x,.95,1.0),Vector3(1.2,.12,1.9),Color("#e4ded2"))
+	var worker := Node3D.new()
+	room.add_child(worker)
+	worker.position = Vector3(0,0,-3.2)
+	build_cozy_person(worker,tint)
+	var sign := Label3D.new()
+	sign.text = business_names[index]
+	sign.font_size = 48
+	sign.pixel_size = .012
+	sign.position = Vector3(0,2,-3.8)
+	room.add_child(sign)
