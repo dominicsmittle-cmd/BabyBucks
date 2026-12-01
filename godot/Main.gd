@@ -988,7 +988,7 @@ func visual_polish():
 		var car := Node3D.new()
 		add_child(car)
 		var dir := 1.0 if i%2==0 else -1.0
-		if imported_prop("sedan" if i%2==0 else "suv",Vector3.ZERO,3.1,car):
+		if imported_prop(["taxi","van","sedan-sports","delivery"][i],Vector3.ZERO,3.1,car):
 			car.position = Vector3(-35+i*22,.18,5.8 if dir>0 else 3.6)
 			car.rotation.y = dir*PI/2
 			car.set_meta("dir",dir)
@@ -2351,7 +2351,7 @@ func build_outer_traffic():
 	for i in range(2):
 		var car := Node3D.new()
 		add_child(car)
-		if not imported_prop("sedan" if i == 0 else "suv",Vector3.ZERO,3.1,car):
+		if not imported_prop(["police","ambulance"][i],Vector3.ZERO,3.1,car):
 			car.queue_free()
 			continue
 		car.set_meta("distance",bike_route.get_baked_length()*(.15+i*.48))
