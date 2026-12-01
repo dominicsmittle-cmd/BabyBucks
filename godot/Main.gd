@@ -1068,14 +1068,14 @@ func pan_camera(relative: Vector2):
 	view_camera.position = camera_focus + Vector3(36,90,132)
 
 func _input(event: InputEvent):
-	if is_instance_valid(alien):
+	if is_instance_valid(alien) and not at_home_mode:
 		alien_touch(event)
 		return
 	if event is InputEventScreenTouch and not event.pressed:
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
-	if is_instance_valid(alien): return
+	if is_instance_valid(alien) and not at_home_mode: return
 	if closed or not is_instance_valid(view_camera):
 		return
 	if event is InputEventScreenTouch:
@@ -2943,11 +2943,10 @@ func setup_alien():
 	home.size = Vector2(140,48)
 	home.text = "Home view"
 	home.pressed.connect(func():
-		alien.position = alien_home
-		camera_focus = alien_home
-		stick_vector = Vector2.ZERO
-		stick_id = -1
-		stick_knob.position = Vector2(45,45))
+		if at_home_mode:
+			reset_camera()
+		else:
+			teleport_player(alien_home))
 	var gear := Button.new()
 	root.add_child(gear)
 	gear.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -2974,6 +2973,7 @@ func setup_alien():
 	bus_control.pressed.connect(func(): teleport_player(alien_home))
 	build_hospital_bus_stop()
 	setup_recycling(root)
+	setup_home_mode(root)
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
@@ -3040,8 +3040,8 @@ func update_alien(delta: float):
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
 		sync_cozy_arms(p)
-	var motion := stick_vector
-	motion += Input.get_vector("ui_left","ui_right","ui_up","ui_down")
+	var motion := Vector2.ZERO if at_home_mode else stick_vector
+	if not at_home_mode: motion += Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	motion = motion.limit_length()
 	var right := view_camera.global_transform.basis.x
 	right.y = 0
@@ -3068,12 +3068,19 @@ func update_alien(delta: float):
 		teleport_player(hospital_spawn)
 		recovery_time = 5.0
 	update_recycling(delta)
-	bus_control.visible = alien.position.distance_to(hospital_bus)<4.5
-	camera_focus = camera_focus.lerp(alien.position,minf(delta*7,1))
-	view_camera.position = camera_focus+Vector3(36,90,132)
-	view_camera.look_at(camera_focus)
+	bus_control.visible = not at_home_mode and alien.position.distance_to(hospital_bus)<4.5
+	enter_home_button.visible = not at_home_mode and alien.position.distance_to(alien_home)<3.0
+	if at_home_mode:
+		pickup_button.hide()
+		recycle_button.hide()
+		home_summary.text = "Cash $%.2f  |  Trash %d/30\nDay %d • Explore town or rest" % [recycling_cash,litter_count(),day]
+	else:
+		camera_focus = camera_focus.lerp(alien.position,minf(delta*7,1))
+		view_camera.position = camera_focus+Vector3(36,90,132)
+		view_camera.look_at(camera_focus)
 	sunlight.light_energy = lerpf(.65,.18,clampf((day_time-100)/50,0,1))
 	alien_status.text = "DAY %d  •  %s\n%s" % [day,"Morning" if day_time<45 else ("Afternoon" if day_time<100 else "Evening"),"Home • Tent" if alien.position.distance_to(alien_home)<5 else "Explore the neighborhood"]
+	if at_home_mode: alien_status.text = "DAY %d • Home\nTown management" % day
 	if recovery_time>0: alien_status.text = "HOSPITAL • Recovered\nBus stop nearby"
 	if rain_today:
 		for j in range(720):
@@ -3215,3 +3222,57 @@ func update_recycling(delta: float):
 	recycle_button.text = "Recycle • $%.2f" % litter_value()
 	recycling_label.text = "Cash $%.2f  |  Trash %d/30" % [recycling_cash,litter_count()]
 	if recycle_notice_time>0: recycling_label.text += "\n"+recycle_notice
+
+var at_home_mode := false
+var enter_home_button: Button
+var home_controls: VBoxContainer
+var home_summary: Label
+
+func setup_home_mode(root: Control):
+	enter_home_button = Button.new()
+	root.add_child(enter_home_button)
+	enter_home_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	enter_home_button.position += Vector2(-230,-205)
+	enter_home_button.size = Vector2(206,68)
+	enter_home_button.text = "Enter tent"
+	enter_home_button.pressed.connect(enter_home_mode)
+	home_controls = VBoxContainer.new()
+	root.add_child(home_controls)
+	home_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	home_controls.position += Vector2(24,-175)
+	home_controls.custom_minimum_size = Vector2(290,0)
+	home_summary = Label.new()
+	home_controls.add_child(home_summary)
+	home_summary.add_theme_color_override("font_shadow_color",Color.BLACK)
+	home_summary.add_theme_constant_override("shadow_offset_x",2)
+	home_summary.add_theme_constant_override("shadow_offset_y",2)
+	var leave := management_button("Leave tent",home_controls)
+	leave.pressed.connect(leave_home_mode)
+	var rest := management_button("End day early",home_controls)
+	rest.pressed.connect(rest_at_home)
+	home_controls.hide()
+
+func enter_home_mode():
+	if alien.position.distance_to(alien_home)>3.0: return
+	at_home_mode = true
+	teleport_player(alien_home)
+	alien.hide()
+	stick_base.hide()
+	run_control.hide()
+	enter_home_button.hide()
+	home_controls.show()
+	reset_camera()
+
+func leave_home_mode():
+	at_home_mode = false
+	home_controls.hide()
+	alien.show()
+	stick_base.show()
+	run_control.show()
+	teleport_player(alien_home)
+	reset_camera()
+
+func rest_at_home():
+	if not at_home_mode: return
+	# Reuse the normal daily rollover exactly once.
+	day_time = 150.0
