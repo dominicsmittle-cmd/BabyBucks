@@ -1742,11 +1742,11 @@ func build_wild_edges():
 		sizes.append(wild_rng.randf_range(.8,1.5))
 	forest_batch(trunk,forest,sizes,false)
 	forest_batch(crown,forest,sizes,true)
-	for i in range(8):
+	for i in range(12):
 		var a := Node3D.new()
 		add_child(a)
-		var duck := i < 3
-		var tint := Color("#e5d9b5") if duck else Color("#9a8067")
+		var duck := i < 4
+		var tint := Color("#e5d9b5") if duck else [Color("#9a8067"),Color("#c2a58a"),Color("#71675e"),Color("#d8c9b6")][i%4]
 		ball(Vector3(0,.24,0),Vector3(.62,.38,.38),tint,a)
 		ball(Vector3(0,.43,.24),Vector3(.26,.29,.26),Color("#58784d") if duck else tint,a)
 		if duck:
@@ -1774,8 +1774,8 @@ func update_wild_edges(delta: float):
 		var duck: bool = a.get_meta("duck")
 		if not a.visible:
 			var idx := wild_animals.find(a)
-			var x := -65.0+idx*45.0 if duck else (-74.0 if idx%2==0 else 74.0)
-			var z := -27+sin(x*.065)*2 if duck else 12.0+float(idx/2)*7.0
+			var x := -72.0+idx*46.0 if duck else (-74.0 if idx%2==0 else 74.0)
+			var z := -27+sin(x*.065)*2 if duck else 8.0+float(idx/2)*8.0
 			a.position = Vector3(x,.06,z)
 			a.set_meta("home",a.position)
 			a.set_meta("target",a.position)
@@ -1789,7 +1789,7 @@ func update_wild_edges(delta: float):
 		var home: Vector3 = a.get_meta("home")
 		var pos := Vector3(a.position.x,.06,a.position.z)
 		if pos.distance_to(target)<.15:
-			var x := clampf(home.x+wild_rng.randf_range(-5,5),-80,80)
+			var x := clampf(home.x+wild_rng.randf_range(-8,8),-80,80)
 			var z := -27+sin(x*.065)*2 if duck else home.z+wild_rng.randf_range(-3,3)
 			a.set_meta("target",Vector3(x,.06,z))
 			a.set_meta("rest",wild_rng.randf_range(.8,4.5))
