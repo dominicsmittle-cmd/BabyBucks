@@ -2873,18 +2873,8 @@ func setup_alien():
 	add_child(alien)
 	alien.position = alien_home
 	build_cozy_person(alien,Color("#637d99"))
-	# Keep the original limb pivots, replace the human head with an alien face.
-	for n in alien.get_children():
-		if n is MeshInstance3D and n.position.y > 1.1:
-			n.hide()
-	ball(Vector3(0,1.40,0),Vector3(.82,.88,.72),Color("#9bcf83"),alien)
-	for side in [-1.0,1.0]:
-		var eye := ball(Vector3(side*.19,1.48,.30),Vector3(.25,.32,.13),Color("#202c35"),alien)
-		eye.rotation.z = side*.24
-		ball(Vector3(side*.19-.035,1.55,.365),Vector3(.055,.065,.025),Color("#e5f5df"),alien)
-	ball(Vector3(0,1.20,.32),Vector3(.12,.035,.035),Color("#4b7751"),alien)
 	alien.scale = Vector3.ONE*.95
-	view_camera.size = 15
+	view_camera.size = 17.0
 	alien_hud = CanvasLayer.new()
 	add_child(alien_hud)
 	var root := Control.new()
@@ -2895,6 +2885,18 @@ func setup_alien():
 	root.add_child(alien_status)
 	alien_status.position = Vector2(20,16)
 	alien_status.add_theme_font_size_override("font_size",22)
+	var status_back := Panel.new()
+	root.add_child(status_back)
+	root.move_child(status_back,0)
+	status_back.position = Vector2(12,12)
+	status_back.size = Vector2(440,88)
+	status_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var status_style := StyleBoxFlat.new()
+	status_style.bg_color = Color("#39291fee")
+	status_style.border_color = Color("#d9a15b")
+	status_style.set_border_width_all(3)
+	status_style.set_corner_radius_all(16)
+	status_back.add_theme_stylebox_override("panel",status_style)
 	alien_status.add_theme_color_override("font_shadow_color",Color.BLACK)
 	alien_status.add_theme_constant_override("shadow_offset_x",2)
 	alien_status.add_theme_constant_override("shadow_offset_y",2)
@@ -2932,11 +2934,16 @@ func setup_alien():
 	home.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	home.position += Vector2(-160,16)
 	home.size = Vector2(140,48)
-	home.text = "TENT"
-	home.pressed.connect(func(): alien.position = alien_home)
+	home.text = "Home view"
+	home.pressed.connect(func():
+		alien.position = alien_home
+		camera_focus = alien_home
+		stick_vector = Vector2.ZERO
+		stick_id = -1
+		stick_knob.position = Vector2(45,45))
 	camera_focus = alien.position
-	view_camera.position = camera_focus+Vector3(0,12,16)
-	view_camera.look_at(camera_focus+Vector3(0,1,0))
+	view_camera.position = camera_focus+Vector3(36,90,132)
+	view_camera.look_at(camera_focus)
 
 func alien_touch(event: InputEvent):
 	if not is_instance_valid(stick_base): return
@@ -2996,7 +3003,11 @@ func update_alien(delta: float):
 	var motion := stick_vector
 	motion += Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	motion = motion.limit_length()
-	var direction_3d := Vector3(motion.x,0,motion.y)
+	var right := view_camera.global_transform.basis.x
+	right.y = 0
+	var forward := -view_camera.global_transform.basis.z
+	forward.y = 0
+	var direction_3d := right.normalized()*motion.x-forward.normalized()*motion.y
 	var speed := 5.5 if alien_running else 2.8
 	if motion.length()>.08:
 		alien.position += direction_3d*speed*delta
@@ -3011,8 +3022,8 @@ func update_alien(delta: float):
 		alien.get_node("RightLeg").rotation.x = 0
 	sync_cozy_arms(alien)
 	camera_focus = camera_focus.lerp(alien.position,minf(delta*7,1))
-	view_camera.position = camera_focus+Vector3(0,12,16)
-	view_camera.look_at(camera_focus+Vector3(0,1,0))
+	view_camera.position = camera_focus+Vector3(36,90,132)
+	view_camera.look_at(camera_focus)
 	sunlight.light_energy = lerpf(.65,.18,clampf((day_time-100)/50,0,1))
 	alien_status.text = "DAY %d  •  %s\n%s" % [day,"Morning" if day_time<45 else ("Afternoon" if day_time<100 else "Evening"),"Home • Tent" if alien.position.distance_to(alien_home)<5 else "Explore the neighborhood"]
 	if rain_today:
