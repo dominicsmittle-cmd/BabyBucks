@@ -1,22 +1,24 @@
 extends RefCounted
 
-const PROPERTY := Rect2(-184,-131,91,45)
-const FRONT_GATE := Vector3(-119,0,-86)
-const SIDE_GAP := Vector3(-184,0,-108.5)
+const OFFSET := Vector3(-35,0,-47)
+const OLD_PROPERTY := Rect2(-184,-131,91,45)
+const PROPERTY := Rect2(OLD_PROPERTY.position+Vector2(OFFSET.x,OFFSET.z),OLD_PROPERTY.size)
+const FRONT_GATE := Vector3(-119,0,-86)+OFFSET
+const SIDE_GAP := Vector3(-184,0,-108.5)+OFFSET
 const CACHE_MASK := 15
 const WALK_RANGE := 9.5
 const SNEAK_RANGE := 4.8
 const CONE_HALF_ANGLE := .73
 const CACHES := [
-	{"position":Vector3(-174,0,-109),"title":"Watch case","item":1,"count":2},
-	{"position":Vector3(-158,0,-105),"title":"Sealed DVD set","item":0,"count":4},
-	{"position":Vector3(-132,0,-97),"title":"Designer collectibles","item":2,"count":2},
-	{"position":Vector3(-102,0,-110),"title":"Estate gift box","item":2,"count":2},
+	{"position":Vector3(-174,0,-109)+OFFSET,"title":"Watch case","item":1,"count":2},
+	{"position":Vector3(-158,0,-105)+OFFSET,"title":"Sealed DVD set","item":0,"count":4},
+	{"position":Vector3(-132,0,-97)+OFFSET,"title":"Designer collectibles","item":2,"count":2},
+	{"position":Vector3(-102,0,-110)+OFFSET,"title":"Estate gift box","item":2,"count":2},
 ]
 const PATROLS := [
-	[Vector3(-169,0,-95),Vector3(-148,0,-95),Vector3(-148,0,-98.8),Vector3(-165,0,-98.8)],
-	[Vector3(-128,0,-94),Vector3(-108,0,-94),Vector3(-106,0,-103.5),Vector3(-127,0,-103.5)],
-	[Vector3(-150,0,-113),Vector3(-132,0,-113),Vector3(-115,0,-112),Vector3(-135,0,-109)],
+	[Vector3(-169,0,-95)+OFFSET,Vector3(-148,0,-95)+OFFSET,Vector3(-148,0,-98.8)+OFFSET,Vector3(-165,0,-98.8)+OFFSET],
+	[Vector3(-128,0,-94)+OFFSET,Vector3(-108,0,-94)+OFFSET,Vector3(-106,0,-103.5)+OFFSET,Vector3(-127,0,-103.5)+OFFSET],
+	[Vector3(-150,0,-113)+OFFSET,Vector3(-132,0,-113)+OFFSET,Vector3(-115,0,-112)+OFFSET,Vector3(-135,0,-109)+OFFSET],
 ]
 
 var world: Node3D
@@ -36,14 +38,15 @@ static func nearby(p: Vector3) -> bool:
 	return PROPERTY.grow(6.0).has_point(Vector2(p.x,p.z))
 
 static func build_estate(game: Node3D):
-	var lane := PackedVector3Array([Vector3(-119,0,-83),Vector3(-119,0,-88),Vector3(-121,0,-92),Vector3(-130,0,-94),Vector3(-150,0,-94.7),Vector3(-176,0,-94)])
+	var first := game.get_child_count()
+	var lane := PackedVector3Array([Vector3(-119,0,-86),Vector3(-119,0,-88),Vector3(-121,0,-92),Vector3(-130,0,-94),Vector3(-150,0,-94.7),Vector3(-176,0,-94)])
 	game.town_strip(lane,3.22,.055,Color("#b8b19c"))
 	game.town_strip(lane,2.26,.093,Color("#777982"))
 	game.box(Vector3(-164,.04,-89.3),Vector3(34,.10,3.1),Color("#aba588"))
 	game.box(Vector3(-185.8,.04,-96.1),Vector3(1.5,.09,24.7),Color("#a49d7e"))
 	game.box(Vector3(-180.4,.054,-108.5),Vector3(8,.11,1.75),Color("#a4aa82"))
-	game.destination_sign("WESTWOOD",FRONT_GATE+Vector3(0,3.0,1.5),55)
-	game.destination_sign("PRIVATE ESTATE",FRONT_GATE+Vector3(0,1.22,1.1),30)
+	game.destination_sign("WESTWOOD",FRONT_GATE-OFFSET+Vector3(0,3.0,1.5),55)
+	game.destination_sign("PRIVATE ESTATE",FRONT_GATE-OFFSET+Vector3(0,1.22,1.1),30)
 	for pos in [
 		Vector3(-119,0,-102),Vector3(-163,0,-111),Vector3(-107,0,-105),
 	]:
@@ -52,7 +55,7 @@ static func build_estate(game: Node3D):
 	for i in range(4):
 		var x: float = [-169.0,-147.0,-124.0,-103.5][i]
 		build_mansion(game,Vector3(x,0,-122.3),i)
-		game.box(Vector3(x,.058,-112.3),Vector3(3.1,.10,10),Color("#d9d1b8"))
+		game.box(Vector3(x,.058,-111.5),Vector3(3.1,.10,10),Color("#d9d1b8"))
 	for x in [-179.0,-159.0,-135.0,-112.0,-96.0]:
 		game.box(Vector3(x,.92,-101),Vector3(5.0,1.84,2.0),Color("#4e7352"))
 		game.box(Vector3(x,1.85,-101),Vector3(4.8,.12,1.95),Color("#668957"))
@@ -79,6 +82,11 @@ static func build_estate(game: Node3D):
 	for x in [-171.0,-146.0,-105.0]:
 		for i in range(3):
 			game.ball(Vector3(x+float(i)*1.2,.32,-129.5),Vector3(1.35,.72,1.04),Color("#597a56"))
+
+	var estate := Node3D.new()
+	game.group_since(estate,first)
+	estate.name = "Westwood Estates"
+	estate.position = OFFSET
 
 static func build_fence(game: Node3D):
 	var iron := Color("#3e4a48")
@@ -115,18 +123,36 @@ static func fence_line(game: Node3D, start: Vector2, end: Vector2, tint: Color):
 static func build_mansion(game: Node3D, site: Vector3, index: int):
 	var stone: Color = [Color("#e2d6bd"),Color("#eae6d6"),Color("#c0c7b8"),Color("#deded2")][index]
 	var slate: Color = [Color("#556766"),Color("#73706a"),Color("#4c636e"),Color("#766c65")][index]
-	game.box(site+Vector3(0,2.12,0),Vector3(12.4,4.24,8.2),stone)
-	var roof: MeshInstance3D = game.mesh_at(PrismMesh.new(),site+Vector3(0,4.6,0),slate)
-	roof.scale = Vector3(13.1,1.29,8.9)
-	game.box(site+Vector3(0,.20,4.85),Vector3(6.9,.4,2.26),Color("#d0c2a6"))
-	game.box(site+Vector3(0,1.25,4.17),Vector3(1.75,2.49,.13),Color("#556365"))
-	for dx in [-3.9,-2.35,2.35,3.9]:
-		for height in [1.53,3.11]:
-			game.box(site+Vector3(dx,height,4.16),Vector3(1.06,.92,.10),Color("#819f9e"))
-			game.box(site+Vector3(dx,height-.43,4.24),Vector3(1.27,.10,.22),Color("#e8e1d1"))
+	var limestone := Color("#e3dac7")
+	var glass := Color("#6d8a92")
+	game.box(site+Vector3(0,2.95,0),Vector3(12.5,5.9,8.5),stone)
+	game.box(site+Vector3(0,3.26,3.7),Vector3(7.0,6.52,2.6),stone)
+	game.box(site+Vector3(0,5.77,0),Vector3(12.75,.27,8.75),limestone)
+	var roof: MeshInstance3D = game.mesh_at(PrismMesh.new(),site+Vector3(0,6.14,-.12),slate)
+	roof.scale = Vector3(13.3,1.9,9.15)
+	var pediment: MeshInstance3D = game.mesh_at(PrismMesh.new(),site+Vector3(0,6.51,4.18),slate)
+	pediment.scale = Vector3(7.35,1.58,3.25)
 	for side in [-1.0,1.0]:
-		game.box(site+Vector3(side*2.7,1.62,5.26),Vector3(.24,2.8,.26),Color("#d8d0bc"))
-	game.box(site+Vector3(0,3.04,5.13),Vector3(6.6,.3,2.5),slate)
+		var wing := site+Vector3(side*7.4,0,-1.28)
+		game.box(wing+Vector3(0,1.76,0),Vector3(3.65,3.52,6.35),stone)
+		var wing_roof: MeshInstance3D = game.mesh_at(PrismMesh.new(),wing+Vector3(0,3.68,0),slate)
+		wing_roof.scale = Vector3(3.98,1.22,6.77)
+		game.box(wing+Vector3(0,1.93,3.19),Vector3(1.03,1.54,.11),glass)
+		game.box(site+Vector3(side*2.86,1.66,6.03),Vector3(.37,2.75,.38),limestone)
+		game.box(site+Vector3(side*2.86,.42,6.03),Vector3(.63,.26,.62),limestone)
+	game.box(site+Vector3(4.7,6.46,-1.3),Vector3(.85,1.8,.96),stone.darkened(.17))
+	game.box(site+Vector3(4.7,7.39,-1.3),Vector3(1.08,.18,1.16),slate)
+	for step in range(3):
+		game.box(site+Vector3(0,.08+step*.065,6.25-step*.37),Vector3(6.6-step*.23,.16+step*.13,1.55),limestone.darkened(.12))
+	game.box(site+Vector3(0,1.48,5.025),Vector3(2.14,2.49,.12),Color("#415253"))
+	game.box(site+Vector3(0,3.15,5.82),Vector3(6.75,.28,1.63),limestone)
+	for x in [-4.95,-2.36,0.0,2.36,4.95]:
+		for y in [1.70,4.52]:
+			if y<2.0 and absf(x)<.01: continue
+			var face := 5.035 if absf(x)<3.0 else 4.28
+			game.box(site+Vector3(x,y,face),Vector3(1.28,1.61,.13),limestone)
+			game.box(site+Vector3(x,y,face+.08),Vector3(1.06,1.38,.06),glass)
+			game.box(site+Vector3(x,y,face+.13),Vector3(.075,1.39,.06),limestone)
 
 func setup(game: Node3D, root: Control):
 	world = game

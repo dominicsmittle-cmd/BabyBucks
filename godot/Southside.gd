@@ -1,10 +1,12 @@
 extends RefCounted
 
-const OFFSET := Vector3(-166,0,0)
+const OFFSET := Vector3(-202,0,12)
 const OLD_AREA := Rect2(-44,73,121,105)
 const AREA := Rect2(OLD_AREA.position+Vector2(OFFSET.x,OFFSET.z),OLD_AREA.size)
 const ENTER := Vector3(-145,0,52)
 const POLICE_START := Vector3(-145,0,24)
+const PREVIOUS_AREA := Rect2(OLD_AREA.position+Vector2(-166,0),OLD_AREA.size)
+const PREVIOUS_SHIFT := Vector3(-36,0,12)
 const BAY := Vector3(42,0,94)+OFFSET
 const WALKWAY := Vector3(36,0,95.8)+OFFSET
 const MEMBER_SPOTS := [Vector3(22,0,102)+OFFSET,Vector3(29,0,99.2)+OFFSET,Vector3(20,0,94.5)+OFFSET,Vector3(13,0,101)+OFFSET]
@@ -45,10 +47,11 @@ var rng := RandomNumberGenerator.new()
 
 static func build(world: Node3D) -> Curve3D:
 	var route := Curve3D.new()
-	route.add_point(ENTER,Vector3.ZERO,Vector3(0,0,5.4))
-	route.add_point(Vector3(-144,0,70),Vector3(-1,0,-6),Vector3(1,0,6))
-	route.add_point(Vector3(-132,0,82),Vector3(-4,0,-5),Vector3(4,0,5))
-	route.add_point(BAY,Vector3(-4,0,-5))
+	route.add_point(ENTER,Vector3.ZERO,Vector3(0,0,11))
+	route.add_point(Vector3(-156,0,79),Vector3(1,0,-8),Vector3(-1,0,7))
+	route.add_point(Vector3(-142,0,95),Vector3(0,0,-5),Vector3(0,0,5))
+	route.add_point(Vector3(-150,0,BAY.z),Vector3(8,0,0),Vector3(-4,0,0))
+	route.add_point(Vector3(-183,0,BAY.z))
 	world.town_strip(route.get_baked_points(),3.5,.116,Color("#8d8480"))
 	world.town_strip(route.get_baked_points(),2.65,.183,Color("#51505b"))
 	world.town_strip(PackedVector3Array([Vector3(45,0,94)+OFFSET,Vector3(25,0,101)+OFFSET,Vector3(6,0,109)+OFFSET,Vector3(-13,0,109)+OFFSET]),6.8,.085,Color("#8d8070"))

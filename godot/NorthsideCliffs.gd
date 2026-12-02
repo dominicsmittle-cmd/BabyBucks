@@ -1,13 +1,16 @@
 extends RefCounted
 
-const AREA := Rect2(-64,-178,128,88)
-const RAIL := Rect2(-14.25,-160.47,28.5,.64)
-const DROP_LINE := -164.0
-const LOOKOUT := Vector3(0,0,-151)
-const HOST := Vector3(-7,0,-147)
-const TRAIL := [Vector3(-17,0,-75),Vector3(-17,0,-92),Vector3(-21,0,-106),Vector3(-15,0,-121),Vector3(-1,0,-134),Vector3(1,0,-143),LOOKOUT]
+const DROP_LINE := -195.0
+const AREA := Rect2(-64,DROP_LINE,128,105)
+const FORMER_LOOKOUT := Rect2(-24,-166,48,25)
+const RAIL := Rect2(-14.25,DROP_LINE+4.03,28.5,.64)
+const LOOKOUT := Vector3(0,0,-181)
+const HOST := Vector3(-7,0,-177)
+const TRAIL := [Vector3(-17,0,-75),Vector3(-17,0,-92),Vector3(-21,0,-106),Vector3(-15,0,-121),Vector3(4,0,-137),Vector3(11,0,-152),Vector3(-3,0,-167),LOOKOUT]
+const STOP_WALK := [Vector3(-14,0,-54.96),Vector3(-18.5,0,-55.05),Vector3(-20,0,-60),Vector3(-19.5,0,-69),TRAIL[0]]
+const EAST_TRAIL := [LOOKOUT,Vector3(25,0,-177),Vector3(39,0,-162),Vector3(29,0,-147),Vector3(40,0,-134),Vector3(48,0,-121),Vector3(64,0,-115),Vector3(75,0,-96),Vector3(89,0,-88),Vector3(101,0,-89),Vector3(117,0,-88.7),Vector3(138,0,-90)]
 const LEAVE_TIME := 100.5
-const PICNICS := [Vector3(-5,0,-150.5),Vector3(-3.4,0,-151.5),Vector3(6,0,-150.5),Vector3(7.65,0,-151.3)]
+const PICNICS := [Vector3(-5,0,-180.5),Vector3(-3.4,0,-181.5),Vector3(6,0,-180.5),Vector3(7.65,0,-181.3)]
 const OPENING_LINES := [
 	"Kit: I packed sandwiches. A crow packed the same sandwiches.",
 	"Kit: I tell everyone this is a private overlook. So does everyone else.",
@@ -26,17 +29,17 @@ var showing_view := false
 
 static func height(p: Vector3) -> float:
 	if not AREA.has_point(Vector2(p.x,p.z)): return 0.0
-	var shoulders := 1.0-smoothstep(36.0+2.8*sin(p.z*.17),64.0,absf(p.x))
-	var foothills := 94.0+3.6*cos(p.x*.09)+1.5*sin(p.x*.22)
-	var rise := smoothstep(foothills,142.0,-p.z)
-	var back := 1.0-smoothstep(164.0,174.0,-p.z)
-	return 13.8*shoulders*rise*back
+	var shoulders := 1.0-smoothstep(38.0+2.8*sin(p.z*.17),64.0,absf(p.x))
+	var foothills := 93.0+3.0*cos(p.x*.09)+2.1*sin(p.x*.22)
+	var rise := smoothstep(foothills,173.0,-p.z)
+	var terraces := (sin(p.x*.12+p.z*.18)*.46+cos(p.x*.28)*.23)*(1.0-smoothstep(171.0,178.0,-p.z))
+	return (17.7+terraces)*shoulders*rise
 
 static func on_ground(p: Vector3) -> Vector3:
 	return Vector3(p.x,height(p),p.z)
 
 static func crossed_ledge(from: Vector3, to: Vector3) -> bool:
-	return from.z>=DROP_LINE and to.z<DROP_LINE and absf(to.x)<43.0 and height(from)>9.0
+	return from.z>DROP_LINE and to.z<=DROP_LINE and absf(to.x)<55.0 and height(from)>3.0
 
 static func walkable(from: Vector3, to: Vector3) -> bool:
 	if crossed_ledge(from,to): return true
@@ -48,47 +51,76 @@ static func frame_terrain(world: Node3D):
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for x in range(-64,64,2):
-		for z in range(-178,-90,2):
+		for z in range(int(DROP_LINE),-91,2):
 			var corners := [Vector3(x,0,z),Vector3(x+2,0,z),Vector3(x+2,0,z+2),Vector3(x,0,z+2)]
 			for j in [0,1,2,0,2,3]:
 				var site: Vector3 = corners[j]
-				var rock := smoothstep(161.0,166.0,-site.z)*(1.0-smoothstep(171.0,175.0,-site.z))
+				var rock := smoothstep(183.0,195.0,-site.z)*.64
 				var green := Color("#668c59").lerp(Color("#617e57"),.55+.30*sin(site.x*.23+site.z*.17)+.14*cos(site.x*.51-site.z*.23))
 				surface.set_color(green.lerp(Color("#626a67"),rock))
 				var dx := (height(site+Vector3.RIGHT)-height(site+Vector3.LEFT))*.5
-				var dz := (height(site+Vector3.BACK)-height(site+Vector3.FORWARD))*.5
+				var dz := (height(site+Vector3.BACK)-height(Vector3(site.x,0,maxf(DROP_LINE,site.z-1.0))))*.5
 				surface.set_normal(Vector3(-dx,1,-dz).normalized())
 				surface.add_vertex(on_ground(site)+Vector3(0,-.074,0))
 	var mesh: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
 	mesh.material_override.vertex_color_use_as_albedo = true
 	mesh.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 
+static func build_face(world: Node3D):
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for x in range(-64,64,2):
+		for layer in range(4):
+			for corner in [Vector2i(x,layer),Vector2i(x+2,layer),Vector2i(x+2,layer+1),
+					Vector2i(x,layer),Vector2i(x+2,layer+1),Vector2i(x,layer+1)]:
+				var crest := on_ground(Vector3(corner.x,0,DROP_LINE))
+				var fraction := float(corner.y)/4.0
+				var spread := maxf(0.0,1.0-absf(crest.x)/64.0)
+				var bedding := sin(crest.x*.53+fraction*7.0)*spread
+				crest.z -= fraction*spread*(2.8+bedding)
+				crest.y = lerpf(crest.y-.075,-10.0,fraction)
+				surface.set_color(Color("#5a6059").lerp(Color("#969388"),.22+fraction*.22+bedding*.17))
+				surface.add_vertex(crest)
+	surface.generate_normals()
+	var face: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
+	face.material_override.vertex_color_use_as_albedo = true
+	face.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+static func trace_trail(world: Node3D, trail: Array, width: float, tint: Color):
+	var route := Curve3D.new()
+	route.bake_interval = .55
+	for i in range(trail.size()):
+		var tangent: Vector3 = (trail[mini(i+1,trail.size()-1)]-trail[maxi(0,i-1)])*.13
+		route.add_point(trail[i],-tangent,tangent)
+	var points := route.get_baked_points()
+	for i in range(points.size()):
+		points[i] = on_ground(points[i])
+	world.town_strip(points,width,.106,tint)
+
 static func build(world: Node3D):
 	frame_terrain(world)
-	var points := PackedVector3Array()
-	for i in range(TRAIL.size()-1):
-		var start: Vector3 = TRAIL[i]
-		var finish: Vector3 = TRAIL[i+1]
-		var steps := ceili(start.distance_to(finish))
-		for j in range(steps):
-			points.append(on_ground(start.lerp(finish,float(j)/steps)))
-	points.append(on_ground(LOOKOUT))
-	world.town_strip(points,2.05,.098,Color("#c7ae83"))
+	build_face(world)
+	trace_trail(world,STOP_WALK,1.12,Color("#baaa8c"))
+	trace_trail(world,TRAIL,2.05,Color("#c0a580"))
+	trace_trail(world,EAST_TRAIL,1.42,Color("#ad9776"))
 	world.box(on_ground(LOOKOUT)+Vector3(0,.035,-1),Vector3(29,.11,15),Color("#bcac8c"))
 	world.destination_sign("NORTHSIDE CLIFFS",Vector3(-17,2.75,-78),51)
+	world.destination_sign("CLIFFS FOOTPATH",Vector3(-18.6,1.78,-60.5),33)
+	world.destination_sign("EASTBANK TRAIL →",on_ground(Vector3(18,0,-178))+Vector3(0,1.72,0),34)
+	world.destination_sign("← CLIFFS FOOTPATH",Vector3(115,1.52,-88.7),34)
 	var rim := Color("#536264")
 	var posts := PackedVector3Array()
 	for x in range(-14,15,2):
-		posts.append(on_ground(Vector3(x,0,-160.15))+Vector3(0,.63,0))
+		posts.append(on_ground(Vector3(x,0,-190.65))+Vector3(0,.63,0))
 	world.repeated_road_boxes(posts,Vector3(.13,1.26,.13),rim)
-	world.box(on_ground(Vector3(0,0,-160.15))+Vector3(0,1.14,0),Vector3(28.18,.10,.11),rim)
-	world.box(on_ground(Vector3(0,0,-160.15))+Vector3(0,.59,0),Vector3(28.18,.095,.10),rim)
+	world.box(on_ground(Vector3(0,0,-190.65))+Vector3(0,1.14,0),Vector3(28.18,.10,.11),rim)
+	world.box(on_ground(Vector3(0,0,-190.65))+Vector3(0,.59,0),Vector3(28.18,.095,.10),rim)
 	for x in [-20.5,20.5]:
-		var sign := on_ground(Vector3(x,0,-160.6))
+		var sign := on_ground(Vector3(x,0,-190.9))
 		world.box(sign+Vector3(0,.6,0),Vector3(.13,1.2,.13),Color("#605548"))
 		world.destination_sign("DANGER • DROP",sign+Vector3(0,1.45,.3),30)
 	for x in [-10.0,-.6,10.0]:
-		var bench := on_ground(Vector3(x,0,-154.1))
+		var bench := on_ground(Vector3(x,0,-184.1))
 		world.box(bench+Vector3(0,.40,0),Vector3(2.7,.18,.73),Color("#967052"))
 		world.box(bench+Vector3(0,.74,-.35),Vector3(2.7,.43,.14),Color("#967052"))
 		for side in [-.92,.92]:
@@ -97,16 +129,16 @@ static func build(world: Node3D):
 		world.community_lamp(on_ground(site))
 	for i in range(18):
 		var site := Vector3(-44+i*5.2,0,-121.0-19.0*sin(i*2.0))
-		if absf(site.x)<18.0: continue
+		if absf(site.x)<23.0 or site.x>22.0: continue
 		world.imported_prop("tree-oak-dark",on_ground(site),3.1+float(i%3)*.5,world)
 		world.ball(on_ground(site+Vector3(1.5,0,3))+Vector3(0,.25,0),Vector3(1.8,.85,1.25),Color("#747970"))
-	for site in [Vector3(-43,0,-119),Vector3(-31,0,-138),Vector3(-44,0,-154),Vector3(30,0,-120),Vector3(37,0,-142),Vector3(47,0,-155)]:
+	for site in [Vector3(-43,0,-119),Vector3(-31,0,-151),Vector3(-40,0,-180),Vector3(39,0,-113),Vector3(50,0,-151),Vector3(47,0,-183)]:
 		for i in range(4):
 			var boulder: Vector3 = site+Vector3(sin(i*2.5)*3.6,0,cos(i*2.5)*2.7)
 			var scale_factor := 1.25+absf(sin(boulder.x))*.9
 			world.ball(on_ground(boulder)+Vector3(0,.235,0),Vector3(1.7,.76,1.14)*scale_factor,Color("#738074"))
 	for x in [-5.0,7.0]:
-		var picnic := on_ground(Vector3(x,0,-151.8))
+		var picnic := on_ground(Vector3(x,0,-181.8))
 		world.box(picnic+Vector3(0,.092,0),Vector3(2.15,.06,1.65),Color("#bf766d"))
 		world.box(picnic+Vector3(.45,.22,.35),Vector3(.53,.28,.38),Color("#ab8054"))
 
