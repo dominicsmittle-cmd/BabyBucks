@@ -11,27 +11,12 @@ const BAY := Vector3(42,0,94)+OFFSET
 const WALKWAY := Vector3(36,0,95.8)+OFFSET
 const MEMBER_SPOTS := [Vector3(22,0,102)+OFFSET,Vector3(29,0,99.2)+OFFSET,Vector3(20,0,94.5)+OFFSET,Vector3(13,0,101)+OFFSET]
 const NAMES := ["Mona Two-Coats","Sal the Receipt","No-Shoes Nico","Vinny Velvet"]
-const RUMORS := [
-	"Mona: We never talk business before the pigeons leave.",
-	"Mona: Sal claims that receipt is a diploma.",
-	"Mona: There are two rules. The second one is on lunch.",
-]
-const JOB_CONTACTS := [0,3]
-const FINDS := [Vector3(-9,0,108)+OFFSET,Vector3(33,0,111)+OFFSET]
-const ITEMS := ["getaway flamingo","briefcase of socks"]
-const REQUESTS := [
-	"Mona: Someone moved our getaway flamingo. Look by Lost Property.",
-	"Vinny: I lost a briefcase full of socks near the east side of the warehouse. Don't ask.",
-]
-const REWARDS := [5.5,7.0]
 const SWAP_STALL := Vector3(39,0,150)+OFFSET
 const SWAP_PRICE := 1.0
-enum Job { AVAILABLE, SEARCHING, RETURNING, PAID, LOST }
 enum Visit { WAITING, ARRIVING, APPROACHING, WALKING_BACK, LEAVING }
 
 var world: Node3D
 var crew: Array[Node3D] = []
-var finds: Array[Node3D] = []
 var action: Button
 var vendor: Node3D
 var swap_nearby := false
@@ -42,7 +27,6 @@ var phase := Visit.WAITING
 var visit_time := 0.0
 var detention_time := 0.0
 var selected := 0
-var active_job := -1
 var rng := RandomNumberGenerator.new()
 
 static func build(world: Node3D) -> Curve3D:
@@ -135,7 +119,6 @@ func setup(game: Node3D, root: Control):
 		label.position.y = 2.0
 		person.rotation.y = .7+float(i)*.71
 		crew.append(person)
-	build_finds()
 	action = Button.new()
 	root.add_child(action)
 	action.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -144,33 +127,6 @@ func setup(game: Node3D, root: Control):
 	action.add_theme_font_size_override("font_size",18)
 	action.pressed.connect(interact)
 	reset()
-
-func build_finds():
-	var flamingo := Node3D.new()
-	world.add_child(flamingo)
-	flamingo.position = FINDS[0]
-	var pink := Color("#d67390")
-	world.room_piece(flamingo,Vector3(.05,.22,.05),Vector3(.035,.44,.035),Color("#8b5c74"))
-	world.ball(Vector3(0,.5,0),Vector3(.44,.25,.22),pink,flamingo)
-	world.ball(Vector3(.18,.68,0),Vector3(.13,.34,.13),pink,flamingo)
-	world.ball(Vector3(.25,.83,0),Vector3(.21,.13,.12),pink,flamingo)
-	world.ball(Vector3(.37,.82,0),Vector3(.09,.09,.085),Color("#574952"),flamingo)
-	finds.append(flamingo)
-	var briefcase := Node3D.new()
-	world.add_child(briefcase)
-	briefcase.position = FINDS[1]
-	world.room_piece(briefcase,Vector3(0,.23,0),Vector3(.66,.46,.24),Color("#644e51"))
-	world.room_piece(briefcase,Vector3(0,.49,0),Vector3(.23,.08,.11),Color("#362e38"))
-	world.room_piece(briefcase,Vector3(.16,.30,-.13),Vector3(.07,.075,.03),Color("#bda377"))
-	finds.append(briefcase)
-	for item in finds:
-		var marker := Label3D.new()
-		item.add_child(marker)
-		marker.text = "◆"
-		marker.modulate = Color("#ffcce0")
-		marker.position.y = 1.22
-		marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		marker.pixel_size = .014
 
 func update(delta: float):
 	var at: Vector3 = world.alien.position
@@ -235,7 +191,6 @@ func flash():
 
 func refresh_action():
 	var p: Vector3 = world.alien.position
-	active_job = -1
 	swap_nearby = false
 	hide_action()
 	vendor.visible = swap_open()
@@ -250,54 +205,9 @@ func refresh_action():
 			action.text = "Buy a mystery bag • $1.00"
 		action.show()
 		return
-	for i in range(JOB_CONTACTS.size()):
-		if finds[i].visible and p.distance_to(FINDS[i])<2.15:
-			active_job = i
-			action.text = "Pick up the "+ITEMS[i]
-			break
-		if p.distance_to(crew[JOB_CONTACTS[i]].position)>=2.9: continue
-		active_job = i
-		var state: int = world.southside_night_jobs[i]
-		if state==Job.RETURNING:
-			action.text = "Return %s • $%.2f" % [ITEMS[i],REWARDS[i]]
-		elif world.night_patrol_active() and state==Job.AVAILABLE:
-			action.text = "Night job • $%.2f" % REWARDS[i]
-		else:
-			action.text = "Talk to "+["Mona","Vinny"][i]
-		break
-	action.visible = active_job>=0
-
 func interact():
 	refresh_action()
 	if not action.visible: return
-	if swap_nearby:
-		try_swap()
-		refresh_action()
-		return
-	var i := active_job
-	var state: int = world.southside_night_jobs[i]
-	if finds[i].visible and world.alien.position.distance_to(FINDS[i])<2.15:
-		world.southside_night_jobs[i] = Job.RETURNING
-		notice("Found the %s. Bring it back before dawn." % ITEMS[i])
-	elif state==Job.AVAILABLE and world.night_patrol_active():
-		world.southside_night_jobs[i] = Job.SEARCHING
-		notice(REQUESTS[i])
-	elif state==Job.RETURNING:
-		world.southside_night_jobs[i] = Job.PAID
-		world.recycling_cash += REWARDS[i]
-		var thanks := "Mona: You saw nothing. The flamingo saw everything." if i==0 else "Vinny: Perfect. They're all still suspiciously warm."
-		notice("%s  +$%.2f" % [thanks,REWARDS[i]])
-	elif state==Job.SEARCHING:
-		notice(REQUESTS[i])
-	elif state==Job.LOST:
-		notice("Word got around about your detention. This job is off.")
-	elif i==0:
-		notice(RUMORS[posmod(world.day-1,RUMORS.size())])
-	else:
-		notice("Vinny: Check back at midnight. I have a laundry situation.")
-	refresh_markers()
-	refresh_action()
-
 func swap_open() -> bool:
 	return world.day_time>=world.CIVILIAN_EVENING
 
@@ -321,22 +231,6 @@ func notice(message: String):
 	world.recycle_notice = message
 	world.recycle_notice_time = 7.5
 
-func refresh_markers():
-	if world.southside_night_day!=world.day:
-		world.southside_night_day = world.day
-		world.southside_night_jobs = [Job.AVAILABLE,Job.AVAILABLE]
-	for i in range(finds.size()):
-		finds[i].visible = world.southside_night_jobs[i]==Job.SEARCHING
-
-func lose_jobs() -> bool:
-	var lost := false
-	for i in range(JOB_CONTACTS.size()):
-		if world.southside_night_jobs[i] in [Job.SEARCHING,Job.RETURNING]:
-			world.southside_night_jobs[i] = Job.LOST
-			lost = true
-	refresh_markers()
-	return lost
-
 func hide_action():
 	action.hide()
 
@@ -353,6 +247,5 @@ func reset():
 	for i in range(crew.size()):
 		crew[i].position = MEMBER_SPOTS[i]
 		crew[i].show()
-	refresh_markers()
 	vendor.visible = swap_open()
 	hide_action()

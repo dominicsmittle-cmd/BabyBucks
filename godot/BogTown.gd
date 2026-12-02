@@ -2,12 +2,6 @@ extends RefCounted
 
 const Areas := preload("res://OuterAreas.gd")
 const NAMES := ["Inez","Reed","Nell","Silas"]
-const GREETINGS := [
-	"The lanterns whistle when a storm is coming.",
-	"Someone keeps putting a seventh cup on the porch.",
-	"Follow the dry planks. They remember the way better than I do.",
-	"If a lantern goes out, leave it. It might be someone's way home.",
-]
 const OFFER_PRICE := 1.25
 enum Mood { HOME, OUTBOUND, OUTSIDE, OPEN, RETURNING }
 
@@ -15,8 +9,6 @@ var world: Node3D
 var rng := RandomNumberGenerator.new()
 var residents: Array[Dictionary] = []
 var refusals := 0
-var bell: Node3D
-var act: Button
 var trade: Button
 var nearby := -1
 
@@ -41,29 +33,9 @@ func setup(game: Node3D, root: Control):
 		person.add_child(sign)
 		residents.append({"person":person,"door":door,"spot":spot,"state":Mood.HOME,"timer":2.0+i*3.0})
 
-	bell = Node3D.new()
-	world.add_child(bell)
-	bell.position = Areas.BOG_BELL
-	var shape := CylinderMesh.new()
-	shape.top_radius = .11
-	shape.bottom_radius = .28
-	shape.height = .31
-	world.mesh_at(shape,Vector3(0,.48,0),Color("#c9aa5b"),bell)
-	world.ball(Vector3(0,.67,0),Vector3(.11,.12,.12),Color("#a5814e"),bell)
-	var marker := Label3D.new()
-	bell.add_child(marker)
-	marker.text = "◆ Brass bell"
-	marker.position.y = 1.1
-	marker.font_size = 40
-	marker.pixel_size = .013
-	marker.modulate = Color("#e3c97c")
-	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	act = make_button(root,-194.0)
 	trade = make_button(root,-257.0)
-	act.pressed.connect(interact)
 	trade.text = "Buy odd trinket • $1.25"
 	trade.pressed.connect(buy)
-	refresh_markers()
 
 func make_button(root: Control, bottom: float) -> Button:
 	var button := Button.new()
@@ -75,12 +47,8 @@ func make_button(root: Control, bottom: float) -> Button:
 	button.hide()
 	return button
 
-func refresh_markers():
-	bell.visible = world.eastbank_bell_job==1
-
 func hide_actions():
 	nearby = -1
-	act.hide()
 	trade.hide()
 
 func can_interact() -> bool:
@@ -140,11 +108,6 @@ func update_actions():
 	if not can_interact():
 		hide_actions()
 		return
-	if bell.visible and world.alien.position.distance_to(bell.position)<2.3:
-		act.text = "Pick up the brass bell"
-		act.show()
-		trade.hide()
-		return
 	var closest := 3.15
 	for i in range(residents.size()):
 		var resident := residents[i]
@@ -156,31 +119,8 @@ func update_actions():
 	if nearby<0:
 		hide_actions()
 		return
-	act.text = "Return the bell • $6" if world.eastbank_bell_job==2 else "Talk to "+NAMES[nearby]
-	act.show()
 	trade.visible = world.eastbank_trade_day!=world.day
 	trade.disabled = world.recycling_cash<OFFER_PRICE
-
-func interact():
-	update_actions()
-	if not act.visible: return
-	if nearby<0 and bell.visible:
-		world.eastbank_bell_job = 2
-		notice("Bell found • Bring it to an Eastbank resident")
-		refresh_markers()
-	elif nearby>=0:
-		match world.eastbank_bell_job:
-			0:
-				world.eastbank_bell_job = 1
-				notice(NAMES[nearby]+": Bring back the brass bell from the boardwalk. I’ll pay $6.")
-				refresh_markers()
-			2:
-				world.eastbank_bell_job = 3
-				world.recycling_cash += 6.0
-				notice(NAMES[nearby]+": So it was still there. Thank you.  +$6.00")
-			_:
-				notice(NAMES[nearby]+": "+GREETINGS[nearby])
-	update_actions()
 
 func buy():
 	update_actions()
@@ -204,4 +144,3 @@ func reset():
 		resident.state = Mood.HOME
 		resident.timer = 2.0+i*3.0
 	hide_actions()
-	refresh_markers()

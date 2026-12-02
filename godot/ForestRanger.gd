@@ -3,26 +3,19 @@ extends RefCounted
 const Areas := preload("res://OuterAreas.gd")
 const GRID_STEP := 2.0
 const RESCUE_REGION := Rect2i(44,30,85,69)
-const SURVEY_REWARD := 5.0
-const KIT_REWARD := 9.0
-const SURVEY_FINISHED := 7
 
 enum Rescue { NONE, SEARCHING, FIRST_AID, CARRYING }
 
 var world: Node3D
 var ranger: Node3D
 var bears: Array[Node3D] = []
-var trail_markers: Array[Label3D] = []
-var kit: Node3D
-var action: Button
-var target_mark := -1
 var rescue_phase := Rescue.NONE
 var rescue_route := PackedVector3Array()
 var rescue_index := 0
 var aid_left := 0.0
 var rescue_grid: AStarGrid2D
 
-func setup(game: Node3D, root: Control):
+func setup(game: Node3D):
 	world = game
 	ranger = Node3D.new()
 	world.add_child(ranger)
@@ -37,18 +30,6 @@ func setup(game: Node3D, root: Control):
 		var p: Vector3 = Areas.FOREST_MARKS[i]
 		world.box(p+Vector3(.74,.51,0),Vector3(.16,1.02,.19),Color("#956c4b"))
 		world.box(p+Vector3(.74,1.02,0),Vector3(.49,.33,.18),Color("#deb670"))
-		var sign := marker("◆ %d" % (i+1),Color("#ffe29c"),46,.016)
-		world.add_child(sign)
-		sign.position = p+Vector3(.68,1.70,0)
-		trail_markers.append(sign)
-	kit = Node3D.new()
-	world.add_child(kit)
-	kit.position = Areas.FIELD_KIT
-	world.room_piece(kit,Vector3(0,.28,0),Vector3(.64,.56,.49),Color("#9a7047"))
-	world.room_piece(kit,Vector3(0,.57,0),Vector3(.29,.14,.29),Color("#ead096"))
-	var pin := marker("◆ Field kit",Color("#ffe29c"),42,.014)
-	kit.add_child(pin)
-	pin.position.y = 1.35
 	for i in range(Areas.BEAR_DENS.size()):
 		var bear := Node3D.new()
 		world.add_child(bear)
@@ -57,16 +38,6 @@ func setup(game: Node3D, root: Control):
 		if not world.safe_static_model("wild-extra-bear",extent,bear):
 			build_bear(bear)
 		bears.append(bear)
-
-	action = Button.new()
-	root.add_child(action)
-	action.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	action.position += Vector2(-294,-195)
-	action.size = Vector2(274,64)
-	action.add_theme_font_size_override("font_size",18)
-	action.pressed.connect(interact)
-	action.hide()
-	refresh_markers()
 
 func marker(words: String, tint: Color, font: int, scale: float) -> Label3D:
 	var sign := Label3D.new()
@@ -87,20 +58,6 @@ func build_bear(bear: Node3D):
 		world.ball(Vector3(side*.22,1.17,.63),Vector3(.28,.28,.21),fur,bear)
 		for z in [-.54,.43]:
 			world.ball(Vector3(side*.30,.28,z),Vector3(.29,.55,.39),Color("#51392e"),bear)
-
-func refresh_markers():
-	for i in range(trail_markers.size()):
-		trail_markers[i].visible = world.forest_jobs[0]==1 and not has_survey_mark(i)
-	kit.visible = world.forest_jobs[1]==1 and not world.forest_kit_found
-
-func has_survey_mark(index: int) -> bool:
-	return (int(world.forest_survey_mask)&(1<<index))!=0
-
-func survey_progress() -> int:
-	var count := 0
-	for i in range(Areas.FOREST_MARKS.size()):
-		if has_survey_mark(i): count += 1
-	return count
 
 func can_interact() -> bool:
 	return not world.at_home_mode and not world.emergency_active and not world.jailed and not world.police_escort and world.active_business<0
@@ -129,78 +86,11 @@ func updates(delta: float):
 		if gap<1.10:
 			world.begin_emergency()
 			break
-	update_action()
-
-func update_action():
-	target_mark = -1
-	if not can_interact():
-		action.hide()
-		return
-	var player: Vector3 = world.alien.position
-	var title := ""
-	if player.distance_to(Areas.FOREST_DESK)<3.3:
-		if world.forest_jobs[0]==0: title = "Start trail survey • $5"
-		elif world.forest_jobs[0]==1 and world.forest_survey_mask==SURVEY_FINISHED: title = "Turn in survey • $5"
-		elif world.forest_jobs[1]==0: title = "Find lost field kit • $9"
-		elif world.forest_jobs[1]==1 and world.forest_kit_found: title = "Return field kit • $9"
-		else: title = "Talk to Ranger Rowan"
-	elif world.forest_jobs[1]==1 and not world.forest_kit_found and player.distance_to(Areas.FIELD_KIT)<2.0:
-		title = "Pick up field kit"
-	elif world.forest_jobs[0]==1:
-		for i in range(Areas.FOREST_MARKS.size()):
-			if not has_survey_mark(i) and player.distance_to(Areas.FOREST_MARKS[i])<2.1:
-				target_mark = i
-				title = "Record trail marker %d" % (i+1)
-				break
-	action.text = title
-	action.visible = not title.is_empty()
-
-func interact():
-	update_action()
-	if not action.visible: return
-	var player: Vector3 = world.alien.position
-	if player.distance_to(Areas.FOREST_DESK)<3.3:
-		talk_to_ranger()
-	elif target_mark>=0:
-		world.forest_survey_mask |= 1<<target_mark
-		if world.forest_survey_mask==SURVEY_FINISHED:
-			notice("Survey complete • Return to Ranger Rowan")
-		else:
-			notice("Trail markers checked • %d/3" % survey_progress())
-	elif world.forest_jobs[1]==1 and player.distance_to(Areas.FIELD_KIT)<2.0:
-		world.forest_kit_found = true
-		notice("Field kit recovered • Return to the ranger")
-	refresh_markers()
-	update_action()
-
-func talk_to_ranger():
-	if world.forest_jobs[0]==0:
-		world.forest_jobs[0] = 1
-		notice("Record the three trail markers to earn $5")
-	elif world.forest_jobs[0]==1 and world.forest_survey_mask==SURVEY_FINISHED:
-		world.forest_jobs[0] = 2
-		world.recycling_cash += SURVEY_REWARD
-		notice("Trail survey paid • +$5.00")
-	elif world.forest_jobs[1]==0:
-		world.forest_jobs[1] = 1
-		notice("Find the field kit on the southeast ridge")
-	elif world.forest_jobs[1]==1 and world.forest_kit_found:
-		world.forest_jobs[1] = 2
-		world.recycling_cash += KIT_REWARD
-		notice("Field kit returned • +$9.00")
-	elif world.forest_jobs[0]==1:
-		notice("Trail markers checked • %d/3" % survey_progress())
-	elif world.forest_jobs[1]==1:
-		notice("Look for the field kit on the southeast ridge")
-	else:
-		notice("Rowan: The trails are surveyed. Keep clear of bear dens.")
-
 func notice(words: String):
 	world.recycle_notice = words
 	world.recycle_notice_time = 6.0
 
 func start_rescue():
-	action.hide()
 	var patient: Vector3 = world.alien.position
 	patient.y = 0.0
 	rescue_phase = Rescue.SEARCHING
@@ -296,4 +186,3 @@ func reset():
 	ranger.get_node("LeftLeg").rotation.x = 0
 	ranger.get_node("RightLeg").rotation.x = 0
 	world.sync_cozy_arms(ranger)
-	action.hide()
