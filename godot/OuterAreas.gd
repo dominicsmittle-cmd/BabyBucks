@@ -46,6 +46,14 @@ static func ellipse_contains(p: Vector3, ellipse: Vector4) -> bool:
 
 static func in_district_water(p: Vector3) -> bool:
 	if ellipse_contains(p,LAKE): return not is_maple_pier(p)
+	return in_bog_water(p)
+
+static func maple_depth(p: Vector3) -> float:
+	if is_maple_pier(p): return 0.0
+	var edge := Vector2((p.x-LAKE.x)/LAKE.z,(p.z-LAKE.y)/LAKE.w).length()
+	return maxf(0.0,(1.0-edge)*LAKE.w)
+
+static func in_bog_water(p: Vector3) -> bool:
 	if p.x<94.0 or p.z> -96.0: return false
 	var point := Vector2(p.x,p.z)
 	for crossing in BOG_BOARDWALKS:
@@ -216,6 +224,7 @@ func build_forgotten_town(world: Node3D):
 	world.town_strip(PackedVector3Array([Vector3(97,0,-87),Vector3(139,0,-88),Vector3(172,0,-87),Vector3(209,0,-86),Vector3(216,0,-90)]),2.12,.08,Color("#a6a28a"))
 	world.town_strip(PackedVector3Array([Vector3(179,0,-87),Vector3(179,0,-99.35),Vector3(175.35,0,-99.35)]),.78,.073,Color("#a8a18b"))
 	world.destination_sign("EASTBANK FORGOTTEN TOWN",Vector3(137,2.8,-79),45)
+	world.destination_sign("ALLIGATORS • STAY ON THE BOARDS",Vector3(177,1.6,-101),34)
 	build_bog_tackle(world)
 	for pool in BOG_POOLS:
 		ellipse_surface(world,Vector4(pool.x,pool.y,pool.z+2.0,pool.w+1.4),.067,Color("#616d53"))
@@ -290,6 +299,7 @@ func bog_house(world: Node3D, p: Vector3, closed: bool):
 
 func build_maple_lake(world: Node3D):
 	world.destination_sign("MAPLE LAKE & PARK",Vector3(62,2.5,77.5),44)
+	world.destination_sign("DROP-OFF PAST SHALLOWS",Vector3(63,1.45,98),30)
 	ellipse_surface(world,Vector4(LAKE.x,LAKE.y,LAKE.z+3.1,LAKE.w+2.7),.069,Color("#b4ad7d"))
 	ellipse_surface(world,LAKE,.098,Color("#5f929b"))
 	ellipse_surface(world,Vector4(LAKE.x+.25,LAKE.y+.2,LAKE.z*.85,LAKE.w*.82),.1,Color("#4f828d"))

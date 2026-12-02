@@ -1,0 +1,329 @@
+extends RefCounted
+
+const Areas := preload("res://OuterAreas.gd")
+const Alligator := preload("res://BogAlligator.gd")
+const RIVER_WIDTH := 3.4
+const CURRENT_SPEED := 2.8
+const PADDLE_SPEED := 1.85
+const SWIM_TIME := 8.0
+const LAKE_DROP := 2.45
+const RECOVERY_FADE := 1.50
+
+enum Phase { DRY, BOG, LAKE_SHALLOWS, RIVER_SLIP, CURRENT, SINKING, HOSPITAL }
+enum Cause { CURRENT, LAKE, ALLIGATOR }
+const RECOVERY_MESSAGES := [
+	"You ran out of strength in the river.",
+	"You lost your footing past Maple Lake's shallows.",
+	"You were pulled under by an alligator in the bog.",
+]
+
+var world: Node3D
+var phase := Phase.DRY
+var cause := Cause.CURRENT
+var phase_time := 0.0
+var swim_left := SWIM_TIME
+var alligators: Array[Alligator] = []
+var attacker: Alligator
+var gator_near := false
+var warning: Label
+var stamina: ProgressBar
+var overlay_caption: Label
+var ripple: MeshInstance3D
+var ripple_material: StandardMaterial3D
+var droplets: Array[MeshInstance3D] = []
+var splash_origin := Vector3.ZERO
+var splash_power := 1.0
+var splash_time := 1.0
+var step_timer := 0.0
+var sink_origin := Vector3.ZERO
+
+func setup(game: Node3D, hud: Control):
+	world = game
+	for config in [[1,3.45],[3,1.05]]:
+		var gator := Alligator.new()
+		world.add_child(gator)
+		gator.setup(world,Areas.BOG_POOLS[config[0]],config[1])
+		alligators.append(gator)
+
+	var ring := TorusMesh.new()
+	ring.inner_radius = .28
+	ring.outer_radius = .31
+	ring.rings = 20
+	ring.ring_segments = 5
+	ripple = world.mesh_at(ring,Vector3.ZERO,Color("#caf4ee"))
+	ripple_material = ripple.material_override
+	ripple_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ripple_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ripple.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in range(9):
+		var drop: MeshInstance3D = world.ball(Vector3.ZERO,Vector3(.075,.125,.075),Color("#c8eee7"))
+		drop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		droplets.append(drop)
+
+	var prompt := VBoxContainer.new()
+	hud.add_child(prompt)
+	prompt.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	prompt.offset_left = -130
+	prompt.offset_right = 130
+	prompt.offset_top = -108
+	prompt.offset_bottom = -34
+	prompt.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	warning = Label.new()
+	prompt.add_child(warning)
+	warning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	warning.add_theme_font_size_override("font_size",18)
+	warning.add_theme_color_override("font_shadow_color",Color("#17222f"))
+	warning.add_theme_constant_override("shadow_offset_x",1)
+	warning.add_theme_constant_override("shadow_offset_y",2)
+	stamina = ProgressBar.new()
+	prompt.add_child(stamina)
+	stamina.max_value = SWIM_TIME
+	stamina.show_percentage = false
+	stamina.custom_minimum_size.y = 10.0
+	stamina.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay_caption = world.sleep_caption
+	reset()
+
+func reset():
+	finish_water()
+	attacker = null
+	splash_time = 1.0
+	for gator in alligators: gator.reset()
+	fade_splash(0.0)
+
+func finish_water():
+	phase = Phase.DRY
+	phase_time = 0.0
+	warning.hide()
+	stamina.hide()
+
+func wet() -> bool:
+	return phase!=Phase.DRY
+
+func in_current() -> bool:
+	return phase in [Phase.RIVER_SLIP,Phase.CURRENT]
+
+func in_recovery() -> bool:
+	return phase in [Phase.SINKING,Phase.HOSPITAL]
+
+func location_label() -> String:
+	if in_current() or (phase==Phase.SINKING and cause==Cause.CURRENT): return "River current"
+	if phase==Phase.BOG or (phase==Phase.SINKING and cause==Cause.ALLIGATOR): return "Eastbank Bog"
+	return "Maple Lake"
+
+func walk_speed(base: float) -> float:
+	if phase==Phase.BOG: return 1.32
+	if phase==Phase.LAKE_SHALLOWS: return 1.60
+	return base
+
+func river_channel(p: Vector3) -> bool:
+	return absf(p.z-world.river_z(p.x))<RIVER_WIDTH
+
+func river_entry(p: Vector3) -> bool:
+	return river_channel(p) and not world.bridge_lane(p,3.1) and not world.on_fishing_dock(p)
+
+func dry_river_bank(p: Vector3, side: float) -> Vector3:
+	var exit := Vector3(p.x,0,world.river_z(p.x)+side*(RIVER_WIDTH+.33))
+	for offset in [0.0,1.0,-1.0,2.3,-2.3,4.5,-4.5]:
+		var x := clampf(p.x+offset,-world.MAP_HALF_WIDTH,world.MAP_HALF_WIDTH)
+		var bank: Vector3 = Vector3(x,0,world.river_z(x)+side*(RIVER_WIDTH+.33))
+		if not world.world_blocked(bank,p): return bank
+	return exit
+
+func river_save_position(p: Vector3) -> Vector3:
+	var side := -1.0 if p.z<world.river_z(p.x) else 1.0
+	return dry_river_bank(p,side)
+
+func stage(next: Phase, text: String):
+	phase = next
+	phase_time = 0.0
+	step_timer = 0.0
+	warning.text = text
+	warning.show()
+	stamina.visible = next==Phase.CURRENT
+
+func update_alligators(delta: float):
+	var player: Vector3 = world.alien.position
+	gator_near = false
+	for gator in alligators:
+		if gator.position.distance_squared_to(player)>68.0*68.0: continue
+		var chasing := phase==Phase.BOG and Areas.in_bog_water(player)
+		if gator.step(delta,player,chasing):
+			attacker = gator
+			start_sinking(Cause.ALLIGATOR,"An alligator grabbed you!")
+			return
+		gator_near = gator_near or (chasing and Areas.ellipse_contains(player,gator.pool) and gator.position.distance_squared_to(player)<Alligator.SIGHT_RANGE*Alligator.SIGHT_RANGE)
+
+func update_footing(delta: float, walking: bool) -> bool:
+	var player: Node3D = world.alien
+	var p := player.position
+	if river_entry(p):
+		stage(Phase.RIVER_SLIP,"You slipped into the river!")
+		swim_left = SWIM_TIME
+		splash_at(p,1.20)
+		return true
+	var depth := Areas.maple_depth(p)
+	if depth>=LAKE_DROP:
+		if phase==Phase.LAKE_SHALLOWS: player.position.y = -.40
+		start_sinking(Cause.LAKE,"The lake drops away under your feet!")
+		return true
+	var bog := Areas.in_bog_water(p)
+	if not bog and depth<=.16:
+		if wet():
+			splash_at(p,.49)
+			finish_water()
+		return false
+	var next := Phase.BOG if bog else Phase.LAKE_SHALLOWS
+	if phase!=next:
+		stage(next,"Bog • Shallow water" if bog else "Maple Lake • Shallows")
+		splash_at(p,.56)
+	phase_time += delta
+	player.position.y = -(.36 if bog else lerpf(.12,.40,depth/LAKE_DROP))*smoothstep(0.0,.27,phase_time)
+	if bog:
+		warning.text = "Alligator! Get to dry land!" if gator_near else "Bog • Wade to the boardwalk"
+	else:
+		warning.text = "Maple Lake • Deep water ahead"
+	step_timer -= delta
+	if walking and step_timer<=0.0 and splash_time>=.47:
+		splash_at(p,.42)
+		step_timer = .52
+	return true
+
+func step_current(delta: float, direction: Vector3):
+	var player: Node3D = world.alien
+	var p := player.position
+	phase_time += delta
+	var offset: float = p.z-world.river_z(p.x)
+	var forward := CURRENT_SPEED+direction.x*.64
+	var x := clampf(p.x+forward*delta,-world.MAP_HALF_WIDTH,world.MAP_HALF_WIDTH)
+	var sideways := direction.z*PADDLE_SPEED-offset*.14
+	var z: float = world.river_z(x)+offset+sideways*delta
+	var steer := absf(direction.z)
+	if phase==Phase.RIVER_SLIP:
+		var fall := smoothstep(0.0,.48,phase_time)
+		player.position = Vector3(x,-.81*fall,z)
+		player.rotation.x = .92*sin(fall*PI)
+		player.rotation.z = -.42*sin(fall*PI)
+		pose_arms(-1.65*fall,-1.25*fall)
+		pose_legs(.57*sin(fall*PI),-.72*sin(fall*PI))
+		if phase_time>=.48:
+			stage(Phase.CURRENT,"Swept downstream • Steer to either bank")
+			stamina.value = swim_left
+	else:
+		swim_left = maxf(0.0,swim_left-delta)
+		player.position = Vector3(x,-.81+sin(phase_time*8.0)*.10,z)
+		player.rotation.y = lerp_angle(player.rotation.y,atan2(forward,sideways),minf(delta*5.0,1.0))
+		player.rotation.x = .72+sin(phase_time*7.0)*.12
+		player.rotation.z = direction.z*.19+sin(phase_time*9.0)*.13
+		var stroke := sin(phase_time*11.0)
+		pose_arms(-1.34+stroke*(.55+steer*.24),-1.34-stroke*(.55+steer*.24))
+		pose_legs(stroke*.27,-stroke*.27)
+		stamina.value = swim_left
+		if splash_time>=.43: splash_at(player.position,.71+steer*.16)
+	var new_offset: float = z-world.river_z(x)
+	if absf(new_offset)>=RIVER_WIDTH+.10:
+		var bank := dry_river_bank(player.position,signf(new_offset))
+		player.position = bank
+		player.rotation.x = 0.0
+		player.rotation.z = 0.0
+		pose_arms(0.0,0.0)
+		pose_legs(0.0,0.0)
+		splash_at(bank,.72)
+		finish_water()
+		world.recycle_notice = "You climbed out of the river."
+		world.recycle_notice_time = 4.0
+	elif phase==Phase.CURRENT and swim_left<=0.0:
+		start_sinking(Cause.CURRENT,"You're too tired to stay afloat.")
+
+func start_sinking(reason: Cause, message: String):
+	if in_recovery(): return
+	cause = reason
+	sink_origin = world.alien.position
+	stage(Phase.SINKING,message)
+	world.stop_player_input()
+	overlay_caption.text = ""
+	world.sleep_overlay.color.a = 0.0
+	world.sleep_overlay.show()
+	splash_at(sink_origin,1.48 if cause==Cause.ALLIGATOR else 1.25)
+
+func step_recovery(delta: float):
+	phase_time += delta
+	if phase==Phase.HOSPITAL:
+		world.sleep_overlay.color.a = 1.0-smoothstep(.62,1.42,phase_time)
+		if phase_time>=1.42:
+			world.sleep_overlay.hide()
+			finish_water()
+			world.stop_player_input()
+		return
+	var player: Node3D = world.alien
+	var t := clampf(phase_time/RECOVERY_FADE,0.0,1.0)
+	var under := smoothstep(.31,1.0,t)
+	match cause:
+		Cause.LAKE:
+			var stumble := smoothstep(0.0,.34,t)
+			var facing := Vector3(sin(player.rotation.y),0,cos(player.rotation.y))
+			player.position = sink_origin+facing*stumble*.78+Vector3(0,-.54*stumble-1.78*under,0)
+			player.rotation.x = .94*sin(stumble*PI)+.34*under
+			player.rotation.z = -.36*sin(t*TAU)
+			pose_arms(-2.0+.59*sin(t*TAU*2.5),-2.0-.59*sin(t*TAU*2.5))
+			pose_legs(.73*sin(stumble*PI),-.52*sin(stumble*PI))
+		Cause.ALLIGATOR:
+			var pull := smoothstep(.12,.72,t)
+			var away := Vector3(sin(attacker.rotation.y),0,cos(attacker.rotation.y))
+			player.position = sink_origin-away*pull*.92+Vector3(0,-.30*pull-1.74*under,0)
+			player.rotation.x = .43*sin(t*TAU*1.3)
+			player.rotation.z = .77*sin(t*PI*1.52)+.46*under
+			pose_arms(-1.38-.82*sin(t*TAU*2.0),-1.38+.82*sin(t*TAU*2.0))
+			pose_legs(.48*sin(t*TAU*2.6),-.38*sin(t*TAU*2.6))
+			attacker.position -= away*delta*.69
+			attacker.animate_grab(t)
+		Cause.CURRENT:
+			var x: float = minf(sink_origin.x+phase_time*CURRENT_SPEED,world.MAP_HALF_WIDTH)
+			var z: float = sink_origin.z-world.river_z(sink_origin.x)+world.river_z(x)
+			player.position = Vector3(x,sink_origin.y-1.55*under,z)
+			player.rotation.x = .72+under*.76
+			player.rotation.z = .18*sin(t*TAU)+under*.32
+			var fade_stroke := sin(t*TAU*1.7)*(1.0-t)*.55
+			pose_arms(-1.34+fade_stroke,-1.34-fade_stroke)
+			pose_legs(fade_stroke*.3,-fade_stroke*.3)
+	if phase_time>=.64 and splash_time>=.54: splash_at(player.position,.65)
+	fade_splash(delta)
+	world.follow_player(delta)
+	world.sleep_overlay.color.a = smoothstep(.64,1.0,t)
+	if t>=1.0:
+		world.sleep_overlay.color.a = 1.0
+		reset()
+		phase = Phase.HOSPITAL
+		phase_time = 0.0
+		world.wake_at_hospital(RECOVERY_MESSAGES[cause])
+
+func pose_arms(left: float, right: float):
+	world.alien.get_node("LeftArm").rotation.x = left
+	world.alien.get_node("RightArm").rotation.x = right
+
+func pose_legs(left: float, right: float):
+	world.alien.get_node("LeftLeg").rotation.x = left
+	world.alien.get_node("RightLeg").rotation.x = right
+
+func splash_at(p: Vector3, strength: float):
+	splash_origin = Vector3(p.x,.14,p.z)
+	splash_power = strength
+	splash_time = 0.0
+
+func fade_splash(delta: float):
+	splash_time = minf(splash_time+delta,.80)
+	var t := splash_time/.80
+	ripple.visible = t<1.0
+	if ripple.visible:
+		ripple.position = splash_origin
+		var spread := splash_power*lerpf(.85,4.4,t)
+		ripple.scale = Vector3(spread,.36,spread)
+		ripple_material.albedo_color.a = (1.0-t)*.78
+	for i in range(droplets.size()):
+		var drop := droplets[i]
+		drop.visible = t<.69 and splash_power>.60
+		if drop.visible:
+			var angle := i*TAU/droplets.size()+phase_time*.14
+			var distance := (.1+t*.99)*splash_power
+			drop.position = splash_origin+Vector3(cos(angle)*distance,sin(t*PI/.69)*(.29+float(i%3)*.12)*splash_power,sin(angle)*distance)

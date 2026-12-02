@@ -3196,6 +3196,8 @@ var settings_panel: PanelContainer
 const OptionsMenu := preload("res://OptionsMenu.gd")
 var options_menu: OptionsMenu
 var options_file := ConfigFile.new()
+const WaterHazards := preload("res://WaterHazards.gd")
+var water := WaterHazards.new()
 var recovery_time := 0.0
 var hospital_spawn := Vector3(-37,0,-57.8)
 var alien_home := Vector3(-2,0,-11)
@@ -3254,7 +3256,7 @@ func setup_alien():
 	home.size = Vector2(140,48)
 	home.text = "Home view"
 	home.pressed.connect(func():
-		if emergency_active or police_escort or jailed or is_instance_valid(active_officer) or bus_state==BusState.RIDING: return
+		if water.wet() or emergency_active or police_escort or jailed or is_instance_valid(active_officer) or bus_state==BusState.RIDING: return
 		if active_business>=0: leave_business_room()
 		if wall_map_open:
 			close_wall_map()
@@ -3332,6 +3334,7 @@ func setup_alien():
 	northside.setup(self,root)
 	southside.setup(self,root)
 	setup_sleep_overlay(root)
+	water.setup(self,root)
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
@@ -3340,7 +3343,7 @@ func alien_touch(event: InputEvent):
 	if event is InputEventScreenTouch and not event.pressed and event.index==stick_id:
 		stop_player_input()
 		return
-	if not is_instance_valid(stick_base) or not stick_base.visible or sleeping_transition or emergency_active or bus_picker.visible or load_menu.visible or options_menu.visible: return
+	if not is_instance_valid(stick_base) or not stick_base.visible or sleeping_transition or emergency_active or water.in_recovery() or bus_picker.visible or load_menu.visible or options_menu.visible: return
 	if event is InputEventScreenTouch:
 		if event.pressed and stick_id == -1 and stick_base.get_global_rect().has_point(event.position):
 			stick_id = event.index
@@ -3360,6 +3363,9 @@ func show_sprint_feedback():
 
 func update_alien(delta: float):
 	if wall_map_open or load_menu.visible or options_menu.visible: return
+	if water.in_recovery():
+		water.step_recovery(delta)
+		return
 	if cliff_fall_elapsed>=0.0:
 		update_cliff_fall(delta)
 		return
@@ -3410,16 +3416,20 @@ func update_alien(delta: float):
 	var forward := -view_camera.global_transform.basis.z
 	forward.y = 0
 	var direction_3d := right.normalized()*motion.x-forward.normalized()*motion.y
+	if water.in_current():
+		water.step_current(delta,direction_3d)
+		update_water_view(delta)
+		return
 	var sneaking := westwood.is_sneaking()
 	var sprint_threshold := SPRINT_RELEASE if alien_running else SPRINT_START
-	var sprinting := not sneaking and motion.length()>.08 and stick_vector.length()>=sprint_threshold
+	var sprinting := not water.wet() and not sneaking and motion.length()>.08 and stick_vector.length()>=sprint_threshold
 	if sprinting!=alien_running:
 		alien_running = sprinting
 		show_sprint_feedback()
-	var speed := 1.9 if sneaking else (5.5 if alien_running else 2.8)
+	var speed := water.walk_speed(1.9 if sneaking else (5.5 if alien_running else 2.8))
 	var previous_player_position := alien.position
 	if motion.length()>.08:
-		alien.position = solid_walk(alien.position,direction_3d*speed*delta)
+		alien.position = solid_walk(alien.position,direction_3d*speed*delta,true)
 		alien.position.x = clampf(alien.position.x,-MAP_HALF_WIDTH,MAP_HALF_WIDTH)
 		alien.position.z = clampf(alien.position.z,-MAP_HALF_DEPTH,MAP_HALF_DEPTH)
 		if NorthsideCliffs.crossed_ledge(previous_player_position,alien.position):
@@ -3427,7 +3437,7 @@ func update_alien(delta: float):
 			return
 		alien.position.y = NorthsideCliffs.height(alien.position)
 		alien.rotation.y = lerp_angle(alien.rotation.y,atan2(direction_3d.x,direction_3d.z),minf(delta*14,1))
-		var cadence := 7.5 if sneaking else (15.0 if alien_running else 9.0)
+		var cadence := 5.2 if water.wet() else (7.5 if sneaking else (15.0 if alien_running else 9.0))
 		alien_stride += delta*cadence*motion.length()
 		alien.get_node("LeftLeg").rotation.x = sin(alien_stride)*.65
 		alien.get_node("RightLeg").rotation.x = -sin(alien_stride)*.65
@@ -3436,10 +3446,15 @@ func update_alien(delta: float):
 		alien.get_node("RightLeg").rotation.x = 0
 	sync_cozy_arms(alien)
 	recovery_time = maxf(0,recovery_time-delta)
-	var river_center := -27.0+sin(alien.position.x*.065)*2.0
-	var on_bridge := bridge_lane(alien.position,3.1)
-	if not at_home_mode and not emergency_active and absf(alien.position.z-river_center)<3.4 and not on_bridge and not on_fishing_dock(alien.position):
-		begin_emergency()
+	if not at_home_mode and not emergency_active and not police_escort:
+		var already_wet := water.wet()
+		var in_water := water.update_footing(delta,motion.length()>.08)
+		water.update_alligators(delta)
+		if in_water:
+			if not already_wet: enter_water()
+			update_water_view(delta)
+			return
+	water.fade_splash(delta)
 	update_emergency(delta)
 	update_dvd_business(delta)
 	update_danger(delta)
@@ -3491,6 +3506,33 @@ func update_alien(delta: float):
 		for j in range(720):
 			var pos := Vector3(camera_focus.x+float(j%36)*2-35,fposmod(float(j)*1.73-clock*8,14),camera_focus.z+float(j/36)*2.7-26)
 			rain_mesh.multimesh.set_instance_transform(j,Transform3D(Basis.IDENTITY,pos))
+
+func enter_water():
+	close_fishing()
+	end_police_contact(3.0)
+	if bus_state in [BusState.COMING,BusState.WAITING]: cancel_bus_trip()
+	release_crate_customer()
+	forest.action.hide()
+	bog_town.hide_actions()
+	maple_park.hide_actions()
+	northside.end_date()
+	northside.hide_action()
+	southside.hide_action()
+	westwood.reset_controls()
+	for control in [pickup_button,recycle_button,flea_button,bus_control,enter_home_button,inside_button,plaza_button,yard_buy]:
+		control.hide()
+	if alien_running:
+		alien_running = false
+		show_sprint_feedback()
+
+func update_water_view(delta: float):
+	water.fade_splash(delta)
+	follow_player(delta)
+	if water.wet(): alien_status.text = water.location_label()
+	recycle_notice_time = maxf(0.0,recycle_notice_time-delta)
+	refresh_recycling_hud()
+	refresh_day_hud()
+	update_daylight()
 
 func update_sidewalk_walkers(delta: float):
 	for i in range(walkers.size()):
@@ -5101,23 +5143,26 @@ func update_cliff_fall(delta: float):
 		sleep_overlay.color.a = smoothstep(.20,.72,cliff_fall_elapsed)
 		follow_player(delta)
 		if cliff_fall_elapsed>=.82:
-			advance_alien_day()
-			enter_business_room(2)
-			teleport_player(business_rooms[2].position+Vector3(-3.1,0,-.4))
-			alien.rotation.z = 0.0
-			update_business_room(0.0)
-			refresh_day_hud()
-			update_daylight()
-			sleep_caption.text = "NEXT MORNING • HOSPITAL"
-			recycle_notice = "You woke up in the hospital after the fall."
-			recycle_notice_time = 7.0
-			refresh_recycling_hud()
+			wake_at_hospital("You woke up in the hospital after the fall.")
 	else:
 		sleep_overlay.color.a = 1.0-smoothstep(1.45,2.25,cliff_fall_elapsed)
 	if cliff_fall_elapsed>=2.25:
 		cliff_fall_elapsed = -1.0
 		sleep_overlay.hide()
 		stop_player_input()
+
+func wake_at_hospital(message: String):
+	advance_alien_day()
+	enter_business_room(2)
+	teleport_player(business_rooms[2].position+Vector3(-3.1,0,-.4))
+	alien.rotation = Vector3.ZERO
+	update_business_room(0.0)
+	refresh_day_hud()
+	update_daylight()
+	sleep_caption.text = "NEXT MORNING • HOSPITAL"
+	recycle_notice = message
+	recycle_notice_time = 7.0
+	refresh_recycling_hud()
 
 func advance_alien_day():
 	shop_report_day = day
@@ -6289,17 +6334,17 @@ func police_has_sight(from: Vector3, to: Vector3) -> bool:
 			if Geometry2D.segment_intersects_segment(a,b,corners[i],corners[(i+1)%4])!=null: return false
 	return true
 
-func solid_walk(p: Vector3, step: Vector3) -> Vector3:
+func solid_walk(p: Vector3, step: Vector3, allow_water: bool = false) -> Vector3:
 	var next := p+Vector3(step.x,0,0)
-	if can_step_on_land(p,next): p = next
+	if can_step_on_land(p,next,allow_water): p = next
 	next = p+Vector3(0,0,step.z)
-	if can_step_on_land(p,next): p = next
+	if can_step_on_land(p,next,allow_water): p = next
 	return p
 
-func can_step_on_land(from: Vector3, to: Vector3) -> bool:
+func can_step_on_land(from: Vector3, to: Vector3, allow_water: bool = false) -> bool:
 	if world_blocked(to,from) or bridge_edge_blocked(from,to): return false
 	if not NorthsideCliffs.walkable(from,to): return false
-	return not OuterAreas.in_district_water(to) or OuterAreas.in_district_water(from)
+	return allow_water or not OuterAreas.in_district_water(to) or OuterAreas.in_district_water(from)
 
 var road_graph := AStar3D.new()
 var road_branches: Array[Curve3D] = []
@@ -6816,6 +6861,7 @@ func capture_progress() -> Dictionary:
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
+	if water.in_current(): progress.position = water.river_save_position(alien.position)
 	progress.land_layout = 1
 	if bus_state==BusState.RIDING:
 		progress.position = BUS_STOPS[bus_departure].shelter
@@ -7013,6 +7059,7 @@ func reset_for_load():
 	at_home_mode = false
 	sleeping_transition = false
 	cliff_fall_elapsed = -1.0
+	water.reset()
 	emergency_active = false
 	ambulance_loaded = false
 	police_escort = false
@@ -7112,6 +7159,8 @@ func restore_progress(progress: Dictionary):
 	if tent_footprint.grow(.15).has_point(Vector2(position.x,position.z)): position = alien_home
 	if OuterAreas.in_district_water(position):
 		position = OuterAreas.PARK_DESK if OuterAreas.ellipse_contains(position,OuterAreas.LAKE) else Vector3(138,0,-90)
+	elif water.river_entry(position):
+		position = water.river_save_position(position)
 	if NorthsideCliffs.AREA.has_point(Vector2(position.x,position.z)):
 		position = NorthsideCliffs.on_ground(position)
 	teleport_player(position)
