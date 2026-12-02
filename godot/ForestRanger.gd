@@ -256,11 +256,11 @@ func set_route(from: Vector3, to: Vector3):
 
 func build_rescue_grid():
 	rescue_grid = AStarGrid2D.new()
-	rescue_grid.region = Rect2i(44,30,44,27)
+	rescue_grid.region = Rect2i(44,30,53,39)
 	rescue_grid.cell_size = Vector2.ONE*GRID_STEP
 	rescue_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	rescue_grid.update()
-	var forest_bounds := Rect2(87,59,88,56)
+	var forest_bounds := Rect2(87,59,107,80)
 	for rect in world.world_solids:
 		if not forest_bounds.intersects(rect): continue
 		var padded: Rect2 = rect.grow(.76)
@@ -272,7 +272,7 @@ func build_rescue_grid():
 				if rescue_grid.region.has_point(cell): rescue_grid.set_point_solid(cell)
 
 func closest_cell(pos: Vector3) -> Vector2i:
-	var cell := Vector2i(clampi(roundi(pos.x/GRID_STEP),44,87),clampi(roundi(pos.z/GRID_STEP),30,56))
+	var cell := Vector2i(clampi(roundi(pos.x/GRID_STEP),44,96),clampi(roundi(pos.z/GRID_STEP),30,68))
 	if not rescue_grid.is_point_solid(cell): return cell
 	var best := INF
 	var nearest := cell

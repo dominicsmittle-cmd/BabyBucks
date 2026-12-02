@@ -8,17 +8,25 @@ var office_workers: Array[Node3D] = []
 var office_routes: Array[PackedVector3Array] = []
 const CIVILIAN_EVENING := 93.75
 const PLAZA_CLOSING := 88.0
-const MAP_HALF_WIDTH := 174.0
-const MAP_HALF_DEPTH := 112.0
+const MAP_HALF_WIDTH := 192.0
+const MAP_HALF_DEPTH := 136.0
 const OuterAreas := preload("res://OuterAreas.gd")
 var outer_areas := OuterAreas.new()
 const ForestRanger := preload("res://ForestRanger.gd")
 var forest := ForestRanger.new()
+const BogTown := preload("res://BogTown.gd")
+const MaplePark := preload("res://MaplePark.gd")
+var bog_town := BogTown.new()
+var maple_park := MaplePark.new()
+var eastbank_bell_job := 0
+var eastbank_trade_day := 0
+var maple_cleanup_mask := 0
+var maple_cleanup_active := false
 var forest_jobs := [0,0]
 var forest_survey_mask := 0
 var forest_kit_found := false
 var ranger_recovered := false
-const ROAD_END := 172.0
+const ROAD_END := 190.0
 const BRIDGES := [-145.0,-53.0,60.0,145.0]
 var office_door_user: Node3D
 var customer: Node3D
@@ -387,9 +395,9 @@ func _ready():
 	camera.size = 35.0
 	camera.current = true
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
-	box(Vector3(0,-0.25,0),Vector3(354,.4,232),Color("#668c59"))
+	box(Vector3(0,-0.25,0),Vector3(394,.4,280),Color("#668c59"))
 	var paving := PackedVector3Array()
-	for i in range(-146,147): paving.append(Vector3(i*1.2,0,1.55))
+	for i in range(-162,163): paving.append(Vector3(i*1.2,0,1.55))
 	repeated_road_boxes(paving,Vector3(1.17,.22,1.6),Color("#b5ada0"))
 	var stand_start := get_child_count()
 	box(Vector3(0,.65,0),Vector3(2.6,1.3,1.25),Color("#98705c"))
@@ -481,10 +489,10 @@ func _ready():
 	box(Vector3(.65,1.65,0),Vector3(.4,.45,.4),Color("#f7e6a0"))
 	for n in get_children().slice(canopy_start):
 		n.reparent(stand)
-	var main_asphalt := box(Vector3(0,-.03,4.7),Vector3(354,.15,4.4),Color("#515462"))
+	var main_asphalt := box(Vector3(0,-.03,4.7),Vector3(394,.15,4.4),Color("#515462"))
 	main_asphalt.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var lane_marks := PackedVector3Array()
-	for i in range(-96,97):
+	for i in range(-107,108):
 		var at := Vector3(i*1.8,.06,4.7)
 		if absf(absf(at.x)-108.0)>3.0 and absf(absf(at.x)-145.0)>3.0:
 			lane_marks.append(at)
@@ -1562,13 +1570,13 @@ func town_strip(points: PackedVector3Array, width: float, height: float, tint: C
 
 func build_neighborhood_part_one():
 	var river := PackedVector3Array()
-	for x in range(-177,178):
+	for x in range(-197,198):
 		river.append(Vector3(x,0,river_z(x)))
 	town_strip(river,4.8,.025,Color("#91aa73"))
 	town_strip(river,3.4,.04,Color("#5899b1"))
 	town_strip(river,2.4,.045,Color("#69aec4"))
 	for i in range(0,181,6):
-		var p := river[i+87]
+		var p := river[i+107]
 		if absf(p.x-60)<5 or absf(p.x+53)<5: continue
 		var side := -1.0 if i%12 == 0 else 1.0
 		if not fishing_clearance(p+Vector3(0,0,side*5.5)):
@@ -3322,6 +3330,8 @@ func setup_alien():
 	setup_business_rooms()
 	setup_second_bear()
 	forest.setup(self,root)
+	bog_town.setup(self,root)
+	maple_park.setup(self,root)
 	setup_sleep_overlay(root)
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
@@ -3420,6 +3430,8 @@ func update_alien(delta: float):
 	update_dvd_business(delta)
 	update_danger(delta)
 	forest.updates(delta)
+	bog_town.updates(delta)
+	maple_park.updates()
 	update_night_police(delta,alien.position-previous_player_position)
 	update_recycling(delta)
 	enter_home_button.hide()
@@ -5261,7 +5273,7 @@ var fishing_pole := false
 var fishing_bait := 0
 var fish_catch: Array = []
 var wet_boots := 0
-var dock_positions := [dock_tip(-76),dock_tip(-26.5),dock_tip(7.5),dock_tip(41.5)]
+var dock_positions := [dock_tip(-76),dock_tip(-26.5),dock_tip(7.5),dock_tip(41.5)] + OuterAreas.LAKE_DOCKS
 var dock_odds: Array[Array] = []
 var dock_day := -1
 
@@ -5291,6 +5303,7 @@ func dock_tip(x: float) -> Vector3:
 	return Vector3(x,0,-27+sin(x*.065)*2-1.5)
 
 func on_fishing_dock(p: Vector3) -> bool:
+	if OuterAreas.is_maple_pier(p): return true
 	for tip in dock_positions:
 		if absf(p.x-tip.x)<1.35 and p.z>=tip.z-5.5 and p.z<=tip.z+.45: return true
 	return false
@@ -5339,7 +5352,7 @@ func build_fishing_shop():
 	destination_sign("BAIT & TACKLE",p+Vector3(0,2.35,2),38)
 	box(p+Vector3(0,.09,2.8),Vector3(5,.15,2),Color("#a77b50"))
 	destination_sign("RODS • BAIT • FISH SCALE",p+Vector3(0,1.0,3.9),28)
-	for i in range(dock_positions.size()):
+	for i in range(dock_positions.size()-OuterAreas.LAKE_DOCKS.size()):
 		var p2: Vector3 = dock_positions[i]
 		box(p2+Vector3(0,.18,-2.5),Vector3(2.8,.24,6),Color("#a77b50"))
 		for side in [-1.0,1.0]:
@@ -5549,10 +5562,11 @@ func draw_fishing_cast(progress: float):
 func update_dock_controls(dock: int):
 	var weights := dock_odds[dock]
 	var action := "Cast • %d bait" % fishing_bait
-	var details := "Dock %d • Day %d
+	var name := "Maple Lake Pier %d" % (dock+1-FishingCatch.RIVER_DOCKS) if dock>=FishingCatch.RIVER_DOCKS else "Dock %d" % (dock+1)
+	var details := "%s • Day %d
 Boot %d%%  Can %d%%  Tiny %d%%  Small %d%%
 Medium %d%%  Large %d%%  Trophy %d%%" % [
-		dock+1,day,weights[0],weights[1],weights[2],weights[3],weights[4],weights[5],weights[6],
+		name,day,weights[0],weights[1],weights[2],weights[3],weights[4],weights[5],weights[6],
 	]
 	var disabled := false
 	match cast_phase:
@@ -5587,7 +5601,7 @@ Medium %d%%  Large %d%%  Trophy %d%%" % [
 func land_fishing_catch() -> String:
 	var outcome := FishingCatch.outcome_at(dock_odds[cast_dock],randi_range(0,99))
 	if outcome>=FishingCatch.FIRST_FISH:
-		fish_catch.append(FishingCatch.new_fish(outcome))
+		fish_catch.append(FishingCatch.new_fish(outcome,cast_dock))
 		return "Fish caught • Take it to the scale"
 	var item := "Old boot" if outcome==FishingCatch.BOOT else "Can"
 	if litter_count()>=30: return item+" went back in • Trash bag is full"
@@ -6090,10 +6104,14 @@ func police_has_sight(from: Vector3, to: Vector3) -> bool:
 
 func solid_walk(p: Vector3, step: Vector3) -> Vector3:
 	var next := p+Vector3(step.x,0,0)
-	if not world_blocked(next,p) and not bridge_edge_blocked(p,next): p = next
+	if can_step_on_land(p,next): p = next
 	next = p+Vector3(0,0,step.z)
-	if not world_blocked(next,p) and not bridge_edge_blocked(p,next): p = next
+	if can_step_on_land(p,next): p = next
 	return p
+
+func can_step_on_land(from: Vector3, to: Vector3) -> bool:
+	if world_blocked(to,from) or bridge_edge_blocked(from,to): return false
+	return not OuterAreas.in_district_water(to) or OuterAreas.in_district_water(from)
 
 var road_graph := AStar3D.new()
 var road_branches: Array[Curve3D] = []
@@ -6538,6 +6556,8 @@ func open_wall_map():
 	fit_town_map()
 	outer_areas.show_map_names(true)
 	forest.action.hide()
+	bog_town.hide_actions()
+	maple_park.action.hide()
 	alien_status.text = "Town map • Drag or pinch"
 	wall_map_close.show()
 
@@ -6547,8 +6567,8 @@ func fit_town_map():
 	view_camera.look_at(camera_focus)
 	view_camera.size = 168.0
 	var corners := PackedVector2Array()
-	for x in [-177.0,177.0]:
-		for z in [-116.0,116.0]:
+	for x in [-197.0,197.0]:
+		for z in [-140.0,140.0]:
 			corners.append(view_camera.unproject_position(Vector3(x,0,z)))
 	var bounds := Rect2(corners[0],Vector2.ZERO)
 	for corner in corners: bounds = bounds.expand(corner)
@@ -6585,7 +6605,8 @@ var save_defaults := {}
 const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","crate_orders","dvd_owned","dvd_stock","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","disguise_indices","bed_index","rug_index","canvas_index","flyer_day","flyer_active","flyer_stops","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
 	"crate_prices_cents", "crate_stock_cost_cents", "crate_delivery_stock", "shop_sales", "shop_revenue_cents", "shop_cost_cents",
 	"shop_report_day", "shop_report_units", "shop_report_revenue_cents", "shop_report_cost_cents",
-	"forest_jobs","forest_survey_mask","forest_kit_found"]
+	"forest_jobs","forest_survey_mask","forest_kit_found",
+	"eastbank_bell_job","eastbank_trade_day","maple_cleanup_mask","maple_cleanup_active"]
 
 func capture_progress() -> Dictionary:
 	var progress := {}
@@ -6671,11 +6692,14 @@ func valid_saved_progress(progress: Variant) -> bool:
 					return false
 	if not progress.has("fish_catch") and progress.has("fish_counts"):
 		var old_fish: Variant = progress.fish_counts
-		if not old_fish is Array or old_fish.size()!=FishingCatch.SPECIES.size(): return false
+		if not old_fish is Array or old_fish.size()!=FishingCatch.LEGACY_SPECIES_COUNT: return false
 		for quantity in old_fish:
 			if not quantity is int or quantity<0: return false
 	if progress.get("wet_boots",0)<0 or progress.get("fishing_bait",0)<0: return false
 	if progress.get("forest_survey_mask",0) not in range(8): return false
+	if progress.get("eastbank_bell_job",0) not in range(4): return false
+	if progress.get("maple_cleanup_mask",0) not in range(16): return false
+	if progress.get("eastbank_trade_day",0)<0: return false
 	for field in ["bed_index", "rug_index", "canvas_index"]:
 		if progress.get(field, 0) < 0 or progress.get(field, 0) >= interior_palette.size():
 			return false
@@ -6729,6 +6753,8 @@ func reset_for_load():
 	recovery_time = 0.0
 	ranger_recovered = false
 	forest.reset()
+	bog_town.reset()
+	maple_park.action.hide()
 	mafia_chasing = false
 	mafia_loiter = 0.0
 	danger_cooldown = 0.0
@@ -6772,8 +6798,10 @@ func restore_progress(progress: Dictionary):
 		else:
 			set(field, values[field])
 	forest.refresh_markers()
+	bog_town.refresh_markers()
+	maple_park.refresh_markers()
 	if not progress.has("fish_catch") and progress.has("fish_counts"):
-		for kind in range(FishingCatch.SPECIES.size()):
+		for kind in range(FishingCatch.LEGACY_SPECIES_COUNT):
 			for count in range(progress.fish_counts[kind]):
 				fish_catch.append(FishingCatch.from_legacy(kind))
 	if not progress.has("crate_delivery_stock") and not postal_delivered:
@@ -6808,6 +6836,8 @@ func restore_progress(progress: Dictionary):
 	if flyer_active and flyer_day==day and flyer_stops>=0 and flyer_stops<3: show_flyer_marker()
 	var position: Vector3 = values.position
 	if tent_footprint.grow(.15).has_point(Vector2(position.x,position.z)): position = alien_home
+	if OuterAreas.in_district_water(position):
+		position = OuterAreas.PARK_DESK if position.x<0.0 else Vector3(138,0,-90)
 	teleport_player(position)
 	reset_civilian_routes()
 	view_camera.position = camera_focus + Vector3(36,90,132)

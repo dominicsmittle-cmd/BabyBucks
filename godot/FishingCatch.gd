@@ -3,7 +3,10 @@ extends RefCounted
 const BOOT := 0
 const CAN := 1
 const FIRST_FISH := 2
-const SPECIES := ["Bluegill", "Trout", "Bass"]
+const SPECIES := ["Bluegill", "Trout", "Bass", "Perch", "Pike"]
+const LEGACY_SPECIES_COUNT := 3
+const RIVER_DOCKS := 4
+const LAKE_SPECIES := [0,3,4]
 const SIZE_NAMES := ["Tiny", "Small", "Medium", "Large", "Trophy"]
 const GRAM_RANGES := [
 	Vector2i(60,170),Vector2i(180,400),Vector2i(410,850),
@@ -14,6 +17,8 @@ const DOCK_ODDS := [
 	[19,17,32,20,8,3,1],
 	[5,9,26,27,20,10,3],
 	[8,14,24,24,18,9,3],
+	[8,13,29,24,17,7,2],
+	[5,9,22,24,21,14,5],
 ]
 const SPECIES_STRIDE := 10000
 
@@ -36,9 +41,10 @@ static func outcome_at(weights: Array, roll: int) -> int:
 		roll -= weights[i]
 	return weights.size()-1
 
-static func new_fish(outcome: int) -> int:
+static func new_fish(outcome: int, dock: int = 0) -> int:
 	var grams: Vector2i = GRAM_RANGES[outcome-FIRST_FISH]
-	return randi_range(0,SPECIES.size()-1)*SPECIES_STRIDE+randi_range(grams.x/10,grams.y/10)*10
+	var species: int = LAKE_SPECIES.pick_random() if dock>=RIVER_DOCKS else randi_range(0,LEGACY_SPECIES_COUNT-1)
+	return species*SPECIES_STRIDE+randi_range(grams.x/10,grams.y/10)*10
 
 static func from_legacy(species: int) -> int:
 	# These representative weights keep the old $1.00, $2.00 and $3.50 offers.
