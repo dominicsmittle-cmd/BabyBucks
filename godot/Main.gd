@@ -1089,6 +1089,10 @@ func _input(event: InputEvent):
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
+	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
+		if event.pressed and tap_shop_monitor(event.position):
+			get_viewport().set_input_as_handled()
+			return
 	if not wall_map_open and (inside_mode or (is_instance_valid(alien) and not at_home_mode)): return
 	if closed or not is_instance_valid(view_camera):
 		return
@@ -1965,8 +1969,9 @@ func update_living_town(delta: float):
 				stock += pending_stock[i]
 				pending_stock[i] = 0
 			for i in range(3):
-				crate_goods[i] += crate_orders[i]
-				crate_orders[i] = 0
+				if crate_delivery_stock[i] > 0:
+					add_crate_stock(i, crate_delivery_stock[i], crate_costs[i])
+				crate_delivery_stock[i] = 0
 			refresh_crate_orders()
 			postal_delivered = true
 		postal_step += 1
@@ -3059,9 +3064,9 @@ func setup_alien():
 	view_camera.look_at(camera_focus)
 
 func alien_touch(event: InputEvent):
-	if not is_instance_valid(stick_base): return
+	if not is_instance_valid(stick_base) or home_computer_open: return
 	if event is InputEventScreenTouch:
-		if event.pressed and run_control.get_global_rect().has_point(event.position):
+		if event.pressed and run_control.visible and run_control.get_global_rect().has_point(event.position):
 			alien_running = not alien_running
 			run_control.set_pressed_no_signal(alien_running)
 			run_control.text = "RUN ON" if alien_running else "RUN"
@@ -3122,6 +3127,10 @@ func update_alien(delta: float):
 	for i in range(walkers.size()):
 		var p := walkers[i]
 		if p == dvd_customer: continue
+		if p == crate_departing_customer:
+			if walk_crate_customer(p, crate_return_position, delta):
+				crate_departing_customer = null
+			continue
 		var dir: float = p.get_meta("walk_dir",1.0)
 		if walk_crossing(p,delta,i): continue
 		p.position.x += delta*float(p.get_meta("speed"))*dir
@@ -3172,11 +3181,6 @@ func update_alien(delta: float):
 	if at_home_mode:
 		pickup_button.hide()
 		recycle_button.hide()
-		dvd_buy.disabled = dvd_owned or recycling_cash<10
-		dvd_buy.text = "Milk crate owned" if dvd_owned else "Buy milk crate • $10"
-		refresh_crate_orders()
-		if inside_mode: update_interior_view()
-		home_summary.text = "Cash $%.2f  |  Trash %d/30\nDay %d • Explore town or rest" % [recycling_cash,litter_count(),day]
 	else:
 		camera_focus = camera_focus.lerp(alien.position,minf(delta*7,1))
 		view_camera.position = camera_focus+Vector3(36,90,132)
@@ -3304,7 +3308,7 @@ func collect_litter():
 	if alien.position.distance_to(nearest_litter.position)>2.0 or litter_count()>=30: return
 	var kind := int(nearest_litter.get_meta("kind"))
 	if kind>=4:
-		crate_goods[kind-3] += 1
+		add_crate_stock(kind-3, 1, 0.0)
 	else:
 		collected_litter[kind] += 1
 	litter.erase(nearest_litter)
@@ -3341,8 +3345,10 @@ func update_recycling(delta: float):
 
 var at_home_mode := false
 var enter_home_button: Button
-var home_controls: VBoxContainer
-var home_summary: Label
+const ShopComputer := preload("res://ShopComputer.gd")
+const COMPUTER_SEAT := Vector3(-1.8, 0, -.85)
+var home_controls: ShopComputer
+var shop_monitor: MeshInstance3D
 
 func setup_home_mode(root: Control):
 	enter_home_button = Button.new()
@@ -3352,47 +3358,50 @@ func setup_home_mode(root: Control):
 	enter_home_button.size = Vector2(206,68)
 	enter_home_button.text = "Management"
 	enter_home_button.pressed.connect(enter_home_mode)
-	home_controls = VBoxContainer.new()
+	home_controls = ShopComputer.new()
 	root.add_child(home_controls)
-	home_controls.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	home_controls.position += Vector2(24,-70)
-	home_controls.custom_minimum_size = Vector2(310,0)
-	home_controls.add_theme_constant_override("separation",8)
-	home_summary = Label.new()
-	home_controls.add_child(home_summary)
-	for i in range(1):
-		var order := management_button("Order "+crate_names[i],home_controls)
-		order.pressed.connect(order_crate_goods.bind(i))
-		crate_order_buttons.append(order)
-	home_summary.add_theme_color_override("font_shadow_color",Color.BLACK)
-	home_summary.add_theme_constant_override("shadow_offset_x",2)
-	home_summary.add_theme_constant_override("shadow_offset_y",2)
-	dvd_buy = management_button("Buy milk crate • $10",home_controls)
-	dvd_buy.pressed.connect(buy_dvd_crate)
-	var leave := management_button("Close computer / management",home_controls)
-	leave.pressed.connect(func():
-		if inside_mode:
-			home_computer_open = false
-			home_controls.hide()
-		else: leave_home_mode())
-	var rest := management_button("End day early",home_controls)
-	rest.pressed.connect(rest_at_home)
-	var close_jobs := management_button("Odd jobs • Town plaza",home_controls)
-	close_jobs.pressed.connect(func():
-		recycle_notice = "Visit the plaza noticeboard for paid deliveries."
-		recycle_notice_time = 8)
-	home_controls.hide()
+	home_controls.build(crate_names)
+	home_controls.closed.connect(close_shop_computer)
+	home_controls.crate_requested.connect(buy_dvd_crate)
+	home_controls.dvd_ordered.connect(order_crate_goods)
+	home_controls.price_changed.connect(change_crate_price)
 
 func enter_home_mode():
 	if emergency_active or police_escort or jailed or alien.position.distance_to(alien_home)>4.0: return
-	at_home_mode = true
-	teleport_player(alien_home)
-	alien.hide()
+	open_interior()
+
+func can_reach_shop_computer() -> bool:
+	return inside_mode and not sleeping_transition and not wall_map_open and alien.position.distance_to(interior_origin + Vector3(-1.8, 0, -1.15)) < 1.05
+
+func tap_shop_monitor(point: Vector2) -> bool:
+	if home_computer_open or not can_reach_shop_computer(): return false
+	var screen_center := shop_monitor.global_position
+	var bounds := Rect2(view_camera.unproject_position(screen_center), Vector2.ZERO)
+	for x in [-.52, .52]:
+		for y in [-.30, .30]:
+			bounds = bounds.expand(view_camera.unproject_position(screen_center + Vector3(x, y, 0)))
+	if not bounds.grow(10).has_point(point): return false
+	open_shop_computer()
+	return true
+
+func open_shop_computer():
+	if not can_reach_shop_computer(): return
+	home_computer_open = true
+	teleport_player(interior_origin + COMPUTER_SEAT)
+	alien.rotation.y = PI
+	alien.get_node("LeftLeg").rotation.x = -PI/2
+	alien.get_node("RightLeg").rotation.x = -PI/2
+	sync_cozy_arms(alien)
 	stick_base.hide()
-	run_control.hide()
-	enter_home_button.hide()
+	inside_button.hide()
+	apply_home_actions(["", "", ""])
+	refresh_crate_orders()
 	home_controls.show()
-	reset_camera()
+
+func close_shop_computer():
+	home_computer_open = false
+	home_controls.hide()
+	if inside_mode and not sleeping_transition: stick_base.show()
 
 func leave_home_mode():
 	var was_inside := inside_mode
@@ -3430,7 +3439,6 @@ var emergency_vehicle: Node3D
 var emergency_elapsed := 0.0
 var collision_cooldown := 0.0
 var dvd_owned := false
-var dvd_buy: Button
 var dvd_sell: Button
 var dvd_crate: Node3D
 var dvd_stock := 0
@@ -3500,29 +3508,36 @@ func update_emergency(delta: float):
 			break
 
 func setup_dvd_business(root: Control):
-	dvd_sell = Button.new()
-	root.add_child(dvd_sell)
-	dvd_sell.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	dvd_sell.position += Vector2(-230,-385)
-	dvd_sell.size = Vector2(206,70)
-	dvd_sell.hide()
-	dvd_sell.pressed.connect(sell_mystery_dvd)
-	crate_counter = Button.new()
-	root.add_child(crate_counter)
-	crate_counter.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	crate_counter.position += Vector2(-230,-305)
-	crate_counter.size = Vector2(206,60)
-	crate_counter.text = "Counter offer"
+	crate_offer_panel = PanelContainer.new()
+	root.add_child(crate_offer_panel)
+	crate_offer_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	crate_offer_panel.offset_left = -446
+	crate_offer_panel.offset_right = -18
+	crate_offer_panel.offset_top = -277
+	crate_offer_panel.offset_bottom = -124
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#142026f5")
+	style.set_corner_radius_all(13)
+	style.set_content_margin_all(12)
+	crate_offer_panel.add_theme_stylebox_override("panel", style)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 7)
+	crate_offer_panel.add_child(content)
+	crate_request = Label.new()
+	crate_request.add_theme_font_size_override("font_size", 18)
+	content.add_child(crate_request)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 7)
+	content.add_child(actions)
+	dvd_sell = management_button("Accept", actions)
+	dvd_sell.pressed.connect(sell_crate_offer)
+	crate_counter = management_button("Counter", actions)
 	crate_counter.pressed.connect(counter_crate_offer)
-	crate_counter.hide()
-	crate_decline = Button.new()
-	root.add_child(crate_decline)
-	crate_decline.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	crate_decline.position += Vector2(-230,-235)
-	crate_decline.size = Vector2(206,60)
-	crate_decline.text = "Decline"
-	crate_decline.pressed.connect(release_crate_customer)
-	crate_decline.hide()
+	var decline := management_button("Decline", actions)
+	decline.pressed.connect(release_crate_customer)
+	for button in [dvd_sell, crate_counter, decline]:
+		button.custom_minimum_size.y = 45
+	crate_offer_panel.hide()
 	yard_buy = Button.new()
 	root.add_child(yard_buy)
 	yard_buy.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -3532,11 +3547,12 @@ func setup_dvd_business(root: Control):
 	yard_buy.hide()
 
 func buy_dvd_crate():
-	if not at_home_mode or dvd_owned or recycling_cash<10: return
+	if not home_computer_open or dvd_owned or recycling_cash<10: return
 	recycling_cash -= 10
 	dvd_owned = true
 	dvd_stock = 0
 	build_owned_crate()
+	refresh_crate_orders()
 
 func build_owned_crate():
 	if is_instance_valid(dvd_crate): return
@@ -3561,98 +3577,188 @@ func build_owned_crate():
 	sign.position.y = .95
 	dvd_crate.add_child(sign)
 
-var crate_names := ["Mystery DVD","Watch","Rare collectible"]
-var crate_goods := [0,0,0]
-var crate_orders := [0,0,0]
+const CRATE_DVD_LIMIT := 20
+const CRATE_DEFAULT_PRICES := [200, 400, 700]
+const CRATE_BUYERS := ["Bargain hunter", "In a hurry", "Collector", "Undecided"]
+const CRATE_BUYER_COLORS := [Color("#ffd16a"), Color("#f3a36c"), Color("#a4efd9"), Color("#c6acf1")]
+var crate_names := ["Mystery DVD", "Watch", "Rare collectible"]
+var crate_goods := [0, 0, 0]
+var crate_orders := [0, 0, 0]
+var crate_delivery_stock := [0, 0, 0]
+var crate_stock_cost_cents := [0, 0, 0]
+var crate_prices_cents := CRATE_DEFAULT_PRICES.duplicate()
+var crate_costs := [1.0, 2.0, 3.5]
 var crate_item := 0
+var crate_buyer := 0
+var crate_mood := ""
 var crate_patience := 0.0
-var crate_offer := 0.0
-var crate_order_buttons: Array[Button] = []
-var crate_prices := [2.0,4.0,7.0]
-var crate_costs := [1.0,2.0,3.5]
-var crate_countered := false
+var crate_offer_cents := 0
+var crate_budget_cents := 0
+var crate_return_position := Vector3.ZERO
+var crate_departing_customer: Node3D
+var crate_offer_panel: PanelContainer
+var crate_request: Label
 var crate_counter: Button
-var crate_decline: Button
+var shop_sales := [0, 0, 0]
+var shop_revenue_cents := 0
+var shop_cost_cents := 0
+var shop_report_day := 0
+var shop_report_units := [0, 0, 0]
+var shop_report_revenue_cents := 0
+var shop_report_cost_cents := 0
+
+func add_crate_stock(item_index: int, units: int, unit_cost: float):
+	crate_goods[item_index] += units
+	crate_stock_cost_cents[item_index] += units * roundi(unit_cost * 100)
+
+func record_crate_sale(item_index: int, units: int, unit_price_cents: int):
+	var stock: int = crate_goods[item_index]
+	var total_cost: int = crate_stock_cost_cents[item_index]
+	var sold_cost := roundi(float(total_cost) * units / stock)
+	crate_goods[item_index] -= units
+	crate_stock_cost_cents[item_index] -= sold_cost
+	shop_cost_cents += sold_cost
+	shop_sales[item_index] += units
+	shop_revenue_cents += units * unit_price_cents
+	recycling_cash += float(units * unit_price_cents) / 100.0
 
 func release_crate_customer():
+	if is_instance_valid(dvd_customer):
+		var head := dvd_customer.get_meta("head") as MeshInstance3D
+		head.material_override.albedo_color = dvd_customer.get_meta("skin")
+		crate_departing_customer = dvd_customer
 	dvd_customer = null
-	dvd_wait = randf_range(2,5)
-	crate_patience = 0
-	crate_countered = false
+	dvd_wait = randf_range(2, 5)
+	crate_patience = 0.0
+	crate_offer_panel.hide()
+
+func can_trade_at_crate() -> bool:
+	return dvd_owned and not at_home_mode and not emergency_active and not police_escort and not jailed and active_business < 0 and alien.position.distance_to(dvd_location) <= 3.0
+
+func start_crate_offer(person: Node3D):
+	var available: Array[int] = []
+	for i in range(crate_goods.size()):
+		if crate_goods[i] > 0: available.append(i)
+	if available.is_empty(): return
+	dvd_customer = person
+	var walker_direction: float = person.get_meta("walk_dir", 1.0)
+	crate_return_position = person.position + Vector3(walker_direction, 0, 0)
+	crate_item = available.pick_random()
+	crate_buyer = randi_range(0, CRATE_BUYERS.size() - 1)
+	crate_mood = ["Looking for a deal", "In a rush", "Interested", "Thinking it over"][crate_buyer]
+	crate_patience = [18.0, 7.0, 22.0, 13.0][crate_buyer]
+	var ask: int = crate_prices_cents[crate_item]
+	var reference: int = CRATE_DEFAULT_PRICES[crate_item]
+	var budget_factor: float = [randf_range(.55, .9), randf_range(.9, 1.4), randf_range(1.1, 1.6), randf_range(.65, 1.3)][crate_buyer]
+	crate_budget_cents = maxi(5, roundi(reference * budget_factor))
+	var opening_factor: float = [.55, 1.0, .90, randf_range(.55, .85)][crate_buyer]
+	crate_offer_cents = maxi(5, mini(crate_budget_cents, roundi(ask * opening_factor)))
+
+func walk_crate_customer(person: Node3D, target: Vector3, delta: float, pace: float = 2.8) -> bool:
+	var motion := target - person.position
+	if motion.length() <= .12:
+		person.get_node("LeftLeg").rotation.x = 0
+		person.get_node("RightLeg").rotation.x = 0
+		sync_cozy_arms(person)
+		return true
+	person.position = person.position.move_toward(target, delta * pace)
+	person.rotation.y = atan2(motion.x, motion.z)
+	var stride := sin(clock * 4.0 * pace) * .55
+	person.get_node("LeftLeg").rotation.x = stride
+	person.get_node("RightLeg").rotation.x = -stride
+	sync_cozy_arms(person)
+	return false
 
 func update_dvd_business(delta: float):
-	if not dvd_owned or at_home_mode or emergency_active or police_escort or jailed or alien.position.distance_to(dvd_location)>3:
-		dvd_sell.hide()
-		crate_counter.hide()
-		crate_decline.hide()
+	if not can_trade_at_crate():
 		if is_instance_valid(dvd_customer): release_crate_customer()
 		return
-	dvd_wait = maxf(0,dvd_wait-delta)
+	dvd_wait = maxf(0.0, dvd_wait - delta)
 	if not is_instance_valid(dvd_customer):
-		dvd_sell.hide()
-		crate_counter.hide()
-		crate_decline.hide()
-		if dvd_wait>0 or crate_goods[0]+crate_goods[1]+crate_goods[2]==0: return
-		for p in walkers:
-			if p.position.distance_to(dvd_location)<6 and randf()<delta*1.8:
-				dvd_customer = p
-				var choices: Array[int] = []
-				for i in range(3):
-					if crate_goods[i]>0: choices.append(i)
-				crate_item = choices.pick_random()
-				crate_offer = snappedf(crate_prices[crate_item]*randf_range(.55,1.1),.05)
-				crate_patience = randf_range(8,18)
+		if dvd_wait > 0 or is_instance_valid(crate_departing_customer) or crate_goods.count(0) == crate_goods.size():
+			return
+		for person in walkers:
+			if person.position.z < 2.8 and not person.get_meta("crossing", false) and person.position.distance_to(dvd_location) < 6 and randf() < delta * 1.8:
+				start_crate_offer(person)
 				break
 		return
-	var target := dvd_location+Vector3(0,0,1.15)
-	var direction := target-dvd_customer.position
-	if direction.length()>.15:
-		dvd_customer.position = dvd_customer.position.move_toward(target,delta*2.8)
-		dvd_customer.rotation.y = atan2(direction.x,direction.z)
-		dvd_customer.get_node("LeftLeg").rotation.x = sin(clock*10)*.55
-		dvd_customer.get_node("RightLeg").rotation.x = -sin(clock*10)*.55
-		sync_cozy_arms(dvd_customer)
+	var pace := 4.1 if crate_buyer == 1 else 2.8
+	if not walk_crate_customer(dvd_customer, dvd_location + Vector3(0, 0, 1.15), delta, pace):
 		return
-	dvd_customer.get_node("LeftLeg").rotation.x = 0
-	dvd_customer.get_node("RightLeg").rotation.x = 0
 	crate_patience -= delta
-	if crate_patience<=0:
+	if crate_patience <= 0:
 		release_crate_customer()
 		return
-	dvd_sell.text = "%s • %d left\nAccept $%.2f" % [crate_names[crate_item],crate_goods[crate_item],crate_offer]
-	dvd_sell.show()
-	crate_counter.visible = not crate_countered
-	crate_decline.show()
+	refresh_crate_offer()
 
-func sell_mystery_dvd():
-	if not is_instance_valid(dvd_customer) or crate_goods[crate_item]<=0 or emergency_active: return
-	if alien.position.distance_to(dvd_location)>3 or dvd_customer.position.distance_to(dvd_location)>1.5: return
-	crate_goods[crate_item] -= 1
-	recycling_cash += crate_offer
-	recycle_notice = "%s sold • +$%.2f" % [crate_names[crate_item],crate_offer]
+func refresh_crate_offer():
+	var ask: int = crate_prices_cents[crate_item]
+	var urgent := crate_patience < 3.0
+	var tint: Color = Color("#ff8f81") if urgent else CRATE_BUYER_COLORS[crate_buyer]
+	var head := dvd_customer.get_meta("head") as MeshInstance3D
+	head.material_override.albedo_color = tint
+	crate_request.add_theme_color_override("font_color", tint)
+	crate_request.text = "%s  ·  %d left  ·  Ask $%.2f
+%s  ·  %s" % [
+		crate_names[crate_item], crate_goods[crate_item], float(ask) / 100.0,
+		CRATE_BUYERS[crate_buyer], "About to leave" if urgent else crate_mood,
+	]
+	dvd_sell.text = "Accept $%.2f" % (float(crate_offer_cents) / 100.0)
+	crate_counter.disabled = crate_offer_cents >= ask
+	var increase := mini(25, ask - crate_offer_cents)
+	crate_counter.text = "Counter +$%.2f" % (float(increase) / 100.0) if increase > 0 else "At asking price"
+	crate_offer_panel.show()
+
+func sell_crate_offer():
+	if not crate_offer_panel.visible or not can_trade_at_crate() or not is_instance_valid(dvd_customer) or crate_goods[crate_item] <= 0:
+		return
+	record_crate_sale(crate_item, 1, crate_offer_cents)
+	recycle_notice = "%s sold • +$%.2f" % [crate_names[crate_item], float(crate_offer_cents) / 100.0]
 	recycle_notice_time = 3
 	release_crate_customer()
 
 func counter_crate_offer():
-	if not is_instance_valid(dvd_customer) or crate_countered: return
-	crate_countered = true
-	if randf()<.55:
-		crate_offer = maxf(crate_offer,crate_prices[crate_item])
-	else:
+	if not crate_offer_panel.visible or not can_trade_at_crate() or not is_instance_valid(dvd_customer) or crate_counter.disabled:
+		return
+	var proposed := mini(crate_prices_cents[crate_item], crate_offer_cents + 25)
+	var acceptance: float = [.65, .6, .95, .55][crate_buyer]
+	var walkout: float = [.40, .65, .10, .40][crate_buyer]
+	crate_patience -= [2.0, 3.0, .5, 1.5][crate_buyer]
+	if proposed <= crate_budget_cents and randf() < acceptance:
+		crate_offer_cents = proposed
+		crate_mood = "Raised their offer"
+	elif crate_patience <= 0 or randf() < walkout:
+		recycle_notice = "Customer walked away"
+		recycle_notice_time = 3.0
 		release_crate_customer()
+		return
+	else:
+		crate_mood = "Holding firm"
+	if crate_patience <= 0:
+		release_crate_customer()
+		return
+	refresh_crate_offer()
 
-func order_crate_goods(i: int):
-	if i != 0 or not at_home_mode or recycling_cash<crate_costs[i]: return
-	if crate_goods[i]+crate_orders[i]>=20: return
-	recycling_cash -= crate_costs[i]
-	crate_orders[i] += 1
+func order_crate_goods():
+	if not home_computer_open or recycling_cash < crate_costs[0] or crate_goods[0] + dvds_on_order() >= CRATE_DVD_LIMIT:
+		return
+	recycling_cash -= crate_costs[0]
+	crate_orders[0] += 1
+	refresh_crate_orders()
+
+func change_crate_price(item_index: int, cents: int):
+	if not home_computer_open: return
+	crate_prices_cents[item_index] = clampi(crate_prices_cents[item_index] + cents, 25, 2000)
 	refresh_crate_orders()
 
 func refresh_crate_orders():
-	for i in range(crate_order_buttons.size()):
-		var b := crate_order_buttons[i]
-		b.text = "%s $%.2f | %d stock / %d ordered" % [crate_names[i],crate_costs[i],crate_goods[i],crate_orders[i]]
-		b.disabled = recycling_cash<crate_costs[i] or crate_goods[i]+crate_orders[i]>=20
+	var report := {}
+	if shop_report_day > 0:
+		report = {"day": shop_report_day, "units": shop_report_units, "revenue": shop_report_revenue_cents, "cost": shop_report_cost_cents}
+	home_controls.refresh(recycling_cash, dvd_owned, crate_names, crate_goods, dvds_on_order(), crate_prices_cents, crate_costs[0], CRATE_DVD_LIMIT, report)
+
+func dvds_on_order() -> int:
+	return crate_orders[0] + crate_delivery_stock[0]
 
 var mafia_chasing := false
 var mafia_loiter := 0.0
@@ -3707,11 +3813,11 @@ func sell_rare_finds():
 	if at_home_mode or emergency_active or alien.position.distance_to(flea_location)>4: return
 	var amount: float = rare_value()+float(crate_goods[1])*2.5+float(crate_goods[2])*4.0
 	if amount<=0: return
-	recycling_cash += amount
-	collected_litter[4] = 0
-	collected_litter[5] = 0
-	crate_goods[1] = 0
-	crate_goods[2] = 0
+	for i in range(1, crate_goods.size()):
+		add_crate_stock(i, collected_litter[i+3], 0.0)
+		collected_litter[i+3] = 0
+		if crate_goods[i] > 0:
+			record_crate_sale(i, crate_goods[i], 250 if i == 1 else 400)
 	recycle_notice = "Flea market • +$%.2f" % amount
 	recycle_notice_time = 4
 
@@ -3809,10 +3915,8 @@ func setup_interior(root: Control):
 	hair.pressed.connect(func(): change_disguise(1))
 	var skin := management_button("Mirror • Skin tone",interior_controls)
 	skin.pressed.connect(func(): change_disguise(2))
-	var computer := management_button("Computer • Order stock",interior_controls)
-	computer.pressed.connect(func():
-		interior_controls.hide()
-		home_controls.show())
+	var computer := management_button("Use touchscreen",interior_controls)
+	computer.pressed.connect(open_shop_computer)
 	var sleep := management_button("Go to bed • End day",interior_controls)
 	sleep.pressed.connect(rest_at_home)
 	var exit := management_button("Go outside",interior_controls)
@@ -3831,11 +3935,20 @@ func setup_interior(root: Control):
 	# Small mirror propped against the tent wall.
 	interior_piece(Vector3(2.35,.55,-1.5),Vector3(.58,1.1,.12),Color("#80684d"))
 	interior_piece(Vector3(2.35,.55,-1.41),Vector3(.46,.88,.04),Color("#b7d6df"))
-	# Old beige CRT and tower directly on the ground.
-	interior_piece(Vector3(-1.8,.36,-1.85),Vector3(.88,.72,.65),Color("#b5aa8c"))
-	interior_piece(Vector3(-1.8,.39,-1.51),Vector3(.68,.48,.04),Color("#344c43"))
-	interior_piece(Vector3(-2.48,.32,-1.85),Vector3(.35,.64,.65),Color("#a99f84"))
-	interior_piece(Vector3(-1.8,.06,-1.15),Vector3(.72,.1,.28),Color("#a69d86"))
+	# Touchscreen and compact stand on a low camp desk.
+	interior_piece(Vector3(-1.8,.52,-1.83), Vector3(1.45,.13,.8), Color("#87674f"))
+	for x in [-2.35, -1.25]:
+		interior_piece(Vector3(x,.25,-1.83), Vector3(.12,.49,.62), Color("#554d44"))
+	interior_piece(Vector3(-1.8,.64,-1.86), Vector3(.62,.08,.39), Color("#29383c"))
+	interior_piece(Vector3(-1.8,.77,-1.88), Vector3(.15,.23,.10), Color("#29383c"))
+	interior_piece(Vector3(-1.8,1.08,-1.90), Vector3(1.12,.69,.09), Color("#28373d"))
+	shop_monitor = interior_piece(Vector3(-1.8,1.09,-1.85), Vector3(1.02,.58,.02), Color("#226562"))
+	var display := shop_monitor.material_override as StandardMaterial3D
+	display.emission_enabled = true
+	display.emission = Color("#235c58")
+	interior_piece(Vector3(-1.8,1.29,-1.83), Vector3(.94,.085,.015), Color("#9edac5"))
+	for x in [-2.07, -1.80, -1.53]:
+		interior_piece(Vector3(x,1.06,-1.83), Vector3(.20,.16,.015), Color("#64a89e"))
 	setup_object_controls(root)
 	interior_piece(Vector3(2.35,.16,.9),Vector3(.32,.32,.32),Color("#66523b"))
 	var lantern_glass := interior_piece(Vector3(2.35,.43,.9),Vector3(.24,.3,.24),Color("#ffd68a"))
@@ -3887,7 +4000,7 @@ func update_interior_view():
 	alien_status.text = "HOME • Tent interior"
 
 func close_interior():
-	home_computer_open = false
+	close_shop_computer()
 	inside_mode = false
 	interior_room.hide()
 	interior_controls.hide()
@@ -4111,11 +4224,9 @@ func check_business_door(delta: float):
 			bus_control.hide()
 			enter_home_button.hide()
 			inside_button.hide()
-			dvd_sell.hide()
+			release_crate_customer()
 			for b in fishing_buttons: b.hide()
 			yard_buy.hide()
-			crate_counter.hide()
-			crate_decline.hide()
 			break
 
 func update_business_room(delta: float):
@@ -4212,6 +4323,16 @@ var sleep_overlay: ColorRect
 var sleep_caption: Label
 
 func advance_alien_day():
+	shop_report_day = day
+	shop_report_units = shop_sales.duplicate()
+	shop_report_revenue_cents = shop_revenue_cents
+	shop_report_cost_cents = shop_cost_cents
+	shop_sales = [0, 0, 0]
+	shop_revenue_cents = 0
+	shop_cost_cents = 0
+	for i in range(crate_orders.size()):
+		crate_delivery_stock[i] += crate_orders[i]
+		crate_orders[i] = 0
 	day_time = 0
 	day += 1
 	roll_hat_cart()
@@ -4435,7 +4556,7 @@ func buy_yard_item():
 	if recycling_cash<price: return
 	var i := int(yard_target.get_meta("sale_item"))
 	recycling_cash -= price
-	crate_goods[i] += 1
+	add_crate_stock(i, 1, price)
 	yard_target.set_meta("sale_count",int(yard_target.get_meta("sale_count"))-1)
 	recycle_notice = "Bought "+crate_names[i]
 	recycle_notice_time = 3
@@ -4612,23 +4733,11 @@ func object_action(i: int):
 		if not home_computer_open and (alien.position-interior_origin).distance_to(Vector3(0,0,-1.65))<.85:
 			open_wall_map()
 			return
-		if home_computer_open:
-			home_computer_open = false
-			home_controls.hide()
-			alien.position.y = 0
-			return
+		if home_computer_open: return
 		var p := alien.position-interior_origin
 		p.y = 0
-		if p.distance_to(Vector3(-1.8,0,-1.05))<1.15:
-			home_computer_open = not home_computer_open
-			home_controls.visible = home_computer_open
-			if home_computer_open:
-				alien.position = interior_origin+Vector3(-1.8,0,-.85)
-				alien.rotation.y = PI
-				alien.get_node("LeftLeg").rotation.x = -PI/2
-				alien.get_node("RightLeg").rotation.x = -PI/2
-			else:
-				alien.position.y = 0
+		if can_reach_shop_computer():
+			open_shop_computer()
 		elif p.distance_to(Vector3(-1.85,0,.25))<1.05:
 			if i==0: rest_at_home()
 			else:
@@ -4651,20 +4760,12 @@ func show_object(i: int, words: String):
 	object_buttons[i].show()
 
 func update_walkable_home(delta: float):
+	if home_computer_open: return
 	inside_button.text = "Leave tent"
 	inside_button.position = Vector2(get_viewport().get_visible_rect().size.x-230,get_viewport().get_visible_rect().size.y-110)
 	inside_button.show()
 	enter_home_button.hide()
 	var desired: Array[String] = ["","",""]
-	refresh_crate_orders()
-	dvd_buy.disabled = dvd_owned or recycling_cash<10
-	dvd_buy.text = "Milk crate owned" if dvd_owned else "Buy milk crate • $10"
-	home_summary.text = "Computer • Cash $%.2f" % recycling_cash
-	if home_computer_open:
-		stick_base.hide()
-		apply_home_actions(["Stand up","",""])
-		update_interior_view()
-		return
 	stick_base.show()
 	var motion := (stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")).limit_length()
 	var right := view_camera.global_transform.basis.x
@@ -4687,7 +4788,7 @@ func update_walkable_home(delta: float):
 	sync_cozy_arms(alien)
 	var p := alien.position-interior_origin
 	if p.distance_to(Vector3(0,0,-1.65))<.85: desired[0] = "Explore town map"
-	elif p.distance_to(Vector3(-1.8,0,-1.05))<1.15: desired[0] = "Use old computer"
+	elif can_reach_shop_computer(): desired[0] = "Use touchscreen"
 	elif p.distance_to(Vector3(-1.85,0,.25))<1.05:
 		desired[0] = "Sleep"
 		desired[1] = "Change sleeping roll"
@@ -5228,7 +5329,9 @@ const LEGACY_SAVE_PATHS := ["user://baby_bucks_save.cfg", "user://baby_bucks_sav
 var autosave_enabled := true
 var save_ready := false
 var save_defaults := {}
-const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","crate_orders","dvd_owned","dvd_stock","fishing_pole","fishing_bait","fish_counts","hat_owned","hat_equipped","disguise_indices","bed_index","rug_index","canvas_index","curfew_strikes","flyer_day","flyer_active","flyer_stops","postal_delivered","rain_today","hat_site","hat_offer","hat_price"]
+const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","crate_orders","dvd_owned","dvd_stock","fishing_pole","fishing_bait","fish_counts","hat_owned","hat_equipped","disguise_indices","bed_index","rug_index","canvas_index","curfew_strikes","flyer_day","flyer_active","flyer_stops","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
+	"crate_prices_cents", "crate_stock_cost_cents", "crate_delivery_stock", "shop_sales", "shop_revenue_cents", "shop_cost_cents",
+	"shop_report_day", "shop_report_units", "shop_report_revenue_cents", "shop_report_cost_cents"]
 
 func capture_progress() -> Dictionary:
 	var progress := {}
@@ -5304,6 +5407,8 @@ func valid_saved_progress(progress: Variant) -> bool:
 					return false
 				if field == "hat_owned" and entry >= hat_names.size():
 					return false
+				if field == "crate_prices_cents" and (entry < 25 or entry > 2000):
+					return false
 	for field in ["bed_index", "rug_index", "canvas_index"]:
 		if progress.get(field, 0) < 0 or progress.get(field, 0) >= interior_palette.size():
 			return false
@@ -5377,8 +5482,7 @@ func reset_for_load():
 		item_node.queue_free()
 	litter.clear()
 	nearest_litter = null
-	for control in [inside_button, home_controls, jail_controls, sleep_overlay, dvd_sell, crate_counter,
-			crate_decline, plaza_button, yard_buy, pickup_button]:
+	for control in [inside_button, home_controls, jail_controls, sleep_overlay, plaza_button, yard_buy, pickup_button]:
 		control.hide()
 	apply_home_actions(["", "", ""])
 	alien.rotation = Vector3.ZERO
@@ -5396,6 +5500,9 @@ func restore_progress(progress: Dictionary):
 			hat_owned.assign(values[field])
 		else:
 			set(field, values[field])
+	if not progress.has("crate_delivery_stock") and not postal_delivered:
+		crate_delivery_stock = crate_orders
+		crate_orders = [0, 0, 0]
 	if dvd_owned: build_owned_crate()
 	elif is_instance_valid(dvd_crate):
 		dvd_crate.queue_free()
