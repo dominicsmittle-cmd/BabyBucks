@@ -31,6 +31,14 @@ const DETAILS := [
 static func group(id: int) -> int:
 	return int(id/5.0)
 
+const CHAIR := 11
+const CHAIR_SLOT := 10
+const CHAIR_POSITION := Vector3(2.56,0,-.46)
+const SHELF_POSITION := Vector3(2.64,0,1.90)
+
+static func slot(id: int) -> int:
+	return CHAIR_SLOT if id==CHAIR else group(id)
+
 static func make(world: Node3D, root: Node3D, id: int, front: float):
 	var tint := Color(PRODUCTS[id][2])
 	var kind := group(id)
@@ -45,6 +53,15 @@ static func make(world: Node3D, root: Node3D, id: int, front: float):
 	var node := Node3D.new()
 	root.add_child(node)
 	node.position = origin
+	if kind==2:
+		if id==CHAIR:
+			node.position = CHAIR_POSITION
+			node.rotation.y = -PI/2
+		elif variant in [0,4]:
+			node.position = SHELF_POSITION
+			node.rotation.y = -PI/2
+		else:
+			node.position = Vector3(2.56,0,.54)
 	match kind:
 		0:
 			var height := [.08,.29,.07,.35,.19][variant] as float

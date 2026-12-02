@@ -4,6 +4,7 @@ signal closed
 
 const Design := preload("res://CozyTheme.gd")
 const Catalog := preload("res://HouseCatalog.gd")
+const HomeLot := preload("res://HomeLot.gd")
 const DARK := Color("#233c37")
 const MUTED := Color("#654e40")
 
@@ -239,7 +240,7 @@ func build_store():
 		body.add_child(paint)
 		label(body,entry[0],17)
 		label(body,Catalog.DETAILS[id],14,MUTED)
-		var installed: bool = int(world.house_installed.get(group,-1))==id
+		var installed: bool = int(world.house_installed.get(Catalog.slot(id),-1))==id
 		var owned: bool = world.house_owned.has(id)
 		var msg := "Installed" if installed else "Install" if owned else "Buy  $%.2f" % (int(entry[1])/100.0)
 		var button := action(body,msg,38)
@@ -262,13 +263,25 @@ func choose_product(id: int):
 		feedback.text = Catalog.PRODUCTS[id][0]+" installed."
 
 func build_structure():
-	var home: Control = world.lot
-	label(page_content,home.home_name(),22)
+	var home: HomeLot = world.lot
+	var tiers := HBoxContainer.new()
+	tiers.add_theme_constant_override("separation",8)
+	page_content.add_child(tiers)
+	for i in range(home.NAMES.size()):
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel",Design.surface(Color("#fff9e9"),Color("#d4b487"),12,9))
+		tiers.add_child(card)
+		var tier := VBoxContainer.new()
+		card.add_child(tier)
+		label(tier,home.NAMES[i],17)
+		var status := "Current home" if i==home.level else ("Previous tier" if i<home.level else "$%.2f cash" % home.CASH[i-1])
+		label(tier,status,15,MUTED)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation",8)
 	page_content.add_child(row)
-	if home.level<3:
-		label(page_content,"Next home  ·  "+home.NAMES[home.level+1],18)
+	if home.level<home.NAMES.size()-1:
+		label(row,"Next  ·  "+home.NAMES[home.level+1],18)
 		var pick := action(row,"Buy for $%.2f" % home.CASH[home.level])
 		pick.disabled = not home.can_upgrade(false)
 		pick.pressed.connect(upgrade.bind(false))
@@ -278,10 +291,10 @@ func build_structure():
 	var old := HBoxContainer.new()
 	old.add_theme_constant_override("separation",8)
 	page_content.add_child(old)
-	var path := action(old,"Lay stones   $2 or 3 cardboard")
+	var path := action(old,"Stepping stones · Installed" if home.fixtures&home.PATH else "Lay stones   $2 or 3 cardboard")
 	path.disabled = bool(home.fixtures&home.PATH) or world.cash_cents()<200 and world.collected_litter[2]<3
 	path.pressed.connect(fixture.bind(home.PATH))
-	var lamp := action(old,"Porch lantern   $4 or 2 scrap")
+	var lamp := action(old,"Porch lantern · Installed" if home.fixtures&home.LANTERN else "Porch lantern   $4 or 2 scrap")
 	lamp.disabled = bool(home.fixtures&home.LANTERN) or world.cash_cents()<400 and world.collected_litter[3]<2
 	lamp.pressed.connect(fixture.bind(home.LANTERN))
 	feedback = label(page_content,"%d cardboard  •  %d scrap metal" % [world.collected_litter[2],world.collected_litter[3]],17,MUTED)

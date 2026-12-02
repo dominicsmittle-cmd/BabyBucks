@@ -4,22 +4,27 @@ const Menu := preload("res://MenuCard.gd")
 
 enum Venue {
 	GAS, LAUNDRY, HOSPITAL, WORKSHOP, MOTEL, POLICE, RECYCLER, COMMUNITY,
-	TACKLE, BOG, BAKERY, OUTFITTER, BANK, HOUSE_CO, CONVENIENCE, POST, FLEA, FIRE
+	TACKLE, BOG, BAKERY, OUTFITTER, BANK, HOUSE_CO, CONVENIENCE, POST, FLEA, FIRE,
+	BACKLOT, NO_REFUNDS, LOST_PROPERTY, RETURN_DEPOT
 }
 enum Visit { ORDINARY, SAD, LAZY, GIFT, ARGUMENT, ROBBERY }
 enum Scene { QUIET, WALK_IN, AT_COUNTER, WAITING_FOR_POLICE, OFFICER_IN, WRAP_UP }
 
 const FLOWER_SITES := [Vector3(68,0,142), Vector3(-23,0,138), Vector3(147,0,175), Vector3(-126,0,-98)]
 const BAG_LIMIT := 8
-const RETAIL := [Venue.GAS,Venue.LAUNDRY,Venue.WORKSHOP,Venue.MOTEL,Venue.TACKLE,Venue.BOG,Venue.BAKERY,Venue.OUTFITTER,Venue.BANK,Venue.HOUSE_CO,Venue.CONVENIENCE,Venue.FLEA]
+const RETAIL := [Venue.GAS,Venue.LAUNDRY,Venue.WORKSHOP,Venue.MOTEL,Venue.TACKLE,Venue.BOG,Venue.BAKERY,Venue.OUTFITTER,Venue.BANK,Venue.HOUSE_CO,Venue.CONVENIENCE,Venue.FLEA,Venue.BACKLOT,Venue.NO_REFUNDS,Venue.RETURN_DEPOT]
 const NAMES := ["Tom","Larry","Reception","Casey","Jo","Desk officer","Mina","Community desk",
-	"Mara","Tilly","Pippin","Outfitter","Bank teller","House Co clerk","Quinn","Parcel clerk","Booth keeper","Duty crew"]
+	"Mara","Tilly","Pippin","Outfitter","Bank teller","House Co clerk","Quinn","Parcel clerk","Booth keeper","Duty crew",
+	"Zed","June","Francis","Vera"]
 const COUNTER_TEXT := ["Coffee and roadside supplies","Laundry service and small gifts","First-aid supplies",
 	"Salvaged parts for home and lab projects","Rooms and lobby snacks","Patrol information and shop reports",
 	"Cash in your recycling or buy sorted cardboard","Community notices and flowers","Bait in bulk. Rods and fish sales are at the side counters.",
 	"Bog bait in bulk. Ask at the side counters about fishing rods and the scale.","Fresh rolls and boxed gifts",
 	"Trail boots improve wading. Hats can be equipped here.","Cash and savings account service","Order upgrades for your lot",
-	"Quick snacks and small gifts","Mail a thank-you parcel or collect a reply","Trade finds or browse a bargain box","Information about local rescues"]
+	"Quick snacks and small gifts","Mail a thank-you parcel or collect a reply","Trade finds or browse a bargain box","Information about local rescues",
+	"Warehouse salvage for home and lab builds","Used gear and resale stock",
+	"Exchange recovered valuables for cash or buy a replacement first-aid pouch",
+	"Send thank-you gifts with the evening dispatch or pick up a reply"]
 const GOODS := [
 	[["Travel coffee",120,"snack"],["Gift box",240,"gift"]],
 	[["Wash and press",200,"wash"],["Ribbon-wrapped gift",185,"gift"]],
@@ -39,6 +44,10 @@ const GOODS := [
 	[["Mail a thank-you parcel",125,"mail"],["Check for reply",0,"reply"]],
 	[["Sell watches and rare finds",0,"flea"],["Today’s sealed bargain box",160,"bargain"]],
 	[["Read rescue board",0,"rescue"]],
+	[["Salvaged metal · 3 pieces",100,"scrap"],["Flattened boxes · 3 pieces",40,"cardboard"]],
+	[["Secondhand gift",135,"gift"],["Refurbished watch",280,"used_watch"]],
+	[["Turn in watches and rare finds",0,"flea"],["Replacement first-aid pouch",275,"pouch"]],
+	[["Dispatch a thank-you parcel",100,"mail"],["Collect dispatch reply",0,"reply"],["Leftover dispatch coffee",95,"snack"]],
 ]
 
 var world: Node3D
@@ -125,7 +134,8 @@ func add_clerk(index: int, who: Node3D):
 	clerks[index] = who
 
 func decorate_new_room(index: int, room: Node3D):
-	var tint: Color = [Color("#769681"),Color("#ad8157"),Color("#6c895d"),Color("#7194a9"),Color("#a98058"),Color("#a65e4e")][index-Venue.BANK]
+	var tint: Color = [Color("#769681"),Color("#ad8157"),Color("#6c895d"),Color("#7194a9"),Color("#a98058"),Color("#a65e4e"),
+		Color("#78666b"),Color("#7e6f90"),Color("#79806a"),Color("#a08465")][index-Venue.BANK]
 	world.room_piece(room,Vector3(0,.53,-2.06),Vector3(4.25,1.05,1.02),tint)
 	world.room_piece(room,Vector3(0,1.08,-2.06),Vector3(4.38,.11,1.16),tint.lightened(.26))
 	world.room_piece(room,Vector3(0,1.28,-2.1),Vector3(.52,.30,.21),Color("#52615d"))
@@ -454,6 +464,9 @@ func buy(effect: String, price: int):
 		"snack":
 			snack_expiry = float(world.day)*150.0+world.day_time+24.0
 			message = "You eat it now. Sprint speed is boosted for a short while."
+		"used_watch":
+			world.add_crate_stock(1,1,price/100.0)
+			message = "A refurbished watch has been added to your resale stock."
 		"gift":
 			gifts += 1
 			message = "Wrapped gifts in your bag: %d." % gifts

@@ -13,6 +13,24 @@ const MEMBER_SPOTS := [Vector3(22,0,102)+OFFSET,Vector3(29,0,99.2)+OFFSET,Vector
 const NAMES := ["Mona Two-Coats","Sal the Receipt","No-Shoes Nico","Vinny Velvet"]
 const SWAP_STALL := Vector3(39,0,150)+OFFSET
 const SWAP_PRICE := 1.0
+const BACKLOT_DOOR := Vector3(13,0,113.68)+OFFSET
+const NO_REFUNDS_DOOR := Vector3(49,0,103.02)+OFFSET
+const LOST_PROPERTY_DOOR := Vector3(-18,0,99.62)+OFFSET
+const RETURN_DOOR := Vector3(8,0,143.59)+OFFSET
+const SHOP_DOORS := [BACKLOT_DOOR,NO_REFUNDS_DOOR,LOST_PROPERTY_DOOR,RETURN_DOOR]
+const NIGHT_BOARD := Vector3(-167.65,0,99.8)
+const JOB_SITES := [
+	BACKLOT_DOOR+Vector3(3.6,0,-2.3), NO_REFUNDS_DOOR+Vector3(-3.45,0,-2.2),
+	LOST_PROPERTY_DOOR+Vector3(3.25,0,-2.0), RETURN_DOOR+Vector3(3.7,0,-2.3),
+]
+const JOB_VENUES := ["Backlot Storage","No Refunds","Lost Property","Return to Sender"]
+const JOB_NAMES := ["Mara Bell","Sal Reed","Inez Vale","Kit Moss"]
+const NIGHT_JOBS := [
+	{"title":"Last pickup","item":"misrouted parcel","from":0,"to":3,"pay":450},
+	{"title":"Lost and found","item":"unclaimed watch","from":1,"to":2,"pay":400},
+	{"title":"Backlot handoff","item":"warehouse key","from":2,"to":0,"pay":425},
+]
+enum Job { OFFER, ACTIVE, DONE, CANCELED }
 enum Visit { WAITING, ARRIVING, APPROACHING, WALKING_BACK, LEAVING }
 
 var world: Node3D
@@ -20,6 +38,12 @@ var crew: Array[Node3D] = []
 var action: Button
 var vendor: Node3D
 var swap_nearby := false
+var job_day := 0
+var job_stage := Job.OFFER
+var job_contacts: Array[Node3D] = []
+var job_markers: Array[Label3D] = []
+var job_action := -1
+var shop_entrance := -1
 var officer: Node3D
 var car: Node3D
 var beacon: StandardMaterial3D
@@ -76,15 +100,26 @@ static func build(world: Node3D) -> Curve3D:
 		world.box(post+Vector3(0,.85,0),Vector3(.14,1.7,.14),Color("#6c6a5c"))
 	world.destination_sign("SOUTHSIDE • WAREHOUSE ROAD",Vector3(-156,1.88,70),35)
 	world.destination_sign("AFTER-HOURS SWAP MEET",SWAP_STALL+Vector3(0,2.82,-3.8),45)
+	for i in range(JOB_SITES.size()):
+		var p: Vector3 = JOB_SITES[i]
+		world.box(p+Vector3(0,.036,0),Vector3(2.65,.07,2.25),Color("#9d8b73"))
+		world.community_lamp(p+Vector3(1.4,0,.8))
+	world.box(NIGHT_BOARD+Vector3(0,.73,0),Vector3(.14,1.46,.14),Color("#705b4b"))
+	world.box(NIGHT_BOARD+Vector3(0,1.61,0),Vector3(2.5,.62,.15),Color("#473e42"))
+	world.destination_sign("NIGHT WORK",NIGHT_BOARD+Vector3(0,1.63,.10),32)
 	return route
 
 static func warehouse(world: Node3D, center: Vector3, size: Vector3, tint: Color, title: String):
 	world.box(center+Vector3(0,size.y*.5,0),size,tint)
 	world.box(center+Vector3(0,size.y+.09,0),size*Vector3(1.04,0,1.07)+Vector3(0,.19,0),Color("#464c50"))
 	var front := center+Vector3(0,0,-size.z*.5)
-	world.box(front+Vector3(0,1.35,-.045),Vector3(minf(size.x*.56,4.8),2.7,.13),Color("#51494e"))
-	for y in [.42,.85,1.28,1.71,2.14,2.57]:
-		world.box(front+Vector3(0,y,-.13),Vector3(minf(size.x*.55,4.75),.035,.028),Color("#8c807b"))
+	var threshold := front+Vector3(0,0,-1.04)
+	world.box(threshold+Vector3(0,.068,0),Vector3(3.15,.13,2.05),Color("#a3937d"))
+	world.box(front+Vector3(0,1.24,-.095),Vector3(1.70,2.48,.19),Color("#443c41"))
+	world.box(front+Vector3(0,1.24,-.205),Vector3(1.42,2.25,.10),Color("#78847d"))
+	world.box(front+Vector3(0,1.65,-.27),Vector3(.95,.73,.055),Color("#c5ae75"))
+	world.box(front+Vector3(.49,.89,-.29),Vector3(.094,.12,.045),Color("#443c41"))
+	world.box(front+Vector3(0,2.62,-.57),Vector3(3.16,.16,1.23),tint.lightened(.22))
 	if size.x>10:
 		for x in [-.35,.35]:
 			world.box(front+Vector3(x*size.x,size.y*.66,-.08),Vector3(1.6,.77,.12),Color("#c9a66e"))
@@ -119,6 +154,20 @@ func setup(game: Node3D, root: Control):
 		label.position.y = 2.0
 		person.rotation.y = .7+float(i)*.71
 		crew.append(person)
+	for i in range(JOB_SITES.size()):
+		var contact := Node3D.new()
+		world.add_child(contact)
+		contact.position = JOB_SITES[i]
+		world.build_cozy_person(contact,Color("#91765e") if i%2==0 else Color("#77799a"))
+		job_contacts.append(contact)
+		var marker := Label3D.new()
+		contact.add_child(marker)
+		marker.position.y = 2.15
+		marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		marker.pixel_size = .010
+		marker.font_size = 42
+		marker.modulate = Color("#ffe3ab")
+		job_markers.append(marker)
 	action = Button.new()
 	root.add_child(action)
 	action.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -189,12 +238,41 @@ func flash():
 	beacon.albedo_color = color
 	beacon.emission = color
 
+func night_job() -> Dictionary:
+	return NIGHT_JOBS[posmod(world.day-1,NIGHT_JOBS.size())]
+
+func refresh_job():
+	if job_day!=world.day:
+		job_day = world.day
+		job_stage = Job.OFFER
+	var job := night_job()
+	for i in range(job_contacts.size()):
+		var offering: bool = job_stage==Job.OFFER and i==job.from
+		var receiving: bool = job_stage==Job.ACTIVE and i==job.to
+		job_contacts[i].visible = swap_open() and (offering or receiving)
+		job_markers[i].text = JOB_NAMES[i]+"\n"+("Night job available" if offering else "Night job drop-off")
+
 func refresh_action():
 	var p: Vector3 = world.alien.position
 	swap_nearby = false
+	job_action = -1
+	shop_entrance = -1
 	hide_action()
 	vendor.visible = swap_open()
-	if world.at_home_mode or world.emergency_active or world.police_escort or world.jailed: return
+	refresh_job()
+	if world.at_home_mode or world.emergency_active or world.police_escort or world.jailed or world.active_business>=0: return
+	var job := night_job()
+	var contact := int(job.to) if job_stage==Job.ACTIVE else int(job.from)
+	if job_contacts[contact].visible and p.distance_to(JOB_SITES[contact])<2.4:
+		job_action = contact
+		action.text = "Deliver "+job.item if job_stage==Job.ACTIVE else "Take night job • "+job.title
+		action.show()
+		return
+	if p.distance_to(NIGHT_BOARD)<2.8:
+		job_action = job_contacts.size()
+		action.text = "Read night work board"
+		action.show()
+		return
 	if p.distance_to(SWAP_STALL)<3.4:
 		swap_nearby = true
 		if not swap_open():
@@ -205,9 +283,51 @@ func refresh_action():
 			action.text = "Buy a mystery bag • $1.00"
 		action.show()
 		return
+	if world.door_delay>0.0: return
+	for i in range(SHOP_DOORS.size()):
+		var entry: Vector3 = SHOP_DOORS[i]
+		if p.z>entry.z or entry.z-p.z>=.9 or absf(p.x-entry.x)>=.91: continue
+		shop_entrance = i
+		action.text = "Enter "+JOB_VENUES[i]
+		action.show()
+		return
+
 func interact():
 	refresh_action()
 	if not action.visible: return
+	if swap_nearby:
+		try_swap()
+		return
+	if shop_entrance>=0:
+		world.check_business_door(0.0,Vector3.BACK)
+		return
+	var job := night_job()
+	if job_action==job_contacts.size():
+		if not swap_open():
+			notice("Night jobs start at dusk. Tonight: %s outside %s." % [JOB_NAMES[job.from],JOB_VENUES[job.from]])
+		elif job_stage==Job.OFFER:
+			notice("%s • Find %s outside %s. Pays $%.2f." % [job.title,JOB_NAMES[job.from],JOB_VENUES[job.from],job.pay/100.0])
+		elif job_stage==Job.ACTIVE:
+			night_directions(job)
+		else:
+			notice("The night shift is finished. Check back tomorrow.")
+	elif job_action==job.from and job_stage==Job.OFFER:
+		job_stage = Job.ACTIVE
+		night_directions(job)
+	elif job_action==job.to and job_stage==Job.ACTIVE:
+		job_stage = Job.DONE
+		world.recycling_cash = (world.cash_cents()+int(job.pay))/100.0
+		notice("%s delivered • Paid $%.2f." % [str(job.item).capitalize(),job.pay/100.0])
+	refresh_action()
+
+func night_directions(job: Dictionary):
+	notice("Take the %s to %s outside %s before dawn." % [job.item,JOB_NAMES[job.to],JOB_VENUES[job.to]])
+
+func cancel_job():
+	if job_day==world.day and job_stage==Job.ACTIVE:
+		job_stage = Job.CANCELED
+		notice("Southside night job canceled after detention.")
+
 func swap_open() -> bool:
 	return world.day_time>=world.CIVILIAN_EVENING
 
@@ -235,6 +355,9 @@ func hide_action():
 	action.hide()
 
 func reset():
+	job_day = 0
+	job_stage = Job.OFFER
+	refresh_job()
 	for node in [car,officer]:
 		if is_instance_valid(node):
 			node.hide()

@@ -78,7 +78,9 @@ func step(delta: float):
 		unit.delay = maxf(0.0,float(unit.delay)-delta)
 		if unit.delay>0.0: continue
 		var direction := look_ahead(car)
-		var crossing := absf(car.position.z-MAIN_Z)<2.9 and absf(direction.y)>.39
+		var crossing := absf(car.position.z-MAIN_Z)<2.65 and absf(direction.y)>.39
+		# Reserve a lane only after entering it, so a patrol waiting at the edge
+		# cannot stop the through car it is waiting for.
 		unit.crossing = crossing
 		if waiting_for_traffic(car,direction,crossing): continue
 		unit.moving = true
@@ -95,18 +97,29 @@ func waiting_for_traffic(car: Node3D, direction: Vector2, crossing: bool) -> boo
 		var gap := Vector2(delta.x,delta.z)
 		var ahead := gap.dot(direction)
 		# Separate travel lanes and yield behind vehicles traveling in our direction.
-		if ahead>.35 and ahead<4.75 and absf(gap.dot(across))<1.52 				and (ahead<2.2 or look_ahead(other).dot(direction)>.27 or other==officers_out):
-			return true
+		if ahead<=.20 or ahead>=4.55 or absf(gap.dot(across))>=1.45: continue
+		var alignment := look_ahead(other).dot(direction)
+		if other==officers_out or alignment>.48: return true
+		if ahead<2.7 and car.get_index()>other.get_index(): return true
+	if world.yield_to_bus(car.position,direction): return true
 	if absf(car.position.z-MAIN_Z)>6.0: return false
+	for pedestrian: Node3D in world.walkers:
+		if not pedestrian.visible or not pedestrian.get_meta("crossing",false): continue
+		var gap := Vector2(pedestrian.position.x-car.position.x,pedestrian.position.z-car.position.z)
+		if gap.dot(direction)>0 and gap.dot(direction)<4.5 and absf(gap.dot(across))<2.1: return true
 	for civilian: Node3D in world.traffic:
 		if civilian.get_meta("route_mode",0)!=0: continue
 		var gap := Vector2(civilian.position.x-car.position.x,civilian.position.z-car.position.z)
 		var ahead := gap.dot(direction)
-		if ahead>.3 and ahead<4.6 and absf(gap.dot(across))<1.42 and (not crossing or ahead<1.8):
-			return true
-		if absf(car.position.z-MAIN_Z)>=2.9 and absf(direction.y)>.40 and direction.y*signf(MAIN_Z-car.position.z)>0.0:
-			var approach := gap.x*float(civilian.get_meta("dir"))
-			if approach>-6.7 and approach<1.5: return true
+		if not crossing and ahead>.15 and ahead<4.45 and absf(gap.dot(across))<1.40:
+			if direction.x*float(civilian.get_meta("dir"))>.37 or absf(car.position.z-MAIN_Z)>=2.65: return true
+		if absf(car.position.z-MAIN_Z)>=2.65 and absf(direction.y)>.40 and direction.y*signf(MAIN_Z-car.position.z)>0.0:
+			var lane: float = civilian.position.z
+			var time_to_lane := (lane-car.position.z)/direction.y
+			if time_to_lane<0 or time_to_lane>4.4: continue
+			var projection := car.position.x+direction.x*time_to_lane
+			var approach := (projection-civilian.position.x)*float(civilian.get_meta("dir"))
+			if approach>-2.9 and approach<4.8: return true
 	return false
 
 func blocks_main_traffic(from: Vector3, direction: float) -> bool:
@@ -114,8 +127,8 @@ func blocks_main_traffic(from: Vector3, direction: float) -> bool:
 		var other: Node3D = unit.car
 		var gap := (other.position.x-from.x)*direction
 		if gap<=0 or gap>=5.5: continue
-		if unit.crossing or absf(other.position.z-from.z)<1.5 and (
-				other==officers_out or direction*sin(other.rotation.y)>.4 or gap<2.0):
+		if unit.crossing and absf(other.position.z-from.z)<2.75 or absf(other.position.z-from.z)<1.5 and (
+				other==officers_out or direction*look_ahead(other).x>.4):
 			return true
 	return false
 

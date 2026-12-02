@@ -1246,6 +1246,29 @@ func _unhandled_input(event: InputEvent):
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			view_camera.size = clampf(view_camera.size*1.1,7,440)
 
+func yield_to_side_route(car: Node3D, dir: float, lane: float) -> bool:
+	for other in traffic:
+		if other==car or other.get_meta("route_mode",0)!=3: continue
+		var other_dir: float = other.get_meta("dir")
+		var junction := 24.0*other_dir
+		# A westbound exit crosses the eastbound lane on its way out.
+		if other_dir!=dir and other_dir>0: continue
+		var gap := (junction-car.position.x)*dir
+		if gap<=0.0 or gap>7.6: continue
+		if other.get_meta("merging",false):
+			if (other.position.x-car.position.x)*dir>0 and absf(other.position.z-lane)<3.6: return true
+		elif gap>=4.1 and float(other.get_meta("stop_time",1.5))<=0.0:
+			return true
+	return false
+
+func yield_to_bus(position: Vector3, direction: Vector2) -> bool:
+	if not is_instance_valid(bus_vehicle) or bus_state not in [BusState.COMING,BusState.RIDING,BusState.LEAVING]: return false
+	var gap := Vector2(bus_vehicle.position.x-position.x,bus_vehicle.position.z-position.z)
+	var ahead := gap.dot(direction)
+	if ahead<=.0 or ahead>=6.1 or absf(gap.cross(direction))>=1.65: return false
+	var heading := patrols.look_ahead(bus_vehicle)
+	return heading.dot(direction)>.25 or absf(heading.dot(direction))<.65 and ahead<3.8
+
 func advance_traffic(car: Node3D, delta: float):
 	var dir: float = car.get_meta("dir")
 	var lane: float = 5.8 if dir > 0 else 3.6
@@ -1268,9 +1291,11 @@ func advance_traffic(car: Node3D, delta: float):
 			if ahead > 0 and ahead < 5.5 and absf(other.position.z-lane)<2.0:
 				return
 		for pedestrian in walkers:
+			if not pedestrian.visible: continue
 			var gap := (pedestrian.position.x-car.position.x)*dir
-			if gap>0 and gap<4.5 and pedestrian.get_meta("crossing",false):
-				return
+			if gap>0 and gap<4.8 and pedestrian.get_meta("crossing",false): return
+			if gap>=3.5 and gap<6.0 and pedestrian.has_meta("cross_target"): return
+		if yield_to_side_route(car,dir,lane) or yield_to_bus(car.position,Vector2(dir,0)): return
 		if patrols.blocks_main_traffic(car.position,dir): return
 		car.position.x += dir*delta*6.0
 		if car.get_meta("tuner",false):
@@ -1289,6 +1314,13 @@ func advance_traffic(car: Node3D, delta: float):
 			for other in traffic:
 				if other != car and int(other.get_meta("route_mode",0)) != 0 and absf(other.position.x-entry)<5.0:
 					clear = false
+			if clear and dir<0:
+				for other in traffic:
+					if other==car or other.get_meta("route_mode",0)!=0 or float(other.get_meta("dir"))!=1.0: continue
+					var approach := entry-other.position.x
+					if approach>-3.6 and approach<6.0:
+						clear = false
+						break
 			if clear:
 				car.position.x = entry
 				car.set_meta("route_mode",1)
@@ -1307,7 +1339,8 @@ func advance_traffic(car: Node3D, delta: float):
 		for other in traffic:
 			if other == car or int(other.get_meta("route_mode",0)) not in [2,3]: continue
 			var gap := (float(other.get_meta("route_distance",0.0))-d)*dir
-			if float(other.get_meta("dir")) == dir and gap > 0 and gap < 4.0: return
+			if float(other.get_meta("dir"))==dir and gap>=0 and gap<4.0:
+				if gap>.01 or other.get_index()<car.get_index(): return
 		var previous_d := d
 		d = move_toward(d,end,delta*4.0)
 		var p := side_route.sample_baked(d)
@@ -1338,9 +1371,12 @@ func advance_traffic(car: Node3D, delta: float):
 		if wait>0: return
 		if not car.get_meta("merging",false):
 			for other in traffic:
-				if int(other.get_meta("route_mode",0)) != 0: continue
-				var approach := (exit_x-other.position.x)*float(other.get_meta("dir"))
-				if approach>-4.0 and approach<8.0 and absf(other.position.z-lane)<2.7: return
+				if other==car or other.get_meta("route_mode",0) not in [0,1]: continue
+				var other_dir: float = other.get_meta("dir")
+				if other_dir!=dir and dir>0: continue
+				var approach := (exit_x-other.position.x)*other_dir
+				if approach>-4.0 and approach<4.1: return
+			if yield_to_bus(Vector3(exit_x,.20,lane),Vector2(dir,0)): return
 			car.set_meta("merging",true)
 		var merge_point := Vector3(exit_x+dir*1.6,.20,lane)
 		car.position = car.position.move_toward(merge_point,delta*2.8)
@@ -1432,11 +1468,14 @@ func build_office():
 		office_routes.append(office_walk(door,-83.0-turn_x))
 
 func office_walk(door: Vector3, turn_x: float) -> PackedVector3Array:
-	var outbound := 1.24 if turn_x<door.x else 2.15
-	var inbound := 2.15 if turn_x<door.x else 1.24
+	var side := signf(turn_x-door.x)
+	var outbound := 1.24 if side<0 else 2.18
+	var inbound := 2.18 if side<0 else 1.24
+	var entry := Vector3(-40.0,0,-6.15)
+	var approach := Vector3(entry.x+side*1.3,0,inbound)
 	return PackedVector3Array([
-		door,Vector3(door.x,0,outbound),Vector3(turn_x,0,outbound),
-		Vector3(turn_x,0,inbound),Vector3(door.x,0,inbound),door,
+		entry,Vector3(entry.x,0,-3.9),Vector3(entry.x+side*.49,0,outbound),Vector3(turn_x,0,outbound),
+		Vector3(turn_x,0,inbound),approach,Vector3(entry.x+side*.68,0,-1.1),entry,
 	])
 
 func update_office(delta: float):
@@ -1451,6 +1490,7 @@ func update_office(delta: float):
 			tour = 0
 		if not worker.visible:
 			if tour<0 or worker.get_meta("office_tour",-1)==tour or is_instance_valid(office_door_user): continue
+			if office_workers.any(func(other): return other.visible and int(other.get_meta("office_step",0))>=6): continue
 			worker.set_meta("office_tour",tour)
 			worker.set_meta("office_step",1)
 			worker.position = office_routes[j*2+tour][0]
@@ -1460,10 +1500,10 @@ func update_office(delta: float):
 		var step: int = worker.get_meta("office_step")
 		var target := route[step]
 		var pace := 2.45+float(j%3)*.12
-		if step==5:
+		if step>=6:
 			if is_instance_valid(office_door_user) and office_door_user!=worker: continue
 			office_door_user = worker
-		if step==2 and office_door_user==worker and absf(worker.position.x-route[0].x)>1.5:
+		if step==3 and office_door_user==worker and absf(worker.position.x-route[0].x)>1.7:
 			office_door_user = null
 		if not office_walk_has_space(worker,target,delta*pace): continue
 		if walk_crate_customer(worker,target,delta,pace):
@@ -1479,7 +1519,11 @@ func office_walk_has_space(worker: Node3D, target: Vector3, distance: float) -> 
 	for neighbor in office_workers:
 		if neighbor==worker or not neighbor.visible: continue
 		var gap := next.distance_to(neighbor.position)
-		if gap<.68 and gap+.001<worker.position.distance_to(neighbor.position): return false
+		var closing := gap+.001<worker.position.distance_to(neighbor.position)
+		if gap>=.68 or not closing: continue
+		# Let a doorway user finish the crossing while waiting workers hold at the curb.
+		if worker==office_door_user and int(neighbor.get_meta("office_step",0))>=6: continue
+		if office_door_user==neighbor or worker.get_index()>neighbor.get_index(): return false
 	return true
 
 var house_palette_index: int = 0
@@ -2279,11 +2323,16 @@ func walk_crossing(p: Node3D, delta: float, i: int) -> bool:
 				return false
 			p.position.x = crossing_x
 			p.set_meta("cross_target",8.0 if p.position.z<4 else 2.05)
+		for other in walkers:
+			if other!=p and other.visible and absf(other.position.x-crossing_x)<.3 and other.get_meta("crossing",false): return true
 		for car in traffic:
 			var mode: int = car.get_meta("route_mode",0)
 			if mode != 0: continue
 			var gap := (crossing_x-car.position.x)*float(car.get_meta("dir"))
-			if gap>-2.6 and gap<6.5: return true
+			if gap>-2.6 and gap<3.5: return true
+		for car in patrols.cars:
+			if absf(car.position.x-crossing_x)<3.0 and absf(car.position.z-4.7)<2.1:
+				return true
 		p.set_meta("crossing",true)
 	var target: float = p.get_meta("cross_target")
 	p.rotation.y = 0.0 if target>p.position.z else PI
@@ -2698,7 +2747,7 @@ func build_north_businesses():
 		var tint: Color = [Color("#b84d43"),Color("#58969a"),Color("#676f78"),Color("#c49a58")][i]
 		var title: String = ["FIRE STATION","HOSPITAL","AUTO & TOW","MOTEL"][i]
 		var w: float = 13.0 if i==0 else (19.0 if i==1 else 10.0)
-		box(Vector3(x,.055,z),Vector3(18,.10,13),Color("#d8cbb5"))
+		if i!=1: box(Vector3(x,.055,z),Vector3(18,.10,13),Color("#d8cbb5"))
 		var asset: String = ["publicos/bombeiros","publicos/posto_saude","industrial/oficina","comercial/hotel"][i]
 		var building := Node3D.new()
 		add_child(building)
@@ -2709,6 +2758,10 @@ func build_north_businesses():
 			for j in range(6):
 				box(Vector3(x-7.5+j*3,3.5,z+4.05),Vector3(1.8,1.5,.12),Color("#78a4ba"))
 			box(Vector3(x,1.2,z+4.08),Vector3(3,2.4,.16),Color("#456579"))
+			box(Vector3(x,2.55,z+4.68),Vector3(4.9,.21,1.56),Color("#547e8b"))
+			for dx in [-2.16,2.16]:
+				box(Vector3(x+dx,1.29,z+5.28),Vector3(.13,2.58,.13),Color("#547e8b"))
+			box(Vector3(x,.11,z+4.95),Vector3(4.75,.20,1.8),Color("#dbd6c4"))
 			loaded = true
 		elif i != 3:
 			loaded = imported_prop("city/"+asset,Vector3.ZERO,w,building)
@@ -2732,22 +2785,45 @@ func build_north_businesses():
 			town_strip(access.get_baked_points(),3.0,.12,Color("#b5ada0"))
 			town_strip(access.get_baked_points(),2.2,.18,Color("#515462"))
 			road_x = x
-		else:
+		elif i!=1:
 			box(Vector3(x,.10,-55.5),Vector3(4,.12,3.8),Color("#515462"))
-		if i<3:
-			box(Vector3(x+5,.12,-58),Vector3(5,.12,4),Color("#777b80"))
-			if i!=1:
+		if i!=1:
+			if i<3:
+				box(Vector3(x+5,.12,-58),Vector3(5,.12,4),Color("#777b80"))
 				var vehicle := "city/veiculos/caminhao_bombeiros" if i==0 else "suv"
 				imported_prop(vehicle,Vector3(x+5,.19,-58),3.5,self)
-		box(Vector3(x,.065,-56),Vector3(2,.12,5),Color("#c9c1b0"))
-		box(Vector3((x+road_x)*.5,.07,-54),Vector3(absf(x-road_x)+2,.12,2),Color("#c9c1b0"))
-		box(Vector3(road_x,.07,-53.8),Vector3(2,.12,1.6),Color("#c9c1b0"))
+			box(Vector3(x,.065,-56),Vector3(2,.12,5),Color("#c9c1b0"))
+			box(Vector3((x+road_x)*.5,.07,-54),Vector3(absf(x-road_x)+2,.12,2),Color("#c9c1b0"))
+			box(Vector3(road_x,.07,-53.8),Vector3(2,.12,1.6),Color("#c9c1b0"))
 		add_local_resident(PackedVector3Array([Vector3(x,0,-58),Vector3(x,0,-54),Vector3(road_x,0,-54),Vector3(x,0,-54),Vector3(x,0,-58)]),tint)
 		var visitor := local_residents[local_residents.size()-1]
 		visitor.set_meta("wait",randf_range(2,15))
 
+	build_hospital_forecourt()
 	build_civic_expansions()
 	build_river_homes()
+
+func build_hospital_forecourt():
+	var paving := Color("#ded6c4")
+	var paint := Color("#f5ebd1")
+	var trim := Color("#7c9c9e")
+	# A single pedestrian plaza joins the ward entrance and the bus platform.
+	box(Vector3(-35.1,.07,-57.39),Vector3(27.1,.16,6.4),paving)
+	box(Vector3(-37,.151,-56.40),Vector3(1.88,.025,6.28),paving.lightened(.18))
+	box(Vector3(-32.36,.153,-55.45),Vector3(10.8,.026,1.55),paving.lightened(.18))
+	box(Vector3(-32.34,.143,-54.64),Vector3(10.75,.099,.16),trim)
+	for x in [-47.5,-45.4,-40.26,-34.5,-32.4,-30.3,-28.2,-26.1,-24.0]:
+		box(Vector3(x,.154,-57.26),Vector3(.028,.01,5.92),paving.darkened(.14))
+	box(Vector3(-44,.12,-55.45),Vector3(4.65,.12,6.9),Color("#797c83"))
+	for x in [-45.70,-42.30]:
+		box(Vector3(x,.185,-56.13),Vector3(.075,.019,4.8),paint)
+	box(Vector3(-44,.185,-58.50),Vector3(3.45,.017,.09),paint)
+	box(Vector3(-44,.132,-52.63),Vector3(3.4,.09,1.65),Color("#515462"))
+	for side in [-1.0,1.0]:
+		box(Vector3(-37+side*2.72,.27,-59.13),Vector3(1.0,.33,1.18),trim)
+		for x in [-.25,.25]:
+			ball(Vector3(-37+side*2.72+x,.58,-59.13),Vector3(.52,.47,.54),Color("#65937a"))
+	destination_sign("AMBULANCE",Vector3(-44,1.27,-59.74),34)
 
 func build_civic_expansions():
 	# Used-car forecourt beside the workshop.
@@ -2759,8 +2835,6 @@ func build_civic_expansions():
 		imported_prop("sedan" if i%2==0 else "suv",Vector3(x,.17,z),3.3,self)
 		box(Vector3(x+2,.18,z),Vector3(.08,.02,4),Color("#f3e9d6"))
 	box(Vector3(27,.09,-55),Vector3(5,.12,4),Color("#8e9397"))
-	# Dedicated ambulance bay at the unified hospital.
-	box(Vector3(-44,.08,-56.5),Vector3(5,.12,5),Color("#777b80"))
 
 func build_roadside_motel(x: float,z: float):
 	box(Vector3(x,1.55,z),Vector3(16,3.1,5.5),Color("#f0dfbf"))
@@ -3620,7 +3694,15 @@ func update_sidewalk_walkers(delta: float):
 			person.show()
 		if social.pose_held(person): continue
 		if walk_crossing(person,delta,i): continue
-		person.position.x += delta*float(person.get_meta("speed"))*direction
+		var sidewalk := (1.52 if direction>0 else 2.17) if person.position.z<4 else (7.68 if direction>0 else 8.32)
+		person.position.z = move_toward(person.position.z,sidewalk,delta*2.0)
+		var distance := delta*float(person.get_meta("speed"))
+		for neighbor in walkers:
+			if neighbor==person or not neighbor.visible or absf(neighbor.position.z-person.position.z)>.52: continue
+			if float(neighbor.get_meta("walk_dir"))!=direction and not neighbor.get_meta("crossing",false): continue
+			var gap := (neighbor.position.x-person.position.x)*direction
+			if gap>0 and gap<distance+.82: distance = maxf(0.0,gap-.82)
+		person.position.x += distance*direction
 		if absf(person.position.x)>92.0 and person.position.x*direction>0.0:
 			person.position.x = -direction*91.0
 			person.set_meta("crossed",false)
@@ -3731,14 +3813,16 @@ func build_bus_shelter(stop: Dictionary):
 	var p: Vector3 = stop.shelter
 	var side := signf(p.z-float(stop.road_z))
 	var shelter := p+Vector3(0,0,side*.95)
-	box(p+Vector3(0,.115,side*.43),Vector3(7.0,.19,2.65),Color("#dfd2b7"))
+	var hospital: bool = stop.name=="Hospital"
+	var shelter_tint := Color("#547e8b") if hospital else Color("#315b73")
+	box(p+Vector3(0,.115,side*.43),Vector3(7.0,.19,2.65),Color("#ded6c4") if hospital else Color("#dfd2b7"))
 	for x in [-1.95,1.95]:
 		box(shelter+Vector3(x,1.34,.72*side),Vector3(.13,2.6,.13),Color("#264c60"))
-	box(shelter+Vector3(0,2.7,0),Vector3(4.35,.23,1.95),Color("#315b73"))
+	box(shelter+Vector3(0,2.7,0),Vector3(4.35,.23,1.95),shelter_tint)
 	box(shelter+Vector3(0,1.35,.73*side),Vector3(3.82,1.63,.045),Color("#66909d80"))
 	box(shelter+Vector3(0,.58,.39*side),Vector3(3.1,.17,.49),Color("#bc8d58"))
 	box(p+Vector3(2.8,1.13,side*.15),Vector3(.09,2.15,.09),Color("#264c60"))
-	box(p+Vector3(2.8,2.19,side*.15),Vector3(.79,.56,.14),Color("#315b73"))
+	box(p+Vector3(2.8,2.19,side*.15),Vector3(.79,.56,.14),shelter_tint)
 	destination_sign("BUS",p+Vector3(2.8,2.19,side*.15+.09),38)
 	var marker := Label3D.new()
 	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -4118,14 +4202,14 @@ func transfer_bank(cents: int, deposit: bool) -> bool:
 
 func buy_house_product(id: int) -> bool:
 	if not home_computer_open or id<0 or id>=HouseCatalog.PRODUCTS.size(): return false
-	var group := HouseCatalog.group(id)
-	if house_installed.get(group,-1)==id: return false
+	var slot := HouseCatalog.slot(id)
+	if house_installed.get(slot,-1)==id: return false
 	if not house_owned.has(id):
 		var price: int = HouseCatalog.PRODUCTS[id][1]
 		if cash_cents()<price: return false
 		recycling_cash = (cash_cents()-price)/100.0
 		house_owned[id] = true
-	house_installed[group] = id
+	house_installed[slot] = id
 	lot.rebuild()
 	return true
 
@@ -4134,12 +4218,14 @@ func valid_house_account(progress: Dictionary) -> bool:
 	var owned: Variant = progress.get("house_owned",[])
 	var installed: Variant = progress.get("house_installed",{})
 	if not balance is int or balance<0 or not owned is Array or not installed is Dictionary: return false
-	if owned.size()>HouseCatalog.PRODUCTS.size() or installed.size()>HouseCatalog.GROUPS.size(): return false
+	if owned.size()>HouseCatalog.PRODUCTS.size() or installed.size()>HouseCatalog.GROUPS.size()+1: return false
 	for id in owned:
 		if not id is int or id<0 or id>=HouseCatalog.PRODUCTS.size(): return false
 	for group in installed:
 		var id: Variant = installed[group]
-		if not group is int or not id is int or not owned.has(id) or HouseCatalog.group(id)!=group: return false
+		if not group is int or not id is int or not owned.has(id): return false
+		if HouseCatalog.slot(id)!=group and not (id==HouseCatalog.CHAIR and group==2 and not installed.has(HouseCatalog.CHAIR_SLOT)):
+			return false
 	return true
 
 func restore_house_account(progress: Dictionary):
@@ -4147,6 +4233,13 @@ func restore_house_account(progress: Dictionary):
 	house_owned.clear()
 	for id in progress.get("house_owned",[]): house_owned[id] = true
 	house_installed = progress.get("house_installed",{}).duplicate()
+	if not house_installed.has(HouseCatalog.CHAIR_SLOT):
+		if house_installed.get(2)==HouseCatalog.CHAIR:
+			house_installed.erase(2)
+			if house_owned.has(14): house_installed[2] = 14
+			elif house_owned.has(10): house_installed[2] = 10
+		if house_owned.has(HouseCatalog.CHAIR):
+			house_installed[HouseCatalog.CHAIR_SLOT] = HouseCatalog.CHAIR
 	# Retired stand purchases and undelivered orders become cash on migration.
 	if progress.get("dvd_owned",false)==true: recycling_cash += 10.0
 	for field in ["crate_orders","crate_delivery_stock"]:
@@ -4608,9 +4701,9 @@ func setup_interior(root: Control):
 	interior_bed = interior_piece(Vector3(-1.85,.09,.25),Vector3(.85,.12,2.0),interior_palette[0])
 	interior_pillow = interior_piece(Vector3(-1.85,.17,-.48),Vector3(.65,.12,.36),Color("#d5c8a8"))
 	interior_rug = interior_piece(Vector3(0,-.03,0),Vector3(.01,.01,.01),interior_palette[0])
-	# Small mirror propped against the tent wall.
-	interior_piece(Vector3(2.35,.55,-1.5),Vector3(.58,1.1,.12),Color("#80684d"))
-	interior_piece(Vector3(2.35,.55,-1.41),Vector3(.46,.88,.04),Color("#b7d6df"))
+	# The mirror hangs flush against the back wall beside the trim.
+	interior_piece(Vector3(2.27,1.04,-2.345),Vector3(.58,1.1,.10),Color("#80684d"))
+	interior_piece(Vector3(2.27,1.04,-2.283),Vector3(.46,.88,.035),Color("#b7d6df"))
 	# Touchscreen and compact stand on a low camp desk.
 	interior_piece(Vector3(-1.8,.52,-1.83), Vector3(1.45,.13,.8), Color("#87674f"))
 	for x in [-2.35, -1.25]:
@@ -4629,15 +4722,15 @@ func setup_interior(root: Control):
 	for x in [-2.07, -1.80, -1.53]:
 		interior_piece(Vector3(x,1.06,-1.83), Vector3(.20,.16,.015), Color("#64a89e"))
 	setup_object_controls(root)
-	interior_piece(Vector3(2.35,.16,.9),Vector3(.32,.32,.32),Color("#66523b"))
-	var lantern_glass := interior_piece(Vector3(2.35,.43,.9),Vector3(.24,.3,.24),Color("#ffd68a"))
+	interior_piece(Vector3(-2.48,.16,1.87),Vector3(.32,.32,.32),Color("#66523b"))
+	var lantern_glass := interior_piece(Vector3(-2.48,.43,1.87),Vector3(.24,.3,.24),Color("#ffd68a"))
 	var glow := lantern_glass.material_override as StandardMaterial3D
 	glow.emission_enabled = true
 	glow.emission = Color("#ffd68a")
-	interior_piece(Vector3(2.35,.62,.9),Vector3(.34,.09,.34),Color("#66523b"))
+	interior_piece(Vector3(-2.48,.62,1.87),Vector3(.34,.09,.34),Color("#66523b"))
 	var lantern := OmniLight3D.new()
 	interior_room.add_child(lantern)
-	lantern.position = Vector3(1.7,1.4,.7)
+	lantern.position = Vector3(-2.35,1.4,1.80)
 	lantern.light_color = Color("#ffe1ae")
 	lantern.light_energy = 2.5
 	lantern.omni_range = 9
@@ -4907,6 +5000,7 @@ func finish_police_stop(fled: bool, at: Vector3):
 
 func begin_police_escort(pos: Vector3):
 	social.cancel_job("Job canceled • You were detained.")
+	southside.cancel_job()
 	social.hide_actions()
 	police_escort = true
 	stop_player_input()
@@ -4988,7 +5082,7 @@ func release_jail(destination: Vector3 = alien_home):
 	alien_status.text = "Home • Tent" if destination==alien_home else "Behind the police station"
 
 const AppearanceMenu := preload("res://AppearanceMenu.gd")
-const MIRROR_STAND := Vector3(2.05,0,-1.05)
+const MIRROR_STAND := Vector3(2.22,0,-1.87)
 const SHOE_SILHOUETTES := [Vector3(.25,.19,.34),Vector3(.27,.21,.36),Vector3(.233,.175,.38),Vector3(.26,.16,.32)]
 var appearance_menu: AppearanceMenu
 var appearance_parts := [[],[],[],[],[]]
@@ -5000,12 +5094,15 @@ const WESTWOOD_BAKERY := 10
 const WESTWOOD_OUTFITTERS := 11
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
 	"Bait & tackle","Crooked Hook Tackle","Pippin’s Bakery","Trail Outfitters","Westwood Bank","House Co",
-	"Convenience store","Post office","Flea Market Booth","Fire station"]
+	"Convenience store","Post office","Flea Market Booth","Fire station",
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender"]
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(4,0,69.38),Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.BAKERY_DOOR,WestwoodMarket.OUTFITTER_DOOR,WestwoodMarket.BANK_DOOR,WestwoodMarket.HOUSE_CO_DOOR,
-	Vector3(76,0,13.98),Vector3(48,0,25.58),Vector3(-76,0,13.74),Vector3(-68,0,-59.5)]
-const NORTH_FACING_SHOPS := [ShopLife.Venue.COMMUNITY,ShopLife.Venue.CONVENIENCE,ShopLife.Venue.POST,ShopLife.Venue.FLEA]
+	Vector3(76,0,13.98),Vector3(48,0,25.58),Vector3(-76,0,13.74),Vector3(-68,0,-59.5),
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR]
+const NORTH_FACING_SHOPS := [ShopLife.Venue.COMMUNITY,ShopLife.Venue.CONVENIENCE,ShopLife.Venue.POST,ShopLife.Venue.FLEA,
+	ShopLife.Venue.BACKLOT,ShopLife.Venue.NO_REFUNDS,ShopLife.Venue.LOST_PROPERTY,ShopLife.Venue.RETURN_DEPOT]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -5132,6 +5229,7 @@ func enter_business_room(index: int):
 	end_police_contact(5.0)
 	close_fishing()
 	social.hide_actions()
+	southside.hide_action()
 	active_business = index
 	for button in market_kiosks: button.hide()
 	shop_life.enter(index)
@@ -6325,7 +6423,8 @@ func build_road_network():
 		var access := Curve3D.new()
 		access.add_point(entry)
 		access.add_point(dropoff)
-		town_strip(access.get_baked_points(),1.45,.185,Color("#626771"))
+		if dropoff==jail_location:
+			town_strip(access.get_baked_points(),1.45,.185,Color("#626771"))
 		connect_roads(outer_nodes,add_road(access),entry)
 	for x in [-53.0,60.0]:
 		connect_roads(main_nodes,outer_nodes,Vector3(x,0,4.7))
@@ -6847,7 +6946,8 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crat
 
 func capture_progress() -> Dictionary:
 	var progress := {"town_social":social.snapshot(),"alien_technology":technology.snapshot(),"shop_life":shop_life.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
-		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate()}
+		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
+		"southside_job_day":southside.job_day,"southside_job_stage":southside.job_stage}
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
@@ -6947,6 +7047,10 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if progress.get("wet_boots",0)<0 or progress.get("fishing_bait",0)<0: return false
 	if progress.get("wet_tires",0)<0 or progress.get("peanut_butter_bait",0)<0: return false
 	if progress.get("southside_swap_day",0)<0 or progress.get("southside_swap_day",0)>progress.day: return false
+	var job_day: Variant = progress.get("southside_job_day",0)
+	var job_stage: Variant = progress.get("southside_job_stage",0)
+	if not job_day is int or job_day<0 or job_day>progress.day: return false
+	if not job_stage is int or job_stage<0 or job_stage>=Southside.Job.size(): return false
 	if progress.get("eastbank_trade_day",0)<0: return false
 	if progress.get("westwood_cache_day",0)<0: return false
 	if progress.get("westwood_cache_mask",0) not in range(Westwood.CACHE_MASK+1): return false
@@ -7102,6 +7206,9 @@ func restore_progress(progress: Dictionary):
 	social.restore(progress.get("town_social",{}))
 	technology.restore(progress.get("alien_technology",{}))
 	shop_life.restore(progress.get("shop_life",{}))
+	southside.job_day = progress.get("southside_job_day",0)
+	southside.job_stage = progress.get("southside_job_stage",Southside.Job.OFFER)
+	southside.refresh_job()
 	restore_house_account(progress)
 	lot.restore(progress.get("lot_level",0),progress.get("lot_fixtures",0))
 	westwood.refresh_cache()

@@ -101,9 +101,9 @@ func rebuild():
 		light.light_color = Color("#ffbf6e")
 		light.light_energy = .8
 		light.omni_range = 4.8
-	for group in world.house_installed:
-		var id: int = world.house_installed[group]
-		Catalog.make(world,room_trim if int(group)<5 else extras,id,front)
+	for slot in world.house_installed:
+		var id: int = world.house_installed[slot]
+		Catalog.make(world,room_trim if Catalog.group(id)<5 else extras,id,front)
 	world.interior_bed.visible = not world.house_installed.has(0)
 	if is_instance_valid(world.interior_pillow): world.interior_pillow.visible = world.interior_bed.visible
 	world.interior_rug.visible = not world.house_installed.has(1)
