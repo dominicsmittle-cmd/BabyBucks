@@ -19,6 +19,8 @@ const BogTown := preload("res://BogTown.gd")
 const MaplePark := preload("res://MaplePark.gd")
 const Westwood := preload("res://Westwood.gd")
 const WestwoodMarket := preload("res://WestwoodMarket.gd")
+const ShopLife := preload("res://ShopLife.gd")
+var shop_life := ShopLife.new()
 const NorthsideCliffs := preload("res://NorthsideCliffs.gd")
 const Southside := preload("res://Southside.gd")
 var bog_town := BogTown.new()
@@ -1213,7 +1215,7 @@ func _unhandled_input(event: InputEvent):
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
-	if home_computer_open or technology.panel.visible: return
+	if home_computer_open or technology.panel.visible or shop_life.panel.visible: return
 	if social.stage!=TownSocial.Stage.NONE: return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
 		if event.pressed and (tap_bus_door(event.position) or tap_shop_monitor(event.position) or social.tap_person(event.position)):
@@ -2471,6 +2473,13 @@ func build_new_destinations():
 	for i in range(3):
 		var sx := mx-6+i*6
 		var tint: Color = [Color("#bf5146"),Color("#e0b04c"),Color("#477ba7")][i]
+		if i==1:
+			box(Vector3(sx,1.4,16),Vector3(4.4,2.8,3.7),Color("#b18961"))
+			box(Vector3(sx,2.9,16),Vector3(4.72,.22,4.09),Color("#93694e"))
+			box(Vector3(sx,1.04,14.09),Vector3(1.20,2.05,.11),Color("#74543e"))
+			box(Vector3(sx-1.49,1.45,14.10),Vector3(.78,.81,.12),Color("#a4bbb2"))
+			destination_sign("TRADING BOOTH",Vector3(sx,2.42,18),32)
+			continue
 		for dx in [-1.8,1.8]:
 			for dz in [-1.2,1.2]:
 				box(Vector3(sx+dx,1.35,16+dz),Vector3(.12,2.7,.12),Color("#80684d"))
@@ -3341,7 +3350,9 @@ func setup_alien():
 	setup_rare_market(root)
 	setup_interior(root)
 	setup_police(root)
+	shop_life.world = self
 	setup_business_rooms()
+	shop_life.setup(self,root)
 	setup_second_bear()
 	forest.setup(self)
 	bog_town.setup(self,root)
@@ -3364,7 +3375,7 @@ func alien_touch(event: InputEvent):
 	if event is InputEventScreenTouch and not event.pressed and event.index==stick_id:
 		stop_player_input()
 		return
-	if not is_instance_valid(stick_base) or not stick_base.visible or home_computer_open or sleeping_transition or emergency_active or water.in_recovery() or bus_picker.visible or load_menu.visible or options_menu.visible or appearance_menu.visible or social.stage!=TownSocial.Stage.NONE or social.stun_left>0 or technology.panel.visible: return
+	if not is_instance_valid(stick_base) or not stick_base.visible or home_computer_open or sleeping_transition or emergency_active or water.in_recovery() or bus_picker.visible or load_menu.visible or options_menu.visible or appearance_menu.visible or social.stage!=TownSocial.Stage.NONE or social.stun_left>0 or technology.panel.visible or shop_life.panel.visible: return
 	if event is InputEventScreenTouch:
 		if event.pressed and stick_id == -1 and stick_base.get_global_rect().has_point(event.position):
 			stick_id = event.index
@@ -3390,8 +3401,9 @@ func show_sprint_feedback():
 	stick_thumb.bg_color = Color("#ffe2a7") if alien_running else Color("#d6e7e3bb")
 
 func update_alien(delta: float):
+	shop_life.flower_button.hide()
 	technology.tick(delta)
-	if home_computer_open or technology.panel.visible: return
+	if home_computer_open or technology.panel.visible or shop_life.panel.visible: return
 	if social.stage!=TownSocial.Stage.NONE:
 		social.animate(delta)
 		return
@@ -3414,8 +3426,9 @@ func update_alien(delta: float):
 		else: update_walkable_home(delta)
 		return
 	if active_business>=0:
+		clock += delta
 		update_business_room(delta)
-		social.update(delta)
+		if active_business>=0 and not shop_life.blocks_shop(): social.update(delta)
 		return
 	clock += delta
 	day_time += delta*DAY_CLOCK_RATE
@@ -3462,7 +3475,10 @@ func update_alien(delta: float):
 	if sprinting!=alien_running:
 		alien_running = sprinting
 		show_sprint_feedback()
-	var speed := water.walk_speed(1.9 if sneaking else (5.5 if alien_running else 2.8))
+	var boost := .60 if alien_running and shop_life.has_energy() else 0.0
+	var speed := water.walk_speed(1.9 if sneaking else (5.5+boost if alien_running else 2.8))
+	if shop_life.trail_boots and water.phase in [WaterHazards.Phase.BOG,WaterHazards.Phase.LAKE_SHALLOWS]:
+		speed += .28
 	var previous_player_position := alien.position
 	if motion.length()>.08:
 		alien.position = solid_walk(alien.position,direction_3d*speed*delta,true)
@@ -3541,6 +3557,7 @@ func update_alien(delta: float):
 	update_fishing(delta)
 	social.update(delta)
 	update_market_kiosks()
+	shop_life.outdoor_update()
 	check_business_door(delta,direction_3d)
 
 func update_rain(delta: float):
@@ -4040,7 +4057,11 @@ func collect_litter():
 	recycle_notice_time = 2.0
 
 func sell_litter():
-	if alien.position.distance_to(recycler_location)>4.0 or litter_count()==0: return
+	if alien.position.distance_to(recycler_location)>4.0: return
+	cash_out_recycling()
+
+func cash_out_recycling():
+	if litter_count()==0: return
 	var amount := litter_value()
 	recycling_cash += amount
 	collected_litter = [0,0,0,0,0,0]
@@ -4166,7 +4187,7 @@ func update_market_kiosks():
 		market_kiosks[i].visible = can_visit_market(i)
 
 func can_visit_market(i: int) -> bool:
-	return not inside_mode and not wall_map_open and not home_computer_open and not jailed and not emergency_active and not police_escort \
+	return active_business<0 and not inside_mode and not wall_map_open and not home_computer_open and not jailed and not emergency_active and not police_escort \
 		and recovery_time<=0.0 and social.stun_left<=0.0 and alien.position.distance_to(WestwoodMarket.KIOSKS[i])<3.3
 
 func open_market_kiosk(i: int):
@@ -4210,6 +4231,16 @@ func open_shop_computer():
 	apply_home_actions(["", "", ""])
 	home_controls.open()
 
+func open_business_catalog(site: int):
+	var venue := ShopLife.Venue.BANK if site==0 else ShopLife.Venue.HOUSE_CO
+	if active_business!=venue or shop_life.blocks_shop(): return
+	home_computer_open = true
+	stop_player_input()
+	social.hide_actions()
+	stick_base.hide()
+	shop_life.counter_button.hide()
+	home_controls.open(site)
+
 func close_shop_computer():
 	home_computer_open = false
 	home_controls.hide()
@@ -4243,6 +4274,17 @@ func rest_at_home():
 	sleep_overlay.show()
 	sleep_overlay.color.a = 0
 	sleep_caption.text = ""
+
+func rest_at_motel():
+	if active_business!=ShopLife.Venue.MOTEL: return
+	advance_alien_day()
+	shop_life.daily[ShopLife.Venue.MOTEL] = ShopLife.Visit.ORDINARY
+	shop_life.enter(ShopLife.Venue.MOTEL)
+	teleport_player(business_rooms[ShopLife.Venue.MOTEL].position+Vector3(2.1,0,1.15))
+	refresh_day_hud()
+	update_daylight()
+	shop_life.notify("Morning at the motel.")
+	if autosave_enabled and save_ready: save_progress(true)
 
 const AMBULANCE_BAY := Vector3(-44,.20,-56.5)
 var emergency_active := false
@@ -4317,7 +4359,9 @@ func update_emergency(delta: float):
 	if at_home_mode or police_escort or jailed or collision_cooldown>0: return
 	for car in traffic+patrols.moving_cars():
 		if alien.position.distance_to(car.position)<1.3:
-			if randf()<.2:
+			var hard_hit := randf()<.2
+			var protected := hard_hit and shop_life.use_first_aid()
+			if hard_hit and not protected:
 				begin_emergency()
 			else:
 				collision_cooldown = 3
@@ -4325,8 +4369,9 @@ func update_emergency(delta: float):
 				away.y = 0
 				if away.length()<.1: away = Vector3.RIGHT
 				alien.position += away.normalized()*1.8
-				recycle_notice = "Hit by a car!"
-				recycle_notice_time = 2
+				if not protected:
+					recycle_notice = "Hit by a car!"
+					recycle_notice_time = 2
 			break
 
 func setup_yard_sale(root: Control):
@@ -4421,6 +4466,9 @@ func rare_value() -> float:
 
 func sell_rare_finds():
 	if at_home_mode or emergency_active or alien.position.distance_to(flea_location)>4: return
+	cash_out_rare_finds()
+
+func cash_out_rare_finds():
 	var amount: float = rare_value()+float(crate_goods[1])*2.5+float(crate_goods[2])*4.0
 	if amount<=0: return
 	for i in range(1, crate_goods.size()):
@@ -4950,8 +4998,14 @@ var eye_color_index := 0
 var shoe_color_index := 0
 const WESTWOOD_BAKERY := 10
 const WESTWOOD_OUTFITTERS := 11
-var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center","Bait & tackle","Crooked Hook Tackle","Pippin’s Bakery","Trail Outfitters"]
-var business_doors := [Vector3(-8,0,17.7),Vector3(7,0,17.7),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-61),Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(0,0,400),Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,WestwoodMarket.BAKERY_DOOR,WestwoodMarket.OUTFITTER_DOOR]
+var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
+	"Bait & tackle","Crooked Hook Tackle","Pippin’s Bakery","Trail Outfitters","Westwood Bank","House Co",
+	"Convenience store","Post office","Flea Market Booth","Fire station"]
+var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
+	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(4,0,69.38),Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
+	WestwoodMarket.BAKERY_DOOR,WestwoodMarket.OUTFITTER_DOOR,WestwoodMarket.BANK_DOOR,WestwoodMarket.HOUSE_CO_DOOR,
+	Vector3(76,0,13.98),Vector3(48,0,25.58),Vector3(-76,0,13.74),Vector3(-68,0,-59.5)]
+const NORTH_FACING_SHOPS := [ShopLife.Venue.COMMUNITY,ShopLife.Venue.CONVENIENCE,ShopLife.Venue.POST,ShopLife.Venue.FLEA]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -4992,6 +5046,7 @@ func room_piece(parent: Node3D,pos: Vector3,dimensions: Vector3,tint: Color) -> 
 
 func setup_business_rooms():
 	for i in range(business_names.size()):
+		var before := indoor_contacts.size()
 		var room := Node3D.new()
 		add_child(room)
 		room.position = Vector3(i*18,0,250)
@@ -5004,6 +5059,8 @@ func setup_business_rooms():
 			decorate_hospital(room)
 		elif i in [WESTWOOD_BAKERY,WESTWOOD_OUTFITTERS]:
 			WestwoodMarket.decorate_room(self,room,i==WESTWOOD_BAKERY)
+		elif i>=ShopLife.Venue.BANK:
+			shop_life.decorate_new_room(i,room)
 		else:
 			room_piece(room,Vector3(0,.55,-2.5),Vector3(4,1.1,.8),Color("#89765e"))
 			for j in range(3):
@@ -5025,6 +5082,13 @@ func setup_business_rooms():
 		sign.position = Vector3(0,.4,3.7)
 		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		room.add_child(sign)
+		if before<indoor_contacts.size(): shop_life.add_clerk(i,indoor_contacts[before].person)
+		var lighting := OmniLight3D.new()
+		lighting.position = Vector3(1.8,4.5,.5)
+		lighting.light_color = Color("#ffe8c9")
+		lighting.light_energy = 1.0
+		lighting.omni_range = 12.0
+		room.add_child(lighting)
 		room.hide()
 		business_rooms.append(room)
 
@@ -5042,30 +5106,35 @@ func decorate_hospital(room: Node3D):
 	room.add_child(nurse)
 	nurse.position = Vector3(2.6,0,-3.2)
 	build_cozy_person(nurse,Color("#517a86"))
+	shop_life.add_clerk(ShopLife.Venue.HOSPITAL,nurse)
 	fishing_shop_sign(room,"RECOVERY WARD",Vector3(0,2.28,-3.80))
+
+func business_exit_direction(index: int) -> float:
+	return -1.0 if index in NORTH_FACING_SHOPS else 1.0
 
 func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 	door_delay = maxf(0,door_delay-delta)
 	if door_delay>0 or at_home_mode or emergency_active or police_escort or jailed: return
 	if direction==Vector3.ZERO and stick_vector.length()>.15:
 		direction = view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y
-	if direction.z>=-.12: return
+	if absf(direction.z)<.12: return
 	for i in range(business_doors.size()):
+		if direction.z*business_exit_direction(i)>=-.12: continue
 		var door: Vector3 = business_doors[i]
-		var walking_into_door := alien.position.distance_to(door)<.75
-		if i in [WESTWOOD_BAKERY,WESTWOOD_OUTFITTERS]:
-			var offset := alien.position-door
-			walking_into_door = absf(offset.x)<.92 and absf(offset.z)<.78
-		if walking_into_door:
+		var offset := alien.position-door
+		if absf(offset.x)<.91 and absf(offset.z)<.90:
 			enter_business_room(i)
 			return
 
 func enter_business_room(index: int):
+	if active_business>=0: leave_business_room()
 	cancel_bus_trip()
 	end_police_contact(5.0)
 	close_fishing()
 	social.hide_actions()
 	active_business = index
+	for button in market_kiosks: button.hide()
+	shop_life.enter(index)
 	if fishing_scales.has(index):
 		var parts: Array = fishing_scales[index]
 		scale_seller_arm = parts[0]
@@ -5104,6 +5173,7 @@ func update_business_room(delta: float):
 	view_camera.position = room.position+Vector3(6,15,22)
 	view_camera.look_at(room.position)
 	alien_status.text = business_names[active_business]+" • Inside"
+	shop_life.indoors_update(delta)
 	update_main_building_controls(room,delta)
 	if door_delay<=0 and absf(alien.position.x-room.position.x)<1.1 and alien.position.z>room.position.z+3.4:
 		leave_business_room()
@@ -5111,11 +5181,13 @@ func update_business_room(delta: float):
 func leave_business_room():
 	if active_business<0: return
 	var index := active_business
+	if home_computer_open: close_shop_computer()
 	for b in object_buttons: b.hide()
+	shop_life.leave()
 	close_fishing()
 	business_rooms[index].hide()
 	active_business = -1
-	teleport_player(business_doors[index]+Vector3(0,0,1.8))
+	teleport_player(business_doors[index]+Vector3(0,0,1.8*business_exit_direction(index)))
 	view_camera.size = 17
 	door_delay = 2
 
@@ -5227,6 +5299,7 @@ func advance_alien_day():
 	roll_shop_moods()
 	choose_weather()
 	technology.next_day()
+	shop_life.refresh_day()
 	postal_delivered = false
 	postal_step = 0
 	if is_instance_valid(postal_worker):
@@ -5407,6 +5480,12 @@ func decorate_community_shop(room: Node3D,index: int):
 	room.add_child(worker)
 	worker.position = Vector3(0,0,-3.2)
 	build_cozy_person(worker,tint)
+	shop_life.add_clerk(index,worker)
+	if index==ShopLife.Venue.MOTEL:
+		room_piece(room,Vector3(3.24,.33,1.92),Vector3(1.43,.50,2.28),Color("#8d6d51"))
+		room_piece(room,Vector3(3.24,.62,1.91),Vector3(1.38,.13,2.17),Color("#f3e2bd"))
+		room_piece(room,Vector3(3.24,.713,1.32),Vector3(1.28,.115,.39),Color("#fff0d3"))
+		room_piece(room,Vector3(3.24,.709,2.22),Vector3(1.39,.088,1.34),Color("#a28463"))
 	var sign := Label3D.new()
 	sign.text = business_names[index]
 	sign.font_size = 48
@@ -5526,6 +5605,15 @@ func refresh_dock_odds():
 	dock_day = day
 
 func build_community_center():
+	var storefront := Vector3(4,0,72.65)
+	box(storefront+Vector3(0,1.38,0),Vector3(7.8,2.76,5.70),Color("#d2c4a5"))
+	box(storefront+Vector3(0,2.88,0),Vector3(8.10,.25,5.99),Color("#568579"))
+	box(storefront+Vector3(0,1.0,-2.90),Vector3(1.48,2.0,.12),Color("#688575"))
+	for side in [-1.0,1.0]:
+		box(storefront+Vector3(side*2.66,1.48,-2.90),Vector3(1.50,1.21,.11),Color("#a6c6ba"))
+	box(storefront+Vector3(0,.06,-3.51),Vector3(3.9,.12,1.56),Color("#c9c0a7"))
+	destination_sign("COMMUNITY CENTER",storefront+Vector3(0,2.60,-3.04),36)
+	destination_sign("COMMUNITY CENTER",storefront+Vector3(0,2.87,3.06),36)
 	var disk := CylinderMesh.new()
 	disk.top_radius = 6
 	disk.bottom_radius = 6
@@ -5624,6 +5712,7 @@ func fishing_button(action: FishingAction, text: String, disabled: bool = false)
 	fishing_buttons[action].disabled = disabled
 
 func fishing_action(action: FishingAction):
+	if shop_life.blocks_shop(): return
 	if at_home_mode or emergency_active or jailed or police_escort or bus_state in [BusState.BOARDING,BusState.RIDING] or load_menu.visible: return
 	match action:
 		FishingAction.ENTER_SHOP:
@@ -6108,14 +6197,13 @@ func build_fish_scale(room: Node3D):
 	scale_parcel = mesh_at(parcel,Vector3(0,.11,0),Color("#ddc9a1"),scale_tray)
 	scale_parcel.hide()
 
-func update_main_building_controls(room: Node3D,delta: float):
-	if fishing_scales.has(active_business):
+func update_main_building_controls(_room: Node3D,delta: float):
+	if fishing_scales.has(active_business) and not shop_life.blocks_shop():
 		update_fishing_shop(delta)
 		return
-	if active_business==2:
-		recycle_notice_time = maxf(0.0,recycle_notice_time-delta)
-		refresh_recycling_hud()
-		return
+	fishing_hud.hide()
+	recycle_notice_time = maxf(0.0,recycle_notice_time-delta)
+	refresh_recycling_hud()
 func apply_home_actions(words: Array):
 	for i in range(object_buttons.size()):
 		var b := object_buttons[i]
@@ -6657,7 +6745,11 @@ func buy_daily_hat():
 func cycle_owned_hat():
 	if not hat_wear.visible: return
 	var index := hat_owned.find(hat_equipped)+1
-	hat_equipped = hat_owned[index] if index<hat_owned.size() else -1
+	equip_hat(hat_owned[index] if index<hat_owned.size() else -1)
+
+func equip_hat(style: int):
+	if style>=0 and not hat_owned.has(style): return
+	hat_equipped = style
 	if is_instance_valid(worn_hat): worn_hat.queue_free()
 	if hat_equipped>=0:
 		worn_hat = Node3D.new()
@@ -6754,11 +6846,13 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crat
 	"wet_tires","peanut_butter_bait","southside_swap_day"]
 
 func capture_progress() -> Dictionary:
-	var progress := {"town_social":social.snapshot(),"alien_technology":technology.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
+	var progress := {"town_social":social.snapshot(),"alien_technology":technology.snapshot(),"shop_life":shop_life.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
 		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate()}
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
+	if active_business==ShopLife.Venue.MOTEL:
+		progress.position = business_doors[active_business]+Vector3(0,0,1.8)
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
 	progress.land_layout = 3
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:
@@ -6836,6 +6930,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 					return false
 	if not social.valid_snapshot(progress.get("town_social",{}),progress.day) or not valid_house_account(progress): return false
 	if not technology.valid_snapshot(progress.get("alien_technology",{}),progress.day): return false
+	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	for field in ["lot_level","lot_fixtures"]:
 		var value: Variant = progress.get(field,0)
 		if not value is int or value<0 or value>3: return false
@@ -7006,6 +7101,7 @@ func restore_progress(progress: Dictionary):
 			set(field, values[field])
 	social.restore(progress.get("town_social",{}))
 	technology.restore(progress.get("alien_technology",{}))
+	shop_life.restore(progress.get("shop_life",{}))
 	restore_house_account(progress)
 	lot.restore(progress.get("lot_level",0),progress.get("lot_fixtures",0))
 	westwood.refresh_cache()

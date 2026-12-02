@@ -3,6 +3,8 @@ extends RefCounted
 const AREA := Rect2(-151,-117,77,33)
 const BAKERY_DOOR := Vector3(-144,0,-105.42)
 const OUTFITTER_DOOR := Vector3(-88,0,-105.42)
+const BANK_DOOR := Vector3(-126,0,-105.42)
+const HOUSE_CO_DOOR := Vector3(-107,0,-105.42)
 const KIOSKS := [Vector3(-126,0,-104.4),Vector3(-107,0,-104.4)]
 const STOPS := [
 	["Pippin’s Bakery",Vector3(-144,0,-110),Color("#cf9877"),Color("#866850")],
@@ -35,7 +37,7 @@ static func build(world: Node3D, access: Curve3D):
 	for i in range(20):
 		bays.append(Vector3(-139+i*2.65,.13,-94.4))
 	world.repeated_road_boxes(bays,Vector3(.068,.023,2.62),Color("#f5e8cf"))
-	for i in range(STOPS.size()): storefront(world,STOPS[i],i in [0,3])
+	for shop in STOPS: storefront(world,shop)
 	for x in [-134.3,-116.5,-97.4]:
 		world.community_lamp(Vector3(x,0,-104.5))
 		world.box(Vector3(x,.26,-102.3),Vector3(1.33,.52,1.24),Color("#a77f5e"))
@@ -44,7 +46,7 @@ static func build(world: Node3D, access: Curve3D):
 		world.box(Vector3(x,.33,-96.7),Vector3(1.50,.11,.41),Color("#9c704c"))
 		for u in [-.60,.60]: world.box(Vector3(x+u,.20,-96.7),Vector3(.086,.38,.39),Color("#667366"))
 
-static func storefront(world: Node3D, shop: Array, walk_in: bool):
+static func storefront(world: Node3D, shop: Array):
 	var p: Vector3 = shop[1]
 	var wall: Color = shop[2]
 	var trim: Color = shop[3]
@@ -57,12 +59,9 @@ static func storefront(world: Node3D, shop: Array, walk_in: bool):
 	world.box(p+Vector3(0,.12,4.22),Vector3(12,.23,.94),Color("#d9c8a5"))
 	world.box(p+Vector3(0,1.16,3.65),Vector3(1.91,2.32,.13),trim.darkened(.47))
 	world.box(p+Vector3(0,.135,3.84),Vector3(1.86,.24,.52),Color("#cab08c"))
-	if walk_in:
-		var door: MeshInstance3D = world.box(p+Vector3(-.71,1.17,4.06),Vector3(.61,2.19,.12),trim)
-		door.rotation.y = -.96
-		world.ball(p+Vector3(-.54,1.04,4.33),Vector3(.10,.10,.10),Color("#f1c070"))
-	else:
-		world.box(p+Vector3(0,1.17,3.78),Vector3(1.53,2.23,.09),trim)
+	var door: MeshInstance3D = world.box(p+Vector3(-.71,1.17,4.06),Vector3(.61,2.19,.12),trim)
+	door.rotation.y = -.96
+	world.ball(p+Vector3(-.54,1.04,4.33),Vector3(.10,.10,.10),Color("#f1c070"))
 	for side in [-1.0,1.0]:
 		world.box(p+Vector3(side*3.55,1.56,3.80),Vector3(2.83,1.56,.12),trim)
 		world.box(p+Vector3(side*3.55,1.56,3.88),Vector3(2.65,1.39,.06),Color("#7faaa3"))
