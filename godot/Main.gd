@@ -3477,7 +3477,7 @@ func use_bus_stop():
 			recycle_button.hide()
 			plaza_button.hide()
 			yard_buy.hide()
-			for button in fishing_buttons: button.hide()
+			close_fishing()
 			teleport_player(bus_vehicle.position)
 			alien.hide()
 			set_bus_route(bus_docks[bus_departure],bus_docks[bus_destination])
@@ -3657,12 +3657,12 @@ func spawn_litter():
 		spawn_rare_find(5)
 
 func litter_count() -> int:
-	var count := 0
+	var count := wet_boots
 	for n in collected_litter: count += int(n)
 	return count
 
 func litter_value() -> float:
-	var total := 0.0
+	var total := wet_boots*.25
 	for i in range(6): total += int(collected_litter[i])*float(litter_prices[i])
 	return total
 
@@ -3685,6 +3685,7 @@ func sell_litter():
 	var amount := litter_value()
 	recycling_cash += amount
 	collected_litter = [0,0,0,0,0,0]
+	wet_boots = 0
 	recycle_notice = "Recycled • +$%.2f" % amount
 	recycle_notice_time = 4.0
 
@@ -3703,6 +3704,9 @@ func update_recycling(delta: float):
 	recycle_button.visible = alien.position.distance_to(recycler_location)<4.0
 	recycle_button.disabled = litter_count()==0
 	recycle_button.text = "Recycle • $%.2f" % litter_value()
+	refresh_recycling_hud()
+
+func refresh_recycling_hud():
 	recycling_label.text = "Cash $%.2f  |  Trash %d/30" % [recycling_cash,litter_count()]
 	if recycle_notice_time>0: recycling_label.text += "\n"+recycle_notice
 
@@ -4356,7 +4360,7 @@ func open_interior():
 	inside_mode = true
 	inside_button.hide()
 	enter_home_button.hide()
-	for b in fishing_buttons: b.hide()
+	close_fishing()
 	plaza_button.hide()
 	home_controls.hide()
 	interior_controls.hide()
@@ -4560,19 +4564,22 @@ func setup_business_rooms():
 		room_piece(room,Vector3(0,-.05,0),Vector3(10,.1,8),Color("#d2c7b5"))
 		room_piece(room,Vector3(0,1,-4),Vector3(10,2,.15),Color("#e4ded2"))
 		room_piece(room,Vector3(-5,1,0),Vector3(.15,2,8),Color("#d8d2c5"))
-		room_piece(room,Vector3(0,.55,-2.5),Vector3(4,1.1,.8),Color("#89765e"))
-		for j in range(3):
-			var x := -3.5+j*3.5
-			room_piece(room,Vector3(x,.6,-.8),Vector3(1.4,1.2,.7),Color("#8198a0") if i==1 else Color("#9b866e"))
-			if i==1:
-				room_piece(room,Vector3(x,.65,-.42),Vector3(.8,.7,.08),Color("#354f61"))
-			else:
-				for k in range(3):
-					room_piece(room,Vector3(x-.4+k*.4,1.3,-.8),Vector3(.25,.22,.35),interior_palette[k])
-		if i<7:
-			decorate_community_shop(room,i)
+		if i==FISHING_SHOP:
+			decorate_fishing_shop(room)
 		else:
-			decorate_main_building(room,i)
+			room_piece(room,Vector3(0,.55,-2.5),Vector3(4,1.1,.8),Color("#89765e"))
+			for j in range(3):
+				var x := -3.5+j*3.5
+				room_piece(room,Vector3(x,.6,-.8),Vector3(1.4,1.2,.7),Color("#8198a0") if i==1 else Color("#9b866e"))
+				if i==1:
+					room_piece(room,Vector3(x,.65,-.42),Vector3(.8,.7,.08),Color("#354f61"))
+				else:
+					for k in range(3):
+						room_piece(room,Vector3(x-.4+k*.4,1.3,-.8),Vector3(.25,.22,.35),interior_palette[k])
+			if i<7:
+				decorate_community_shop(room,i)
+			else:
+				decorate_community_center(room)
 		var sign := Label3D.new()
 		sign.text = "EXIT"
 		sign.font_size = 48
@@ -4588,23 +4595,21 @@ func check_business_door(delta: float):
 	if door_delay>0 or at_home_mode or emergency_active or police_escort or jailed: return
 	for i in range(business_doors.size()):
 		if alien.position.distance_to(business_doors[i])<.75 and stick_vector.length()>.15 and (view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y).z<-.12:
-			cancel_bus_trip()
-			active_business = i
-			var room := business_rooms[i]
-			room.show()
-			teleport_player(room.position+Vector3(0,0,2.5))
-			view_camera.size = 10
-			door_delay = 1
-			pickup_button.hide()
-			recycle_button.hide()
-			flea_button.hide()
-			bus_control.hide()
-			enter_home_button.hide()
-			inside_button.hide()
-			release_crate_customer()
-			for b in fishing_buttons: b.hide()
-			yard_buy.hide()
+			enter_business_room(i)
 			break
+
+func enter_business_room(index: int):
+	cancel_bus_trip()
+	close_fishing()
+	active_business = index
+	var room := business_rooms[index]
+	room.show()
+	teleport_player(room.position+Vector3(0,0,2.5))
+	view_camera.size = 10
+	door_delay = 1
+	for control in [pickup_button,recycle_button,flea_button,bus_control,enter_home_button,inside_button,yard_buy]:
+		control.hide()
+	release_crate_customer()
 
 func update_business_room(delta: float):
 	door_delay = maxf(0,door_delay-delta)
@@ -4630,7 +4635,7 @@ func update_business_room(delta: float):
 	view_camera.position = room.position+Vector3(6,15,22)
 	view_camera.look_at(room.position)
 	alien_status.text = business_names[active_business]+" • Inside\nWalk to EXIT to leave"
-	update_main_building_controls(room)
+	update_main_building_controls(room,delta)
 	if door_delay<=0 and absf(alien.position.x-room.position.x)<1.1 and alien.position.z>room.position.z+3.4:
 		leave_business_room()
 
@@ -4638,7 +4643,7 @@ func leave_business_room():
 	if active_business<0: return
 	var index := active_business
 	for b in object_buttons: b.hide()
-	for b in fishing_buttons: b.hide()
+	close_fishing()
 	business_rooms[index].hide()
 	active_business = -1
 	teleport_player(business_doors[index]+Vector3(0,0,1.8))
@@ -4942,17 +4947,49 @@ func buy_yard_item():
 	recycle_notice_time = 3
 	update_yard_shop()
 
+const FishingCatch := preload("res://FishingCatch.gd")
+const FishingRod := preload("res://FishingRod.gd")
+const FISHING_SHOP := 8
+const BAIT_COUNTER := Vector3(-2.65,0,-.65)
+const SCALE_COUNTER := Vector3(2.65,0,-.65)
+const ROD_PRICE := 5.0
+const BAIT_PRICE := .5
+const WEIGH_DURATION := 1.45
+
+enum CastPhase { IDLE, CASTING, WAITING, BITE, REELING }
+enum FishingAction { ENTER_SHOP, BUY_ROD, BUY_BAIT, WEIGH, NEXT_FISH, CAST }
+enum ScalePhase { IDLE, WEIGHING, REVEALED }
+
 var fishing_shop_pos := Vector3(-76,0,-39)
-var fishing_bank := Vector3(-76,0,-33)
 var fishing_pole := false
 var fishing_bait := 0
-var fish_counts := [0,0,0]
-var fish_names := ["Bluegill","Trout","Bass"]
-var fish_values := [1.0,2.0,3.5]
-var fishing_timer := 0.0
-var fishing_buttons: Array[Button] = []
-var fishing_start := Vector3.ZERO
+var fish_catch: Array = []
+var wet_boots := 0
 var dock_positions := [dock_tip(-76),dock_tip(-26.5),dock_tip(7.5),dock_tip(41.5)]
+var dock_odds: Array[Array] = []
+var dock_day := -1
+
+var fishing_hud: VBoxContainer
+var fishing_details: Label
+var fishing_bar: ProgressBar
+var tug_style: StyleBoxFlat
+var fishing_buttons: Array[Button] = []
+var rod_visual: FishingRod
+var cast_phase := CastPhase.IDLE
+var cast_dock := -1
+var cast_start := Vector3.ZERO
+var cast_duration := 0.0
+var cast_left := 0.0
+var cast_result := ""
+
+var scale_phase := ScalePhase.IDLE
+var scale_index := 0
+var scale_elapsed := 0.0
+var scale_tray: Node3D
+var scale_needle: Node3D
+var scale_parcel: MeshInstance3D
+var scale_seller_arm: Node3D
+var scale_fish: Node3D
 
 func dock_tip(x: float) -> Vector3:
 	return Vector3(x,0,-27+sin(x*.065)*2-1.5)
@@ -4967,14 +5004,19 @@ func fishing_clearance(p: Vector3) -> bool:
 	for tip in dock_positions:
 		if absf(p.x-tip.x)<2.7 and absf(p.z-tip.z)<7: return true
 	return false
-var dock_rates := [.65,.35,.20,.45]
-var dock_day := -1
-var cast_dock := 0
-
 func nearest_dock() -> int:
 	for i in range(dock_positions.size()):
-		if alien.position.distance_to(dock_positions[i])<2.0: return i
+		var tip: Vector3 = dock_positions[i]
+		if absf(alien.position.x-tip.x)<1.1 and absf(alien.position.z-tip.z)<1.35 and on_fishing_dock(alien.position):
+			return i
 	return -1
+
+func refresh_dock_odds():
+	if dock_day==day: return
+	dock_odds.clear()
+	for i in range(dock_positions.size()):
+		dock_odds.append(FishingCatch.daily_odds(day,i))
+	dock_day = day
 
 func build_community_center():
 	var disk := CylinderMesh.new()
@@ -5000,11 +5042,7 @@ func build_fishing_shop():
 		box(p+Vector3(x,1.45,1.85),Vector3(1.2,.9,.12),Color("#8ab6c5"))
 	destination_sign("BAIT & TACKLE",p+Vector3(0,2.35,2),38)
 	box(p+Vector3(0,.09,2.8),Vector3(5,.15,2),Color("#a77b50"))
-	var owner := Node3D.new()
-	add_child(owner)
-	owner.position = p+Vector3(1.7,0,2.7)
-	build_cozy_person(owner,Color("#547c68"))
-	destination_sign("Fishing shop",owner.position+Vector3(0,2,0),25)
+	destination_sign("RODS • BAIT • FISH SCALE",p+Vector3(0,1.0,3.9),28)
 	for i in range(dock_positions.size()):
 		var p2: Vector3 = dock_positions[i]
 		box(p2+Vector3(0,.18,-2.5),Vector3(2.8,.24,6),Color("#a77b50"))
@@ -5015,82 +5053,327 @@ func build_fishing_shop():
 		destination_sign("DOCK %d" % (i+1),p2+Vector3(0,1.2,-4),30)
 
 func setup_fishing_controls(root: Control):
-	for i in range(4):
-		var b := Button.new()
-		root.add_child(b)
-		b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-		b.position += Vector2(-230,-460+i*65)
-		b.size = Vector2(206,60)
-		b.pressed.connect(fishing_action.bind(i))
-		b.hide()
-		fishing_buttons.append(b)
+	rod_visual = FishingRod.new()
+	add_child(rod_visual)
+	fishing_hud = VBoxContainer.new()
+	root.add_child(fishing_hud)
+	fishing_hud.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	fishing_hud.offset_left = -350.0
+	fishing_hud.offset_right = -24.0
+	fishing_hud.offset_top = -124.0
+	fishing_hud.offset_bottom = -124.0
+	fishing_hud.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	fishing_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fishing_hud.add_theme_constant_override("separation",6)
+	var panel := PanelContainer.new()
+	fishing_hud.add_child(panel)
+	var surface := StyleBoxFlat.new()
+	surface.bg_color = Color("#172b34ed")
+	surface.set_corner_radius_all(9)
+	surface.set_content_margin_all(10)
+	panel.add_theme_stylebox_override("panel",surface)
+	fishing_details = Label.new()
+	fishing_details.add_theme_font_size_override("font_size",16)
+	fishing_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(fishing_details)
+	fishing_bar = ProgressBar.new()
+	fishing_bar.max_value = 1.0
+	fishing_bar.show_percentage = false
+	fishing_bar.custom_minimum_size.y = 12.0
+	fishing_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var timer_fill := StyleBoxFlat.new()
+	timer_fill.bg_color = Color("#f3cc7c")
+	timer_fill.set_corner_radius_all(5)
+	fishing_bar.add_theme_stylebox_override("fill",timer_fill)
+	fishing_hud.add_child(fishing_bar)
+	tug_style = StyleBoxFlat.new()
+	tug_style.bg_color = Color("#874a2a")
+	tug_style.border_color = Color("#ffd594")
+	tug_style.set_border_width_all(3)
+	tug_style.set_corner_radius_all(9)
+	for i in range(FishingAction.size()):
+		var button := Button.new()
+		fishing_hud.add_child(button)
+		button.custom_minimum_size.y = 55.0
+		button.add_theme_font_size_override("font_size",19)
+		button.pressed.connect(fishing_action.bind(i))
+		fishing_buttons.append(button)
+	fishing_buttons[FishingAction.CAST].add_theme_font_size_override("font_size",23)
+	fishing_hud.hide()
 
-func fishing_action(i: int):
-	if at_home_mode or emergency_active or jailed or police_escort or (active_business>=0 and active_business!=8): return
-	var near_shop := active_business==8 or alien.position.distance_to(fishing_shop_pos+Vector3(0,0,2.5))<3.5
-	if i==0 and near_shop and not fishing_pole and recycling_cash>=5:
-		recycling_cash -= 5
-		fishing_pole = true
-	elif i==1 and near_shop and recycling_cash>=.5:
-		recycling_cash -= .5
-		fishing_bait += 1
-	elif i==2 and near_shop:
-		var value := 0.0
-		for j in range(3):
-			value += fish_counts[j]*fish_values[j]
-			fish_counts[j] = 0
-		recycling_cash += value
-		recycle_notice = "Fish sold • +$%.2f" % value
-		recycle_notice_time = 4
-	elif i==3 and nearest_dock()>=0 and fishing_pole and fishing_bait>0 and fishing_timer<=0:
-		cast_dock = nearest_dock()
-		fishing_bait -= 1
-		fishing_timer = randf_range(3,7)
-		fishing_start = alien.position
-		recycle_notice = "Waiting for a bite..."
-		recycle_notice_time = 8
+func fishing_controls(details: String, actions: Array, show_countdown: bool = false):
+	fishing_details.text = details
+	fishing_details.get_parent().visible = not details.is_empty()
+	fishing_bar.visible = show_countdown
+	for i in range(fishing_buttons.size()):
+		var button := fishing_buttons[i]
+		button.visible = actions.has(i)
+	fishing_hud.visible = not actions.is_empty()
+
+func fishing_button(action: FishingAction, text: String, disabled: bool = false):
+	fishing_buttons[action].text = text
+	fishing_buttons[action].disabled = disabled
+
+func fishing_action(action: FishingAction):
+	if at_home_mode or emergency_active or jailed or police_escort or bus_state==BusState.RIDING or load_menu.visible: return
+	match action:
+		FishingAction.ENTER_SHOP:
+			if active_business<0 and alien.position.distance_to(business_doors[FISHING_SHOP])<2.7:
+				enter_business_room(FISHING_SHOP)
+		FishingAction.BUY_ROD:
+			if at_fishing_counter(BAIT_COUNTER) and not fishing_pole and recycling_cash>=ROD_PRICE:
+				recycling_cash -= ROD_PRICE
+				fishing_pole = true
+		FishingAction.BUY_BAIT:
+			if at_fishing_counter(BAIT_COUNTER) and recycling_cash>=BAIT_PRICE:
+				recycling_cash -= BAIT_PRICE
+				fishing_bait += 1
+		FishingAction.WEIGH:
+			if not at_fishing_counter(SCALE_COUNTER) or fish_catch.is_empty(): return
+			if scale_phase==ScalePhase.IDLE:
+				start_weighing()
+			elif scale_phase==ScalePhase.REVEALED:
+				var payout := FishingCatch.value_cents(fish_catch[scale_index])/100.0
+				recycling_cash += payout
+				fish_catch.remove_at(scale_index)
+				reset_fish_scale()
+				show_fishing_notice("Fish sold • +$%.2f" % payout)
+		FishingAction.NEXT_FISH:
+			if at_fishing_counter(SCALE_COUNTER) and scale_phase==ScalePhase.REVEALED and fish_catch.size()>1:
+				scale_index = (scale_index+1)%fish_catch.size()
+				start_weighing()
+		FishingAction.CAST:
+			if cast_phase==CastPhase.BITE and cast_left>0.0 and at_cast_spot():
+				cast_result = land_fishing_catch()
+				set_cast_phase(CastPhase.REELING,.67)
+				fishing_button(FishingAction.CAST,"Reeling in…",true)
+			elif cast_phase==CastPhase.IDLE and fishing_pole and fishing_bait>0 and active_business<0:
+				var dock := nearest_dock()
+				if dock<0: return
+				refresh_dock_odds()
+				cast_dock = dock
+				cast_start = alien.position
+				fishing_bait -= 1
+				stop_player_input()
+				set_cast_phase(CastPhase.CASTING,.68)
+				draw_fishing_cast(0.0)
+				fishing_button(FishingAction.CAST,"Casting…",true)
+
+func at_cast_spot() -> bool:
+	return active_business<0 and nearest_dock()==cast_dock and alien.position.distance_to(cast_start)<.65
+
+func set_cast_phase(phase: CastPhase, seconds: float):
+	cast_phase = phase
+	cast_duration = seconds
+	cast_left = seconds
+
+func cancel_fishing_cast():
+	if cast_phase!=CastPhase.IDLE: sync_cozy_arms(alien)
+	cast_phase = CastPhase.IDLE
+	cast_dock = -1
+	cast_left = 0.0
+	cast_result = ""
+	rod_visual.hide()
+
+func close_fishing():
+	cancel_fishing_cast()
+	reset_fish_scale()
+	fishing_hud.hide()
 
 func update_fishing(delta: float):
-	if dock_day!=day:
-		dock_day = day
-		for i in range(dock_rates.size()): dock_rates[i] = randf_range(.20,.80)
-	if at_home_mode or emergency_active or jailed or police_escort or active_business>=0:
-		for b in fishing_buttons: b.hide()
-		fishing_timer = 0
+	if at_home_mode or emergency_active or jailed or police_escort:
+		close_fishing()
 		return
-	if fishing_timer>0:
-		if alien.position.distance_to(fishing_start)>1.0:
-			fishing_timer = 0
-			recycle_notice = "Fishing cancelled"
-			recycle_notice_time = 3
+	if cast_phase!=CastPhase.IDLE:
+		if at_cast_spot():
+			update_cast_phase(delta)
 		else:
-			fishing_timer -= delta
-			if fishing_timer<=0:
-				if randf()<dock_rates[cast_dock]:
-					var roll := randf()
-					var kind := 0 if roll<.6 else (1 if roll<.9 else 2)
-					fish_counts[kind] += 1
-					recycle_notice = "Caught a "+fish_names[kind]+"!"
-				else:
-					recycle_notice = "The fish got away!"
-				recycle_notice_time = 4
-	var near_shop := alien.position.distance_to(fishing_shop_pos+Vector3(0,0,2.5))<3.5
-	for j in range(3): fishing_buttons[j].visible = near_shop
-	fishing_buttons[3].visible = not near_shop and nearest_dock()>=0
-	if near_shop:
-		fishing_buttons[0].text = "Pole owned" if fishing_pole else "Fishing pole • $5"
-		fishing_buttons[0].disabled = fishing_pole or recycling_cash<5
-		fishing_buttons[1].text = "Bait • $0.50 (%d)" % fishing_bait
-		fishing_buttons[1].disabled = recycling_cash<.5
-		var value := 0.0
-		for j in range(3): value += fish_counts[j]*fish_values[j]
-		fishing_buttons[2].text = "Sell fish • $%.2f" % value
-		fishing_buttons[2].disabled = value<=0
-		for j in range(3): fishing_buttons[j].show()
-	elif nearest_dock()>=0:
-		fishing_buttons[3].text = "Waiting for bite..." if fishing_timer>0 else ("Cast • %d%% • %d bait" % [int(dock_rates[nearest_dock()]*100),fishing_bait] if fishing_pole else "Buy a fishing pole first")
-		fishing_buttons[3].disabled = not fishing_pole or fishing_bait<=0 or fishing_timer>0
-		fishing_buttons[3].show()
+			if not cast_result.is_empty(): show_fishing_notice(cast_result)
+			cancel_fishing_cast()
+	var dock := nearest_dock()
+	if dock>=0:
+		refresh_dock_odds()
+		update_dock_controls(dock)
+	elif alien.position.distance_to(business_doors[FISHING_SHOP])<2.7:
+		fishing_controls("",[FishingAction.ENTER_SHOP])
+		fishing_button(FishingAction.ENTER_SHOP,"Enter Bait & Tackle")
+	else:
+		fishing_hud.hide()
+
+func update_cast_phase(delta: float):
+	cast_left = maxf(0.0,cast_left-delta)
+	if cast_left<=0.0:
+		match cast_phase:
+			CastPhase.CASTING:
+				set_cast_phase(CastPhase.WAITING,randf_range(2.1,5.6))
+			CastPhase.WAITING:
+				set_cast_phase(CastPhase.BITE,randf_range(1.0,3.0))
+			CastPhase.BITE:
+				cast_result = "The fish got away!"
+				set_cast_phase(CastPhase.REELING,.52)
+			CastPhase.REELING:
+				show_fishing_notice(cast_result)
+				cancel_fishing_cast()
+				return
+	draw_fishing_cast(1.0-cast_left/cast_duration)
+
+func draw_fishing_cast(progress: float):
+	var dock: Vector3 = dock_positions[cast_dock]
+	var water := dock+Vector3(.19,.105,3.2)
+	var hook := water
+	var angle := .28
+	var ripple := 0.0
+	alien.rotation.y = 0.0
+	var arm := alien.get_node("RightArm") as Node3D
+	match cast_phase:
+		CastPhase.CASTING:
+			var swing := smoothstep(.12,.77,progress)
+			angle = lerpf(1.98,.28,swing)
+			var release := cast_start+Vector3(.25,1.42,.11)
+			hook = release.lerp(water,swing)
+			hook.y += sin(swing*PI)*.98
+		CastPhase.WAITING:
+			hook.y += sin(clock*4.0)*.022
+			angle += sin(clock*3.0)*.023
+			ripple = .7+fposmod(clock*.85,1.0)*.7
+		CastPhase.BITE:
+			hook.y += sin(clock*29.0)*.07-.055
+			hook.x += sin(clock*21.0)*.13
+			angle = .12+sin(clock*24.0)*.14
+			ripple = .9+fposmod(clock*4.2,1.0)*1.65
+		CastPhase.REELING:
+			var pull := smoothstep(0.0,1.0,progress)
+			hook = water.lerp(cast_start+Vector3(.24,1.12,.17),pull)
+			hook.y += sin(pull*PI)*.75
+			angle = lerpf(.18,1.53,sin(progress*PI*.72))
+	arm.rotation.x = -1.4-angle*.55
+	var hand := arm.to_global(Vector3(.045,-.32,.02))+Vector3(0,.15,0)
+	rod_visual.draw_cast(hand,angle,hook,ripple)
+
+func update_dock_controls(dock: int):
+	var weights := dock_odds[dock]
+	var action := "Cast • %d bait" % fishing_bait
+	var details := "Dock %d • Day %d
+Boot %d%%  Can %d%%  Tiny %d%%  Small %d%%
+Medium %d%%  Large %d%%  Trophy %d%%" % [
+		dock+1,day,weights[0],weights[1],weights[2],weights[3],weights[4],weights[5],weights[6],
+	]
+	var disabled := false
+	match cast_phase:
+		CastPhase.IDLE:
+			if not fishing_pole: action = "Get a rod at Bait & Tackle"
+			elif fishing_bait==0: action = "Out of bait"
+			disabled = not fishing_pole or fishing_bait==0
+		CastPhase.CASTING:
+			action = "Casting…"
+			disabled = true
+		CastPhase.WAITING:
+			details = "Watch the bobber"
+			action = "Waiting for a bite…"
+			disabled = true
+		CastPhase.BITE:
+			details = "Something’s pulling the line!"
+			action = "TUG NOW!"
+			fishing_bar.value = cast_left/cast_duration
+		CastPhase.REELING:
+			details = ""
+			action = "Reeling in…"
+			disabled = true
+	var tugging := cast_phase==CastPhase.BITE
+	var button := fishing_buttons[FishingAction.CAST]
+	if tugging and not button.has_theme_stylebox_override("normal"):
+		button.add_theme_stylebox_override("normal",tug_style)
+	elif not tugging and button.has_theme_stylebox_override("normal"):
+		button.remove_theme_stylebox_override("normal")
+	fishing_controls(details,[FishingAction.CAST],tugging)
+	fishing_button(FishingAction.CAST,action,disabled)
+
+func land_fishing_catch() -> String:
+	var outcome := FishingCatch.outcome_at(dock_odds[cast_dock],randi_range(0,99))
+	if outcome>=FishingCatch.FIRST_FISH:
+		fish_catch.append(FishingCatch.new_fish(outcome))
+		return "Fish caught • Take it to the scale"
+	var item := "Old boot" if outcome==FishingCatch.BOOT else "Can"
+	if litter_count()>=30: return item+" went back in • Trash bag is full"
+	if outcome==FishingCatch.BOOT:
+		wet_boots += 1
+	else:
+		collected_litter[1] += 1
+	return item+" caught • Take it to recycling"
+
+func show_fishing_notice(message: String):
+	recycle_notice = message
+	recycle_notice_time = 5.0
+
+func at_fishing_counter(counter: Vector3) -> bool:
+	return active_business==FISHING_SHOP and alien.position.distance_to(business_rooms[FISHING_SHOP].position+counter)<1.65
+
+func update_fishing_shop(delta: float):
+	recycle_notice_time = maxf(0.0,recycle_notice_time-delta)
+	refresh_recycling_hud()
+	if at_fishing_counter(BAIT_COUNTER):
+		reset_fish_scale()
+		fishing_controls("Mara • Rods & bait",[FishingAction.BUY_ROD,FishingAction.BUY_BAIT])
+		fishing_button(FishingAction.BUY_ROD,"Fishing rod owned" if fishing_pole else "Buy fishing rod • $5",fishing_pole or recycling_cash<ROD_PRICE)
+		fishing_button(FishingAction.BUY_BAIT,"Buy bait • $0.50 (%d left)" % fishing_bait,recycling_cash<BAIT_PRICE)
+	elif at_fishing_counter(SCALE_COUNTER):
+		if scale_phase==ScalePhase.WEIGHING: animate_fish_scale(delta)
+		if scale_phase==ScalePhase.REVEALED:
+			var fish: int = fish_catch[scale_index]
+			var title := "%s %s • %.2f kg" % [FishingCatch.size_of(fish),FishingCatch.SPECIES[FishingCatch.species_of(fish)],FishingCatch.weight_of(fish)/1000.0]
+			var actions := [FishingAction.WEIGH]
+			if fish_catch.size()>1: actions.append(FishingAction.NEXT_FISH)
+			fishing_controls(title,actions)
+			fishing_button(FishingAction.WEIGH,"Sell this fish • $%.2f" % (FishingCatch.value_cents(fish)/100.0))
+			fishing_button(FishingAction.NEXT_FISH,"Weigh another fish")
+		else:
+			var weighing := scale_phase==ScalePhase.WEIGHING
+			fishing_controls("Gus • Fish scale",[FishingAction.WEIGH])
+			var text := "Weigh fish (%d)" % fish_catch.size()
+			if fish_catch.is_empty(): text = "No fish to weigh"
+			if weighing: text = "Weighing…"
+			fishing_button(FishingAction.WEIGH,text,weighing or fish_catch.is_empty())
+	else:
+		reset_fish_scale()
+		fishing_hud.hide()
+
+func reset_fish_scale():
+	if scale_phase==ScalePhase.IDLE: return
+	if is_instance_valid(scale_fish): scale_fish.queue_free()
+	scale_fish = null
+	scale_parcel.hide()
+	scale_needle.rotation.z = .84
+	scale_tray.position.y = .48
+	scale_seller_arm.rotation.x = 0.0
+	scale_phase = ScalePhase.IDLE
+
+func start_weighing():
+	reset_fish_scale()
+	scale_index = clampi(scale_index,0,fish_catch.size()-1)
+	scale_phase = ScalePhase.WEIGHING
+	scale_elapsed = 0.0
+	scale_parcel.position = Vector3(0,.11,.85)
+	scale_parcel.show()
+
+func animate_fish_scale(delta: float):
+	scale_elapsed += delta
+	var progress := minf(1.0,scale_elapsed/WEIGH_DURATION)
+	var travel := smoothstep(0.0,.48,progress)
+	scale_parcel.position = Vector3(0,.11+sin(travel*PI)*.62,.85*(1.0-travel))
+	var settle := smoothstep(.38,1.0,progress)
+	var weight := clampf(FishingCatch.weight_of(fish_catch[scale_index])/3800.0,0.0,1.0)
+	scale_tray.position.y = .48-settle*(.035+.035*weight)
+	scale_needle.rotation.z = lerpf(.84,-.95*weight,settle)+sin(settle*TAU*2.0)*.33*(1.0-settle)
+	scale_seller_arm.rotation.x = -sin(progress*PI)*1.1
+	if progress<1.0: return
+	scale_parcel.hide()
+	scale_fish = Node3D.new()
+	scale_tray.add_child(scale_fish)
+	var extent := lerpf(.38,.98,sqrt(weight))
+	if not imported_prop("survival-fish",Vector3(0,.09,0),extent,scale_fish):
+		ball(Vector3(0,.13,0),Vector3(extent,.14,.2),Color("#7cabb1"),scale_fish)
+		ball(Vector3(-extent*.48,.12,0),Vector3(.18,.09,.21),Color("#527b85"),scale_fish)
+	scale_phase = ScalePhase.REVEALED
 
 var object_buttons: Array[Button] = []
 var home_computer_open := false
@@ -5182,8 +5465,8 @@ func update_walkable_home(delta: float):
 	update_interior_view()
 	if p.z>2.1 and absf(p.x)<1: leave_home_mode()
 
-func decorate_main_building(room: Node3D,index: int):
-	var tint := Color("#658d91") if index==7 else Color("#9a7954")
+func decorate_community_center(room: Node3D):
+	var tint := Color("#658d91")
 	for x in [-3.7,3.7]:
 		room_piece(room,Vector3(x,.65,-2.9),Vector3(1.5,1.3,.6),tint)
 		for j in range(4):
@@ -5193,38 +5476,82 @@ func decorate_main_building(room: Node3D,index: int):
 	room.add_child(worker)
 	worker.position = Vector3(0,0,-3.3)
 	build_cozy_person(worker,tint)
-	var sign := Label3D.new()
-	sign.text = "COMMUNITY JOBS" if index==7 else "RODS • BAIT • FISH"
-	sign.font_size = 48
-	sign.pixel_size = .012
-	sign.position = Vector3(0,2.4,-3.7)
-	room.add_child(sign)
-	if index==8:
-		for j in range(4):
-			room_piece(room,Vector3(-4.6,1.2,-1.8+j*.65),Vector3(.08,2.3,.08),Color("#8b6444"))
-	else:
-		room_piece(room,Vector3(4.7,1.6,0),Vector3(.1,1.2,2),Color("#b99b70"))
+	fishing_shop_sign(room,"COMMUNITY JOBS",Vector3(0,2.4,-3.7))
+	room_piece(room,Vector3(4.7,1.6,0),Vector3(.1,1.2,2),Color("#b99b70"))
 
-func update_main_building_controls(room: Node3D):
+func decorate_fishing_shop(room: Node3D):
+	for i in range(2):
+		var x := BAIT_COUNTER.x if i==0 else SCALE_COUNTER.x
+		var tint := Color("#477769") if i==0 else Color("#536e88")
+		room_piece(room,Vector3(x,.50,-1.91),Vector3(3.2,1.0,.9),tint)
+		room_piece(room,Vector3(x,1.02,-1.91),Vector3(3.35,.13,1.0),Color("#c89c66"))
+		room_piece(room,Vector3(x,.035,-.65),Vector3(2.2,.09,1.05),tint)
+		var keeper := Node3D.new()
+		room.add_child(keeper)
+		keeper.position = Vector3(x-.58,0,-2.85)
+		build_cozy_person(keeper,tint)
+		if i==1: scale_seller_arm = keeper.get_node("RightArm")
+		var words := "MARA • BAIT & RODS" if i==0 else "GUS • FISH SCALE"
+		fishing_shop_sign(room,words,Vector3(x,2.48,-2.85))
+	for j in range(3):
+		var x := -4.05+float(j)*.53
+		room_piece(room,Vector3(x,1.17,-1.88),Vector3(.32,.22,.35),Color("#c89f52").lightened(float(j)*.12))
+		room_piece(room,Vector3(-4.38,1.17,-3.05+j*.58),Vector3(.058,2.05,.058),Color("#9d704e"))
+	build_fish_scale(room)
+
+func fishing_shop_sign(room: Node3D, words: String, pos: Vector3):
+	var sign := Label3D.new()
+	sign.text = words
+	sign.font_size = 48
+	sign.pixel_size = .009
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign.position = pos
+	room.add_child(sign)
+
+func build_fish_scale(room: Node3D):
+	var stand := Node3D.new()
+	room.add_child(stand)
+	stand.position = Vector3(3.28,1.10,-1.86)
+	room_piece(stand,Vector3(0,.08,0),Vector3(1.16,.16,.70),Color("#364b55"))
+	room_piece(stand,Vector3(0,.28,0),Vector3(.82,.27,.55),Color("#719ca0"))
+	var dial := CylinderMesh.new()
+	dial.top_radius = .135
+	dial.bottom_radius = .135
+	dial.height = .035
+	var face := mesh_at(dial,Vector3(0,.27,.29),Color("#f4ddb2"),stand)
+	face.rotation.x = PI/2
+	var needle := BoxMesh.new()
+	needle.size = Vector3(.023,.108,.015)
+	scale_needle = Node3D.new()
+	stand.add_child(scale_needle)
+	scale_needle.position = Vector3(0,.27,.315)
+	mesh_at(needle,Vector3(0,.05,0),Color("#c95b48"),scale_needle)
+	scale_needle.rotation.z = .84
+	scale_tray = Node3D.new()
+	stand.add_child(scale_tray)
+	scale_tray.position.y = .48
+	room_piece(scale_tray,Vector3.ZERO,Vector3(1.12,.08,.73),Color("#a6b6b2"))
+	var parcel := BoxMesh.new()
+	parcel.size = Vector3(.43,.18,.31)
+	scale_parcel = mesh_at(parcel,Vector3(0,.11,0),Color("#ddc9a1"),scale_tray)
+	scale_parcel.hide()
+
+func update_main_building_controls(room: Node3D,delta: float):
+	if active_business==FISHING_SHOP:
+		update_fishing_shop(delta)
+		return
+	if active_business!=7: return
 	var near := alien.position.distance_to(room.position+Vector3(0,0,-1.4))<=2
-	for j in range(3): fishing_buttons[j].visible = near and active_business==8
-	fishing_buttons[3].hide()
 	if not near:
 		for b in object_buttons: b.hide()
 		return
-	if active_business==7:
-		show_object(0,"Cleanup job • $3" if not community_job else "Claim $3" if litter_count()>=community_job_start+5 else "Collect 5 trash (%d/5)" % maxi(0,litter_count()-community_job_start))
-		if community_job: show_object(1,"Cancel job")
-	elif active_business==8:
-		fishing_buttons[0].text = "Pole owned" if fishing_pole else "Fishing pole • $5"
-		fishing_buttons[0].disabled = fishing_pole or recycling_cash<5
-		fishing_buttons[1].text = "Bait • $0.50 (%d)" % fishing_bait
-		fishing_buttons[1].disabled = recycling_cash<.5
-		var value := 0.0
-		for j in range(3): value += fish_counts[j]*fish_values[j]
-		fishing_buttons[2].text = "Sell fish • $%.2f" % value
-		fishing_buttons[2].disabled = value<=0
-		for j in range(3): fishing_buttons[j].show()
+	show_object(0,"Cleanup job • $3" if not community_job else "Claim $3" if litter_count()>=community_job_start+5 else "Collect 5 trash (%d/5)" % maxi(0,litter_count()-community_job_start))
+	if community_job: show_object(1,"Cancel job")
+
+func trout_for_quest() -> int:
+	for i in range(fish_catch.size()):
+		if FishingCatch.species_of(fish_catch[i])==1: return i
+	return -1
 
 var plaza_button: Button
 var plaza_day := -1
@@ -5361,14 +5688,15 @@ func plaza_interact():
 			if job.kind==0: build_rescue_dog(marker)
 		recycle_notice = ["Find my dog in the woods","Find my missing watch","Bring me a trout"][job.kind]+" • 24 hours • $%.2f" % job.reward
 	elif job.state==1:
+		var trout := trout_for_quest() if job.kind==2 else -1
 		if not job.found and is_instance_valid(job.marker) and alien.position.distance_to(job.marker.position)<2:
 			if job.kind!=0:
 				job.marker.queue_free()
 				job.marker = null
 			job.found = true
 			recycle_notice = "Found it! Return to the resident."
-		elif job.found or (job.kind==2 and fish_counts[1]>0):
-			if job.kind==2: fish_counts[1]-=1
+		elif trout>=0 or (job.kind!=2 and job.found):
+			if trout>=0: fish_catch.remove_at(trout)
 			recycling_cash += job.reward
 			job.state = 2
 			job.npc.remove_meta("plaza_quest")
@@ -5885,7 +6213,7 @@ const LEGACY_SAVE_PATHS := ["user://baby_bucks_save.cfg", "user://baby_bucks_sav
 var autosave_enabled := true
 var save_ready := false
 var save_defaults := {}
-const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","crate_orders","dvd_owned","dvd_stock","fishing_pole","fishing_bait","fish_counts","hat_owned","hat_equipped","disguise_indices","bed_index","rug_index","canvas_index","curfew_strikes","flyer_day","flyer_active","flyer_stops","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
+const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","crate_orders","dvd_owned","dvd_stock","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","disguise_indices","bed_index","rug_index","canvas_index","curfew_strikes","flyer_day","flyer_active","flyer_stops","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
 	"crate_prices_cents", "crate_stock_cost_cents", "crate_delivery_stock", "shop_sales", "shop_revenue_cents", "shop_cost_cents",
 	"shop_report_day", "shop_report_units", "shop_report_revenue_cents", "shop_report_cost_cents"]
 
@@ -5958,15 +6286,23 @@ func valid_saved_progress(progress: Variant) -> bool:
 		if value is float and not is_finite(value):
 			return false
 		if value is Array:
-			if field != "hat_owned" and value.size() != default_value.size():
+			if field not in ["hat_owned","fish_catch"] and value.size() != default_value.size():
 				return false
 			for entry in value:
 				if not entry is int or entry < 0:
 					return false
 				if field == "hat_owned" and entry >= hat_names.size():
 					return false
+				if field == "fish_catch" and not FishingCatch.valid_fish(entry):
+					return false
 				if field == "crate_prices_cents" and (entry < 25 or entry > 2000):
 					return false
+	if not progress.has("fish_catch") and progress.has("fish_counts"):
+		var old_fish: Variant = progress.fish_counts
+		if not old_fish is Array or old_fish.size()!=FishingCatch.SPECIES.size(): return false
+		for quantity in old_fish:
+			if not quantity is int or quantity<0: return false
+	if progress.get("wet_boots",0)<0 or progress.get("fishing_bait",0)<0: return false
 	for field in ["bed_index", "rug_index", "canvas_index"]:
 		if progress.get(field, 0) < 0 or progress.get(field, 0) >= interior_palette.size():
 			return false
@@ -6021,7 +6357,7 @@ func reset_for_load():
 	mafia_chasing = false
 	mafia_loiter = 0.0
 	danger_cooldown = 0.0
-	fishing_timer = 0.0
+	close_fishing()
 	release_crate_customer()
 	clear_foot_police()
 	for node in [emergency_vehicle, escort_vehicle, flyer_marker]:
@@ -6059,6 +6395,10 @@ func restore_progress(progress: Dictionary):
 			hat_owned.assign(values[field])
 		else:
 			set(field, values[field])
+	if not progress.has("fish_catch") and progress.has("fish_counts"):
+		for kind in range(FishingCatch.SPECIES.size()):
+			for count in range(progress.fish_counts[kind]):
+				fish_catch.append(FishingCatch.from_legacy(kind))
 	if not progress.has("crate_delivery_stock") and not postal_delivered:
 		crate_delivery_stock = crate_orders
 		crate_orders = [0, 0, 0]
