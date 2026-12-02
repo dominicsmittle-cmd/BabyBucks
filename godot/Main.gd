@@ -28,6 +28,8 @@ var northside := NorthsideCliffs.new()
 var southside := Southside.new()
 const TownSocial := preload("res://TownSocial.gd")
 var social := TownSocial.new()
+const AlienTechnology := preload("res://AlienTechnology.gd")
+var technology := AlienTechnology.new()
 const HomeLot := preload("res://HomeLot.gd")
 var lot: HomeLot
 var indoor_contacts: Array[Dictionary] = []
@@ -150,7 +152,7 @@ var rain_mesh: MultiMeshInstance3D
 var rain_loss := 0
 
 func choose_weather():
-	rain_today = randf() < .25
+	rain_today = day%4==0 or randf() < .25
 	rain_mesh.visible = rain_today
 	rain_loss = 0
 
@@ -1214,7 +1216,7 @@ func _unhandled_input(event: InputEvent):
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
-	if home_computer_open: return
+	if home_computer_open or technology.panel.visible: return
 	if social.stage!=TownSocial.Stage.NONE: return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
 		if event.pressed and (tap_bus_door(event.position) or tap_shop_monitor(event.position) or social.tap_person(event.position)):
@@ -3342,6 +3344,7 @@ func setup_alien():
 	lot.setup(self)
 	setup_sleep_overlay(root)
 	water.setup(self,root)
+	technology.setup(self,root)
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
@@ -3350,7 +3353,7 @@ func alien_touch(event: InputEvent):
 	if event is InputEventScreenTouch and not event.pressed and event.index==stick_id:
 		stop_player_input()
 		return
-	if not is_instance_valid(stick_base) or not stick_base.visible or home_computer_open or sleeping_transition or emergency_active or water.in_recovery() or bus_picker.visible or load_menu.visible or options_menu.visible or appearance_menu.visible or social.stage!=TownSocial.Stage.NONE or social.stun_left>0: return
+	if not is_instance_valid(stick_base) or not stick_base.visible or home_computer_open or sleeping_transition or emergency_active or water.in_recovery() or bus_picker.visible or load_menu.visible or options_menu.visible or appearance_menu.visible or social.stage!=TownSocial.Stage.NONE or social.stun_left>0 or technology.panel.visible: return
 	if event is InputEventScreenTouch:
 		if event.pressed and stick_id == -1 and stick_base.get_global_rect().has_point(event.position):
 			stick_id = event.index
@@ -3376,7 +3379,8 @@ func show_sprint_feedback():
 	stick_thumb.bg_color = Color("#ffe2a7") if alien_running else Color("#d6e7e3bb")
 
 func update_alien(delta: float):
-	if home_computer_open: return
+	technology.tick(delta)
+	if home_computer_open or technology.panel.visible: return
 	if social.stage!=TownSocial.Stage.NONE:
 		social.animate(delta)
 		return
@@ -3395,7 +3399,8 @@ func update_alien(delta: float):
 		update_sleep_transition(delta)
 		return
 	if inside_mode:
-		update_walkable_home(delta)
+		if technology.in_lab: technology.update_lab(delta)
+		else: update_walkable_home(delta)
 		return
 	if active_business>=0:
 		update_business_room(delta)
@@ -3508,6 +3513,7 @@ func update_alien(delta: float):
 	alien_status.text = OuterAreas.AREA_NAMES[district] if district>=0 else "Explore town • Find work"
 	if WestwoodMarket.AREA.has_point(Vector2(alien.position.x,alien.position.z)): alien_status.text = "Westwood Market"
 	if alien.position.distance_to(alien_home)<5: alien_status.text = "Home • "+lot.home_name()
+	if not technology.found and technology.near_action=="wreck": alien_status.text = "Home • A faint ticking in the debris"
 	if at_home_mode: alien_status.text = "Town management"
 	if emergency_active:
 		if forest.rescue_phase==ForestRanger.Rescue.NONE:
@@ -4610,6 +4616,7 @@ func update_interior_view():
 	alien_status.text = "Home • "+lot.home_name()+" interior"
 
 func close_interior():
+	if technology.in_lab: technology.leave_lab()
 	close_shop_computer()
 	outfit_button.hide()
 	appearance_menu.hide()
@@ -4951,10 +4958,10 @@ func open_appearance_menu():
 	alien.rotation.y = 0.16
 	appearance_menu.open(appearance_colors())
 
-func room_piece(parent: Node3D,pos: Vector3,dimensions: Vector3,tint: Color):
+func room_piece(parent: Node3D,pos: Vector3,dimensions: Vector3,tint: Color) -> MeshInstance3D:
 	var shape := BoxMesh.new()
 	shape.size = dimensions
-	mesh_at(shape,pos,tint,parent)
+	return mesh_at(shape,pos,tint,parent)
 
 func setup_business_rooms():
 	for i in range(business_names.size()):
@@ -5088,7 +5095,7 @@ func update_daylight():
 	day_environment.environment.background_color = sky_color
 	day_environment.environment.ambient_light_color = Color("#6c80b4").lerp(Color("#fff1de"),daylight)
 	day_environment.environment.ambient_light_energy = lerpf(.12,.48,daylight)
-	sunlight.light_energy = lerpf(.035,.65,daylight)
+	sunlight.light_energy = lerpf(.035,.65,daylight)+technology.weather_flash()
 	sunlight.rotation_degrees.x = -15-daylight*50
 
 func setup_second_bear():
@@ -5181,6 +5188,7 @@ func advance_alien_day():
 	reset_sanitation()
 	roll_shop_moods()
 	choose_weather()
+	technology.next_day()
 	postal_delivered = false
 	postal_step = 0
 	if is_instance_valid(postal_worker):
@@ -6708,7 +6716,7 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crat
 	"wet_tires","peanut_butter_bait","southside_swap_day"]
 
 func capture_progress() -> Dictionary:
-	var progress := {"town_social":social.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
+	var progress := {"town_social":social.snapshot(),"alien_technology":technology.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
 		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate()}
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
@@ -6789,6 +6797,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 				if field == "fish_catch" and not FishingCatch.valid_fish(entry):
 					return false
 	if not social.valid_snapshot(progress.get("town_social",{}),progress.day) or not valid_house_account(progress): return false
+	if not technology.valid_snapshot(progress.get("alien_technology",{}),progress.day): return false
 	for field in ["lot_level","lot_fixtures"]:
 		var value: Variant = progress.get(field,0)
 		if not value is int or value<0 or value>3: return false
@@ -6904,6 +6913,7 @@ func load_progress():
 
 # Leave active gameplay modes without replacing the neighborhood scene.
 func reset_for_load():
+	technology.close_panel()
 	close_shop_computer()
 	for button in market_kiosks: button.hide()
 	social.close_scene()
@@ -6957,6 +6967,7 @@ func restore_progress(progress: Dictionary):
 		else:
 			set(field, values[field])
 	social.restore(progress.get("town_social",{}))
+	technology.restore(progress.get("alien_technology",{}))
 	restore_house_account(progress)
 	lot.restore(progress.get("lot_level",0),progress.get("lot_fixtures",0))
 	westwood.refresh_cache()

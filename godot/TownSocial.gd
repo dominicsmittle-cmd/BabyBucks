@@ -451,6 +451,9 @@ func start_talk(id: String):
 			elif opinion(id)<=-2: line = "Word gets around. I’m keeping this conversation short."
 			elif opinion(id)>=2: line = "Good to see you again. You always have a story."
 			elif arrests>=2: line = "I heard you’ve been giving the night patrol plenty to do."
+			else:
+				var rumor: String = world.technology.rumor_for(id)
+				if not rumor.is_empty(): line = rumor
 			present(line,["Be friendly","Make a silly joke","Tease them","See you"])
 
 func present(line: String, choices: Array, timed: bool = false):
