@@ -72,6 +72,7 @@ const FIELD_HINTS := [
 ]
 
 var world: Node3D
+var device_rng := RandomNumberGenerator.new()
 var room: Node3D
 var hatch: Node3D
 var marnie: Node3D
@@ -111,6 +112,7 @@ var observed_day := 0
 
 func setup(game: Node3D, root: Control):
 	world = game
+	device_rng.randomize()
 	add_site("wreck", WRECK, "Inspect scorched debris", "wreck")
 	add_site("inez", INEZ, "Knock for Inez")
 	add_site("reed", REED, "Knock for Reed")
@@ -246,7 +248,7 @@ func make_person(at: Vector3, words: String, color: Color) -> Node3D:
 	var person := Node3D.new()
 	world.add_child(person)
 	person.position = at
-	world.build_cozy_person(person, color)
+	world.build_cozy_person(person, color, device_rng)
 	var name_tag := Label3D.new()
 	name_tag.text = words
 	name_tag.position.y = 2.08
@@ -684,7 +686,7 @@ func use_device(i: int):
 				var used := mini(owed,world.collected_litter[kind])
 				world.collected_litter[kind] -= used
 				owed -= used
-			match randi_range(0,5):
+			match device_rng.randi_range(0,5):
 				0:
 					world.add_crate_stock(2,1,0.0)
 					message = "The converter prints a tiny figurine of you, with a much bigger nose."
@@ -697,7 +699,7 @@ func use_device(i: int):
 		Project.WEATHER:
 			world.rain_today = not world.rain_today
 			world.rain_mesh.visible = world.rain_today
-			if world.rain_today and randf()<.48:
+			if world.rain_today and device_rng.randf()<.48:
 				forced_storm_day = world.day
 				message = "Thunder answers the switch. The storm is here until morning or until you clear it."
 			else:
@@ -723,7 +725,7 @@ func use_device(i: int):
 				show_story(DEVICES[i], "Put bait, a watch, or a rare figurine in your bag first.")
 				return
 			copy_day = world.day
-			if randf()<.19:
+			if device_rng.randf()<.19:
 				world.fishing_bait += 1
 				message = "The machine prints a worm in a tuxedo. It still counts as bait."
 			elif world.crate_goods[2]>0 or world.crate_goods[1]>0:
@@ -840,7 +842,7 @@ func begin_inquiry():
 		contact_kind = 1
 	else: return
 	var start := INQUIRY+Vector3(-7,0,0)
-	contact = make_person(start,"Agent Finch",INK) if contact_kind==2 else world.make_patrol_officer(start)
+	contact = make_person(start,"Agent Finch",INK) if contact_kind==2 else world.make_patrol_officer(start,device_rng)
 	contact_shown_day = world.day
 	contact_arrived = false
 

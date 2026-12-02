@@ -152,7 +152,7 @@ var rain_mesh: MultiMeshInstance3D
 var rain_loss := 0
 
 func choose_weather():
-	rain_today = day%4==0 or randf() < .25
+	rain_today = randf() < .25 or day%4==0
 	rain_mesh.visible = rain_today
 	rain_loss = 0
 
@@ -1756,11 +1756,13 @@ func sync_cozy_arms(p: Node3D):
 		p.get_node("LeftArm").rotation.x = p.get_node("RightLeg").rotation.x*.7
 		p.get_node("RightArm").rotation.x = p.get_node("LeftLeg").rotation.x*.7
 
-func build_cozy_person(p: Node3D, tint: Color):
+func build_cozy_person(p: Node3D, tint: Color, random_source: RandomNumberGenerator = null):
 	var customizable := p==alien
 	p.set_meta("no_character_shadow",true)
-	var skin: Color = [Color("#f0c8a3"),Color("#b87d58"),Color("#875137"),Color("#dfab89")][randi()%4]
-	var hair: Color = [Color("#46332e"),Color("#b47b42"),Color("#282b30"),Color("#9b9690")][randi()%4]
+	var skin_index := (randi() if random_source==null else random_source.randi())%4
+	var hair_index := (randi() if random_source==null else random_source.randi())%4
+	var skin: Color = [Color("#f0c8a3"),Color("#b87d58"),Color("#875137"),Color("#dfab89")][skin_index]
+	var hair: Color = [Color("#46332e"),Color("#b47b42"),Color("#282b30"),Color("#9b9690")][hair_index]
 	var face := ball(Vector3(0,1.32,0),Vector3(.71,.72,.67),skin,p)
 	p.set_meta("head",face)
 	p.set_meta("skin",skin)
@@ -4669,10 +4671,10 @@ func night_patrol_active() -> bool:
 func refresh_day_hud():
 	town_hud.show_day(day,"Night patrol" if night_patrol_active() else community_period(),day_time/150.0)
 
-func make_patrol_officer(at: Vector3) -> Node3D:
+func make_patrol_officer(at: Vector3, random_source: RandomNumberGenerator = null) -> Node3D:
 	var officer := Node3D.new()
 	add_child(officer)
-	build_cozy_person(officer,Color("#263a63"))
+	build_cozy_person(officer,Color("#263a63"),random_source)
 	officer.position = at
 	var cap := CylinderMesh.new()
 	cap.top_radius = .30
