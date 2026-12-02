@@ -3,10 +3,14 @@ extends RefCounted
 const BOOT := 0
 const CAN := 1
 const FIRST_FISH := 2
-const SPECIES := ["Bluegill", "Trout", "Bass", "Perch", "Pike"]
+const TIRE := 7
+const SPECIES := ["Bluegill", "Trout", "Bass", "Perch", "Pike", "Catfish"]
 const LEGACY_SPECIES_COUNT := 3
 const RIVER_DOCKS := 4
+const BOG_FIRST_DOCK := 6
 const LAKE_SPECIES := [0,3,4]
+const BOG_SPECIES := [5,5,5,5,0,2]
+const BOG_SCALE_RATES := [35,185,70,235,115]
 const SIZE_NAMES := ["Tiny", "Small", "Medium", "Large", "Trophy"]
 const GRAM_RANGES := [
 	Vector2i(60,170),Vector2i(180,400),Vector2i(410,850),
@@ -19,6 +23,8 @@ const DOCK_ODDS := [
 	[8,14,24,24,18,9,3],
 	[8,13,29,24,17,7,2],
 	[5,9,22,24,21,14,5],
+	[4,6,13,20,20,16,4,17],
+	[3,4,12,19,21,18,6,17],
 ]
 const SPECIES_STRIDE := 10000
 
@@ -41,9 +47,27 @@ static func outcome_at(weights: Array, roll: int) -> int:
 		roll -= weights[i]
 	return weights.size()-1
 
+static func fish_only_outcome(weights: Array, roll: int) -> int:
+	return FIRST_FISH+outcome_at(weights.slice(FIRST_FISH,TIRE),roll % fish_weight(weights))
+
+static func fish_weight(weights: Array) -> int:
+	var weight := 0
+	for i in range(FIRST_FISH,TIRE): weight += int(weights[i])
+	return weight
+
+static func peanut_melts(roll: int) -> bool:
+	return roll<10
+
+static func bog_scale_rate(day: int) -> int:
+	return BOG_SCALE_RATES[posmod(day-1,BOG_SCALE_RATES.size())]
+
 static func new_fish(outcome: int, dock: int = 0) -> int:
 	var grams: Vector2i = GRAM_RANGES[outcome-FIRST_FISH]
-	var species: int = LAKE_SPECIES.pick_random() if dock>=RIVER_DOCKS else randi_range(0,LEGACY_SPECIES_COUNT-1)
+	var species := randi_range(0,LEGACY_SPECIES_COUNT-1)
+	if dock>=BOG_FIRST_DOCK:
+		species = BOG_SPECIES.pick_random()
+	elif dock>=RIVER_DOCKS:
+		species = LAKE_SPECIES.pick_random()
 	return species*SPECIES_STRIDE+randi_range(grams.x/10,grams.y/10)*10
 
 static func from_legacy(species: int) -> int:

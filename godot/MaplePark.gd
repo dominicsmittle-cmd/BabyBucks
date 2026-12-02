@@ -4,9 +4,12 @@ const Areas := preload("res://OuterAreas.gd")
 const ALL_PICKED_UP := 15
 var world: Node3D
 var action: Button
+var photo_action: Button
 var pieces: Array[Node3D] = []
+var photo_posts: Array[Node3D] = []
 var ducks: Array[Node3D] = []
 var active_piece := -1
+var photo_target := -1
 
 func setup(game: Node3D, root: Control):
 	world = game
@@ -51,6 +54,27 @@ func setup(game: Node3D, root: Control):
 	action.add_theme_font_size_override("font_size",18)
 	action.pressed.connect(interact)
 	action.hide()
+	photo_action = Button.new()
+	root.add_child(photo_action)
+	photo_action.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	photo_action.position += Vector2(-299,-258)
+	photo_action.size = Vector2(278,57)
+	photo_action.add_theme_font_size_override("font_size",18)
+	photo_action.pressed.connect(take_photo)
+	photo_action.hide()
+	for pos in Areas.PARK_PHOTOS:
+		var post := Node3D.new()
+		world.add_child(post)
+		post.position = pos
+		world.room_piece(post,Vector3(0,.50,0),Vector3(.13,1.0,.13),Color("#77634e"))
+		world.room_piece(post,Vector3(0,1.0,0),Vector3(.74,.42,.12),Color("#779499"))
+		var sign := Label3D.new()
+		post.add_child(sign)
+		sign.text = "PHOTO"
+		sign.position.y = 1.36
+		sign.pixel_size = .01
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		photo_posts.append(post)
 	refresh_markers()
 
 func refresh_markers():
@@ -66,6 +90,41 @@ func move_ducks():
 func updates():
 	if world.alien.position.x< -93.0 and world.alien.position.z>60.0: move_ducks()
 	update_action()
+	update_photo_action()
+
+func update_photo_action():
+	photo_target = -1
+	photo_action.hide()
+	if world.maple_photo_paid or world.at_home_mode or world.emergency_active or world.jailed or world.police_escort or world.active_business>=0: return
+	if world.alien.position.distance_to(Areas.PARK_DESK)<2.85:
+		photo_action.text = "Claim photo trail reward • $4.50" if world.maple_photo_mask==7 else "Ask June about the photo trail"
+		photo_action.show()
+		return
+	for i in range(photo_posts.size()):
+		if (world.maple_photo_mask&(1<<i))==0 and photo_posts[i].position.distance_to(world.alien.position)<2.4:
+			photo_target = i
+			photo_action.text = "Take a park photo"
+			photo_action.show()
+			return
+
+func take_photo():
+	update_photo_action()
+	if not photo_action.visible: return
+	if photo_target>=0:
+		world.maple_photo_mask |= 1<<photo_target
+		var subject: String = ["Heron Hide","Maple Grove","Wildflower Hill"][photo_target]
+		notice("Photo taken • "+subject if world.maple_photo_mask!=7 else "Photo trail complete • Return to June")
+	elif world.maple_photo_mask==7:
+		world.maple_photo_paid = true
+		world.recycling_cash += 4.50
+		notice("June bought your park photos • +$4.50")
+	else:
+		notice("June: Follow the back trail and take a photo at each of the three lookout posts.")
+	update_photo_action()
+
+func hide_actions():
+	action.hide()
+	photo_action.hide()
 
 func update_action():
 	active_piece = -1

@@ -1,12 +1,13 @@
 extends RefCounted
 
-const AREA := Rect2(-54,-134,108,58)
-const RAIL := Rect2(-14.25,-120.47,28.5,.64)
-const LOOKOUT := Vector3(0,0,-112)
-const HOST := Vector3(-7,0,-108)
-const TRAIL := [Vector3(-17,0,-73),Vector3(-17,0,-82),Vector3(-14,0,-89),Vector3(-4,0,-97),Vector3(1,0,-105),LOOKOUT]
-const LEAVE_TIME := 103.125
-const PICNICS := [Vector3(-5,0,-111.5),Vector3(-3.4,0,-112.5),Vector3(6,0,-111.5),Vector3(7.65,0,-112.3)]
+const AREA := Rect2(-64,-178,128,88)
+const RAIL := Rect2(-14.25,-160.47,28.5,.64)
+const DROP_LINE := -164.0
+const LOOKOUT := Vector3(0,0,-151)
+const HOST := Vector3(-7,0,-147)
+const TRAIL := [Vector3(-17,0,-75),Vector3(-17,0,-92),Vector3(-21,0,-106),Vector3(-15,0,-121),Vector3(-1,0,-134),Vector3(1,0,-143),LOOKOUT]
+const LEAVE_TIME := 100.5
+const PICNICS := [Vector3(-5,0,-150.5),Vector3(-3.4,0,-151.5),Vector3(6,0,-150.5),Vector3(7.65,0,-151.3)]
 const OPENING_LINES := [
 	"Kit: I packed sandwiches. A crow packed the same sandwiches.",
 	"Kit: I tell everyone this is a private overlook. So does everyone else.",
@@ -25,15 +26,19 @@ var showing_view := false
 
 static func height(p: Vector3) -> float:
 	if not AREA.has_point(Vector2(p.x,p.z)): return 0.0
-	var shoulders := 1.0-smoothstep(35.0,54.0,absf(p.x))
-	var rise := smoothstep(76.0,106.0,-p.z)
-	var back := 1.0-smoothstep(121.0,132.0,-p.z)
-	return 9.2*shoulders*rise*back
+	var shoulders := 1.0-smoothstep(39.0,64.0,absf(p.x))
+	var rise := smoothstep(90.0,142.0,-p.z)
+	var back := 1.0-smoothstep(164.0,174.0,-p.z)
+	return 13.8*shoulders*rise*back
 
 static func on_ground(p: Vector3) -> Vector3:
 	return Vector3(p.x,height(p),p.z)
 
+static func crossed_ledge(from: Vector3, to: Vector3) -> bool:
+	return from.z>=DROP_LINE and to.z<DROP_LINE and absf(to.x)<43.0 and height(from)>9.0
+
 static func walkable(from: Vector3, to: Vector3) -> bool:
+	if crossed_ledge(from,to): return true
 	if RAIL.has_point(Vector2(to.x,to.z)) and not RAIL.has_point(Vector2(from.x,from.z)): return false
 	var step := Vector2(to.x-from.x,to.z-from.z).length()
 	return step<=.00001 or absf(height(from)-height(to)) <= step*.9
@@ -41,18 +46,18 @@ static func walkable(from: Vector3, to: Vector3) -> bool:
 static func frame_terrain(world: Node3D):
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for x in range(-54,54,2):
-		for z in range(-134,-76,2):
+	for x in range(-64,64,2):
+		for z in range(-178,-90,2):
 			var corners := [Vector3(x,0,z),Vector3(x+2,0,z),Vector3(x+2,0,z+2),Vector3(x,0,z+2)]
 			for j in [0,1,2,0,2,3]:
 				var site: Vector3 = corners[j]
-				var rock := smoothstep(120.0,123.0,-site.z)*(1.0-smoothstep(129.0,132.0,-site.z))
-				var green := Color("#638863").lerp(Color("#78926a"),.5+.5*sin(site.x*.24+site.z*.18))
+				var rock := smoothstep(161.0,166.0,-site.z)*(1.0-smoothstep(171.0,175.0,-site.z))
+				var green := Color("#668c59").lerp(Color("#6e8d61"),.5+.5*sin(site.x*.24+site.z*.18))
 				surface.set_color(green.lerp(Color("#626a67"),rock))
 				var dx := (height(site+Vector3.RIGHT)-height(site+Vector3.LEFT))*.5
 				var dz := (height(site+Vector3.BACK)-height(site+Vector3.FORWARD))*.5
 				surface.set_normal(Vector3(-dx,1,-dz).normalized())
-				surface.add_vertex(on_ground(site)+Vector3(0,.025,0))
+				surface.add_vertex(on_ground(site)+Vector3(0,-.074,0))
 	var mesh: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
 	mesh.material_override.vertex_color_use_as_albedo = true
 	mesh.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -69,29 +74,33 @@ static func build(world: Node3D):
 	points.append(on_ground(LOOKOUT))
 	world.town_strip(points,2.05,.098,Color("#c7ae83"))
 	world.box(on_ground(LOOKOUT)+Vector3(0,.035,-1),Vector3(29,.11,15),Color("#bcac8c"))
-	world.destination_sign("NORTHSIDE CLIFFS",Vector3(-17,2.75,-74),51)
+	world.destination_sign("NORTHSIDE CLIFFS",Vector3(-17,2.75,-78),51)
 	var rim := Color("#536264")
 	var posts := PackedVector3Array()
 	for x in range(-14,15,2):
-		posts.append(on_ground(Vector3(x,0,-120.15))+Vector3(0,.63,0))
+		posts.append(on_ground(Vector3(x,0,-160.15))+Vector3(0,.63,0))
 	world.repeated_road_boxes(posts,Vector3(.13,1.26,.13),rim)
-	world.box(on_ground(Vector3(0,0,-120.15))+Vector3(0,1.14,0),Vector3(28.18,.10,.11),rim)
-	world.box(on_ground(Vector3(0,0,-120.15))+Vector3(0,.59,0),Vector3(28.18,.095,.10),rim)
+	world.box(on_ground(Vector3(0,0,-160.15))+Vector3(0,1.14,0),Vector3(28.18,.10,.11),rim)
+	world.box(on_ground(Vector3(0,0,-160.15))+Vector3(0,.59,0),Vector3(28.18,.095,.10),rim)
+	for x in [-20.5,20.5]:
+		var sign := on_ground(Vector3(x,0,-160.6))
+		world.box(sign+Vector3(0,.6,0),Vector3(.13,1.2,.13),Color("#605548"))
+		world.destination_sign("DANGER • DROP",sign+Vector3(0,1.45,.3),30)
 	for x in [-10.0,-.6,10.0]:
-		var bench := on_ground(Vector3(x,0,-115.1))
+		var bench := on_ground(Vector3(x,0,-154.1))
 		world.box(bench+Vector3(0,.40,0),Vector3(2.7,.18,.73),Color("#967052"))
 		world.box(bench+Vector3(0,.74,-.35),Vector3(2.7,.43,.14),Color("#967052"))
 		for side in [-.92,.92]:
 			world.box(bench+Vector3(side,.21,0),Vector3(.15,.42,.57),rim)
-	for site in [Vector3(-12.5,0,-110),Vector3(12.5,0,-109),Vector3(-16,0,-99),Vector3(12,0,-95)]:
+	for site in [Vector3(-12.5,0,-149),Vector3(12.5,0,-148),Vector3(-21,0,-116),Vector3(-6,0,-133)]:
 		world.community_lamp(on_ground(site))
 	for i in range(18):
-		var site := Vector3(-44+i*5.2,0,-98.0-9.0*sin(i*2.0))
+		var site := Vector3(-44+i*5.2,0,-121.0-19.0*sin(i*2.0))
 		if absf(site.x)<18.0: continue
 		world.imported_prop("tree-oak-dark",on_ground(site),3.1+float(i%3)*.5,world)
 		world.ball(on_ground(site+Vector3(1.5,0,3))+Vector3(0,.25,0),Vector3(1.8,.85,1.25),Color("#747970"))
 	for x in [-5.0,7.0]:
-		var picnic := on_ground(Vector3(x,0,-112.8))
+		var picnic := on_ground(Vector3(x,0,-151.8))
 		world.box(picnic+Vector3(0,.092,0),Vector3(2.15,.06,1.65),Color("#bf766d"))
 		world.box(picnic+Vector3(.45,.22,.35),Vector3(.53,.28,.38),Color("#ab8054"))
 
@@ -133,7 +142,7 @@ func updates(delta: float):
 			var step := departure_steps[i]
 			var trail_point: Vector3 = TRAIL[step]
 			trail_point.x += (float(i)-2.0)*.58
-			if world.walk_crate_customer(person,on_ground(trail_point),delta,3.15):
+			if world.walk_crate_customer(person,on_ground(trail_point),delta,3.6):
 				if step==0:
 					person.hide()
 				else:

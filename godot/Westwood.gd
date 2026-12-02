@@ -36,9 +36,9 @@ static func nearby(p: Vector3) -> bool:
 	return PROPERTY.grow(6.0).has_point(Vector2(p.x,p.z))
 
 static func build_estate(game: Node3D):
-	game.box(Vector3(-138.5,-.014,-107.5),Vector3(96,.1,51),Color("#829f72"))
-	game.box(Vector3(-138,.038,-94),Vector3(78,.10,5.9),Color("#cbc6ad"))
-	game.box(Vector3(-119,.064,-90),Vector3(7,.14,12),Color("#cfc4aa"))
+	var lane := PackedVector3Array([Vector3(-119,0,-83),Vector3(-119,0,-88),Vector3(-121,0,-92),Vector3(-130,0,-94),Vector3(-150,0,-94.7),Vector3(-176,0,-94)])
+	game.town_strip(lane,3.22,.055,Color("#b8b19c"))
+	game.town_strip(lane,2.26,.093,Color("#777982"))
 	game.box(Vector3(-164,.04,-89.3),Vector3(34,.10,3.1),Color("#aba588"))
 	game.box(Vector3(-185.8,.04,-96.1),Vector3(1.5,.09,24.7),Color("#a49d7e"))
 	game.box(Vector3(-180.4,.054,-108.5),Vector3(8,.11,1.75),Color("#a4aa82"))
@@ -70,6 +70,15 @@ static func build_estate(game: Node3D):
 	for x in [-173.0,-154.0,-125.0,-100.0]:
 		game.box(Vector3(x,.78,-91),Vector3(.13,1.56,.13),Color("#474b49"))
 		game.ball(Vector3(x,1.65,-91),Vector3(.25,.32,.25),Color("#e9cfa0"))
+	for i in range(14):
+		var x := -193.0+i*8.65
+		var z := -138.0-absf(sin(i*1.47))*7.8
+		game.imported_prop("tree-oak-dark",Vector3(x,0,z),3.0+float(i%3)*.65,game)
+	for site in [Vector3(-198,0,-106),Vector3(-194,0,-82),Vector3(-85,0,-117),Vector3(-81,0,-97),Vector3(-181,0,-77),Vector3(-143,0,-80)]:
+		game.imported_prop("tree-oak",site,3.2,game)
+	for x in [-171.0,-146.0,-105.0]:
+		for i in range(3):
+			game.ball(Vector3(x+float(i)*1.2,.32,-129.5),Vector3(1.35,.72,1.04),Color("#597a56"))
 
 static func build_fence(game: Node3D):
 	var iron := Color("#3e4a48")

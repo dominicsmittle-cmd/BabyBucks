@@ -1,6 +1,6 @@
 extends RefCounted
 
-const AREA := Rect2(-34,73,105,61)
+const AREA := Rect2(-44,73,121,105)
 const ENTER := Vector3(47,0,53)
 const POLICE_START := Vector3(60,0,33)
 const BAY := Vector3(42,0,94)
@@ -20,6 +20,8 @@ const REQUESTS := [
 	"Vinny: I lost a briefcase full of socks near the east side of the warehouse. Don't ask.",
 ]
 const REWARDS := [5.5,7.0]
+const SWAP_STALL := Vector3(39,0,150)
+const SWAP_PRICE := 1.0
 enum Job { AVAILABLE, SEARCHING, RETURNING, PAID, LOST }
 enum Visit { WAITING, ARRIVING, APPROACHING, WALKING_BACK, LEAVING }
 
@@ -27,6 +29,8 @@ var world: Node3D
 var crew: Array[Node3D] = []
 var finds: Array[Node3D] = []
 var action: Button
+var vendor: Node3D
+var swap_nearby := false
 var officer: Node3D
 var car: Node3D
 var beacon: StandardMaterial3D
@@ -45,8 +49,8 @@ static func build(world: Node3D) -> Curve3D:
 	route.add_point(BAY,Vector3(5,0,-1.6))
 	world.town_strip(route.get_baked_points(),3.5,.116,Color("#8d8480"))
 	world.town_strip(route.get_baked_points(),2.65,.183,Color("#51505b"))
-	world.box(Vector3(23,.025,104),Vector3(75,.13,37),Color("#857f70"))
-	world.box(Vector3(22,.061,104),Vector3(37,.13,22),Color("#9d8c78"))
+	world.town_strip(PackedVector3Array([Vector3(45,0,94),Vector3(25,0,101),Vector3(6,0,109),Vector3(-13,0,109)]),6.8,.085,Color("#8d8070"))
+	world.town_strip(PackedVector3Array([Vector3(34,0,98),Vector3(32,0,117),Vector3(35,0,131),Vector3(38,0,154),Vector3(49,0,167)]),3.0,.07,Color("#968673"))
 	world.box(Vector3(42,.10,94.6),Vector3(9,.13,6),Color("#5e5960"))
 	world.destination_sign("SOUTHSIDE",Vector3(30,3.55,89.3),57)
 	warehouse(world,Vector3(13,0,118),Vector3(26,6.0,8.5),Color("#766768"),"BACKLOT STORAGE")
@@ -67,6 +71,19 @@ static func build(world: Node3D) -> Curve3D:
 	for x in [-12.0,-8.0,31.0,56.0]:
 		world.box(Vector3(x,.43,115),Vector3(.65,.86,.65),Color("#4d6162"))
 		world.box(Vector3(x,.90,115),Vector3(.7,.10,.70),Color("#7f8d82"))
+	warehouse(world,Vector3(8,0,149),Vector3(20,4.3,10),Color("#69655f"),"RETURN TO SENDER")
+	for i in range(4):
+		var market := SWAP_STALL+Vector3(-8+float(i)*5.5,0,3.4)
+		world.box(market+Vector3(0,.46,0),Vector3(3.6,.89,1.5),Color("#73634f"))
+		world.box(market+Vector3(0,.92,0),Vector3(3.82,.14,1.72),Color("#9d7f5d"))
+		for x in [-1.56,1.56]:
+			world.box(market+Vector3(x,1.25,.54),Vector3(.12,2.5,.12),Color("#615650"))
+		var awning: Color = [Color("#916666"),Color("#a4865e"),Color("#687e76"),Color("#726983")][i]
+		world.box(market+Vector3(0,2.54,0),Vector3(4.21,.16,2.21),awning)
+		world.box(market+Vector3(.55,1.14,.02),Vector3(.61,.30,.51),Color("#b29677"))
+	for pos in [Vector3(30,0,131),Vector3(28,0,150),Vector3(53,0,147),Vector3(56,0,165)]:
+		world.community_lamp(pos)
+	world.destination_sign("AFTER-HOURS SWAP MEET",SWAP_STALL+Vector3(0,2.82,-3.8),45)
 	return route
 
 static func warehouse(world: Node3D, center: Vector3, size: Vector3, tint: Color, title: String):
@@ -90,6 +107,11 @@ static func warehouse(world: Node3D, center: Vector3, size: Vector3, tint: Color
 func setup(game: Node3D, root: Control):
 	world = game
 	rng.randomize()
+	vendor = Node3D.new()
+	world.add_child(vendor)
+	vendor.position = SWAP_STALL+Vector3(0,0,2.05)
+	world.build_cozy_person(vendor,Color("#6c667e"))
+	vendor.rotation.y = PI
 	for i in range(MEMBER_SPOTS.size()):
 		var person := Node3D.new()
 		world.add_child(person)
@@ -206,8 +228,20 @@ func flash():
 func refresh_action():
 	var p: Vector3 = world.alien.position
 	active_job = -1
+	swap_nearby = false
 	hide_action()
+	vendor.visible = swap_open()
 	if world.at_home_mode or world.emergency_active or world.police_escort or world.jailed: return
+	if p.distance_to(SWAP_STALL)<3.4:
+		swap_nearby = true
+		if not swap_open():
+			action.text = "Check swap meet hours"
+		elif world.southside_swap_day==world.day:
+			action.text = "Talk to Wick"
+		else:
+			action.text = "Buy a mystery bag • $1.00"
+		action.show()
+		return
 	for i in range(JOB_CONTACTS.size()):
 		if finds[i].visible and p.distance_to(FINDS[i])<2.15:
 			active_job = i
@@ -228,6 +262,10 @@ func refresh_action():
 func interact():
 	refresh_action()
 	if not action.visible: return
+	if swap_nearby:
+		try_swap()
+		refresh_action()
+		return
 	var i := active_job
 	var state: int = world.southside_night_jobs[i]
 	if finds[i].visible and world.alien.position.distance_to(FINDS[i])<2.15:
@@ -251,6 +289,25 @@ func interact():
 		notice("Vinny: Check back at midnight. I have a laundry situation.")
 	refresh_markers()
 	refresh_action()
+
+func swap_open() -> bool:
+	return world.day_time>=world.CIVILIAN_EVENING
+
+func try_swap():
+	if not swap_open():
+		notice("The swap meet opens at dusk. Exact change appreciated, explanations optional.")
+	elif world.southside_swap_day==world.day:
+		notice("Wick: One bag per night. Every other bag contains my lunch.")
+	elif world.recycling_cash<SWAP_PRICE:
+		notice("Wick: One dollar. No, a photo of a dollar doesn't count.")
+	else:
+		var slot := rng.rand_weighted(PackedFloat32Array([.50,.33,.17]))
+		world.recycling_cash -= SWAP_PRICE
+		world.southside_swap_day = world.day
+		world.add_crate_stock(slot,1,SWAP_PRICE)
+		notice(["Wick: A DVD with the first scene missing. Goes in your resale stock.",
+			"Wick: A watch set to next Thursday. Goes in your resale stock.",
+			"Wick: A fancy collectible in perfect condition! Goes in your resale stock."][slot])
 
 func notice(message: String):
 	world.recycle_notice = message
@@ -289,4 +346,5 @@ func reset():
 		crew[i].position = MEMBER_SPOTS[i]
 		crew[i].show()
 	refresh_markers()
+	vendor.visible = swap_open()
 	hide_action()
