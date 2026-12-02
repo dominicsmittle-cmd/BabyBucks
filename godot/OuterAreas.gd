@@ -23,9 +23,10 @@ const Southside := preload("res://Southside.gd")
 const AREA_NAMES := ["Westwood","Eastbank Forgotten Town","Maple Lake & Park","Pinewatch Forest","Northside Cliffs","Southside"]
 const BOG_HOMES := [
 	Vector3(105,0,-97),Vector3(123,0,-96),Vector3(150,0,-97),Vector3(173,0,-96),
+	Vector3(91,0,-130),Vector3(132,0,-149),Vector3(241,0,-120),Vector3(225,0,-179),
 ]
-const BOG_POOLS := [Vector4(115,-116,17,11),Vector4(159,-120,21,12),Vector4(180,-108,10,8),Vector4(190,-156,40,24)]
-const BOG_BOARDWALKS := [Rect2(108,-114,70,2.7),Rect2(137,-132,2.7,42),Rect2(174,-113,2.5,26),Rect2(174,-155,2.7,44),Rect2(174,-155,42,2.9),Rect2(212,-155,3.0,60)]
+const BOG_POOLS := [Vector4(115,-116,17,11),Vector4(159,-120,21,12),Vector4(180,-108,10,8),Vector4(190,-156,40,24),Vector4(104,-162,15,12),Vector4(244,-149,8,13)]
+const BOG_BOARDWALKS := [Rect2(108,-114,70,2.7),Rect2(137,-132,2.7,42),Rect2(174,-113,2.5,26),Rect2(174,-155,2.7,44),Rect2(174,-155,42,2.9),Rect2(212,-155,3.0,60),Rect2(112,-183,2.65,71),Rect2(112,-173,31,2.68),Rect2(213,-153,32,2.72),Rect2(241,-163,2.80,34)]
 const BOG_DOCKS := [Vector3(175.35,0,-150),Vector3(213.5,0,-150)]
 const BOG_TACKLE_DOOR := Vector3(215,0,-89.6)
 const BOG_BELL := Vector3(168,0,-113)
@@ -57,7 +58,7 @@ static func maple_depth(p: Vector3) -> float:
 	return maxf(0.0,(1.0-edge)*LAKE.w)
 
 static func in_bog_water(p: Vector3) -> bool:
-	if p.x<94.0 or p.z> -96.0: return false
+	if p.x<84.0 or p.z> -96.0: return false
 	var point := Vector2(p.x,p.z)
 	for crossing in BOG_BOARDWALKS:
 		if crossing.has_point(point): return false
@@ -89,7 +90,7 @@ static func area_at(point: Vector3) -> int:
 	if PARK_AREA.has_point(p): return 2
 	if point.z<-60.0:
 		if point.x<-87.0: return 0
-		if point.x>87.0: return 1
+		if point.x>77.0: return 1
 	if EAST_FOREST.has_point(p) and (point.z>61.0 or point.x>175.0 and absf(point.z-4.7)>3.1): return 3
 	return -1
 
@@ -134,7 +135,7 @@ static func build_land(world: Node3D, half_width: float, half_depth: float):
 
 func build(world: Node3D):
 	var routes := [
-		[Vector3(-129,0,-57),Vector3(-129,0,-75),Vector3(-146,0,-93),Vector3(-154,0,-114),Westwood.FRONT_GATE+Vector3(0,0,4),Vector3(-169,0,-129),Vector3(-190,0,-129)],
+		[Vector3(-129,0,-57),Vector3(-129,0,-75),Vector3(-147,0,-92),Vector3(-162,0,-112),Westwood.FRONT_GATE+Vector3(0,0,4),Vector3(-193,0,-143),Vector3(-220,0,-143)],
 		[Vector3(129,0,-57),Vector3(129,0,-75),Vector3(138,0,-85),Vector3(177,0,-85)],
 		[],
 		[Vector3(145,0,52),Vector3(145,0,64),Vector3(150,0,68),Vector3(173,0,68)],
@@ -151,10 +152,11 @@ func build(world: Node3D):
 		world.town_strip(curve.get_baked_points(),3.35,.084,Color("#c3b49e"))
 		world.town_strip(curve.get_baked_points(),2.45,.17,Color("#515462"))
 	Westwood.build_estate(world)
+	preload("res://WestwoodMarket.gd").build(world)
 	world.town_strip(PackedVector3Array([Westwood.FRONT_GATE+Vector3(0,0,4),Westwood.FRONT_GATE]),2.35,.182,Color("#515462"))
-	for x in [-198.0,-189.0,-180.0,-171.0,-162.0]:
-		world.imported_prop("tree-oak-dark",Vector3(x,0,-120.5+sin(x)*2.2),4.4,world)
-		world.imported_prop("tree-oak",Vector3(x-2.8,0,-139+cos(x)*2.0),3.7,world)
+	for x in [-230.0,-218.0,-207.0,-193.0,-182.0]:
+		world.imported_prop("tree-oak-dark",Vector3(x,0,-134.5+sin(x)*2.2),4.4,world)
+		world.imported_prop("tree-oak",Vector3(x-2.8,0,-153+cos(x)*2.0),3.7,world)
 	park_road = Curve3D.new()
 	park_road.add_point(Vector3(29.5,0,53))
 	park_road.add_point(Vector3(29.5,0,72.8),Vector3(0,0,-3),Vector3(0,0,3))
@@ -272,6 +274,12 @@ func woodland(world: Node3D, zone: Rect2, spacing: float, paths: Array, west: bo
 
 func build_forgotten_town(world: Node3D):
 	ground_tint(world,Vector3(149,-.034,-112),Vector2(73,54),Color("#718064a4"))
+	ground_tint(world,Vector3(167,-.032,-137),Vector2(96,59),Color("#76866a88"))
+	world.town_strip(smooth_walk([Vector3(98,0,-90),Vector3(86,0,-112),Vector3(91,0,-124),Vector3(97,0,-140),Vector3(112,0,-142)]),1.72,.084,Color("#a79d84"))
+	world.town_strip(smooth_walk([Vector3(143,0,-172),Vector3(147,0,-179),Vector3(165,0,-184),Vector3(186,0,-184),Vector3(224,0,-175),Vector3(242,0,-162)]),1.48,.085,Color("#a39a83"))
+	world.town_strip(smooth_walk([Vector3(215,0,-93),Vector3(237,0,-104),Vector3(242,0,-115),Vector3(242,0,-129)]),1.58,.084,Color("#9e967a"))
+	world.destination_sign("NORTH BOARDWALK",Vector3(111,1.6,-140),31)
+	world.destination_sign("MIST ROAD",Vector3(236,1.6,-106),31)
 	ground_tint(world,Vector3(188,-.031,-155),Vector2(64,44),Color("#657a66bd"))
 	world.town_strip(PackedVector3Array([Vector3(97,0,-87),Vector3(139,0,-88),Vector3(172,0,-87),Vector3(209,0,-86),Vector3(216,0,-90)]),2.12,.08,Color("#a6a28a"))
 	world.town_strip(PackedVector3Array([Vector3(179,0,-87),Vector3(179,0,-99.35),Vector3(175.35,0,-99.35)]),.78,.073,Color("#a8a18b"))
@@ -294,7 +302,7 @@ func build_forgotten_town(world: Node3D):
 		world.repeated_road_boxes(planks,Vector3(.055,.035,2.55) if east_west else Vector3(2.55,.035,.055),Color("#776a55"))
 	for i in range(BOG_HOMES.size()):
 		bog_house(world,BOG_HOMES[i],i==1)
-	for cottage in [Vector3(96,0,-103),Vector3(135,0,-99),Vector3(185,0,-125)]:
+	for cottage in [Vector3(96,0,-103),Vector3(135,0,-99),Vector3(185,0,-125),Vector3(84,0,-149),Vector3(133,0,-182),Vector3(146,0,-157),Vector3(241,0,-176)]:
 		bog_house(world,cottage,true)
 	for p in [Vector3(104,0,-86.8),Vector3(138,0,-105),Vector3(175,0,-92),Vector3(139,0,-127)]:
 		world.box(p+Vector3(0,1.15,0),Vector3(.12,2.3,.12),Color("#655d51"))
@@ -315,10 +323,12 @@ func build_forgotten_town(world: Node3D):
 		world.destination_sign("BOG FISHING %d" % (i+1),p+Vector3(0,1.0,1.8),27)
 	var weather := ShaderMaterial.new()
 	weather.shader = preload("res://BogMist.gdshader")
-	for layer in range(2):
+	weather.set_shader_parameter("density",.32)
+	weather.set_shader_parameter("mist_color",Color("#b0c8cb"))
+	for layer in range(3):
 		var sheet := PlaneMesh.new()
-		sheet.size = Vector2(155,109)
-		var mist: MeshInstance3D = world.mesh_at(sheet,Vector3(169+layer*4,1.8+layer*3.5,-130),Color.WHITE)
+		sheet.size = Vector2(187-layer*7,137-layer*11)
+		var mist: MeshInstance3D = world.mesh_at(sheet,Vector3(165+layer*2,1.37+layer*2.3,-132-layer*3),Color.WHITE)
 		mist.material_override = weather
 		mist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 

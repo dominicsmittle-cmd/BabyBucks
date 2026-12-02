@@ -1,7 +1,7 @@
 extends RefCounted
 
 const Areas := preload("res://OuterAreas.gd")
-const NAMES := ["Inez","Reed","Nell","Silas"]
+const NAMES := ["Inez","Reed","Nell","Silas","Orla","Hollis","Iona","Tansy"]
 const OFFER_PRICE := 1.25
 enum Mood { HOME, OUTBOUND, OUTSIDE, OPEN, RETURNING }
 
@@ -21,7 +21,7 @@ func setup(game: Node3D, root: Control):
 		var spot := house+Vector3(1.4 if i%2==0 else -1.4,0,7.7)
 		var person := Node3D.new()
 		world.add_child(person)
-		world.build_cozy_person(person,[Color("#526a61"),Color("#6f6262"),Color("#717357"),Color("#566470")][i])
+		world.build_cozy_person(person,[Color("#526a61"),Color("#6f6262"),Color("#717357"),Color("#566470")][i%4])
 		person.position = door
 		person.hide()
 		var sign := Label3D.new()

@@ -1,7 +1,7 @@
 extends Control
 
 const TRACK_HEIGHT := 20.0
-const LABEL_COLOR := Color("#d3dfd9")
+const LABEL_COLOR := Color("#5d5245")
 var progress := 0.0
 var drawn_progress := -1.0
 var palette := Gradient.new()

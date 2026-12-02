@@ -1,8 +1,11 @@
 extends RefCounted
 
-const OFFSET := Vector3(-35,0,-47)
+const PREVIOUS_OFFSET := Vector3(-35,0,-47)
+const OFFSET := Vector3(-63,0,-61)
 const OLD_PROPERTY := Rect2(-184,-131,91,45)
 const PROPERTY := Rect2(OLD_PROPERTY.position+Vector2(OFFSET.x,OFFSET.z),OLD_PROPERTY.size)
+const PREVIOUS_PROPERTY := Rect2(OLD_PROPERTY.position+Vector2(PREVIOUS_OFFSET.x,PREVIOUS_OFFSET.z),OLD_PROPERTY.size)
+const NORTH_GAP := Vector3(-149.4,0,-131)+OFFSET
 const FRONT_GATE := Vector3(-119,0,-86)+OFFSET
 const SIDE_GAP := Vector3(-184,0,-108.5)+OFFSET
 const CACHE_MASK := 15
@@ -89,14 +92,16 @@ static func build_estate(game: Node3D):
 	estate.position = OFFSET
 
 static func build_fence(game: Node3D):
-	var iron := Color("#3e4a48")
-	fence_line(game,Vector2(-184,-131),Vector2(-93,-131),iron)
-	fence_line(game,Vector2(-93,-131),Vector2(-93,-86),iron)
-	fence_line(game,Vector2(-184,-86),Vector2(-123.3,-86),iron)
-	fence_line(game,Vector2(-114.7,-86),Vector2(-93,-86),iron)
+	hedge(game,Vector2(-184,-131),Vector2(-151.25,-131))
+	hedge(game,Vector2(-147.55,-131),Vector2(-93,-131))
+	hedge(game,Vector2(-93,-131),Vector2(-93,-86))
+	hedge(game,Vector2(-184,-86),Vector2(-123.3,-86))
+	hedge(game,Vector2(-114.7,-86),Vector2(-93,-86))
 	fence_line(game,Vector2(-123.3,-86),Vector2(-114.7,-86),Color("#46504f"))
-	fence_line(game,Vector2(-184,-131),Vector2(-184,-110.05),iron)
-	fence_line(game,Vector2(-184,-106.95),Vector2(-184,-86),iron)
+	hedge(game,Vector2(-184,-131),Vector2(-184,-110.35))
+	hedge(game,Vector2(-184,-106.65),Vector2(-184,-86))
+	for j in range(5):
+		game.box(Vector3(-149.4,.070,-133.3+j*.84),Vector3(1.21,.07,.60),Color("#b7ab8a"))
 	for x in [-123.3,-114.7]:
 		game.box(Vector3(x,1.17,-86),Vector3(.69,2.34,.71),Color("#b7b3a1"))
 		game.ball(Vector3(x,2.49,-86),Vector3(.35,.31,.35),Color("#e4c792"))
@@ -104,6 +109,21 @@ static func build_fence(game: Node3D):
 		game.box(Vector3(-185.6,.94,z),Vector3(1.26,1.9,3.05),Color("#4d7153"))
 	for i in range(5):
 		game.box(Vector3(-187.25+i*1.11,.074,-108.5),Vector3(.71,.08,1.16),Color("#b6b29a"))
+
+static func hedge(game: Node3D, start: Vector2, end: Vector2):
+	var middle := (start+end)*.5
+	var length := start.distance_to(end)
+	var horizontal := absf(start.y-end.y)<.01
+	game.box(Vector3(middle.x,1.1,middle.y),Vector3(length,2.2,1.4) if horizontal else Vector3(1.4,2.2,length),Color("#385c43"))
+	# A continuous core blocks movement and sight even between individual crowns.
+	var collision: MeshInstance3D = game.box(Vector3(middle.x,1.15,middle.y),Vector3(length,2.3,.17) if horizontal else Vector3(.17,2.3,length),Color("#385c43"))
+	collision.hide()
+	var crowns := PackedVector3Array()
+	var count := ceili(length/1.46)
+	for j in range(count):
+		var point := start.lerp(end,(j+.5)/count)
+		crowns.append(Vector3(point.x,2.04+sin(j*2.1)*.12,point.y))
+	game.repeated_road_boxes(crowns,Vector3(1.45,.7,1.43),Color("#4c7750"))
 
 static func fence_line(game: Node3D, start: Vector2, end: Vector2, tint: Color):
 	var center := (start+end)*.5

@@ -2,22 +2,18 @@ extends ColorRect
 
 signal closed
 
-const INK := Color("#17252e")
-const ACCENT := Color("#f3cb89")
-const MUTED := Color("#b7c8d0")
+const Design := preload("res://CozyTheme.gd")
+const INK := Color("#fff0d1")
+const ACCENT := Color("#69432c")
+const MUTED := Color("#675744")
 
 var heading: Label
 
 func build_card(title: String, minimum: Vector2) -> VBoxContainer:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	color = Color("#0d1a23be")
+	color = Color("#222a2188")
 	z_index = 26
-	var styles := Theme.new()
-	styles.default_font_size = 19
-	styles.set_stylebox("normal","Button",surface(Color("#304853"),9))
-	styles.set_stylebox("hover","Button",surface(Color("#3b5967"),9))
-	styles.set_stylebox("pressed","Button",surface(Color("#4b6a78"),9))
-	theme = styles
+	theme = Design.make()
 
 	var center := CenterContainer.new()
 	add_child(center)
@@ -26,7 +22,7 @@ func build_card(title: String, minimum: Vector2) -> VBoxContainer:
 	var card := PanelContainer.new()
 	card.custom_minimum_size = minimum
 	var border := surface(INK,16)
-	border.border_color = Color("#486373")
+	border.border_color = Color("#b27b4f")
 	border.set_border_width_all(2)
 	border.set_content_margin_all(17)
 	card.add_theme_stylebox_override("panel",border)

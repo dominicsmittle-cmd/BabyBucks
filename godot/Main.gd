@@ -18,6 +18,7 @@ var forest := ForestRanger.new()
 const BogTown := preload("res://BogTown.gd")
 const MaplePark := preload("res://MaplePark.gd")
 const Westwood := preload("res://Westwood.gd")
+const WestwoodMarket := preload("res://WestwoodMarket.gd")
 const NorthsideCliffs := preload("res://NorthsideCliffs.gd")
 const Southside := preload("res://Southside.gd")
 var bog_town := BogTown.new()
@@ -37,6 +38,10 @@ var eastbank_trade_day := 0
 var southside_swap_day := 0
 var ranger_recovered := false
 const ROAD_END := 236.0
+const TRAFFIC_EDGE := 280.0
+const TRAFFIC_PORTAL := 277.0
+const TRAFFIC_MODELS := ["taxi","van","sedan-sports","delivery"]
+var traffic_spawn_timer := 9.0
 const BRIDGES := [-145.0,-53.0,60.0,145.0,OuterAreas.EAST_FOOTBRIDGE]
 var office_door_user: Node3D
 var customer: Node3D
@@ -63,6 +68,7 @@ var wallet := 20.0
 var reputation := 50
 var day := 1
 var day_time := 0.0
+const DAY_CLOCK_RATE := .4/1.30
 var daily_profit := 0.0
 var closed := false
 var status_label: Label
@@ -91,8 +97,8 @@ func sync_property():
 	tent.visible = property_tier == 1
 	shed.visible = property_tier == 2
 	shack.visible = property_tier >= 3
-	crate.visible = property_tier == 1
-	stand.visible = property_tier >= 2
+	crate.hide()
+	stand.hide()
 	roof_damage.visible = not upgraded
 
 func starter_assets():
@@ -401,7 +407,7 @@ func _ready():
 	camera.look_at(Vector3(0,0,-1))
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.near = .1
-	camera.far = 500.0
+	camera.far = 1400.0
 	camera.size = 35.0
 	camera.current = true
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
@@ -499,10 +505,10 @@ func _ready():
 	box(Vector3(.65,1.65,0),Vector3(.4,.45,.4),Color("#f7e6a0"))
 	for n in get_children().slice(canopy_start):
 		n.reparent(stand)
-	var main_asphalt := box(Vector3(0,-.03,4.7),Vector3(ROAD_END*2,.15,4.4),Color("#515462"))
+	var main_asphalt := box(Vector3(0,-.03,4.7),Vector3((TRAFFIC_EDGE+1)*2,.15,4.4),Color("#515462"))
 	main_asphalt.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var lane_marks := PackedVector3Array()
-	for i in range(-floori(ROAD_END/1.8),floori(ROAD_END/1.8)+1):
+	for i in range(-floori(TRAFFIC_EDGE/1.8),floori(TRAFFIC_EDGE/1.8)+1):
 		var at := Vector3(i*1.8,.06,4.7)
 		if absf(absf(at.x)-108.0)>3.0 and absf(absf(at.x)-145.0)>3.0:
 			lane_marks.append(at)
@@ -584,6 +590,7 @@ func _ready():
 	build_backyards()
 	blueprint_details()
 	visual_polish()
+	build_town_exits()
 	neighborhood_details()
 	street_polish()
 	garden_finish()
@@ -812,8 +819,7 @@ func _process(delta):
 func legacy_business_process(delta):
 	clock += delta
 	update_wild_edges(delta)
-	for car in traffic:
-		advance_traffic(car,delta)
+	update_civilian_traffic(delta)
 	if rain_today:
 		for j in range(720):
 			var pos := Vector3(camera_focus.x + float(j%36)*2.0-35.0+sin(float(j)*7.1)*.7, fposmod(float(j)*1.73-clock*8.0,14.0),camera_focus.z+float(j/36)*2.7-26.0)
@@ -1089,24 +1095,59 @@ func visual_polish():
 			ball(Vector3(x,.15,-2-j*1.9),Vector3(.55,.35,.65),Color("#527b3f"))
 			ball(Vector3(x,.36,-2-j*1.9),Vector3(.16,.16,.16),Color("#e7c56e"))
 	for i in range(4):
-		var car := Node3D.new()
-		add_child(car)
 		var dir := 1.0 if i%2==0 else -1.0
-		if imported_prop(["taxi","van","sedan-sports","delivery"][i],Vector3.ZERO,3.1,car):
-			car.position = Vector3(-35+i*22,.18,5.8 if dir>0 else 3.6)
-			car.rotation.y = dir*PI/2
-			car.set_meta("dir",dir)
-			car.set_meta("take_loop", i == 0)
-			car.set_meta("tuner", i == 2)
-			car.set_meta("drift_wait",randf_range(35.0,75.0))
-			car.set_meta("drift_left",0.0)
-			if i == 2:
-				var spoiler := box(Vector3.ZERO,Vector3(.85,.08,.22),Color("#33343c"))
-				spoiler.reparent(car,false)
-				spoiler.position = Vector3(0,.85,-.65)
-			traffic.append(car)
-		else:
-			car.queue_free()
+		spawn_civilian_car(dir,[-87.0,72.0,-42.0,143.0][i],i,i%3)
+
+func spawn_civilian_car(dir: float, x: float, model: int, purpose: int) -> Node3D:
+	var car := Node3D.new()
+	add_child(car)
+	if not imported_prop(TRAFFIC_MODELS[model],Vector3.ZERO,3.1,car):
+		room_piece(car,Vector3(0,.46,0),Vector3(1.40,.65,2.88),Color("#a57351"))
+		room_piece(car,Vector3(0,.91,-.12),Vector3(1.11,.44,1.32),Color("#81999a"))
+	car.position = Vector3(x,.18,5.8 if dir>0 else 3.6)
+	car.rotation.y = dir*PI/2
+	car.set_meta("dir",dir)
+	car.set_meta("trip",purpose if dir>0 else mini(purpose,1))
+	car.set_meta("take_loop",purpose>0)
+	car.set_meta("tuner",model==2 and purpose==0)
+	car.set_meta("drift_wait",randf_range(35.0,75.0))
+	car.set_meta("drift_left",0.0)
+	traffic.append(car)
+	return car
+
+func update_civilian_traffic(delta: float):
+	for car in traffic.duplicate():
+		advance_traffic(car,delta)
+	traffic_spawn_timer -= delta
+	if traffic_spawn_timer>0 or traffic.size()>=9: return
+	var dir := 1.0 if randf()<.5 else -1.0
+	var x := -dir*TRAFFIC_PORTAL
+	for car in traffic:
+		if absf(car.position.x-x)<13 and float(car.get_meta("dir"))==dir:
+			traffic_spawn_timer = 2.0
+			return
+	var purpose := 0
+	var roll := randf()
+	if roll>.58: purpose = 1
+	if roll>.84: purpose = 2
+	spawn_civilian_car(dir,x,randi_range(0,TRAFFIC_MODELS.size()-1),purpose)
+	traffic_spawn_timer = randf_range(9.0,16.0)
+
+func build_town_exits():
+	for side in [-1.0,1.0]:
+		var shoulder := box(Vector3(side*264,-.14,4.7),Vector3(37,.24,15),Color("#6d905c"))
+		shoulder.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		box(Vector3(side*263,-.03,4.7),Vector3(37,.11,6.4),Color("#a79b82"))
+		for lane in [-1.0,1.0]:
+			var line := box(Vector3(side*255,.061,4.7+lane*2.02),Vector3(47,.014,.055),Color("#d4c9a0"))
+			line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for index in range(6):
+			var x: float = side*(234.0+index*6.4)
+			box(Vector3(x,.47,8.65),Vector3(.15,.92,.15),Color("#9e896a"))
+			box(Vector3(x+side*2.65,.62,8.65),Vector3(5.45,.13,.15),Color("#bfb098"))
+			imported_prop("tree-oak-dark",Vector3(x,0,11.3+sin(index*1.56)*1.4),4.8+float(index%2),self)
+			imported_prop("tree-oak",Vector3(x+side*1.1,0,-.3-cos(index*.75)*1.5),4.9,self)
+		destination_sign("WEST ROAD" if side<0 else "EAST ROAD",Vector3(side*247,1.35,7.65),34)
 
 func neighborhood_details():
 	for x in [-24.0,24.0]:
@@ -1157,7 +1198,10 @@ func pan_camera(relative: Vector2):
 	camera_focus += (-right.normalized()*relative.x + forward.normalized()*relative.y)*units
 	camera_focus.x = clampf(camera_focus.x,-MAP_HALF_WIDTH,MAP_HALF_WIDTH)
 	camera_focus.z = clampf(camera_focus.z,-MAP_HALF_DEPTH,MAP_HALF_DEPTH)
-	view_camera.position = camera_focus + Vector3(36,90,132)
+	view_camera.position = camera_focus + map_offset()
+
+func map_offset() -> Vector3:
+	return Vector3(36,90,132)*(3.7 if wall_map_open else 1.0)
 
 func _input(event: InputEvent):
 	if not wall_map_open and is_instance_valid(alien) and (not at_home_mode or inside_mode):
@@ -1170,7 +1214,7 @@ func _unhandled_input(event: InputEvent):
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
-	if is_instance_valid(lot) and lot.visible: return
+	if home_computer_open: return
 	if social.stage!=TownSocial.Stage.NONE: return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
 		if event.pressed and (tap_bus_door(event.position) or tap_shop_monitor(event.position) or social.tap_person(event.position)):
@@ -1247,9 +1291,9 @@ func advance_traffic(car: Node3D, delta: float):
 			if clear:
 				car.position.x = entry
 				car.set_meta("route_mode",1)
-		elif absf(car.position.x)>ROAD_END:
-			car.position.x = -dir*ROAD_END
-			car.set_meta("take_loop",randf()<.25)
+		if car.position.x*dir>TRAFFIC_EDGE:
+			traffic.erase(car)
+			car.queue_free()
 	elif mode == 1:
 		car.position.z = move_toward(car.position.z,6.8,delta*3.0)
 		car.rotation.y = lerp_angle(car.rotation.y,0,minf(1.0,delta*8.0))
@@ -1274,7 +1318,7 @@ func advance_traffic(car: Node3D, delta: float):
 		car.position = Vector3(p.x,.20,p.z)
 		car.set_meta("route_distance",d)
 		var fuel_entry := side_route.get_closest_offset(Vector3(-12,0,26))
-		if dir > 0 and previous_d <= fuel_entry and d >= fuel_entry and fuel_active == null and randf()<.65:
+		if dir > 0 and previous_d <= fuel_entry and d >= fuel_entry and fuel_active == null and int(car.get_meta("trip",0))==2:
 			fuel_active = car
 			car.set_meta("route_mode",4)
 			car.set_meta("fuel_index",0)
@@ -2161,11 +2205,6 @@ func update_living_town(delta: float):
 				inventory[i] += pending_stock[i]
 				stock += pending_stock[i]
 				pending_stock[i] = 0
-			for i in range(3):
-				if crate_delivery_stock[i] > 0:
-					add_crate_stock(i, crate_delivery_stock[i], crate_costs[i])
-				crate_delivery_stock[i] = 0
-			refresh_crate_orders()
 			postal_delivered = true
 		postal_step += 1
 		if postal_step >= postal_path.size():
@@ -3186,6 +3225,7 @@ func setup_alien():
 	alien_hud.add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = preload("res://CozyTheme.gd").make()
 	town_hud = TownHUD.new()
 	root.add_child(town_hud)
 	alien_status = town_hud.status
@@ -3200,7 +3240,7 @@ func setup_alien():
 	stick_base.size = Vector2(150,150)
 	stick_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stick_ring = StyleBoxFlat.new()
-	stick_ring.bg_color = Color("#23364288")
+	stick_ring.bg_color = Color("#85664c70")
 	stick_ring.set_border_width_all(2)
 	stick_ring.set_corner_radius_all(80)
 	stick_base.add_theme_stylebox_override("panel",stick_ring)
@@ -3283,7 +3323,7 @@ func setup_alien():
 	setup_recycling(root)
 	setup_home_mode(root)
 	setup_hat_cart(root)
-	setup_dvd_business(root)
+	setup_yard_sale(root)
 	setup_fishing_controls(root)
 	setup_rare_market(root)
 	setup_interior(root)
@@ -3299,7 +3339,7 @@ func setup_alien():
 	social.setup(self,root)
 	lot = HomeLot.new()
 	root.add_child(lot)
-	lot.setup(self,root)
+	lot.setup(self)
 	setup_sleep_overlay(root)
 	water.setup(self,root)
 	camera_focus = alien.position
@@ -3310,7 +3350,7 @@ func alien_touch(event: InputEvent):
 	if event is InputEventScreenTouch and not event.pressed and event.index==stick_id:
 		stop_player_input()
 		return
-	if not is_instance_valid(stick_base) or not stick_base.visible or sleeping_transition or emergency_active or water.in_recovery() or bus_picker.visible or load_menu.visible or options_menu.visible or appearance_menu.visible or lot.visible or social.stage!=TownSocial.Stage.NONE or social.stun_left>0: return
+	if not is_instance_valid(stick_base) or not stick_base.visible or home_computer_open or sleeping_transition or emergency_active or water.in_recovery() or bus_picker.visible or load_menu.visible or options_menu.visible or appearance_menu.visible or social.stage!=TownSocial.Stage.NONE or social.stun_left>0: return
 	if event is InputEventScreenTouch:
 		if event.pressed and stick_id == -1 and stick_base.get_global_rect().has_point(event.position):
 			stick_id = event.index
@@ -3336,14 +3376,14 @@ func show_sprint_feedback():
 	stick_thumb.bg_color = Color("#ffe2a7") if alien_running else Color("#d6e7e3bb")
 
 func update_alien(delta: float):
+	if home_computer_open: return
 	if social.stage!=TownSocial.Stage.NONE:
 		social.animate(delta)
 		return
 	if social.stun_left>0:
-		lot.trigger.hide()
 		social.step_stun(delta)
 		return
-	if wall_map_open or load_menu.visible or options_menu.visible or bus_picker.visible or appearance_menu.visible or lot.visible: return
+	if wall_map_open or load_menu.visible or options_menu.visible or bus_picker.visible or appearance_menu.visible: return
 	if water.in_recovery():
 		water.step_recovery(delta)
 		return
@@ -3362,12 +3402,11 @@ func update_alien(delta: float):
 		social.update(delta)
 		return
 	clock += delta
-	day_time += delta*.4
+	day_time += delta*DAY_CLOCK_RATE
 	if day_time >= 150:
 		advance_alien_day()
 	update_wild_edges(delta)
-	for car in traffic:
-		advance_traffic(car,delta)
+	update_civilian_traffic(delta)
 	update_sanitation(delta)
 	update_office(delta)
 	update_local_residents(delta)
@@ -3383,7 +3422,6 @@ func update_alien(delta: float):
 		update_jail_room(delta)
 		return
 	if update_bus(delta):
-		lot.trigger.hide()
 		social.hide_actions()
 		follow_player(delta)
 		refresh_day_hud()
@@ -3439,7 +3477,6 @@ func update_alien(delta: float):
 			return
 	water.fade_splash(delta)
 	update_emergency(delta)
-	update_dvd_business(delta)
 	update_danger(delta)
 	if social.stun_left>0: return
 	forest.updates(delta)
@@ -3469,6 +3506,7 @@ func update_alien(delta: float):
 	sunlight.light_energy = lerpf(.65,.18,clampf((day_time-100)/50,0,1))
 	var district := OuterAreas.area_at(alien.position)
 	alien_status.text = OuterAreas.AREA_NAMES[district] if district>=0 else "Explore town • Find work"
+	if WestwoodMarket.AREA.has_point(Vector2(alien.position.x,alien.position.z)): alien_status.text = "Westwood Market"
 	if alien.position.distance_to(alien_home)<5: alien_status.text = "Home • "+lot.home_name()
 	if at_home_mode: alien_status.text = "Town management"
 	if emergency_active:
@@ -3485,7 +3523,7 @@ func update_alien(delta: float):
 	update_community()
 	update_fishing(delta)
 	social.update(delta)
-	lot.update()
+	update_market_kiosks()
 	check_business_door(delta)
 	if rain_today:
 		for j in range(720):
@@ -3493,11 +3531,10 @@ func update_alien(delta: float):
 			rain_mesh.multimesh.set_instance_transform(j,Transform3D(Basis.IDENTITY,pos))
 
 func enter_water():
-	lot.trigger.hide()
+
 	close_fishing()
 	end_police_contact(3.0)
 	if bus_state in [BusState.COMING,BusState.WAITING]: cancel_bus_trip()
-	release_crate_customer()
 	bog_town.hide_actions()
 	northside.end_date()
 	northside.hide_action()
@@ -3521,11 +3558,6 @@ func update_water_view(delta: float):
 func update_sidewalk_walkers(delta: float):
 	for i in range(walkers.size()):
 		var person := walkers[i]
-		if person==dvd_customer: continue
-		if person==crate_departing_customer:
-			if walk_crate_customer(person,crate_return_position,delta):
-				crate_departing_customer = null
-			continue
 		var evening := 87.0+float(i%8)*.65
 		var direction: float = person.get_meta("walk_dir",1.0)
 		if day_time>=evening:
@@ -3582,7 +3614,6 @@ func reset_civilian_routes():
 	for traveler in travelers: traveler.queue_free()
 	travelers.clear()
 	traveler_next = 12.0
-	crate_departing_customer = null
 	for visitor in laundry_visitors:
 		visitor.set_meta("stage",-1)
 		visitor.hide()
@@ -3616,7 +3647,7 @@ const BUS_STOPS := [
 	{"name":"Hospital","shelter":Vector3(-29,0,-55),"bay":Vector3(-29,0,-53.42),"road_z":-50.0},
 	{"name":"Flea Market","shelter":Vector3(-81,0,9.28),"bay":Vector3(-81,0,7.64),"road_z":4.7},
 	{"name":"Town Plaza","shelter":Vector3(3,0,57.97),"bay":Vector3(3,0,56.42),"road_z":53.0},
-	{"name":"Westwood Estates","shelter":Vector3(-176,0,-124.11),"bay":Vector3(-176,0,-125.60),"road_z":-129.0,"branch":0},
+	{"name":"Westwood Estates","shelter":Vector3(-206,0,-138.11),"bay":Vector3(-206,0,-139.60),"road_z":-143.0,"branch":0},
 	{"name":"Eastbank Junction","shelter":Vector3(124,0,.27),"bay":Vector3(124,0,1.76),"road_z":4.7},
 	{"name":"Maple Lake","shelter":Vector3(61,0,79.48),"bay":Vector3(61,0,77.9),"road_z":75.0,"branch":4},
 	{"name":"Pinewatch Forest","shelter":Vector3(158,0,72.64),"bay":Vector3(158,0,71.14),"road_z":68.0,"branch":3},
@@ -4024,7 +4055,64 @@ func refresh_recycling_hud():
 var at_home_mode := false
 var enter_home_button: Button
 const ShopComputer := preload("res://ShopComputer.gd")
+const HouseCatalog := preload("res://HouseCatalog.gd")
+var bank_cents := 0
+var house_owned := {}
+var house_installed := {}
+
+func cash_cents() -> int:
+	return roundi(recycling_cash*100.0)
+
+func transfer_bank(cents: int, deposit: bool) -> bool:
+	if not home_computer_open or cents<=0: return false
+	var cash := cash_cents()
+	if deposit and cents>cash or not deposit and cents>bank_cents: return false
+	var signed_amount := cents if deposit else -cents
+	bank_cents += signed_amount
+	recycling_cash = (cash-signed_amount)/100.0
+	refresh_recycling_hud()
+	return true
+
+func buy_house_product(id: int) -> bool:
+	if not home_computer_open or id<0 or id>=HouseCatalog.PRODUCTS.size(): return false
+	var group := HouseCatalog.group(id)
+	if house_installed.get(group,-1)==id: return false
+	if not house_owned.has(id):
+		var price: int = HouseCatalog.PRODUCTS[id][1]
+		if cash_cents()<price: return false
+		recycling_cash = (cash_cents()-price)/100.0
+		house_owned[id] = true
+	house_installed[group] = id
+	lot.rebuild()
+	return true
+
+func valid_house_account(progress: Dictionary) -> bool:
+	var balance: Variant = progress.get("bank_cents",0)
+	var owned: Variant = progress.get("house_owned",[])
+	var installed: Variant = progress.get("house_installed",{})
+	if not balance is int or balance<0 or not owned is Array or not installed is Dictionary: return false
+	if owned.size()>HouseCatalog.PRODUCTS.size() or installed.size()>HouseCatalog.GROUPS.size(): return false
+	for id in owned:
+		if not id is int or id<0 or id>=HouseCatalog.PRODUCTS.size(): return false
+	for group in installed:
+		var id: Variant = installed[group]
+		if not group is int or not id is int or not owned.has(id) or HouseCatalog.group(id)!=group: return false
+	return true
+
+func restore_house_account(progress: Dictionary):
+	bank_cents = progress.get("bank_cents",0)
+	house_owned.clear()
+	for id in progress.get("house_owned",[]): house_owned[id] = true
+	house_installed = progress.get("house_installed",{}).duplicate()
+	# Retired stand purchases and undelivered orders become cash on migration.
+	if progress.get("dvd_owned",false)==true: recycling_cash += 10.0
+	for field in ["crate_orders","crate_delivery_stock"]:
+		var order: Variant = progress.get(field,[])
+		if order is Array and not order.is_empty() and order[0] is int:
+			recycling_cash += clampi(order[0],0,20)
+
 const COMPUTER_SEAT := Vector3(-1.8, 0, -.85)
+var market_kiosks: Array[Button] = []
 var home_controls: ShopComputer
 var shop_monitor: MeshInstance3D
 
@@ -4038,11 +4126,36 @@ func setup_home_mode(root: Control):
 	enter_home_button.pressed.connect(enter_home_mode)
 	home_controls = ShopComputer.new()
 	root.add_child(home_controls)
-	home_controls.build(crate_names)
+	home_controls.build(self)
 	home_controls.closed.connect(close_shop_computer)
-	home_controls.crate_requested.connect(buy_dvd_crate)
-	home_controls.dvd_ordered.connect(order_crate_goods)
-	home_controls.price_changed.connect(change_crate_price)
+	for i in range(WestwoodMarket.KIOSKS.size()):
+		var button := Button.new()
+		root.add_child(button)
+		button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		button.position += Vector2(-245,-174)
+		button.size = Vector2(221,56)
+		button.text = ["Visit Bank","Browse House Co"][i]
+		button.hide()
+		button.pressed.connect(open_market_kiosk.bind(i))
+		market_kiosks.append(button)
+
+func update_market_kiosks():
+	for i in range(market_kiosks.size()):
+		market_kiosks[i].visible = can_visit_market(i)
+
+func can_visit_market(i: int) -> bool:
+	return not inside_mode and not wall_map_open and not home_computer_open and not jailed and not emergency_active and not police_escort \
+		and recovery_time<=0.0 and social.stun_left<=0.0 and alien.position.distance_to(WestwoodMarket.KIOSKS[i])<3.3
+
+func open_market_kiosk(i: int):
+	if not can_visit_market(i): return
+	home_computer_open = true
+	stop_player_input()
+	social.hide_actions()
+	update_market_kiosks()
+	stick_base.hide()
+	home_controls.open(i)
+
 
 func enter_home_mode():
 	if emergency_active or police_escort or jailed or alien.position.distance_to(alien_home)>4.0: return
@@ -4073,13 +4186,12 @@ func open_shop_computer():
 	stick_base.hide()
 	inside_button.hide()
 	apply_home_actions(["", "", ""])
-	refresh_crate_orders()
-	home_controls.show()
+	home_controls.open()
 
 func close_shop_computer():
 	home_computer_open = false
 	home_controls.hide()
-	if inside_mode and not sleeping_transition: stick_base.show()
+	if not sleeping_transition and not emergency_active and not police_escort and not jailed: stick_base.show()
 
 func leave_home_mode():
 	var was_inside := inside_mode
@@ -4117,13 +4229,6 @@ var parked_ambulance: Node3D
 var ambulance_beacon: OmniLight3D
 var emergency_elapsed := 0.0
 var collision_cooldown := 0.0
-var dvd_owned := false
-var dvd_sell: Button
-var dvd_crate: Node3D
-var dvd_stock := 0
-var dvd_customer: Node3D
-var dvd_wait := 0.0
-var dvd_location := Vector3(1.5,0,-1.8)
 
 func begin_emergency():
 	if emergency_active or police_escort or jailed or at_home_mode or collision_cooldown>0: return
@@ -4202,37 +4307,7 @@ func update_emergency(delta: float):
 				recycle_notice_time = 2
 			break
 
-func setup_dvd_business(root: Control):
-	crate_offer_panel = PanelContainer.new()
-	root.add_child(crate_offer_panel)
-	crate_offer_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	crate_offer_panel.offset_left = -446
-	crate_offer_panel.offset_right = -18
-	crate_offer_panel.offset_top = -277
-	crate_offer_panel.offset_bottom = -124
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#142026f5")
-	style.set_corner_radius_all(13)
-	style.set_content_margin_all(12)
-	crate_offer_panel.add_theme_stylebox_override("panel", style)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 7)
-	crate_offer_panel.add_child(content)
-	crate_request = Label.new()
-	crate_request.add_theme_font_size_override("font_size", 18)
-	content.add_child(crate_request)
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 7)
-	content.add_child(actions)
-	dvd_sell = management_button("Accept", actions)
-	dvd_sell.pressed.connect(sell_crate_offer)
-	crate_counter = management_button("Counter", actions)
-	crate_counter.pressed.connect(counter_crate_offer)
-	var decline := management_button("Decline", actions)
-	decline.pressed.connect(release_crate_customer)
-	for button in [dvd_sell, crate_counter, decline]:
-		button.custom_minimum_size.y = 45
-	crate_offer_panel.hide()
+func setup_yard_sale(root: Control):
 	yard_buy = Button.new()
 	root.add_child(yard_buy)
 	yard_buy.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -4241,66 +4316,10 @@ func setup_dvd_business(root: Control):
 	yard_buy.pressed.connect(buy_yard_item)
 	yard_buy.hide()
 
-func buy_dvd_crate():
-	if not home_computer_open or dvd_owned or recycling_cash<10: return
-	recycling_cash -= 10
-	dvd_owned = true
-	dvd_stock = 0
-	build_owned_crate()
-	refresh_crate_orders()
-
-func build_owned_crate():
-	if is_instance_valid(dvd_crate): return
-	dvd_crate = Node3D.new()
-	add_child(dvd_crate)
-	dvd_crate.position = dvd_location
-	var base := BoxMesh.new()
-	base.size = Vector3(.85,.12,.65)
-	mesh_at(base,Vector3(0,.08,0),Color("#344b65"),dvd_crate)
-	for side in [-1.0,1.0]:
-		var wall := BoxMesh.new()
-		wall.size = Vector3(.08,.45,.65)
-		mesh_at(wall,Vector3(side*.39,.3,0),Color("#344b65"),dvd_crate)
-	for j in range(5):
-		var disc := BoxMesh.new()
-		disc.size = Vector3(.10,.35,.48)
-		mesh_at(disc,Vector3(-.24+j*.12,.3,0),Color("#ba925c"),dvd_crate)
-	var sign := Label3D.new()
-	sign.text = "STREET SHOP"
-	sign.font_size = 32
-	sign.pixel_size = .012
-	sign.position.y = .95
-	dvd_crate.add_child(sign)
-
-const CRATE_DVD_LIMIT := 20
-const CRATE_DEFAULT_PRICES := [200, 400, 700]
-const CRATE_BUYERS := ["Bargain hunter", "In a hurry", "Collector", "Undecided"]
-const CRATE_BUYER_COLORS := [Color("#ffd16a"), Color("#f3a36c"), Color("#a4efd9"), Color("#c6acf1")]
 var crate_names := ["Mystery DVD", "Watch", "Rare collectible"]
 var crate_goods := [0, 0, 0]
-var crate_orders := [0, 0, 0]
-var crate_delivery_stock := [0, 0, 0]
 var crate_stock_cost_cents := [0, 0, 0]
-var crate_prices_cents := CRATE_DEFAULT_PRICES.duplicate()
 var crate_costs := [1.0, 2.0, 3.5]
-var crate_item := 0
-var crate_buyer := 0
-var crate_mood := ""
-var crate_patience := 0.0
-var crate_offer_cents := 0
-var crate_budget_cents := 0
-var crate_return_position := Vector3.ZERO
-var crate_departing_customer: Node3D
-var crate_offer_panel: PanelContainer
-var crate_request: Label
-var crate_counter: Button
-var shop_sales := [0, 0, 0]
-var shop_revenue_cents := 0
-var shop_cost_cents := 0
-var shop_report_day := 0
-var shop_report_units := [0, 0, 0]
-var shop_report_revenue_cents := 0
-var shop_report_cost_cents := 0
 
 func add_crate_stock(item_index: int, units: int, unit_cost: float):
 	crate_goods[item_index] += units
@@ -4312,42 +4331,7 @@ func record_crate_sale(item_index: int, units: int, unit_price_cents: int):
 	var sold_cost := roundi(float(total_cost) * units / stock)
 	crate_goods[item_index] -= units
 	crate_stock_cost_cents[item_index] -= sold_cost
-	shop_cost_cents += sold_cost
-	shop_sales[item_index] += units
-	shop_revenue_cents += units * unit_price_cents
 	recycling_cash += float(units * unit_price_cents) / 100.0
-
-func release_crate_customer():
-	if is_instance_valid(dvd_customer):
-		var head := dvd_customer.get_meta("head") as MeshInstance3D
-		head.material_override.albedo_color = dvd_customer.get_meta("skin")
-		crate_departing_customer = dvd_customer
-	dvd_customer = null
-	dvd_wait = randf_range(2, 5)
-	crate_patience = 0.0
-	crate_offer_panel.hide()
-
-func can_trade_at_crate() -> bool:
-	return day_time<CIVILIAN_EVENING and dvd_owned and not at_home_mode and not emergency_active and not police_escort and not jailed and active_business < 0 and alien.position.distance_to(dvd_location) <= 3.0
-
-func start_crate_offer(person: Node3D):
-	var available: Array[int] = []
-	for i in range(crate_goods.size()):
-		if crate_goods[i] > 0: available.append(i)
-	if available.is_empty(): return
-	dvd_customer = person
-	var walker_direction: float = person.get_meta("walk_dir", 1.0)
-	crate_return_position = person.position + Vector3(walker_direction, 0, 0)
-	crate_item = available.pick_random()
-	crate_buyer = randi_range(0, CRATE_BUYERS.size() - 1)
-	crate_mood = ["Looking for a deal", "In a rush", "Interested", "Thinking it over"][crate_buyer]
-	crate_patience = [18.0, 7.0, 22.0, 13.0][crate_buyer]
-	var ask: int = crate_prices_cents[crate_item]
-	var reference: int = CRATE_DEFAULT_PRICES[crate_item]
-	var budget_factor: float = [randf_range(.55, .9), randf_range(.9, 1.4), randf_range(1.1, 1.6), randf_range(.65, 1.3)][crate_buyer]
-	crate_budget_cents = maxi(5, roundi(reference * budget_factor))
-	var opening_factor: float = [.55, 1.0, .90, randf_range(.55, .85)][crate_buyer]
-	crate_offer_cents = maxi(5, mini(crate_budget_cents, roundi(ask * opening_factor)))
 
 func walk_crate_customer(person: Node3D, target: Vector3, delta: float, pace: float = 2.8) -> bool:
 	var motion := target - person.position
@@ -4363,97 +4347,6 @@ func walk_crate_customer(person: Node3D, target: Vector3, delta: float, pace: fl
 	person.get_node("RightLeg").rotation.x = -stride
 	sync_cozy_arms(person)
 	return false
-
-func update_dvd_business(delta: float):
-	if not can_trade_at_crate():
-		if is_instance_valid(dvd_customer): release_crate_customer()
-		return
-	dvd_wait = maxf(0.0, dvd_wait - delta)
-	if not is_instance_valid(dvd_customer):
-		if dvd_wait > 0 or is_instance_valid(crate_departing_customer) or crate_goods.count(0) == crate_goods.size():
-			return
-		for person in walkers:
-			if person.visible and not person.has_meta("night_exit") and person.position.z < 2.8 and not person.get_meta("crossing", false) and person.position.distance_to(dvd_location) < 6 and randf() < delta * 1.8:
-				start_crate_offer(person)
-				break
-		return
-	var pace := 4.1 if crate_buyer == 1 else 2.8
-	if not walk_crate_customer(dvd_customer, dvd_location + Vector3(0, 0, 1.15), delta, pace):
-		return
-	crate_patience -= delta
-	if crate_patience <= 0:
-		release_crate_customer()
-		return
-	refresh_crate_offer()
-
-func refresh_crate_offer():
-	var ask: int = crate_prices_cents[crate_item]
-	var urgent := crate_patience < 3.0
-	var tint: Color = Color("#ff8f81") if urgent else CRATE_BUYER_COLORS[crate_buyer]
-	var head := dvd_customer.get_meta("head") as MeshInstance3D
-	head.material_override.albedo_color = tint
-	crate_request.add_theme_color_override("font_color", tint)
-	crate_request.text = "%s  ·  %d left  ·  Ask $%.2f
-%s  ·  %s" % [
-		crate_names[crate_item], crate_goods[crate_item], float(ask) / 100.0,
-		CRATE_BUYERS[crate_buyer], "About to leave" if urgent else crate_mood,
-	]
-	dvd_sell.text = "Accept $%.2f" % (float(crate_offer_cents) / 100.0)
-	crate_counter.disabled = crate_offer_cents >= ask
-	var increase := mini(25, ask - crate_offer_cents)
-	crate_counter.text = "Counter +$%.2f" % (float(increase) / 100.0) if increase > 0 else "At asking price"
-	crate_offer_panel.show()
-
-func sell_crate_offer():
-	if not crate_offer_panel.visible or not can_trade_at_crate() or not is_instance_valid(dvd_customer) or crate_goods[crate_item] <= 0:
-		return
-	record_crate_sale(crate_item, 1, crate_offer_cents)
-	recycle_notice = "%s sold • +$%.2f" % [crate_names[crate_item], float(crate_offer_cents) / 100.0]
-	recycle_notice_time = 3
-	release_crate_customer()
-
-func counter_crate_offer():
-	if not crate_offer_panel.visible or not can_trade_at_crate() or not is_instance_valid(dvd_customer) or crate_counter.disabled:
-		return
-	var proposed := mini(crate_prices_cents[crate_item], crate_offer_cents + 25)
-	var acceptance: float = [.65, .6, .95, .55][crate_buyer]
-	var walkout: float = [.40, .65, .10, .40][crate_buyer]
-	crate_patience -= [2.0, 3.0, .5, 1.5][crate_buyer]
-	if proposed <= crate_budget_cents and randf() < acceptance:
-		crate_offer_cents = proposed
-		crate_mood = "Raised their offer"
-	elif crate_patience <= 0 or randf() < walkout:
-		recycle_notice = "Customer walked away"
-		recycle_notice_time = 3.0
-		release_crate_customer()
-		return
-	else:
-		crate_mood = "Holding firm"
-	if crate_patience <= 0:
-		release_crate_customer()
-		return
-	refresh_crate_offer()
-
-func order_crate_goods():
-	if not home_computer_open or recycling_cash < crate_costs[0] or crate_goods[0] + dvds_on_order() >= CRATE_DVD_LIMIT:
-		return
-	recycling_cash -= crate_costs[0]
-	crate_orders[0] += 1
-	refresh_crate_orders()
-
-func change_crate_price(item_index: int, cents: int):
-	if not home_computer_open: return
-	crate_prices_cents[item_index] = clampi(crate_prices_cents[item_index] + cents, 25, 2000)
-	refresh_crate_orders()
-
-func refresh_crate_orders():
-	var report := {}
-	if shop_report_day > 0:
-		report = {"day": shop_report_day, "units": shop_report_units, "revenue": shop_report_revenue_cents, "cost": shop_report_cost_cents}
-	home_controls.refresh(recycling_cash, dvd_owned, crate_names, crate_goods, dvds_on_order(), crate_prices_cents, crate_costs[0], CRATE_DVD_LIMIT, report)
-
-func dvds_on_order() -> int:
-	return crate_orders[0] + crate_delivery_stock[0]
 
 var mafia_chasing := false
 var mafia_loiter := 0.0
@@ -4562,6 +4455,7 @@ var inside_button: Button
 var interior_controls: VBoxContainer
 var interior_room: Node3D
 var interior_bed: MeshInstance3D
+var interior_pillow: MeshInstance3D
 var interior_rug: MeshInstance3D
 var interior_canvas: MeshInstance3D
 var interior_side_canvas: MeshInstance3D
@@ -4572,7 +4466,7 @@ var interior_palette := [Color("#b29a72"),Color("#64806c"),Color("#54758c"),Colo
 var bed_index := 0
 var rug_index := 0
 var canvas_index := 0
-var interior_origin := Vector3(0,0,220)
+var interior_origin := Vector3(0,0,280)
 
 func setup_interior(root: Control):
 	inside_button = Button.new()
@@ -4629,11 +4523,14 @@ func setup_interior(root: Control):
 	add_child(interior_room)
 	interior_room.position = interior_origin
 	setup_wall_map(root)
+	var backdrop := interior_piece(Vector3(0,-.37,0),Vector3(54,.22,52),Color("#526c5a"))
+	backdrop.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	interior_piece(Vector3(0,-.105,0),Vector3(6.24,.18,5.23),Color("#a57b54"))
 	interior_piece(Vector3(0,.05,0),Vector3(6,.1,5),Color("#b7a489"))
 	interior_canvas = interior_piece(Vector3(0,1,-2.45),Vector3(6,2,.08),interior_palette[0])
 	interior_side_canvas = interior_piece(Vector3(-2.95,.7,0),Vector3(.08,1.4,5),interior_palette[0])
 	interior_bed = interior_piece(Vector3(-1.85,.09,.25),Vector3(.85,.12,2.0),interior_palette[0])
-	interior_piece(Vector3(-1.85,.17,-.48),Vector3(.65,.12,.36),Color("#d5c8a8"))
+	interior_pillow = interior_piece(Vector3(-1.85,.17,-.48),Vector3(.65,.12,.36),Color("#d5c8a8"))
 	interior_rug = interior_piece(Vector3(0,-.03,0),Vector3(.01,.01,.01),interior_palette[0])
 	# Small mirror propped against the tent wall.
 	interior_piece(Vector3(2.35,.55,-1.5),Vector3(.58,1.1,.12),Color("#80684d"))
@@ -4688,7 +4585,7 @@ func paint_interior():
 
 func open_interior():
 	social.hide_actions()
-	lot.trigger.hide()
+
 	if emergency_active or police_escort or jailed or bus_state in [BusState.BOARDING,BusState.RIDING]: return
 	cancel_bus_trip()
 	end_police_contact(5.0)
@@ -4935,7 +4832,6 @@ func begin_police_escort(pos: Vector3):
 	stop_player_input()
 	close_fishing()
 	cancel_bus_trip()
-	release_crate_customer()
 	for control in [stick_base,pickup_button,recycle_button,flea_button,bus_control]:
 		control.hide()
 	alien.hide()
@@ -4952,7 +4848,6 @@ func detain_at_westwood():
 	end_police_contact()
 	close_fishing()
 	cancel_bus_trip()
-	release_crate_customer()
 	westwood.reset_controls()
 	recovery_time = 0.0
 	recycle_notice = "Caught by Westwood security"
@@ -5139,7 +5034,6 @@ func enter_business_room(index: int):
 	door_delay = 1
 	for control in [pickup_button,recycle_button,flea_button,bus_control,enter_home_button,inside_button,yard_buy]:
 		control.hide()
-	release_crate_customer()
 
 func update_business_room(delta: float):
 	door_delay = maxf(0,door_delay-delta)
@@ -5273,16 +5167,6 @@ func wake_at_hospital(message: String):
 
 func advance_alien_day():
 	social.cancel_job("The job ended at dawn.")
-	shop_report_day = day
-	shop_report_units = shop_sales.duplicate()
-	shop_report_revenue_cents = shop_revenue_cents
-	shop_report_cost_cents = shop_cost_cents
-	shop_sales = [0, 0, 0]
-	shop_revenue_cents = 0
-	shop_cost_cents = 0
-	for i in range(crate_orders.size()):
-		crate_delivery_stock[i] += crate_orders[i]
-		crate_orders[i] = 0
 	var interrupted_day := day_time<CIVILIAN_EVENING
 	day_time = 0
 	day += 1
@@ -5645,8 +5529,10 @@ func setup_fishing_controls(root: Control):
 	var panel := PanelContainer.new()
 	fishing_hud.add_child(panel)
 	var surface := StyleBoxFlat.new()
-	surface.bg_color = Color("#172b34ed")
-	surface.set_corner_radius_all(9)
+	surface.bg_color = Color("#fff0cdf5")
+	surface.border_color = Color("#b68656")
+	surface.set_border_width_all(2)
+	surface.set_corner_radius_all(14)
 	surface.set_content_margin_all(10)
 	panel.add_theme_stylebox_override("panel",surface)
 	fishing_details = Label.new()
@@ -5664,7 +5550,7 @@ func setup_fishing_controls(root: Control):
 	fishing_bar.add_theme_stylebox_override("fill",timer_fill)
 	fishing_hud.add_child(fishing_bar)
 	tug_style = StyleBoxFlat.new()
-	tug_style.bg_color = Color("#874a2a")
+	tug_style.bg_color = Color("#ffc580")
 	tug_style.border_color = Color("#ffd594")
 	tug_style.set_border_width_all(3)
 	tug_style.set_corner_radius_all(9)
@@ -6039,7 +5925,6 @@ func object_action(i: int):
 		if p.distance_to(Vector3(0,0,-1.65))<.85:
 			if i==0: open_wall_map()
 			elif i==1: change_tent_canvas()
-			else: lot.open()
 		elif can_reach_shop_computer():
 			open_shop_computer()
 		elif p.distance_to(Vector3(-1.85,0,.25))<1.05:
@@ -6084,7 +5969,6 @@ func update_walkable_home(delta: float):
 	if p.distance_to(Vector3(0,0,-1.65))<.85:
 		desired[0] = "Explore town map"
 		desired[1] = "Change wall color"
-		desired[2] = "Improve your lot"
 	elif can_reach_shop_computer(): desired[0] = "Use touchscreen"
 	elif p.distance_to(Vector3(-1.85,0,.25))<1.05:
 		desired[0] = "Sleep"
@@ -6756,7 +6640,8 @@ func setup_wall_map(root: Control):
 	wall_map_close.hide()
 
 func open_wall_map():
-	lot.trigger.hide()
+	for button in market_kiosks: button.hide()
+
 	social.hide_actions()
 	if jailed: return
 	wall_map_open = true
@@ -6781,12 +6666,12 @@ func open_wall_map():
 
 func fit_town_map():
 	camera_focus = Vector3.ZERO
-	view_camera.position = Vector3(36,90,132)
+	view_camera.position = map_offset()
 	view_camera.look_at(camera_focus)
 	view_camera.size = 168.0
 	var corners := PackedVector2Array()
-	for x in [-GROUND_HALF_WIDTH,GROUND_HALF_WIDTH]:
-		for z in [-GROUND_HALF_DEPTH,GROUND_HALF_DEPTH]:
+	for x in [-TRAFFIC_EDGE-3.0,TRAFFIC_EDGE+3.0]:
+		for z in [-GROUND_HALF_DEPTH-13.0,GROUND_HALF_DEPTH+13.0]:
 			corners.append(view_camera.unproject_position(Vector3(x,0,z)))
 	var bounds := Rect2(corners[0],Vector2.ZERO)
 	for corner in corners: bounds = bounds.expand(corner)
@@ -6815,21 +6700,21 @@ const LEGACY_SAVE_PATHS := ["user://baby_bucks_save.cfg", "user://baby_bucks_sav
 var autosave_enabled := true
 var save_ready := false
 var save_defaults := {}
-const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","crate_orders","dvd_owned","dvd_stock","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","disguise_indices","eye_color_index","shoe_color_index","bed_index","rug_index","canvas_index","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
-	"crate_prices_cents", "crate_stock_cost_cents", "crate_delivery_stock", "shop_sales", "shop_revenue_cents", "shop_cost_cents",
-	"shop_report_day", "shop_report_units", "shop_report_revenue_cents", "shop_report_cost_cents",
+const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","disguise_indices","eye_color_index","shoe_color_index","bed_index","rug_index","canvas_index","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
+	"crate_stock_cost_cents",
 
 	"eastbank_trade_day",
 	"westwood_cache_day","westwood_cache_mask","jail_release_day","jail_losses","jail_cellmate","jail_escape_ready",
 	"wet_tires","peanut_butter_bait","southside_swap_day"]
 
 func capture_progress() -> Dictionary:
-	var progress := {"town_social":social.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures}
+	var progress := {"town_social":social.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
+		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate()}
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
-	progress.land_layout = 2
+	progress.land_layout = 3
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:
 		progress.position = BUS_STOPS[bus_departure].shelter
 	return progress.duplicate(true)
@@ -6903,9 +6788,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 					return false
 				if field == "fish_catch" and not FishingCatch.valid_fish(entry):
 					return false
-				if field == "crate_prices_cents" and (entry < 25 or entry > 2000):
-					return false
-	if not social.valid_snapshot(progress.get("town_social",{}),progress.day): return false
+	if not social.valid_snapshot(progress.get("town_social",{}),progress.day) or not valid_house_account(progress): return false
 	for field in ["lot_level","lot_fixtures"]:
 		var value: Variant = progress.get(field,0)
 		if not value is int or value<0 or value>3: return false
@@ -7021,6 +6904,8 @@ func load_progress():
 
 # Leave active gameplay modes without replacing the neighborhood scene.
 func reset_for_load():
+	close_shop_computer()
+	for button in market_kiosks: button.hide()
 	social.close_scene()
 	cancel_bus_trip()
 	if wall_map_open: close_wall_map()
@@ -7044,7 +6929,6 @@ func reset_for_load():
 	mafia_loiter = 0.0
 	danger_cooldown = 0.0
 	close_fishing()
-	release_crate_customer()
 	police_cooldown = 0.0
 	end_police_contact()
 	park_ambulance()
@@ -7073,6 +6957,7 @@ func restore_progress(progress: Dictionary):
 		else:
 			set(field, values[field])
 	social.restore(progress.get("town_social",{}))
+	restore_house_account(progress)
 	lot.restore(progress.get("lot_level",0),progress.get("lot_fixtures",0))
 	westwood.refresh_cache()
 	northside.reset()
@@ -7080,13 +6965,6 @@ func restore_progress(progress: Dictionary):
 		for kind in range(FishingCatch.LEGACY_SPECIES_COUNT):
 			for count in range(progress.fish_counts[kind]):
 				fish_catch.append(FishingCatch.from_legacy(kind))
-	if not progress.has("crate_delivery_stock") and not postal_delivered:
-		crate_delivery_stock = crate_orders
-		crate_orders = [0, 0, 0]
-	if dvd_owned: build_owned_crate()
-	elif is_instance_valid(dvd_crate):
-		dvd_crate.queue_free()
-		dvd_crate = null
 	paint_interior()
 	paint_player_appearance()
 	if is_instance_valid(worn_hat): worn_hat.queue_free()
@@ -7110,6 +6988,8 @@ func restore_progress(progress: Dictionary):
 	var land_layout := int(progress.get("land_layout",0))
 	if land_layout==0: position = OuterAreas.relocate_old_position(position)
 	elif land_layout==1: position = OuterAreas.relocate_previous_layout(position)
+	if land_layout<3 and Westwood.PREVIOUS_PROPERTY.has_point(Vector2(position.x,position.z)):
+		position = Westwood.FRONT_GATE+Vector3(0,0,6)
 	if position.z<=NorthsideCliffs.DROP_LINE and absf(position.x)<55.0:
 		position.z = NorthsideCliffs.DROP_LINE+2.0
 	if not progress.has("westwood_cache_day") and Westwood.inside(position):
@@ -7141,7 +7021,6 @@ func restore_progress(progress: Dictionary):
 	reset_sanitation()
 	roll_shop_moods()
 	rain_mesh.visible = rain_today
-	refresh_crate_orders()
 	refresh_day_hud()
 	update_daylight()
 	recycle_notice = "Saved game loaded"

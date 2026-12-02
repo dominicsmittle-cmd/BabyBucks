@@ -22,7 +22,7 @@ func build(destinations: Array):
 	grid.add_theme_constant_override("h_separation",8)
 	grid.add_theme_constant_override("v_separation",8)
 	body.add_child(grid)
-	var current := surface(Color("#23343c"),9)
+	var current := surface(Color("#e0d5bc"),9)
 	current.border_color = Color("#9b835f")
 	current.set_border_width_all(1)
 	for i in range(destinations.size()):

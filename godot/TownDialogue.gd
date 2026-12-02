@@ -15,7 +15,7 @@ func build():
 	add_child(band)
 	band.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	band.offset_bottom = 23
-	band.color = Color("#0b161f")
+	band.color = Color("#71513c")
 	var row := CenterContainer.new()
 	add_child(row)
 	row.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -26,8 +26,8 @@ func build():
 	panel.custom_minimum_size.x = 744
 	row.add_child(panel)
 	var skin := StyleBoxFlat.new()
-	skin.bg_color = Color("#142634fa")
-	skin.border_color = Color("#68818b")
+	skin.bg_color = Color("#fff2d2fa")
+	skin.border_color = Color("#bc865a")
 	skin.set_border_width_all(2)
 	skin.set_corner_radius_all(14)
 	skin.set_content_margin_all(13)
@@ -40,7 +40,7 @@ func build():
 	speaker = Label.new()
 	speaker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	speaker.add_theme_font_size_override("font_size",22)
-	speaker.add_theme_color_override("font_color",Color("#ffdf9d"))
+	speaker.add_theme_color_override("font_color",Color("#77482c"))
 	header.add_child(speaker)
 	var leave := Button.new()
 	leave.text = "×"

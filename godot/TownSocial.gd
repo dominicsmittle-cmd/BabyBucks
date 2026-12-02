@@ -251,7 +251,7 @@ func active_contract(id: String) -> bool:
 	return int(contracts.get(id,0))>world.day
 
 func available(person: Node3D) -> bool:
-	return is_instance_valid(person) and person.is_visible_in_tree() and person!=world.dvd_customer and not person.get_meta("crossing",false)
+	return is_instance_valid(person) and person.is_visible_in_tree() and not person.get_meta("crossing",false)
 
 func can_talk() -> bool:
 	return not world.at_home_mode and not world.inside_mode and not world.wall_map_open and not world.jailed \

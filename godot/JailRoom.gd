@@ -112,17 +112,11 @@ func action_button(root: Control, caption: String) -> Button:
 	button.add_theme_font_size_override("font_size",19)
 	return button
 
-func box_style(color: Color, radius: int) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.set_corner_radius_all(radius)
-	return style
-
 func build_board(root: Control):
 	overlay = ColorRect.new()
 	root.add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.color = Color("#0c1826ca")
+	overlay.color = Color("#252c237e")
 	overlay.z_index = 20
 	var center := CenterContainer.new()
 	overlay.add_child(center)
@@ -130,19 +124,9 @@ func build_board(root: Control):
 	var card := PanelContainer.new()
 	center.add_child(card)
 	card.custom_minimum_size.x = 380
-	var surface := box_style(Color("#1c303c"),16)
-	surface.border_color = Color("#5b7884")
-	surface.set_border_width_all(1)
-	surface.set_content_margin_all(16)
-	card.add_theme_stylebox_override("panel",surface)
-	var theme := Theme.new()
-	theme.default_font_size = 18
-	theme.set_stylebox("normal","Button",box_style(Color("#365263"),8))
-	theme.set_stylebox("hover","Button",box_style(Color("#476b7c"),8))
-	theme.set_stylebox("pressed","Button",box_style(Color("#537887"),8))
-	theme.set_stylebox("disabled","Button",box_style(Color("#263f4c"),8))
-	theme.set_color("font_disabled_color","Button",Color("#f4d397"))
-	card.theme = theme
+	var design := preload("res://CozyTheme.gd")
+	card.add_theme_stylebox_override("panel",design.surface(Color("#fff0d1"),Color("#9e7458"),17,16))
+	card.theme = design.make()
 	var body := VBoxContainer.new()
 	card.add_child(body)
 	body.add_theme_constant_override("separation",9)
