@@ -1,47 +1,47 @@
 extends Control
 
-const WIDTH := 246.0
-const HEIGHT := 16.0
-const PERIODS := [
-	[.09,Color("#e7aa64")],
-	[.54,Color("#93b9d4")],
-	[.625,Color("#e79b67")],
-	[.75,Color("#4b5487")],
-	[1.0,Color("#252d50")],
-]
-
+const TRACK_HEIGHT := 20.0
+const LABEL_COLOR := Color("#d3dfd9")
 var progress := 0.0
-var last_redrawn_progress := 0.0
+var drawn_progress := -1.0
+var palette := Gradient.new()
 
 func _ready():
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	size = Vector2(WIDTH,41)
-	for item in [["6 AM",0.0],["Noon",.25],["6 PM",.50],["12 AM",.75],["6 AM",1.0]]:
-		var marker := Label.new()
-		marker.text = item[0]
-		marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		marker.add_theme_font_size_override("font_size",12)
-		marker.add_theme_color_override("font_color",Color("#fff0dd"))
-		marker.add_theme_color_override("font_outline_color",Color("#22282b"))
-		marker.add_theme_constant_override("outline_size",4)
-		add_child(marker)
-		marker.position = Vector2(clampf(float(item[1])*WIDTH-16,0.0,WIDTH-31.0),HEIGHT+6)
+	custom_minimum_size.y = 44
+	palette.offsets = PackedFloat32Array([0.0,.08,.22,.53,.62,.73,1.0])
+	palette.colors = PackedColorArray([
+		Color("#eab779"),Color("#ffdc8b"),Color("#a3cce2"),
+		Color("#84adce"),Color("#ef9870"),Color("#515882"),Color("#2e365e"),
+	])
+	resized.connect(queue_redraw)
 
 func set_time(day_fraction: float):
 	progress = clampf(day_fraction,0.0,1.0)
-	if absf(progress-last_redrawn_progress)<.001: return
-	last_redrawn_progress = progress
+	if absf(progress-drawn_progress)<.001: return
+	drawn_progress = progress
 	queue_redraw()
 
 func _draw():
-	draw_rect(Rect2(-2,-2,WIDTH+4,HEIGHT+4),Color("#222a34"))
-	var start := 0.0
-	for period in PERIODS:
-		var end: float = period[0]*WIDTH
-		draw_rect(Rect2(start,0,end-start,HEIGHT),period[1])
-		start = end
-	for tick in [0.25,0.50,0.75]:
-		draw_line(Vector2(WIDTH*tick,0),Vector2(WIDTH*tick,HEIGHT),Color("#22283bbf"),1.5)
-	var x := clampf(progress*WIDTH,3.0,WIDTH-3.0)
-	draw_rect(Rect2(x-3,-3,6,HEIGHT+6),Color("#17212b"))
-	draw_rect(Rect2(x-1,-2,2,HEIGHT+4),Color("#fff0d8"))
+	var left := 14.0
+	var right := size.x-14.0
+	if right<=left: return
+	var center_y := 15.0
+	var radius := TRACK_HEIGHT*.5
+	draw_circle(Vector2(left,center_y),radius+2,Color("#122027"),true,-1,true)
+	draw_circle(Vector2(right,center_y),radius+2,Color("#122027"),true,-1,true)
+	draw_rect(Rect2(left,center_y-radius-2,right-left,TRACK_HEIGHT+4),Color("#122027"))
+	draw_circle(Vector2(left,center_y),radius,palette.sample(0),true,-1,true)
+	draw_circle(Vector2(right,center_y),radius,palette.sample(1),true,-1,true)
+	var segment := (right-left)/96.0
+	for i in range(96):
+		draw_rect(Rect2(left+i*segment,center_y-radius,segment+.4,TRACK_HEIGHT),palette.sample((i+.5)/96.0))
+	var marker := Vector2(lerpf(left,right,progress),center_y)
+	draw_circle(marker,9.0,Color("#13222c"),true,-1,true)
+	draw_circle(marker,6.1,Color("#fff7df"),true,-1,true)
+	var font := get_theme_default_font()
+	for caption in [["Dawn",.0],["Daylight",.32],["Dusk",.62],["Night",1.0]]:
+		var title: String = caption[0]
+		var width := font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
+		var x := clampf(lerpf(left,right,caption[1])-width/2.0,2.0,size.x-width-2.0)
+		draw_string(font,Vector2(x,42),title,HORIZONTAL_ALIGNMENT_LEFT,-1,13,LABEL_COLOR)

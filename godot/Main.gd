@@ -9,7 +9,15 @@ var office_routes: Array[PackedVector3Array] = []
 const CIVILIAN_EVENING := 93.75
 const PLAZA_CLOSING := 88.0
 const MAP_HALF_WIDTH := 174.0
-const MAP_HALF_DEPTH := 70.0
+const MAP_HALF_DEPTH := 112.0
+const OuterAreas := preload("res://OuterAreas.gd")
+var outer_areas := OuterAreas.new()
+const ForestRanger := preload("res://ForestRanger.gd")
+var forest := ForestRanger.new()
+var forest_jobs := [0,0]
+var forest_survey_mask := 0
+var forest_kit_found := false
+var ranger_recovered := false
 const ROAD_END := 172.0
 const BRIDGES := [-145.0,-53.0,60.0,145.0]
 var office_door_user: Node3D
@@ -379,7 +387,7 @@ func _ready():
 	camera.size = 35.0
 	camera.current = true
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
-	box(Vector3(0,-0.25,0),Vector3(354,.4,150),Color("#668c59"))
+	box(Vector3(0,-0.25,0),Vector3(354,.4,232),Color("#668c59"))
 	var paving := PackedVector3Array()
 	for i in range(-146,147): paving.append(Vector3(i*1.2,0,1.55))
 	repeated_road_boxes(paving,Vector3(1.17,.22,1.6),Color("#b5ada0"))
@@ -571,6 +579,7 @@ func _ready():
 	build_riverside_district()
 	build_outer_loop()
 	build_outer_districts()
+	outer_areas.build(self)
 	build_road_network()
 	build_bus_routes()
 	build_sanitation()
@@ -1155,15 +1164,15 @@ func _unhandled_input(event: InputEvent):
 			fingers[event.index] = event.position
 			var new_distance: float = fingers[ids[0]].distance_to(fingers[ids[1]])
 			if old_distance > 4 and new_distance > 4:
-				view_camera.size = clampf(view_camera.size * old_distance / new_distance,7,240)
+				view_camera.size = clampf(view_camera.size * old_distance / new_distance,7,440)
 		elif fingers.size() == 1:
 			fingers[event.index] = event.position
 			pan_camera(event.relative)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			view_camera.size = clampf(view_camera.size*.9,7,240)
+			view_camera.size = clampf(view_camera.size*.9,7,440)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			view_camera.size = clampf(view_camera.size*1.1,7,240)
+			view_camera.size = clampf(view_camera.size*1.1,7,440)
 
 func advance_traffic(car: Node3D, delta: float):
 	var dir: float = car.get_meta("dir")
@@ -3137,7 +3146,9 @@ func add_pack_prop(pack: String, keywords: Array, pos: Vector3, extent: float, p
 		imported_prop(choices.pick_random(),pos,extent,parent)
 
 var alien: Node3D
+const TownHUD := preload("res://TownHUD.gd")
 var alien_hud: CanvasLayer
+var town_hud: TownHUD
 var alien_status: Label
 var stick_base: Panel
 var stick_knob: Panel
@@ -3171,25 +3182,13 @@ func setup_alien():
 	alien_hud.add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	alien_status = Label.new()
-	root.add_child(alien_status)
-	alien_status.position = Vector2(20,16)
-	alien_status.add_theme_font_size_override("font_size",22)
-	var status_back := Panel.new()
-	root.add_child(status_back)
-	root.move_child(status_back,0)
-	status_back.position = Vector2(12,12)
-	status_back.size = Vector2(440,88)
-	status_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var status_style := StyleBoxFlat.new()
-	status_style.bg_color = Color("#39291fee")
-	status_style.border_color = Color("#d9a15b")
-	status_style.set_border_width_all(3)
-	status_style.set_corner_radius_all(16)
-	status_back.add_theme_stylebox_override("panel",status_style)
-	alien_status.add_theme_color_override("font_shadow_color",Color.BLACK)
-	alien_status.add_theme_constant_override("shadow_offset_x",2)
-	alien_status.add_theme_constant_override("shadow_offset_y",2)
+	town_hud = TownHUD.new()
+	root.add_child(town_hud)
+	alien_status = town_hud.status
+	police_status = town_hud.alert
+	refresh_day_hud()
+	refresh_recycling_hud()
+	alien_status.text = "Home • Tent"
 	stick_base = Panel.new()
 	root.add_child(stick_base)
 	stick_base.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -3322,6 +3321,7 @@ func setup_alien():
 	setup_police(root)
 	setup_business_rooms()
 	setup_second_bear()
+	forest.setup(self,root)
 	setup_sleep_overlay(root)
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
@@ -3385,7 +3385,7 @@ func update_alien(delta: float):
 	update_sidewalk_walkers(delta)
 	if update_bus(delta):
 		follow_player(delta)
-		update_clock_label()
+		refresh_day_hud()
 		update_daylight()
 		return
 	var motion := Vector2.ZERO
@@ -3419,6 +3419,7 @@ func update_alien(delta: float):
 	update_emergency(delta)
 	update_dvd_business(delta)
 	update_danger(delta)
+	forest.updates(delta)
 	update_night_police(delta,alien.position-previous_player_position)
 	update_recycling(delta)
 	enter_home_button.hide()
@@ -3435,11 +3436,20 @@ func update_alien(delta: float):
 	else:
 		follow_player(delta)
 	sunlight.light_energy = lerpf(.65,.18,clampf((day_time-100)/50,0,1))
-	alien_status.text = "DAY %d  •  %s\n%s" % [day,community_period(),"Home • Tent" if alien.position.distance_to(alien_home)<5 else "Explore the neighborhood"]
-	if at_home_mode: alien_status.text = "DAY %d • Home\nTown management" % day
-	if emergency_active: alien_status.text = "PASSED OUT • Ambulance responding"
-	if recovery_time>0: alien_status.text = "HOSPITAL • Recovered\nBus stop nearby"
-	update_clock_label()
+	var district := OuterAreas.area_at(alien.position)
+	alien_status.text = OuterAreas.AREA_NAMES[district] if district>=0 else "Explore the neighborhood"
+	if alien.position.distance_to(alien_home)<5: alien_status.text = "Home • Tent"
+	if at_home_mode: alien_status.text = "Town management"
+	if emergency_active:
+		if forest.rescue_phase==ForestRanger.Rescue.NONE:
+			alien_status.text = "Ambulance responding"
+		elif forest.rescue_phase==ForestRanger.Rescue.CARRYING:
+			alien_status.text = "Ranger bringing you back"
+		else:
+			alien_status.text = "Ranger responding"
+	elif recovery_time>0:
+		alien_status.text = "Pinewatch Ranger Station" if ranger_recovered else "Hospital • Recovered"
+	refresh_day_hud()
 	update_daylight()
 	update_community()
 	update_fishing(delta)
@@ -3703,8 +3713,7 @@ func update_bus(delta: float) -> bool:
 			if bus_wait<=0: leave_bus_stop(bus_departure)
 		BusState.RIDING:
 			var stop: Dictionary = BUS_STOPS[bus_destination]
-			alien_status.text = "TOWN BUS • On board
-Next stop • "+stop.name
+			alien_status.text = "Town bus  ›  "+stop.name
 			if advance_vehicle_route(bus_vehicle,delta,12.0):
 				leave_bus_stop(bus_destination)
 				teleport_player(stop.shelter)
@@ -3751,7 +3760,6 @@ var collected_litter := [0,0,0,0,0,0]
 var litter_names := ["Bottle","Can","Cardboard","Scrap metal","Vintage watch","Rare figurine"]
 var litter_prices := [.10,.15,.05,.35,.50,.75]
 var recycling_cash := 0.0
-var recycling_label: Label
 var recycle_button: Button
 var pickup_button: Button
 var nearest_litter: Node3D
@@ -3760,13 +3768,6 @@ var recycle_notice_time := 0.0
 var recycler_location := Vector3(-5,0,-59.5)
 
 func setup_recycling(root: Control):
-	recycling_label = Label.new()
-	root.add_child(recycling_label)
-	recycling_label.position = Vector2(22,112)
-	recycling_label.add_theme_font_size_override("font_size",18)
-	recycling_label.add_theme_color_override("font_shadow_color",Color.BLACK)
-	recycling_label.add_theme_constant_override("shadow_offset_x",2)
-	recycling_label.add_theme_constant_override("shadow_offset_y",2)
 	pickup_button = Button.new()
 	root.add_child(pickup_button)
 	pickup_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -3878,8 +3879,7 @@ func update_recycling(delta: float):
 	refresh_recycling_hud()
 
 func refresh_recycling_hud():
-	recycling_label.text = "Cash $%.2f  |  Trash %d/30" % [recycling_cash,litter_count()]
-	if recycle_notice_time>0: recycling_label.text += "\n"+recycle_notice
+	town_hud.show_resources(recycling_cash,litter_count(),recycle_notice if recycle_notice_time>0 else "")
 
 var at_home_mode := false
 var enter_home_button: Button
@@ -3994,6 +3994,10 @@ func begin_emergency():
 	stick_knob.position = Vector2(45,45)
 	alien.rotation.z = PI/2
 	alien.position.y = .25
+	ranger_recovered = false
+	if OuterAreas.is_forest(alien.position):
+		forest.start_rescue()
+		return
 	emergency_vehicle = Node3D.new()
 	add_child(emergency_vehicle)
 	emergency_vehicle.position = road_position(hospital_spawn)
@@ -4011,12 +4015,16 @@ func update_emergency(delta: float):
 	collision_cooldown = maxf(0,collision_cooldown-delta)
 	if emergency_active:
 		emergency_elapsed += delta
+		if forest.rescue_phase!=ForestRanger.Rescue.NONE:
+			forest.step_rescue(delta)
+			return
 		var target := hospital_spawn if ambulance_loaded else Vector3(alien.position.x,0,alien.position.z)
 		var arrived := drive_road_route(emergency_vehicle,target,delta,18.0 if ambulance_loaded else 28.0)
 		if ambulance_loaded:
 			alien.position = emergency_vehicle.position
 			if arrived:
 				emergency_vehicle.queue_free()
+				emergency_vehicle = null
 				emergency_active = false
 				ambulance_loaded = false
 				alien.rotation.z = 0
@@ -4033,10 +4041,10 @@ func update_emergency(delta: float):
 	if at_home_mode or police_escort or jailed or collision_cooldown>0: return
 	for car in traffic+outer_cars:
 		if alien.position.distance_to(car.position)<1.3:
-			collision_cooldown = 3
 			if randf()<.2:
 				begin_emergency()
 			else:
+				collision_cooldown = 3
 				var away := alien.position-car.position
 				away.y = 0
 				if away.length()<.1: away = Vector3.RIGHT
@@ -4546,7 +4554,7 @@ func update_interior_view():
 	view_camera.size = 8.5
 	view_camera.position = interior_origin+Vector3(4,9,12)
 	view_camera.look_at(interior_origin+Vector3(0,.4,0))
-	alien_status.text = "HOME • Tent interior"
+	alien_status.text = "Home • Tent interior"
 
 func close_interior():
 	close_shop_computer()
@@ -4575,10 +4583,8 @@ var lost_sight_time := 0.0
 var blocked_officer_time := 0.0
 var police_cooldown := 0.0
 var police_status: Label
-var day_meter: Control
 var jailed := false
 var escort_vehicle: Node3D
-var clock_label: Label
 var jail_controls: VBoxContainer
 var jail_message: Label
 var jail_target := 0
@@ -4587,23 +4593,6 @@ var jail_buttons: Array[Button] = []
 var jail_location := Vector3(53,0,-57.5)
 
 func setup_police(root: Control):
-	clock_label = Label.new()
-	root.add_child(clock_label)
-	clock_label.position = Vector2(22,160)
-	clock_label.add_theme_font_size_override("font_size",20)
-	clock_label.add_theme_color_override("font_shadow_color",Color.BLACK)
-	clock_label.add_theme_constant_override("shadow_offset_x",2)
-	clock_label.add_theme_constant_override("shadow_offset_y",2)
-	day_meter = preload("res://DayMeter.gd").new()
-	root.add_child(day_meter)
-	day_meter.position = Vector2(22,193)
-	police_status = Label.new()
-	root.add_child(police_status)
-	police_status.position = Vector2(22,233)
-	police_status.add_theme_font_size_override("font_size",18)
-	police_status.add_theme_color_override("font_outline_color",Color("#171e26"))
-	police_status.add_theme_constant_override("outline_size",7)
-	police_status.hide()
 	for point in [Vector3(7.2,0,1.75),Vector3(-33.9,0,2.05),Vector3(39.0,0,8.25)]:
 		var watcher := make_patrol_officer(point)
 		watcher.hide()
@@ -4626,12 +4615,8 @@ func setup_police(root: Control):
 func night_patrol_active() -> bool:
 	return day_time>=PATROL_START and day_time<150.0
 
-func update_clock_label():
-	var minutes := posmod(360+int(day_time/150.0*1440),1440)
-	var hour := int(minutes/60)
-	clock_label.text = "%d:%02d %s" % [12 if hour%12==0 else hour%12,minutes%60,"AM" if hour<12 else "PM"]
-	if night_patrol_active(): clock_label.text += " • Night patrol"
-	day_meter.set_time(day_time/150.0)
+func refresh_day_hud():
+	town_hud.show_day(day,"Night patrol" if night_patrol_active() else community_period(),day_time/150.0)
 
 func make_patrol_officer(at: Vector3) -> Node3D:
 	var officer := Node3D.new()
@@ -4950,7 +4935,7 @@ func update_business_room(delta: float):
 	sync_cozy_arms(alien)
 	view_camera.position = room.position+Vector3(6,15,22)
 	view_camera.look_at(room.position)
-	alien_status.text = business_names[active_business]+" • Inside\nWalk to EXIT to leave"
+	alien_status.text = business_names[active_business]+" • Inside"
 	update_main_building_controls(room,delta)
 	if door_delay<=0 and absf(alien.position.x-room.position.x)<1.1 and alien.position.z>room.position.z+3.4:
 		leave_business_room()
@@ -5089,7 +5074,7 @@ func update_sleep_transition(delta: float):
 		sleep_overlay.color.a = clampf(1-(sleep_elapsed-3.4)/1.2,0,1)
 		sleep_caption.text = "Good morning!"
 		update_daylight()
-		update_clock_label()
+		refresh_day_hud()
 		if sleep_elapsed>=4.6:
 			sleeping_transition = false
 			sleep_overlay.hide()
@@ -6144,6 +6129,9 @@ func build_road_network():
 		connect_roads(main_nodes,spine,Vector3(x,0,4.7))
 		connect_roads(main_nodes,link,join)
 		connect_roads(spine,link,Vector3(x,0,52))
+		for k in [i,i+2]:
+			var access := outer_areas.access_roads[k]
+			connect_roads(spine,add_road(access),access.get_point_position(0))
 
 func build_bus_routes():
 	var main := Curve3D.new()
@@ -6547,13 +6535,31 @@ func open_wall_map():
 	home_controls.hide()
 	apply_home_actions(["","",""])
 	reset_camera()
-	view_camera.size = 132
-	alien_status.text = "TOWN MAP • Drag to explore\nPinch to zoom"
+	fit_town_map()
+	outer_areas.show_map_names(true)
+	forest.action.hide()
+	alien_status.text = "Town map • Drag or pinch"
 	wall_map_close.show()
+
+func fit_town_map():
+	camera_focus = Vector3.ZERO
+	view_camera.position = Vector3(36,90,132)
+	view_camera.look_at(camera_focus)
+	view_camera.size = 168.0
+	var corners := PackedVector2Array()
+	for x in [-177.0,177.0]:
+		for z in [-116.0,116.0]:
+			corners.append(view_camera.unproject_position(Vector3(x,0,z)))
+	var bounds := Rect2(corners[0],Vector2.ZERO)
+	for corner in corners: bounds = bounds.expand(corner)
+	var screen := get_viewport().get_visible_rect().size
+	var scale_to_fit := maxf(bounds.size.x/(screen.x*.89),bounds.size.y/(screen.y*.85))
+	view_camera.size *= maxf(1.0,scale_to_fit)
 
 func close_wall_map():
 	wall_map_open = false
 	fingers.clear()
+	outer_areas.show_map_names(false)
 	wall_map_close.hide()
 	stick_base.show()
 	update_interior_view()
@@ -6578,7 +6584,8 @@ var save_ready := false
 var save_defaults := {}
 const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","crate_orders","dvd_owned","dvd_stock","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","disguise_indices","bed_index","rug_index","canvas_index","flyer_day","flyer_active","flyer_stops","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
 	"crate_prices_cents", "crate_stock_cost_cents", "crate_delivery_stock", "shop_sales", "shop_revenue_cents", "shop_cost_cents",
-	"shop_report_day", "shop_report_units", "shop_report_revenue_cents", "shop_report_cost_cents"]
+	"shop_report_day", "shop_report_units", "shop_report_revenue_cents", "shop_report_cost_cents",
+	"forest_jobs","forest_survey_mask","forest_kit_found"]
 
 func capture_progress() -> Dictionary:
 	var progress := {}
@@ -6660,12 +6667,15 @@ func valid_saved_progress(progress: Variant) -> bool:
 					return false
 				if field == "crate_prices_cents" and (entry < 25 or entry > 2000):
 					return false
+				if field == "forest_jobs" and entry>2:
+					return false
 	if not progress.has("fish_catch") and progress.has("fish_counts"):
 		var old_fish: Variant = progress.fish_counts
 		if not old_fish is Array or old_fish.size()!=FishingCatch.SPECIES.size(): return false
 		for quantity in old_fish:
 			if not quantity is int or quantity<0: return false
 	if progress.get("wet_boots",0)<0 or progress.get("fishing_bait",0)<0: return false
+	if progress.get("forest_survey_mask",0) not in range(8): return false
 	for field in ["bed_index", "rug_index", "canvas_index"]:
 		if progress.get(field, 0) < 0 or progress.get(field, 0) >= interior_palette.size():
 			return false
@@ -6717,6 +6727,8 @@ func reset_for_load():
 	police_escort = false
 	jailed = false
 	recovery_time = 0.0
+	ranger_recovered = false
+	forest.reset()
 	mafia_chasing = false
 	mafia_loiter = 0.0
 	danger_cooldown = 0.0
@@ -6759,6 +6771,7 @@ func restore_progress(progress: Dictionary):
 			hat_owned.assign(values[field])
 		else:
 			set(field, values[field])
+	forest.refresh_markers()
 	if not progress.has("fish_catch") and progress.has("fish_counts"):
 		for kind in range(FishingCatch.SPECIES.size()):
 			for count in range(progress.fish_counts[kind]):
@@ -6808,7 +6821,7 @@ func restore_progress(progress: Dictionary):
 	roll_shop_moods()
 	rain_mesh.visible = rain_today
 	refresh_crate_orders()
-	update_clock_label()
+	refresh_day_hud()
 	update_daylight()
 	recycle_notice = "Saved game loaded"
 	recycle_notice_time = 5
