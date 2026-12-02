@@ -25,6 +25,7 @@ func setup(game: Node3D):
 	world = game
 	var at: Vector2 = world.tent_footprint.get_center()
 	center = Vector3(at.x,0,at.y)
+	rebuild()
 
 func can_upgrade(salvage: bool) -> bool:
 	if level>=3: return false
@@ -85,6 +86,7 @@ func rebuild():
 	world.tent.visible = level==0
 	if level>0: build_home()
 	var front := footprint().end.y-center.z
+	build_front_walk(front)
 	if fixtures&PATH and not world.house_installed.has(9):
 		for i in range(7):
 			var pos := Vector3(sin(i*.75)*.20,.105,front+1.3+float(i)*.65)
@@ -107,6 +109,23 @@ func rebuild():
 	world.interior_rug.visible = not world.house_installed.has(1)
 	world.refresh_recycling_hud()
 
+func build_front_walk(front: float):
+	# Match the entrance of every property tier to the existing sidewalk.
+	var start := center+Vector3(0,0,front+.08)
+	var steps := PackedVector3Array([start,Vector3(start.x,0,-5.2),Vector3(-1.0,0,-2.15),Vector3(0,0,.83)])
+	var stones: bool = world.house_installed.has(9) or bool(fixtures&PATH)
+	var color := Color("#aa9d85") if stones else Color("#c4b498")
+	world.town_strip(steps,.66,.062,color).reparent(extras,true)
+	for i in range(1,steps.size()):
+		var first := steps[i-1]
+		var direction := steps[i]-first
+		for j in range(1,int(direction.length()/.62)):
+			var position := first+direction.normalized()*(j*.62)
+			if stones and position.z<start.z+5.6: continue
+			var seam: MeshInstance3D = world.room_piece(extras,position-center+Vector3(0,.063,0),Vector3(1.29,.01,.025),color.darkened(.17))
+			seam.rotation.y = atan2(direction.x,direction.z)
+			seam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 func build_home():
 	var w: float = WIDTHS[level]
 	var d: float = DEPTHS[level]
@@ -118,6 +137,15 @@ func build_home():
 	var ridge: MeshInstance3D = world.mesh_at(PrismMesh.new(),Vector3(0,h+.32,0),roof,shell)
 	ridge.scale = Vector3(w+.39,.84 if level<3 else 1.18,d+.43)
 	var z := d*.5
+	var trim := Color("#e3cda6")
+	for side in [-1.0,1.0]:
+		world.room_piece(shell,Vector3(side*(w*.5-.11),h*.52,z+.028),Vector3(.14,h*.99,.14),trim)
+	for course in range(1,int(h/.27)):
+		var y := course*.27
+		world.room_piece(shell,Vector3(w*.25+.28,y,z+.014),Vector3(w*.50-.59,.035,.05),wall.darkened(.20))
+		world.room_piece(shell,Vector3(-w*.25-.28,y,z+.014),Vector3(w*.50-.59,.035,.05),wall.darkened(.20))
+	world.room_piece(shell,Vector3(0,h-.08,z+.09),Vector3(w+.16,.17,.20),trim)
+	world.room_piece(shell,Vector3(0,.08,z+.48),Vector3(1.31,.16,.65),Color("#a4967e"))
 	world.room_piece(shell,Vector3(0,.99,z+.02),Vector3(.88,1.79,.12),Color("#594e4a"))
 	world.room_piece(shell,Vector3(.31,.84,z+.10),Vector3(.10,.07,.06),Color("#e1bd77"))
 	for side in [-1.0,1.0]:
@@ -125,6 +153,12 @@ func build_home():
 		world.room_piece(shell,Vector3(x,1.40,z+.04),Vector3(.76,.64,.13),Color("#e4d6ae"))
 		world.room_piece(shell,Vector3(x,1.40,z+.12),Vector3(.57,.46,.05),Color("#678996"))
 		world.room_piece(shell,Vector3(x,1.40,z+.16),Vector3(.043,.46,.04),Color("#ded9bc"))
+		world.room_piece(shell,Vector3(x,1.40,z+.16),Vector3(.57,.047,.04),trim)
+		world.room_piece(shell,Vector3(x,1.05,z+.18),Vector3(.89,.11,.29),roof)
+		if level>=2:
+			world.room_piece(shell,Vector3(x,.98,z+.24),Vector3(.69,.20,.26),Color("#856650"))
+			for offset in [-.21,0.0,.21]:
+				world.ball(Vector3(x+offset,1.115,z+.28),Vector3(.19,.19,.19),Color("#719259"),shell)
 		if level>=2:
 			world.room_piece(shell,Vector3(side*.91,.77,z+.68),Vector3(.13,1.54,.13),Color("#dbcaac"))
 	if level==1:
@@ -141,6 +175,11 @@ func build_home():
 	world.room_piece(room_trim,Vector3(0,.048,0),Vector3(5.8,.13,4.8),wall.darkened(.12))
 	world.room_piece(room_trim,Vector3(1.38,.38,-2.20),Vector3(.98,.72,.42),wall)
 	world.room_piece(room_trim,Vector3(1.38,.74,-2.20),Vector3(1.02,.10,.45),roof)
+	for x in [1.13,1.63]:
+		world.room_piece(room_trim,Vector3(x,.39,-1.972),Vector3(.42,.58,.050),wall.lightened(.16))
+		world.room_piece(room_trim,Vector3(x+.11,.4,-1.934),Vector3(.05,.077,.035),Color("#b58c5d"))
+	for y in [.20,.53]:
+		world.room_piece(room_trim,Vector3(.11,y,-2.38),Vector3(5.65,.053,.036),wall.darkened(.16))
 	if level>=2:
 		world.room_piece(room_trim,Vector3(-2.65,.43,1.23),Vector3(.37,.87,1.13),wall)
 		world.room_piece(room_trim,Vector3(-2.65,.87,1.23),Vector3(.40,.12,1.19),roof)

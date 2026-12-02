@@ -149,6 +149,7 @@ func starter_assets():
 var roof_damage: Node3D
 var rain_today := false
 var rain_mesh: MultiMeshInstance3D
+var rain_time := 0.0
 var rain_loss := 0
 
 func choose_weather():
@@ -512,7 +513,7 @@ func _ready():
 	var lane_marks := PackedVector3Array()
 	for i in range(-floori(TRAFFIC_EDGE/1.8),floori(TRAFFIC_EDGE/1.8)+1):
 		var at := Vector3(i*1.8,.06,4.7)
-		if absf(absf(at.x)-108.0)>3.0 and absf(absf(at.x)-145.0)>3.0:
+		if absf(absf(at.x)-108.0)>3.0 and absf(absf(at.x)-145.0)>3.0 and absf(absf(at.x)-OuterAreas.FOREST_CROSSING)>1.30:
 			lane_marks.append(at)
 	repeated_road_boxes(lane_marks,Vector3(.9,.025,.08),Color("#f4df9a"),true)
 	for x in [-225.0,225.0]:
@@ -815,8 +816,7 @@ func _ready():
 
 func _process(delta):
 	update_alien(delta)
-
-	return
+	update_rain(delta)
 
 func legacy_business_process(delta):
 	clock += delta
@@ -1059,7 +1059,6 @@ func blueprint_details():
 	for j in range(29):
 		box(Vector3(-12.6+j*.9,.55,-19),Vector3(.78,1.1,.12),Color("#e2d9c6"))
 	box(Vector3(0,.78,-19),Vector3(26,.12,.14),Color("#b4a28a"))
-	box(Vector3(-2,.045,-9.4),Vector3(1.25,.08,9.8),Color("#b5ada0"))
 	for x in [-8.0,7.0]:
 		box(Vector3(x,.04,20.5),Vector3(11,.12,6),Color("#aaa69c"))
 		for j in range(5):
@@ -1181,8 +1180,6 @@ func neighborhood_details():
 		box(Vector3(hx+3.4,.15,-13),Vector3(1.6,.3,2.2),Color("#806044"))
 		for j in range(4):
 			ball(Vector3(hx+3.4,.4,-13.7+j*.45),Vector3(.65,.55,.65),Color("#5d913d"))
-	box(Vector3(0,.045,-.65),Vector3(1.35,.08,5.0),Color("#b5ada0"))
-	box(Vector3(-1,.045,-4.1),Vector3(3.35,.08,2.4),Color("#b5ada0"))
 
 func reset_camera():
 	fingers.clear()
@@ -1572,11 +1569,17 @@ func final_neighborhood():
 	mesh_at(pitcher,Vector3(.48,.96,-.18),Color("#e9cc66"))
 	for n in get_children().slice(start):
 		n.reparent(crate,false)
-	box(Vector3(0,.035,-2.4),Vector3(4.1,.08,2.6),Color("#b5ada0"))
 	var camp_start := get_child_count()
 	box(Vector3(-4,.23,-4),Vector3(.9,.46,.65),Color("#8e7656"))
 	box(Vector3(-4,.49,-4),Vector3(.94,.08,.69),Color("#bca47b"))
+	for offset in [-.32,.32]:
+		box(Vector3(-4+offset,.27,-3.66),Vector3(.11,.41,.055),Color("#a68459"))
+	for y in [.13,.33]:
+		box(Vector3(-4,y,-3.671),Vector3(.85,.022,.042),Color("#655541"))
+	box(Vector3(-4,.43,-3.64),Vector3(.15,.14,.04),Color("#d9b875"))
 	box(Vector3(-.1,.25,-4),Vector3(.7,.5,.55),Color("#55788a"))
+	box(Vector3(-.1,.477,-4),Vector3(.75,.083,.60),Color("#84999e"))
+	box(Vector3(-.1,.31,-3.70),Vector3(.29,.067,.049),Color("#3f5363"))
 	for n in get_children().slice(camp_start):
 		n.reparent(tent,false)
 	# Office facade trim.
@@ -1609,25 +1612,31 @@ func final_neighborhood():
 var local_residents: Array[Node3D] = []
 var local_routes: Array[PackedVector3Array] = []
 
-func town_strip(points: PackedVector3Array, width: float, height: float, tint: Color):
+func town_strip(points: PackedVector3Array, width: float, height: float, tint: Color, elevation: Callable = Callable()) -> MeshInstance3D:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var edges: Array[Vector3] = []
+	var divisions := 4 if elevation.is_valid() else 1
+	var columns := divisions+1
+	var edges := PackedVector3Array()
 	for i in range(points.size()):
 		var tangent := points[mini(i+1,points.size()-1)]-points[maxi(i-1,0)]
 		var side := Vector3(-tangent.z,0,tangent.x).normalized()*width
-		var p := points[i]+Vector3(0,height,0)
-		edges.append(p-side)
-		edges.append(p+side)
+		for j in range(columns):
+			var vertex := points[i]+side*lerpf(-1.0,1.0,float(j)/divisions)
+			if elevation.is_valid(): vertex.y = elevation.call(vertex)
+			vertex.y += height
+			edges.append(vertex)
 	for i in range(points.size()-1):
-		var j := i*2
-		for v in [edges[j],edges[j+1],edges[j+3],edges[j],edges[j+3],edges[j+2]]:
-			st.add_vertex(v)
+		for col in range(divisions):
+			var j := i*columns+col
+			for vertex in [edges[j],edges[j+1],edges[j+columns+1],edges[j],edges[j+columns+1],edges[j+columns]]:
+				st.add_vertex(vertex)
 	st.generate_normals()
 	var m := mesh_at(st.commit(),Vector3.ZERO,tint)
 	m.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return m
 
 func build_neighborhood_part_one():
 	var river := PackedVector3Array()
@@ -3532,11 +3541,16 @@ func update_alien(delta: float):
 	update_fishing(delta)
 	social.update(delta)
 	update_market_kiosks()
-	check_business_door(delta)
-	if rain_today:
-		for j in range(720):
-			var pos := Vector3(camera_focus.x+float(j%36)*2-35,fposmod(float(j)*1.73-clock*8,14),camera_focus.z+float(j/36)*2.7-26)
-			rain_mesh.multimesh.set_instance_transform(j,Transform3D(Basis.IDENTITY,pos))
+	check_business_door(delta,direction_3d)
+
+func update_rain(delta: float):
+	var outdoors := not inside_mode and active_business<0 and not jailed and not wall_map_open
+	rain_mesh.visible = rain_today and outdoors
+	if not rain_mesh.visible: return
+	rain_time = fposmod(rain_time + delta*8.0,14.0)
+	for j in range(rain_mesh.multimesh.instance_count):
+		var pos := Vector3(camera_focus.x+float(j%36)*2-35,fposmod(float(j)*1.73-rain_time,14),camera_focus.z+floorf(j/36.0)*2.7-26)
+		rain_mesh.multimesh.set_instance_transform(j,Transform3D(Basis.IDENTITY,pos))
 
 func enter_water():
 
@@ -4537,6 +4551,12 @@ func setup_interior(root: Control):
 	interior_piece(Vector3(0,.05,0),Vector3(6,.1,5),Color("#b7a489"))
 	interior_canvas = interior_piece(Vector3(0,1,-2.45),Vector3(6,2,.08),interior_palette[0])
 	interior_side_canvas = interior_piece(Vector3(-2.95,.7,0),Vector3(.08,1.4,5),interior_palette[0])
+	for y in [.17,1.87]:
+		interior_piece(Vector3(0,y,-2.394),Vector3(5.91,.041,.028),Color("#b69f81"))
+	for x in [-2.84,2.85]:
+		interior_piece(Vector3(x,1.02,-2.392),Vector3(.065,1.86,.037),Color("#a58f75"))
+	for z in range(-2,3):
+		interior_piece(Vector3(0,.102,z+.035),Vector3(5.91,.009,.016),Color("#a9997e"))
 	interior_bed = interior_piece(Vector3(-1.85,.09,.25),Vector3(.85,.12,2.0),interior_palette[0])
 	interior_pillow = interior_piece(Vector3(-1.85,.17,-.48),Vector3(.65,.12,.36),Color("#d5c8a8"))
 	interior_rug = interior_piece(Vector3(0,-.03,0),Vector3(.01,.01,.01),interior_palette[0])
@@ -4547,6 +4567,9 @@ func setup_interior(root: Control):
 	interior_piece(Vector3(-1.8,.52,-1.83), Vector3(1.45,.13,.8), Color("#87674f"))
 	for x in [-2.35, -1.25]:
 		interior_piece(Vector3(x,.25,-1.83), Vector3(.12,.49,.62), Color("#554d44"))
+		var brace := interior_piece(Vector3(x,.235,-1.50),Vector3(.10,.346,.031),Color("#746354"))
+		brace.rotation.z = .33 if x<-1.8 else -.33
+	interior_piece(Vector3(-1.8,.53,-1.42),Vector3(1.40,.08,.055),Color("#af8961"))
 	interior_piece(Vector3(-1.8,.64,-1.86), Vector3(.62,.08,.39), Color("#29383c"))
 	interior_piece(Vector3(-1.8,.77,-1.88), Vector3(.15,.23,.10), Color("#29383c"))
 	interior_piece(Vector3(-1.8,1.08,-1.90), Vector3(1.12,.69,.09), Color("#28373d"))
@@ -4925,8 +4948,10 @@ var shoe_collars: Array[MeshInstance3D] = []
 var disguise_indices := [0,0,0]
 var eye_color_index := 0
 var shoe_color_index := 0
-var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center","Bait & tackle","Crooked Hook Tackle"]
-var business_doors := [Vector3(-8,0,17.7),Vector3(7,0,17.7),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-61),Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(0,0,400),Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR]
+const WESTWOOD_BAKERY := 10
+const WESTWOOD_OUTFITTERS := 11
+var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center","Bait & tackle","Crooked Hook Tackle","Pippin’s Bakery","Trail Outfitters"]
+var business_doors := [Vector3(-8,0,17.7),Vector3(7,0,17.7),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-61),Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(0,0,400),Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,WestwoodMarket.BAKERY_DOOR,WestwoodMarket.OUTFITTER_DOOR]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -4977,6 +5002,8 @@ func setup_business_rooms():
 			decorate_fishing_shop(room,i)
 		elif i==2:
 			decorate_hospital(room)
+		elif i in [WESTWOOD_BAKERY,WESTWOOD_OUTFITTERS]:
+			WestwoodMarket.decorate_room(self,room,i==WESTWOOD_BAKERY)
 		else:
 			room_piece(room,Vector3(0,.55,-2.5),Vector3(4,1.1,.8),Color("#89765e"))
 			for j in range(3):
@@ -5017,18 +5044,27 @@ func decorate_hospital(room: Node3D):
 	build_cozy_person(nurse,Color("#517a86"))
 	fishing_shop_sign(room,"RECOVERY WARD",Vector3(0,2.28,-3.80))
 
-func check_business_door(delta: float):
+func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 	door_delay = maxf(0,door_delay-delta)
 	if door_delay>0 or at_home_mode or emergency_active or police_escort or jailed: return
+	if direction==Vector3.ZERO and stick_vector.length()>.15:
+		direction = view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y
+	if direction.z>=-.12: return
 	for i in range(business_doors.size()):
-		if alien.position.distance_to(business_doors[i])<.75 and stick_vector.length()>.15 and (view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y).z<-.12:
+		var door: Vector3 = business_doors[i]
+		var walking_into_door := alien.position.distance_to(door)<.75
+		if i in [WESTWOOD_BAKERY,WESTWOOD_OUTFITTERS]:
+			var offset := alien.position-door
+			walking_into_door = absf(offset.x)<.92 and absf(offset.z)<.78
+		if walking_into_door:
 			enter_business_room(i)
-			break
+			return
 
 func enter_business_room(index: int):
 	cancel_bus_trip()
 	end_police_contact(5.0)
 	close_fishing()
+	social.hide_actions()
 	active_business = index
 	if fishing_scales.has(index):
 		var parts: Array = fishing_scales[index]
@@ -7014,6 +7050,8 @@ func restore_progress(progress: Dictionary):
 		position = OuterAreas.PARK_DESK if OuterAreas.ellipse_contains(position,OuterAreas.LAKE) else Vector3(138,0,-90)
 	elif water.river_entry(position):
 		position = water.river_save_position(position)
+	if OuterAreas.area_at(position)==1 and world_blocked(position,Vector3(-1000,0,-1000)):
+		position = nearest_clear_bog_position(position)
 	if NorthsideCliffs.AREA.has_point(Vector2(position.x,position.z)):
 		position = NorthsideCliffs.on_ground(position)
 	teleport_player(position)
@@ -7038,6 +7076,16 @@ func restore_progress(progress: Dictionary):
 	update_daylight()
 	recycle_notice = "Saved game loaded"
 	recycle_notice_time = 5
+
+func nearest_clear_bog_position(position: Vector3) -> Vector3:
+	for distance in [1.0,2.5,4.0,5.5,7.0]:
+		for i in range(12):
+			var angle := TAU*i/12
+			var spot := position+Vector3(cos(angle)*distance,0,sin(angle)*distance)
+			if absf(spot.x)>MAP_HALF_WIDTH or absf(spot.z)>MAP_HALF_DEPTH: continue
+			if not world_blocked(spot,Vector3(-1000,0,-1000)) and not OuterAreas.in_bog_water(spot):
+				return spot
+	return Vector3(138,0,-90)
 
 func _exit_tree():
 	if not wildlife_loading.is_empty():

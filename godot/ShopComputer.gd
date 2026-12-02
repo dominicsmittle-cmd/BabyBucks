@@ -14,6 +14,7 @@ var page_content: VBoxContainer
 var address: Label
 var funds: Label
 var bank_amount: LineEdit
+var savings_balance: Label
 var feedback: Label
 var bank_button: Button
 var house_button: Button
@@ -96,40 +97,89 @@ func refresh_funds():
 	funds.text = "Cash  $%.2f" % (world.cash_cents()/100.0)
 
 func build_bank():
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",16)
+	page_content.add_child(row)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation",10)
+	row.add_child(left)
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel",Design.surface(Color("#ddeadd"),Color("#94b39e"),14,16))
-	page_content.add_child(card)
+	left.add_child(card)
 	var profile := VBoxContainer.new()
 	card.add_child(profile)
-	label(profile,"Bank",31)
+	label(profile,"Bank",30)
 	label(profile,"Savings balance",17)
-	label(profile,"$%.2f" % (world.bank_cents/100.0),36)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation",9)
-	page_content.add_child(row)
+	savings_balance = label(profile,"",35)
+
 	bank_amount = LineEdit.new()
 	bank_amount.placeholder_text = "Amount in dollars"
-	bank_amount.custom_minimum_size = Vector2(184,48)
+	bank_amount.custom_minimum_size.y = 52
 	bank_amount.max_length = 12
+	bank_amount.virtual_keyboard_enabled = false
 	bank_amount.add_theme_color_override("font_color",DARK)
 	bank_amount.add_theme_color_override("font_placeholder_color",MUTED)
 	bank_amount.add_theme_stylebox_override("normal",Design.surface(Color("#fffefa"),Color("#9e7954")))
-	row.add_child(bank_amount)
-	action(row,"Deposit",48).pressed.connect(transfer.bind(true))
-	action(row,"Withdraw",48).pressed.connect(transfer.bind(false))
-	feedback = label(page_content,"Move money between cash and savings.",17,MUTED)
+	left.add_child(bank_amount)
+	var transfers := HBoxContainer.new()
+	transfers.add_theme_constant_override("separation",9)
+	left.add_child(transfers)
+	for deposit in [true,false]:
+		var button := action(transfers,"Deposit" if deposit else "Withdraw",52)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.pressed.connect(transfer.bind(deposit))
+	feedback = label(left,"Enter an amount using the keypad.",17,MUTED)
+	feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	var keypad := GridContainer.new()
+	keypad.columns = 3
+	keypad.add_theme_constant_override("h_separation",7)
+	keypad.add_theme_constant_override("v_separation",7)
+	row.add_child(keypad)
+	for key in ["1","2","3","4","5","6","7","8","9",".","0","⌫"]:
+		var button := action(keypad,key,53)
+		button.name = "Key"+("Delete" if key=="⌫" else "Decimal" if key=="." else key)
+		button.custom_minimum_size.x = 73
+		button.pressed.connect(enter_bank_key.bind(key))
+	action(keypad,"Clear",47).pressed.connect(func(): bank_amount.clear())
+	action(keypad,"All cash",47).pressed.connect(fill_bank_amount.bind(true))
+	action(keypad,"Savings",47).pressed.connect(fill_bank_amount.bind(false))
+	refresh_bank_balance()
+
+func enter_bank_key(key: String):
+	var previous := bank_amount.text
+	if key=="⌫":
+		bank_amount.text = previous.left(previous.length()-1) if not previous.is_empty() else ""
+		return
+	if key=="." and ("." in previous or "," in previous): return
+	if previous.length()>=bank_amount.max_length: return
+	var fraction := previous.replace(",",".").split(".")
+	if fraction.size()==2 and fraction[1].length()>=2: return
+	bank_amount.text = ("0" if key=="." and previous.is_empty() else previous)+key
+	bank_amount.caret_column = bank_amount.text.length()
+
+func fill_bank_amount(cash: bool):
+	var amount: int = world.cash_cents() if cash else world.bank_cents
+	bank_amount.text = "%.2f" % (amount/100.0)
+	bank_amount.caret_column = bank_amount.text.length()
+
+func refresh_bank_balance():
+	savings_balance.text = "$%.2f" % (world.bank_cents/100.0)
+	refresh_funds()
 
 static func parse_cents(value: String) -> int:
-	var chunks := value.strip_edges().split(".",true)
-	if chunks.is_empty() or chunks.size()>2 or not chunks[0].is_valid_int() or int(chunks[0])<0: return 0
-	for character in chunks[0]:
-		if not character in "0123456789": return 0
+	var amount := value.strip_edges().trim_prefix("$").strip_edges().replace(",",".")
+	if amount.length()>12: return 0
+	var chunks := amount.split(".",true)
+	if chunks.is_empty() or chunks.size()>2: return 0
+	for chunk in chunks:
+		for character in chunk:
+			if not character in "0123456789": return 0
 	var cents := int(chunks[0])*100
 	if chunks.size()==2:
 		var tail := chunks[1]
 		if tail.length()>2: return 0
-		for character in tail:
-			if not character in "0123456789": return 0
 		if not tail.is_empty(): cents += int(tail)*(10 if tail.length()==1 else 1)
 	return cents
 
@@ -141,7 +191,8 @@ func transfer(deposit: bool):
 	if not world.transfer_bank(cents,deposit):
 		feedback.text = "There’s not enough in %s." % ("cash" if deposit else "savings")
 		return
-	rebuild()
+	bank_amount.clear()
+	refresh_bank_balance()
 	feedback.text = "%s $%.2f." % ["Deposited" if deposit else "Withdrew",cents/100.0]
 
 func build_store():
@@ -187,6 +238,7 @@ func build_store():
 		paint.color = Color(entry[2])
 		body.add_child(paint)
 		label(body,entry[0],17)
+		label(body,Catalog.DETAILS[id],14,MUTED)
 		var installed: bool = int(world.house_installed.get(group,-1))==id
 		var owned: bool = world.house_owned.has(id)
 		var msg := "Installed" if installed else "Install" if owned else "Buy  $%.2f" % (int(entry[1])/100.0)

@@ -128,7 +128,7 @@ func setup(game: Node3D, root: Control):
 	add_site("washer", LOCKBOX, "Open the washer service latch", "case")
 	add_site("kit", Cliffs.on_ground(Cliffs.HOST), "Ask Kit about the lightning")
 	add_site("ranger", Areas.FOREST_DESK, "Ask Rowan about the fallen rock")
-	add_site("tree_mark", Areas.FOREST_MARKS[0]+Vector3(.75, 0, 0), "Read the marked trail post")
+	add_site("tree_mark", Areas.FOREST_SIGN_SPOTS[0], "Read the marked trail post")
 	add_site("stone_mark", Areas.FOREST_GLADE+Vector3(1.7, 0, -3.6), "Inspect the paired stones", "trace")
 	add_site("gravity", FOREST_FINAL, "Check the split rock", "rock")
 	for i in range(TUNERS.size()):

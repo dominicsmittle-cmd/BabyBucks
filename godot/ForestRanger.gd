@@ -26,10 +26,9 @@ func setup(game: Node3D):
 	var label := marker("Ranger Rowan",Color("#e8ead2"),30,.010)
 	ranger.add_child(label)
 	label.position.y = 2.06
-	for i in range(Areas.FOREST_MARKS.size()):
-		var p: Vector3 = Areas.FOREST_MARKS[i]
-		world.box(p+Vector3(.74,.51,0),Vector3(.16,1.02,.19),Color("#956c4b"))
-		world.box(p+Vector3(.74,1.02,0),Vector3(.49,.33,.18),Color("#deb670"))
+	for p in Areas.FOREST_SIGN_SPOTS:
+		world.box(p+Vector3(0,.51,0),Vector3(.16,1.02,.19),Color("#956c4b"))
+		world.box(p+Vector3(0,1.02,0),Vector3(.49,.33,.18),Color("#deb670"))
 	for i in range(Areas.BEAR_DENS.size()):
 		var bear := Node3D.new()
 		world.add_child(bear)
