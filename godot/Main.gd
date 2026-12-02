@@ -64,8 +64,8 @@ func sync_property():
 func starter_assets():
 	for n in [tent,shed,crate]:
 		add_child(n)
-	var canvas := mesh_at(PrismMesh.new(),Vector3(-2,.95,-4),Color("#b78c51"),tent)
-	canvas.scale = Vector3(2.8,2,3.2)
+	exterior_canvas = mesh_at(PrismMesh.new(),Vector3(-2,.95,-4),Color("#b78c51"),tent)
+	exterior_canvas.scale = Vector3(2.8,2,3.2)
 	var flap := mesh_at(PrismMesh.new(),Vector3(-2,.78,-2.38),Color("#554638"),tent)
 	flap.scale = Vector3(1.4,1.6,.08)
 	var hut := BoxMesh.new()
@@ -507,6 +507,16 @@ func _ready():
 	if imported_prop("tent-detailedopen",Vector3(-2,0,-4),3.2,tent):
 		for child in old_tent:
 			child.queue_free()
+		var model := tent.get_child(-1)
+		exterior_canvas = model.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
+		exterior_canvas_base = exterior_canvas.mesh.surface_get_material(0) as StandardMaterial3D
+		var bounds := exterior_canvas.global_transform * exterior_canvas.get_aabb()
+		tent_footprint = Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z)).grow(-.12)
+	else:
+		exterior_canvas_base = exterior_canvas.material_override as StandardMaterial3D
+		exterior_canvas.material_override = null
+		var center := tent.to_global(Vector3(-2,0,-4))
+		tent_footprint = Rect2(Vector2(center.x-1.4,center.z-1.6),Vector2(2.8,3.2))
 	# Fill the opposite verge and add street furniture.
 	for segment in [Vector2(-90,-27.3),Vector2(-20.7,20.7),Vector2(27.3,55.8),Vector2(62.2,90)]:
 		box(Vector3((segment.x+segment.y)/2,.01,8),Vector3(segment.y-segment.x,.12,1.8),Color("#b5ada0"))
@@ -537,6 +547,7 @@ func _ready():
 	build_new_destinations()
 	build_riverside_district()
 	build_outer_loop()
+	build_road_network()
 	build_sanitation()
 	build_residential_details()
 	build_community_update()
@@ -545,7 +556,7 @@ func _ready():
 	for i in range(16):
 		var person := Node3D.new()
 		add_child(person)
-		person.position = Vector3(-38+i*5.0+randf_range(-1,1),0,1.65+randf()*.9)
+		person.position = Vector3(-38+i*5.0+randf_range(-1,1),0,1.55+randf()*.55)
 		person.scale = Vector3.ONE*randf_range(.72,.88)
 		person.set_meta("speed",randf_range(2.0,3.0))
 		person.set_meta("walk_dir",1.0 if i%2==0 else -1.0)
@@ -1133,14 +1144,21 @@ func advance_traffic(car: Node3D, delta: float):
 		car.position.z = lane
 		var previous := car.position.x
 		for other in traffic:
-			if other == car: continue
+			if other == car or float(other.get_meta("dir")) != dir: continue
+			var other_mode: int = other.get_meta("route_mode",0)
+			if other_mode != 0 and other_mode != 1 and not other.get_meta("merging",false): continue
 			var ahead := (other.position.x-car.position.x)*dir
-			if ahead > 0 and ahead < 5.5 and absf(other.position.z-car.position.z)<2.0:
+			if ahead > 0 and ahead < 5.5 and absf(other.position.z-lane)<2.0:
 				return
 		for pedestrian in walkers:
-			if pedestrian.get_meta("crossing",false) and pedestrian.position.z>2.4 and pedestrian.position.z<7.8:
-				var gap := (pedestrian.position.x-car.position.x)*dir
-				if gap>0 and gap<5.5: return
+			var gap := (pedestrian.position.x-car.position.x)*dir
+			if gap>0 and gap<4.5 and pedestrian.get_meta("crossing",false):
+				return
+		for other in outer_cars:
+			# Once an outer-loop car enters a junction, let it clear both lanes.
+			if not other.get_meta("in_junction",false): continue
+			var gap := (other.position.x-car.position.x)*dir
+			if gap>0 and gap<5.0: return
 		car.position.x += dir*delta*6.0
 		if car.get_meta("tuner",false):
 			var cooldown: float = car.get_meta("drift_wait",45.0)-delta
@@ -1158,9 +1176,6 @@ func advance_traffic(car: Node3D, delta: float):
 			for other in traffic:
 				if other != car and int(other.get_meta("route_mode",0)) != 0 and absf(other.position.x-entry)<5.0:
 					clear = false
-			if not clear:
-				car.position.x = entry-dir*.05
-				return
 			if clear:
 				car.position.x = entry
 				car.set_meta("route_mode",1)
@@ -1177,7 +1192,7 @@ func advance_traffic(car: Node3D, delta: float):
 		var d: float = car.get_meta("route_distance")
 		var end := length if dir>0 else 0.0
 		for other in traffic:
-			if other == car or int(other.get_meta("route_mode",0)) != 2: continue
+			if other == car or int(other.get_meta("route_mode",0)) not in [2,3]: continue
 			var gap := (float(other.get_meta("route_distance",0.0))-d)*dir
 			if float(other.get_meta("dir")) == dir and gap > 0 and gap < 4.0: return
 		var previous_d := d
@@ -1207,17 +1222,21 @@ func advance_traffic(car: Node3D, delta: float):
 		var wait: float = car.get_meta("stop_time")
 		wait -= delta
 		car.set_meta("stop_time",wait)
-		if wait<=0:
+		if wait>0: return
+		if not car.get_meta("merging",false):
 			for other in traffic:
-				if other != car and int(other.get_meta("route_mode",0)) == 0 and absf(other.position.x-exit_x)<7.0 and absf(other.position.z-lane)<1.5 :
-					return
-			car.position.z = move_toward(car.position.z,lane,delta*2.5)
-			car.rotation.y = lerp_angle(car.rotation.y,dir*PI/2,minf(1,delta*4))
-			if absf(car.position.z-lane)<.02:
-				car.position.x = exit_x+dir*.2
-				car.rotation.y = dir*PI/2
-				car.set_meta("route_mode",0)
-				car.set_meta("take_loop",false)
+				if int(other.get_meta("route_mode",0)) != 0: continue
+				var approach := (exit_x-other.position.x)*float(other.get_meta("dir"))
+				if approach>-4.0 and approach<8.0 and absf(other.position.z-lane)<2.7: return
+			car.set_meta("merging",true)
+		var merge_point := Vector3(exit_x+dir*1.6,.20,lane)
+		car.position = car.position.move_toward(merge_point,delta*2.8)
+		car.rotation.y = lerp_angle(car.rotation.y,dir*PI/2,minf(1,delta*4))
+		if car.position.distance_to(merge_point)<.02:
+			car.rotation.y = dir*PI/2
+			car.set_meta("route_mode",0)
+			car.set_meta("merging",false)
+			car.set_meta("take_loop",false)
 
 func street_polish():
 	for x in [-24.0,24.0]:
@@ -1293,30 +1312,53 @@ func build_office():
 		worker.position = Vector3(ox,0,-6)
 		worker.hide()
 		build_cozy_person(worker,[Color("#394d62"),Color("#677e70"),Color("#986f59"),Color("#75668c"),Color("#527c91"),Color("#a17d45")][j])
-		worker.set_meta("pace",randf_range(2.0,3.1))
 		office_workers.append(worker)
 
 func update_office(delta: float):
 	for j in range(office_workers.size()):
 		var worker := office_workers[j]
-		var start := 45.0 + j*4.5
-		if day_time < start or day_time > 85.0+j*3.0:
+		var start := 45.0+j*3.0
+		var return_time := 69.0+(office_workers.size()-1-j)*3.0
+		var office_x := -40.75+float(j%2)*1.5
+		var break_x := -9.0+j*1.15
+		var route := PackedVector3Array([
+			Vector3(office_x,0,1.0),
+			Vector3(break_x,0,1.0),
+			Vector3(break_x,0,-.1),
+			Vector3(break_x,0,2.05),
+			Vector3(office_x,0,2.05),
+			Vector3(office_x,0,-6),
+		])
+		var step: int = worker.get_meta("office_step",0)
+		if day_time < start:
 			worker.hide()
-			worker.position = Vector3(-40,0,-6)
+			worker.position = Vector3(office_x,0,-6)
+			worker.set_meta("office_step",0)
 			continue
-		worker.show()
-		var target := Vector3(-40,0,1.65)
-		if day_time > start+3 and day_time < 70.0:
-			target = Vector3(-4-j*.8,0,1.65)
-		elif day_time >= 70.0:
-			target = Vector3(-40,0,1.65) if worker.position.x > -39.8 else Vector3(-40,0,-6)
+		if step >= route.size():
+			continue
+		if step == 3 and day_time < return_time: continue
+		if not worker.visible:
+			if day_time > return_time+10.0:
+				worker.set_meta("office_step",route.size())
+				continue
+			worker.position = Vector3(office_x,0,-6)
+			worker.show()
+		var target := route[step]
 		var movement := target-worker.position
-		if movement.length() > .05:
-			worker.rotation.y = atan2(movement.x,movement.z)
-			worker.position = worker.position.move_toward(target,delta*float(worker.get_meta("pace",2.5)))
-			worker.get_node("LeftLeg").rotation.x = sin(clock*13+j)*.6
-			worker.get_node("RightLeg").rotation.x = -sin(clock*13+j)*.6
+		if movement.length()<=.05:
+			worker.position = target
+			worker.set_meta("office_step",step+1)
+			worker.get_node("LeftLeg").rotation.x = 0.0
+			worker.get_node("RightLeg").rotation.x = 0.0
 			sync_cozy_arms(worker)
+			if step == route.size()-1: worker.hide()
+			continue
+		worker.rotation.y = atan2(movement.x,movement.z)
+		worker.position = worker.position.move_toward(target,delta*2.4)
+		worker.get_node("LeftLeg").rotation.x = sin(clock*13+j)*.6
+		worker.get_node("RightLeg").rotation.x = -sin(clock*13+j)*.6
+		sync_cozy_arms(worker)
 
 var house_palette_index: int = 0
 var house_model_index: int = 0
@@ -1684,7 +1726,11 @@ func update_travelers(delta: float):
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		p.add_child(label)
 		travelers.append(p)
-	var route := PackedVector3Array([Vector3(72,0,-54),Vector3(72,0,-46),Vector3(64,0,-40),Vector3(60,0,-37),Vector3(56,0,-33),Vector3(56,0,-20),Vector3(56,0,0),Vector3(40,0,2),Vector3(15,0,2),Vector3(0,0,2),Vector3(-30,0,2),Vector3(-60,0,2),Vector3(-89,0,2)])
+	var route := PackedVector3Array([
+		Vector3(72,0,-54),Vector3(72,0,-46),Vector3(64,0,-40),
+		Vector3(58.1,0,-34),Vector3(58.1,0,-20),Vector3(58.1,0,1.95),
+		Vector3(-89,0,1.95),
+	])
 	for p in travelers.duplicate():
 		var step: int = p.get_meta("step")
 		var motion: Vector3 = route[step]-p.position
@@ -1997,7 +2043,9 @@ func advance_fuel_visit(car: Node3D, delta: float):
 	var target := fuel_path[idx]
 	if idx == fuel_path.size()-1:
 		for other in traffic:
-			if other != car and other.position.distance_to(target)<5.0: return
+			if int(other.get_meta("route_mode",0)) != 2 or float(other.get_meta("dir")) < 0: continue
+			var gap := fuel_return-float(other.get_meta("route_distance"))
+			if gap>-3.0 and gap<4.0: return
 	var movement := target-car.position
 	if movement.length()<.08:
 		idx += 1
@@ -2018,21 +2066,25 @@ func build_main_crosswalks():
 			box(Vector3(x,.10,2.85+j*.62),Vector3(1.5,.025,.32),Color("#f4eee0"))
 
 func walk_crossing(p: Node3D, delta: float, i: int) -> bool:
-	var crossing: bool = p.get_meta("crossing",false)
-	if not crossing:
+	if not p.get_meta("crossing",false):
 		if p.get_meta("crossed",false): return false
-		if absf(p.position.x+32)> .16 and absf(p.position.x-44)> .16 and absf(p.position.x)> .16: return false
-		if randf()>(.75 if absf(p.position.x)<.2 and p.position.z>4 else .35):
-			if absf(p.position.x)<.2: return false
-			p.set_meta("crossed",true)
-			return false
-		p.set_meta("crossing",true)
-		p.set_meta("cross_target",8.0 if p.position.z<4 else 2.2)
-	var target: float = p.get_meta("cross_target")
-	if p.position.z<2.4 or p.position.z>7.8:
+		var crossing_x := 0.0
+		if absf(p.position.x+32)<absf(p.position.x): crossing_x = -32.0
+		if absf(p.position.x-44)<absf(p.position.x-crossing_x): crossing_x = 44.0
+		if absf(p.position.x-crossing_x)>maxf(.16,delta*float(p.get_meta("speed"))): return false
+		if not p.has_meta("cross_target"):
+			if randf()>(.75 if crossing_x==0 and p.position.z>4 else .35):
+				p.set_meta("crossed",true)
+				return false
+			p.position.x = crossing_x
+			p.set_meta("cross_target",8.0 if p.position.z<4 else 2.05)
 		for car in traffic:
-			if absf(car.position.x-p.position.x)<9 and car.position.z>2.4 and car.position.z<7.8:
-				return true
+			var mode: int = car.get_meta("route_mode",0)
+			if mode != 0: continue
+			var gap := (crossing_x-car.position.x)*float(car.get_meta("dir"))
+			if gap>-2.6 and gap<6.5: return true
+		p.set_meta("crossing",true)
+	var target: float = p.get_meta("cross_target")
 	p.rotation.y = 0.0 if target>p.position.z else PI
 	p.position.z = move_toward(p.position.z,target,delta*2.5)
 	p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
@@ -2041,6 +2093,7 @@ func walk_crossing(p: Node3D, delta: float, i: int) -> bool:
 	if absf(p.position.z-target)<.02:
 		p.set_meta("crossing",false)
 		p.set_meta("crossed",true)
+		p.remove_meta("cross_target")
 	return true
 
 var shop_names := ["Gas station","Mafia headquarters"]
@@ -2206,7 +2259,6 @@ func build_new_destinations():
 	box(Vector3(x,1.15,14.4),Vector3(1.5,2.3,.15),Color("#476b72"))
 	for j in range(6):
 		box(Vector3(x-6+j*2.4,.14,10.5),Vector3(.07,.02,3.0),Color("#f5efdf"))
-	# Roadside bus shelter, decorative until passenger service is implemented.
 	var bx := 19.0
 	box(Vector3(bx,.12,1.0),Vector3(5,.2,2.2),Color("#c9c1b0"))
 	for dx in [-2.0,2.0]:
@@ -2414,7 +2466,6 @@ func build_outer_loop():
 	build_outer_traffic()
 
 func update_bike_patrol(delta: float):
-	if is_instance_valid(alien) and day_time>=112.5 and not at_home_mode and not jailed and not police_escort and is_instance_valid(bike_patrol) and foot_police.has(bike_patrol): return
 	if not is_instance_valid(bike_patrol):
 		return
 	var length := bike_route.get_baked_length()
@@ -2447,18 +2498,25 @@ func update_outer_traffic(delta: float):
 	var length := bike_route.get_baked_length()
 	if length < 1.0: return
 	for car in outer_cars:
-		if is_instance_valid(alien) and day_time>=112.5 and not at_home_mode and not jailed and not police_escort and car.get_meta("police",false) and foot_police.has(car): continue
 		var d: float = car.get_meta("distance")
 		var next_d := fposmod(d+delta*float(car.get_meta("pace")),length)
 		var pos := bike_route.sample_baked(next_d)
 		var tangent := (bike_route.sample_baked(fposmod(next_d+.4,length))-pos).normalized()
 		var target := pos+Vector3(-tangent.z,0,tangent.x)*1.2+Vector3(0,.20,0)
 		var blocked := false
-		for other in traffic:
-			if other.position.distance_to(target)<4.0: blocked = true
-		if is_instance_valid(bike_patrol) and bike_patrol.position.distance_to(target)<1.15: blocked = true
+		for other in outer_cars:
+			if other == car: continue
+			var gap := fposmod(float(other.get_meta("distance"))-d,length)
+			if gap>0 and gap<5.5: blocked = true
+		var in_junction := absf(target.z-4.7)<4.6
+		if in_junction and not car.get_meta("in_junction",false):
+			for other in traffic:
+				if int(other.get_meta("route_mode",0)) != 0: continue
+				var gap := (target.x-other.position.x)*float(other.get_meta("dir"))
+				if gap>-3.5 and gap<9.0: blocked = true
 		if blocked and delta>0: continue
 		car.set_meta("distance",next_d)
+		car.set_meta("in_junction",in_junction)
 		car.position = target
 		car.rotation.y = atan2(tangent.x,tangent.z)
 
@@ -2500,6 +2558,7 @@ func build_north_businesses():
 			access.add_point(Vector3(-53 if i==0 else 60,0,-37),Vector3.ZERO,Vector3(-5 if i==0 else 5,0,0))
 			access.add_point(Vector3(x,0,-46),Vector3(0,0,5),Vector3(0,0,-5))
 			access.add_point(Vector3(x,0,-57))
+			road_branches.append(access)
 			town_strip(access.get_baked_points(),3.0,.12,Color("#b5ada0"))
 			town_strip(access.get_baked_points(),2.2,.18,Color("#515462"))
 			road_x = x
@@ -2578,6 +2637,7 @@ func build_south_district():
 		access.add_point(Vector3(junction,0,40),Vector3.ZERO,Vector3(side*5,0,0))
 		access.add_point(Vector3(x,0,49),Vector3(0,0,-5),Vector3(0,0,5))
 		access.add_point(Vector3(x,0,57))
+		road_branches.append(access)
 		town_strip(access.get_baked_points(),3.0,.14,Color("#b5ada0"))
 		town_strip(access.get_baked_points(),2.2,.20,Color("#515462"))
 		box(Vector3(x,.04,65),Vector3(18,.08,14),Color("#ad9878"))
@@ -2877,7 +2937,6 @@ var bus_control: Button
 var settings_panel: PanelContainer
 var recovery_time := 0.0
 var hospital_spawn := Vector3(-37,0,-57.8)
-var hospital_bus := Vector3(-29,0,-54.5)
 var alien_home := Vector3(-2,0,-11)
 var alien_stride := 0.0
 
@@ -2956,7 +3015,7 @@ func setup_alien():
 	home.size = Vector2(140,48)
 	home.text = "Home view"
 	home.pressed.connect(func():
-		if emergency_active or police_escort or jailed: return
+		if emergency_active or police_escort or jailed or bus_state==BusState.RIDING: return
 		if active_business>=0: leave_business_room()
 		if wall_map_open:
 			close_wall_map()
@@ -3038,15 +3097,7 @@ func setup_alien():
 		confirm.popup_centered())
 	settings_panel.hide()
 	gear.pressed.connect(func(): settings_panel.visible = not settings_panel.visible)
-	bus_control = Button.new()
-	root.add_child(bus_control)
-	bus_control.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	bus_control.position += Vector2(-230,-205)
-	bus_control.size = Vector2(206,68)
-	bus_control.text = "BUS • Go home"
-	bus_control.hide()
-	bus_control.pressed.connect(func(): teleport_player(alien_home))
-	build_hospital_bus_stop()
+	setup_bus_controls(root)
 	setup_recycling(root)
 	setup_home_mode(root)
 	setup_hat_cart(root)
@@ -3064,7 +3115,7 @@ func setup_alien():
 	view_camera.look_at(camera_focus)
 
 func alien_touch(event: InputEvent):
-	if not is_instance_valid(stick_base) or home_computer_open: return
+	if not is_instance_valid(stick_base) or home_computer_open or bus_state==BusState.RIDING or bus_picker.visible: return
 	if event is InputEventScreenTouch:
 		if event.pressed and run_control.visible and run_control.get_global_rect().has_point(event.position):
 			alien_running = not alien_running
@@ -3107,14 +3158,7 @@ func update_alien(delta: float):
 		advance_alien_day()
 	update_wild_edges(delta)
 	for car in traffic:
-		var before := car.position
 		advance_traffic(car,delta)
-		var stalled: float = car.get_meta("stalled",0.0)
-		stalled = stalled+delta if before.distance_to(car.position)<.005 else 0.0
-		if stalled>12 and int(car.get_meta("route_mode",0))==0:
-			car.set_meta("take_loop",false)
-			stalled = 0
-		car.set_meta("stalled",stalled)
 	update_sanitation(delta)
 	update_office(delta)
 	update_local_residents(delta)
@@ -3141,6 +3185,11 @@ func update_alien(delta: float):
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
 		sync_cozy_arms(p)
+	if update_bus(delta):
+		follow_player(delta)
+		update_clock_label()
+		update_daylight()
+		return
 	var motion := Vector2.ZERO if at_home_mode or emergency_active or police_escort or jailed else stick_vector
 	if not at_home_mode and not emergency_active and not police_escort and not jailed: motion += Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	motion = motion.limit_length()
@@ -3172,19 +3221,19 @@ func update_alien(delta: float):
 	update_danger(delta)
 	update_curfew(delta)
 	update_recycling(delta)
-	bus_control.visible = not at_home_mode and alien.position.distance_to(hospital_bus)<4.5
 	enter_home_button.hide()
-	inside_button.hide()
-	if not at_home_mode and not emergency_active and not police_escort and not jailed and motion.length()>.12 and alien.position.distance_to(tent.to_global(Vector3(-2,0,-2.25)))<1.0 and direction_3d.z<-.15 and door_delay<=0:
+	var can_enter_tent := not at_home_mode and not emergency_active and not police_escort and not jailed and door_delay<=0 and near_tent_entrance()
+	inside_button.text = "Enter tent"
+	inside_button.position = Vector2(get_viewport().get_visible_rect().size.x-230,get_viewport().get_visible_rect().size.y-205)
+	inside_button.visible = can_enter_tent
+	if can_enter_tent and motion.length()>.12 and direction_3d.z<-.15:
 		open_interior()
 		return
 	if at_home_mode:
 		pickup_button.hide()
 		recycle_button.hide()
 	else:
-		camera_focus = camera_focus.lerp(alien.position,minf(delta*7,1))
-		view_camera.position = camera_focus+Vector3(36,90,132)
-		view_camera.look_at(camera_focus)
+		follow_player(delta)
 	sunlight.light_energy = lerpf(.65,.18,clampf((day_time-100)/50,0,1))
 	alien_status.text = "DAY %d  •  %s\n%s" % [day,community_period(),"Home • Tent" if alien.position.distance_to(alien_home)<5 else "Explore the neighborhood"]
 	if at_home_mode: alien_status.text = "DAY %d • Home\nTown management" % day
@@ -3201,6 +3250,11 @@ func update_alien(delta: float):
 			var pos := Vector3(camera_focus.x+float(j%36)*2-35,fposmod(float(j)*1.73-clock*8,14),camera_focus.z+float(j/36)*2.7-26)
 			rain_mesh.multimesh.set_instance_transform(j,Transform3D(Basis.IDENTITY,pos))
 
+func follow_player(delta: float):
+	camera_focus = camera_focus.lerp(alien.position,minf(delta*7,1))
+	view_camera.position = camera_focus+Vector3(36,90,132)
+	view_camera.look_at(camera_focus)
+
 func teleport_player(target: Vector3):
 	alien.position = target
 	camera_focus = target
@@ -3208,14 +3262,159 @@ func teleport_player(target: Vector3):
 	stick_id = -1
 	stick_knob.position = Vector2(45,45)
 
-func build_hospital_bus_stop():
-	var p := hospital_bus
+enum BusState { IDLE, COMING, WAITING, RIDING }
+
+const BUS_STOPS := [
+	{"name":"Neighborhood","shelter":Vector3(19,0,1.35),"bay":Vector3(19,0,2.85),"road_z":4.7},
+	{"name":"Hospital","shelter":Vector3(-29,0,-54.5),"bay":Vector3(-29,0,-52.95),"road_z":-50.0},
+	{"name":"Flea Market","shelter":Vector3(-76,0,8.9),"bay":Vector3(-76,0,7.0),"road_z":4.7},
+	{"name":"Town Plaza","shelter":Vector3(3,0,57.4),"bay":Vector3(3,0,55.8),"road_z":53.0},
+]
+var bus_state := BusState.IDLE
+var bus_vehicle: Node3D
+var bus_picker: AcceptDialog
+var bus_departure := -1
+var bus_destination := -1
+var bus_wait := 0.0
+var bus_next_spawn := Vector3(-42,0,4.7)
+
+func setup_bus_controls(root: Control):
+	bus_control = Button.new()
+	root.add_child(bus_control)
+	bus_control.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	bus_control.position += Vector2(24,-254)
+	bus_control.size = Vector2(276,68)
+	bus_control.hide()
+	bus_control.pressed.connect(use_bus_stop)
+	bus_picker = AcceptDialog.new()
+	bus_picker.title = "Town bus"
+	bus_picker.ok_button_text = "Cancel"
+	bus_picker.exclusive = true
+	root.add_child(bus_picker)
+	var choices := VBoxContainer.new()
+	choices.name = "Destinations"
+	bus_picker.add_child(choices)
+	var prompt := Label.new()
+	prompt.text = "Where would you like to go?"
+	choices.add_child(prompt)
+	for i in range(BUS_STOPS.size()):
+		var option := Button.new()
+		option.text = BUS_STOPS[i].name
+		option.custom_minimum_size = Vector2(320,56)
+		option.pressed.connect(request_bus.bind(i))
+		choices.add_child(option)
+	for i in range(1,BUS_STOPS.size()):
+		build_bus_shelter(BUS_STOPS[i].shelter, BUS_STOPS[i].name)
+
+func build_bus_shelter(p: Vector3, stop_name: String):
+	var side := -1.0 if p.z<0 else 1.0
 	box(p+Vector3(0,.08,0),Vector3(3.6,.16,1.8),Color("#c8c4b9"))
 	for x in [-1.5,1.5]:
-		box(p+Vector3(x,1.25,-.65),Vector3(.12,2.5,.12),Color("#526b76"))
+		box(p+Vector3(x,1.25,.65*side),Vector3(.12,2.5,.12),Color("#526b76"))
 	box(p+Vector3(0,2.5,0),Vector3(3.5,.18,1.8),Color("#526b76"))
-	box(p+Vector3(0,.55,-.4),Vector3(2.5,.18,.55),Color("#a58a69"))
-	destination_sign("BUS STOP",p+Vector3(0,2.1,.85),36)
+	box(p+Vector3(0,.55,.4*side),Vector3(2.5,.18,.55),Color("#a58a69"))
+	destination_sign("BUS • "+stop_name,p+Vector3(0,2.1,.85),34)
+
+func nearest_bus_stop() -> int:
+	for i in range(BUS_STOPS.size()):
+		if alien.position.distance_to(BUS_STOPS[i].shelter)<2.85: return i
+	return -1
+
+func use_bus_stop():
+	var here := nearest_bus_stop()
+	if here<0 or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed: return
+	match bus_state:
+		BusState.IDLE:
+			var choices := bus_picker.get_node("Destinations")
+			for i in range(BUS_STOPS.size()):
+				choices.get_child(i+1).visible = i!=here
+			teleport_player(alien.position)
+			bus_picker.popup_centered()
+		BusState.WAITING:
+			if bus_departure!=here: return
+			bus_state = BusState.RIDING
+			bus_control.hide()
+			stick_base.hide()
+			run_control.hide()
+			flea_button.hide()
+			pickup_button.hide()
+			recycle_button.hide()
+			plaza_button.hide()
+			yard_buy.hide()
+			for button in fishing_buttons: button.hide()
+			teleport_player(bus_vehicle.position)
+			alien.hide()
+
+func request_bus(destination: int):
+	var here := nearest_bus_stop()
+	bus_picker.hide()
+	if bus_state!=BusState.IDLE or here<0 or here==destination or emergency_active or police_escort or jailed: return
+	bus_departure = here
+	bus_destination = destination
+	bus_state = BusState.COMING
+	bus_vehicle = Node3D.new()
+	add_child(bus_vehicle)
+	var spawn := bus_next_spawn
+	var pickup: Vector3 = BUS_STOPS[here].bay
+	if spawn.distance_to(pickup)<16.0:
+		spawn = pickup+Vector3(-23,0,0)
+	bus_vehicle.position = road_position(spawn)
+	if imported_prop("city/veiculos/onibus",Vector3.ZERO,5.0,bus_vehicle):
+		var model := bus_vehicle.get_child(-1) as Node3D
+		# The imported bus faces negative Z, while vehicle headings use positive Z.
+		model.rotate_y(PI)
+	else:
+		room_piece(bus_vehicle,Vector3(0,1.0,0),Vector3(1.65,1.5,5),Color("#327c8c"))
+		room_piece(bus_vehicle,Vector3(0,1.52,0),Vector3(1.7,.48,4.8),Color("#284d5b"))
+		for x in [-.8,.8]:
+			for z in [-1.6,1.6]:
+				ball(Vector3(x,.35,z),Vector3(.22,.65,.65),Color("#282c32"),bus_vehicle)
+
+func update_bus(delta: float) -> bool:
+	var here := nearest_bus_stop()
+	if at_home_mode or emergency_active or police_escort or jailed:
+		cancel_bus_trip()
+		return false
+	bus_control.visible = here>=0 and (bus_state==BusState.IDLE or here==bus_departure and bus_state!=BusState.RIDING)
+	bus_control.disabled = bus_state==BusState.COMING
+	match bus_state:
+		BusState.IDLE:
+			if here>=0: bus_control.text = "Bus • Choose destination"
+		BusState.COMING:
+			bus_control.text = "Bus on the way…"
+			if drive_road_route(bus_vehicle,BUS_STOPS[bus_departure].bay,delta,13.0):
+				bus_state = BusState.WAITING
+				bus_wait = 55.0
+		BusState.WAITING:
+			bus_control.text = "Board bus • "+BUS_STOPS[bus_destination].name
+			bus_wait -= delta
+			if bus_wait<=0:
+				bus_next_spawn = bus_vehicle.position
+				cancel_bus_trip()
+		BusState.RIDING:
+			var stop: Dictionary = BUS_STOPS[bus_destination]
+			alien.position = bus_vehicle.position
+			alien_status.text = "TOWN BUS • On board
+Next stop • "+stop.name
+			if drive_road_route(bus_vehicle,stop.bay,delta,12.0):
+				bus_next_spawn = bus_vehicle.position
+				cancel_bus_trip()
+				teleport_player(stop.shelter)
+				alien.show()
+				stick_base.show()
+				run_control.show()
+				collision_cooldown = maxf(collision_cooldown,2.5)
+			return true
+	return false
+
+func cancel_bus_trip():
+	if is_instance_valid(bus_vehicle): bus_vehicle.queue_free()
+	bus_vehicle = null
+	bus_state = BusState.IDLE
+	bus_departure = -1
+	bus_destination = -1
+	bus_control.hide()
+	bus_picker.hide()
 
 var litter: Array[Node3D] = []
 var collected_litter := [0,0,0,0,0,0]
@@ -3412,7 +3611,7 @@ func leave_home_mode():
 	alien.show()
 	stick_base.show()
 	run_control.show()
-	teleport_player(tent.to_global(Vector3(-2,0,-.9)) if was_inside else alien_home)
+	teleport_player(Vector3(tent_footprint.get_center().x,0,tent_footprint.end.y+1.25) if was_inside else alien_home)
 	door_delay = 2.0
 	reset_camera()
 
@@ -3458,7 +3657,7 @@ func begin_emergency():
 	alien.position.y = .25
 	emergency_vehicle = Node3D.new()
 	add_child(emergency_vehicle)
-	emergency_vehicle.position = Vector3(-44,0,-56.5)
+	emergency_vehicle.position = road_position(hospital_spawn)
 	if not imported_prop("ambulance",Vector3.ZERO,3.3,emergency_vehicle):
 		var body := BoxMesh.new()
 		body.size = Vector3(1.6,1.7,3.3)
@@ -3474,10 +3673,10 @@ func update_emergency(delta: float):
 	if emergency_active:
 		emergency_elapsed += delta
 		var target := hospital_spawn if ambulance_loaded else Vector3(alien.position.x,0,alien.position.z)
-		drive_emergency_route(emergency_vehicle,target,delta,18.0 if ambulance_loaded else 28.0)
+		var arrived := drive_road_route(emergency_vehicle,target,delta,18.0 if ambulance_loaded else 28.0)
 		if ambulance_loaded:
 			alien.position = emergency_vehicle.position
-			if emergency_vehicle.position.distance_to(target)<.5:
+			if arrived:
 				emergency_vehicle.queue_free()
 				emergency_active = false
 				ambulance_loaded = false
@@ -3486,7 +3685,7 @@ func update_emergency(delta: float):
 				teleport_player(hospital_spawn)
 				recovery_time = 20
 				collision_cooldown = 20
-		elif emergency_vehicle.position.distance_to(target)<2:
+		elif arrived:
 			ambulance_loaded = true
 			alien.hide()
 			recycle_notice = "Ambulance • On the way to hospital"
@@ -3871,6 +4070,9 @@ var interior_room: Node3D
 var interior_bed: MeshInstance3D
 var interior_rug: MeshInstance3D
 var interior_canvas: MeshInstance3D
+var interior_side_canvas: MeshInstance3D
+var exterior_canvas: MeshInstance3D
+var exterior_canvas_base: StandardMaterial3D
 var interior_info: Label
 var interior_palette := [Color("#b29a72"),Color("#64806c"),Color("#54758c"),Color("#ad7864")]
 var bed_index := 0
@@ -3888,7 +4090,7 @@ func setup_interior(root: Control):
 	inside_button.hide()
 	inside_button.pressed.connect(func():
 		if inside_mode: leave_home_mode()
-		else: open_interior())
+		elif door_delay<=0 and near_tent_entrance(): open_interior())
 	interior_controls = VBoxContainer.new()
 	root.add_child(interior_controls)
 	interior_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -3905,10 +4107,8 @@ func setup_interior(root: Control):
 	rug.pressed.connect(func():
 		rug_index = (rug_index+1)%interior_palette.size()
 		paint_interior())
-	var wall := management_button("Change tent canvas",interior_controls)
-	wall.pressed.connect(func():
-		canvas_index = (canvas_index+1)%interior_palette.size()
-		paint_interior())
+	var wall := management_button("Change wall color",interior_controls)
+	wall.pressed.connect(change_tent_canvas)
 	var shirt := management_button("Closet • Change outfit",interior_controls)
 	shirt.pressed.connect(func(): change_disguise(0))
 	var hair := management_button("Mirror • Hair color",interior_controls)
@@ -3928,7 +4128,7 @@ func setup_interior(root: Control):
 	setup_wall_map(root)
 	interior_piece(Vector3(0,.05,0),Vector3(6,.1,5),Color("#b7a489"))
 	interior_canvas = interior_piece(Vector3(0,1,-2.45),Vector3(6,2,.08),interior_palette[0])
-	interior_piece(Vector3(-2.95,.7,0),Vector3(.08,1.4,5),Color("#b29a72"))
+	interior_side_canvas = interior_piece(Vector3(-2.95,.7,0),Vector3(.08,1.4,5),interior_palette[0])
 	interior_bed = interior_piece(Vector3(-1.85,.09,.25),Vector3(.85,.12,2.0),interior_palette[0])
 	interior_piece(Vector3(-1.85,.17,-.48),Vector3(.65,.12,.36),Color("#d5c8a8"))
 	interior_rug = interior_piece(Vector3(0,-.03,0),Vector3(.01,.01,.01),interior_palette[0])
@@ -3962,6 +4162,7 @@ func setup_interior(root: Control):
 	lantern.light_color = Color("#ffe1ae")
 	lantern.light_energy = 2.5
 	lantern.omni_range = 9
+	paint_interior()
 	interior_room.hide()
 
 func interior_piece(pos: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
@@ -3969,14 +4170,22 @@ func interior_piece(pos: Vector3, dimensions: Vector3, tint: Color) -> MeshInsta
 	shape.size = dimensions
 	return mesh_at(shape,pos,tint,interior_room)
 
+func change_tent_canvas():
+	canvas_index = (canvas_index+1)%interior_palette.size()
+	paint_interior()
+
 func paint_interior():
-	for pair in [[interior_bed,bed_index],[interior_rug,rug_index],[interior_canvas,canvas_index]]:
+	for pair in [[interior_bed,bed_index],[interior_rug,rug_index],[interior_canvas,canvas_index],[interior_side_canvas,canvas_index]]:
 		var material := StandardMaterial3D.new()
 		material.albedo_color = interior_palette[int(pair[1])]
 		pair[0].material_override = material
+	var fabric := exterior_canvas_base.duplicate() as StandardMaterial3D
+	if canvas_index!=0: fabric.albedo_color = interior_palette[canvas_index]
+	exterior_canvas.set_surface_override_material(0,fabric)
 
 func open_interior():
-	if emergency_active or police_escort or jailed: return
+	if emergency_active or police_escort or jailed or bus_state==BusState.RIDING: return
+	cancel_bus_trip()
 	at_home_mode = true
 	enter_home_button.hide()
 	run_control.hide()
@@ -4061,9 +4270,10 @@ func update_curfew(delta: float):
 		return
 	if police_escort:
 		var destination := jail_location if curfew_strikes>=3 else alien_home
-		drive_emergency_route(escort_vehicle,destination,delta,16.0)
+		var curb := Vector3(alien_home.x,0,4.7) if curfew_strikes<3 else jail_location
+		var arrived := drive_road_route(escort_vehicle,curb,delta,16.0)
 		alien.position = escort_vehicle.position
-		if escort_vehicle.position.distance_to(destination)<.4:
+		if arrived:
 			escort_vehicle.queue_free()
 			police_escort = false
 			teleport_player(destination)
@@ -4098,8 +4308,10 @@ func update_curfew(delta: float):
 			officer.queue_free()
 			foot_police.erase(vehicle)
 			continue
-		officer.rotation.y = atan2(direction.x,direction.z)
-		officer.position = officer.position.move_toward(alien.position,delta*3.3)
+		var next := pedestrian_target(officer.position,alien.position)
+		var stride := next-officer.position
+		officer.rotation.y = atan2(stride.x,stride.z)
+		officer.position = solid_walk(officer.position,stride.limit_length(delta*3.3))
 		officer.get_node("LeftLeg").rotation.x = sin(clock*12)*.65
 		officer.get_node("RightLeg").rotation.x = -sin(clock*12)*.65
 		sync_cozy_arms(officer)
@@ -4116,7 +4328,7 @@ func begin_police_escort(pos: Vector3):
 	alien.hide()
 	escort_vehicle = Node3D.new()
 	add_child(escort_vehicle)
-	escort_vehicle.position = pos
+	escort_vehicle.position = road_position(pos)
 	if not imported_prop("police",Vector3.ZERO,3.3,escort_vehicle):
 		var shape := BoxMesh.new()
 		shape.size = Vector3(1.6,1.2,3.3)
@@ -4212,6 +4424,7 @@ func check_business_door(delta: float):
 	if door_delay>0 or at_home_mode or emergency_active or police_escort or jailed: return
 	for i in range(business_doors.size()):
 		if alien.position.distance_to(business_doors[i])<.75 and stick_vector.length()>.15 and (view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y).z<-.12:
+			cancel_bus_trip()
 			active_business = i
 			var room := business_rooms[i]
 			room.show()
@@ -4730,13 +4943,13 @@ func setup_object_controls(root: Control):
 
 func object_action(i: int):
 	if inside_mode:
-		if not home_computer_open and (alien.position-interior_origin).distance_to(Vector3(0,0,-1.65))<.85:
-			open_wall_map()
-			return
-		if home_computer_open: return
+		if home_computer_open or wall_map_open: return
 		var p := alien.position-interior_origin
 		p.y = 0
-		if can_reach_shop_computer():
+		if p.distance_to(Vector3(0,0,-1.65))<.85:
+			if i==0: open_wall_map()
+			elif i==1: change_tent_canvas()
+		elif can_reach_shop_computer():
 			open_shop_computer()
 		elif p.distance_to(Vector3(-1.85,0,.25))<1.05:
 			if i==0: rest_at_home()
@@ -4787,7 +5000,9 @@ func update_walkable_home(delta: float):
 		alien.get_node("RightLeg").rotation.x = 0
 	sync_cozy_arms(alien)
 	var p := alien.position-interior_origin
-	if p.distance_to(Vector3(0,0,-1.65))<.85: desired[0] = "Explore town map"
+	if p.distance_to(Vector3(0,0,-1.65))<.85:
+		desired[0] = "Explore town map"
+		desired[1] = "Change wall color"
 	elif can_reach_shop_computer(): desired[0] = "Use touchscreen"
 	elif p.distance_to(Vector3(-1.85,0,.25))<1.05:
 		desired[0] = "Sleep"
@@ -5013,9 +5228,18 @@ func apply_home_actions(words: Array):
 			if not b.visible: b.show()
 
 var world_solids: Array[Rect2] = []
+var tent_footprint: Rect2
+
+func near_tent_entrance() -> bool:
+	var doorway := tent_footprint.get_center().x
+	var front := tent_footprint.end.y
+	return absf(alien.position.x-doorway)<.95 and alien.position.z>=front and alien.position.z<front+1.5
 
 func collect_world_solids(node: Node):
-	if node==tent or node==shed or node==shack or node==crate or node==stand: return
+	if node==tent:
+		world_solids.append(tent_footprint)
+		return
+	if node==shed or node==shack or node==crate or node==stand: return
 	if node is Node3D and node.has_meta("solid_house"):
 		var bounds := AABB()
 		var first := true
@@ -5054,40 +5278,107 @@ func solid_walk(p: Vector3, step: Vector3) -> Vector3:
 	if not world_blocked(next,p) and not bridge_edge_blocked(p,next): p = next
 	return p
 
-func drive_emergency_route(vehicle: Node3D, destination: Vector3, delta: float, speed: float):
-	if not vehicle.has_meta("road_destination") or vehicle.get_meta("road_destination")!=destination:
-		var route: Array[Vector3] = []
-		var start := bike_route.get_closest_offset(vehicle.position)
-		var finish := bike_route.get_closest_offset(destination)
-		var length := bike_route.get_baked_length()
-		var forward := fposmod(finish-start,length)
-		var backward := fposmod(start-finish,length)
-		var sign_dir := 1.0 if forward<=backward else -1.0
-		var distance := minf(forward,backward)
-		route.append(bike_route.sample_baked(start))
-		var d := 2.0
-		while d<distance:
-			route.append(bike_route.sample_baked(fposmod(start+d*sign_dir,length)))
-			d += 2.0
-		route.append(bike_route.sample_baked(finish))
-		route.append(destination)
+var road_graph := AStar3D.new()
+var road_branches: Array[Curve3D] = []
+
+func build_road_network():
+	var main := Curve3D.new()
+	main.add_point(Vector3(-89,0,4.7))
+	main.add_point(Vector3(89,0,4.7))
+	var main_nodes := add_road(main)
+	var outer_nodes := add_road(bike_route)
+	road_graph.connect_points(outer_nodes[0],outer_nodes[-1])
+	var loop_nodes := add_road(side_route)
+	# Connect the existing hospital and detention forecourts to the northern road.
+	for entry in [Vector3(-37,0,-50),Vector3(46,0,-50)]:
+		var dropoff := hospital_spawn if entry.x<0 else jail_location
+		var access := Curve3D.new()
+		access.add_point(entry)
+		access.add_point(dropoff)
+		town_strip(access.get_baked_points(),1.45,.185,Color("#626771"))
+		connect_roads(outer_nodes,add_road(access),entry)
+	for x in [-53.0,60.0]:
+		connect_roads(main_nodes,outer_nodes,Vector3(x,0,4.7))
+	for x in [-24.0,24.0]:
+		connect_roads(main_nodes,loop_nodes,Vector3(x,0,6.65))
+	for branch in road_branches:
+		var nodes := add_road(branch)
+		connect_roads(outer_nodes,nodes,branch.get_point_position(0))
+	for stop in BUS_STOPS:
+		var bay: Vector3 = stop.bay
+		var road_z: float = stop.road_z
+		# Pullouts reconnect to the road on both ends so buses can pull through.
+		var heading := 1.0 if bay.z>road_z else -1.0
+		var access := Curve3D.new()
+		access.add_point(Vector3(bay.x-heading*8,0,road_z),Vector3.ZERO,Vector3(heading*2,0,0))
+		access.add_point(bay,Vector3(-heading*3,0,0),Vector3(heading*3,0,0))
+		access.add_point(Vector3(bay.x+heading*8,0,road_z),Vector3(-heading*2,0,0))
+		town_strip(access.get_baked_points(),1.12,.235,Color("#626771"))
+		var access_nodes := add_road(access,false)
+		var trunk := main_nodes if is_equal_approx(road_z,4.7) else outer_nodes
+		var entrance := road_graph.get_point_position(access_nodes[0])
+		var exit := road_graph.get_point_position(access_nodes[-1])
+		road_graph.connect_points(closest_road_node(trunk,entrance),access_nodes[0],false)
+		road_graph.connect_points(access_nodes[-1],closest_road_node(trunk,exit),false)
+
+func add_road(curve: Curve3D, both_directions: bool = true) -> PackedInt32Array:
+	var nodes := PackedInt32Array()
+	var length := curve.get_baked_length()
+	var count := maxi(1,ceili(length))
+	var distances := PackedFloat32Array()
+	for i in range(count+1):
+		distances.append(length*float(i)/count)
+	# Maintain a precise stop point in the middle of curved, one-way pullouts.
+	if not both_directions:
+		distances.append(curve.get_closest_offset(curve.get_point_position(1)))
+		distances.sort()
+	for distance in distances:
+		var point := curve.sample_baked(distance)
+		point.y = .20
+		var id := road_graph.get_available_point_id()
+		road_graph.add_point(id,point)
+		if not nodes.is_empty(): road_graph.connect_points(nodes[-1],id,both_directions)
+		nodes.append(id)
+	return nodes
+
+func closest_road_node(nodes: PackedInt32Array, point: Vector3) -> int:
+	var nearest := nodes[0]
+	for id in nodes:
+		if road_graph.get_point_position(id).distance_squared_to(point)<road_graph.get_point_position(nearest).distance_squared_to(point):
+			nearest = id
+	return nearest
+
+func connect_roads(a: PackedInt32Array, b: PackedInt32Array, point: Vector3):
+	road_graph.connect_points(closest_road_node(a,point),closest_road_node(b,point))
+
+func road_position(point: Vector3) -> Vector3:
+	return road_graph.get_point_position(road_graph.get_closest_point(point))
+
+func drive_road_route(vehicle: Node3D, destination: Vector3, delta: float, speed: float) -> bool:
+	if vehicle.get_meta("road_destination",Vector3.INF)!=destination:
+		var start := road_graph.get_closest_point(vehicle.position)
+		var finish := road_graph.get_closest_point(destination)
+		vehicle.set_meta("road_points",road_graph.get_point_path(start,finish))
 		vehicle.set_meta("road_destination",destination)
-		vehicle.set_meta("road_points",route)
 		vehicle.set_meta("road_index",0)
-	var points: Array = vehicle.get_meta("road_points")
+	var points: PackedVector3Array = vehicle.get_meta("road_points")
 	var index: int = vehicle.get_meta("road_index")
 	var remaining := speed*delta
 	while index<points.size() and remaining>0:
-		var target: Vector3 = points[index]
+		var target := points[index]
 		var direction := target-vehicle.position
 		var distance := direction.length()
-		if distance>.05: vehicle.rotation.y = atan2(direction.x,direction.z)
+		if distance>.025:
+			var heading := atan2(direction.x,direction.z)
+			vehicle.rotation.y = lerp_angle(vehicle.rotation.y,heading,minf(delta*9.0,1.0))
 		vehicle.position = vehicle.position.move_toward(target,remaining)
 		if distance<=remaining:
 			remaining -= distance
 			index += 1
-		else: remaining = 0
+		else:
+			remaining = 0
 	vehicle.set_meta("road_index",index)
+	return index>=points.size()
 
 var flyer_day := -1
 var flyer_active := false
@@ -5338,6 +5629,8 @@ func capture_progress() -> Dictionary:
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
+	if bus_state==BusState.RIDING:
+		progress.position = BUS_STOPS[bus_departure].shelter
 	return progress.duplicate(true)
 
 func save_progress(autosave: bool = false) -> bool:
@@ -5449,6 +5742,10 @@ func load_progress():
 
 # Leave active gameplay modes without replacing the neighborhood scene.
 func reset_for_load():
+	cancel_bus_trip()
+	for worker in office_workers:
+		worker.hide()
+		worker.set_meta("office_step",0)
 	if wall_map_open: close_wall_map()
 	if active_business >= 0: leave_business_room()
 	if inside_mode: close_interior()
@@ -5530,7 +5827,9 @@ func restore_progress(progress: Dictionary):
 	else:
 		hat_cart.hide()
 	if flyer_active and flyer_day==day and flyer_stops>=0 and flyer_stops<3: show_flyer_marker()
-	teleport_player(values.position)
+	var position: Vector3 = values.position
+	if tent_footprint.grow(.15).has_point(Vector2(position.x,position.z)): position = alien_home
+	teleport_player(position)
 	view_camera.position = camera_focus + Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
 	collision_cooldown = 10
