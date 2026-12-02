@@ -3165,12 +3165,17 @@ const TownHUD := preload("res://TownHUD.gd")
 var alien_hud: CanvasLayer
 var town_hud: TownHUD
 var alien_status: Label
+const STICK_NEUTRAL := Vector2(45,45)
+const STICK_TRAVEL := 55.0
+const SPRINT_START := .84
+const SPRINT_RELEASE := .70
 var stick_base: Panel
 var stick_knob: Panel
+var stick_ring: StyleBoxFlat
+var stick_thumb: StyleBoxFlat
 var stick_id := -1
 var stick_vector := Vector2.ZERO
 var alien_running := false
-var run_control: Button
 var bus_control: Button
 var settings_panel: PanelContainer
 var recovery_time := 0.0
@@ -3210,30 +3215,20 @@ func setup_alien():
 	stick_base.position += Vector2(24,-180)
 	stick_base.size = Vector2(150,150)
 	stick_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#23364288")
-	style.border_color = Color("#ffffff77")
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(80)
-	stick_base.add_theme_stylebox_override("panel",style)
+	stick_ring = StyleBoxFlat.new()
+	stick_ring.bg_color = Color("#23364288")
+	stick_ring.set_border_width_all(2)
+	stick_ring.set_corner_radius_all(80)
+	stick_base.add_theme_stylebox_override("panel",stick_ring)
 	stick_knob = Panel.new()
 	stick_base.add_child(stick_knob)
 	stick_knob.size = Vector2(60,60)
-	stick_knob.position = Vector2(45,45)
+	stick_knob.position = STICK_NEUTRAL
 	stick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var knob_style := StyleBoxFlat.new()
-	knob_style.bg_color = Color("#d6e7e3bb")
-	knob_style.set_corner_radius_all(32)
-	stick_knob.add_theme_stylebox_override("panel",knob_style)
-	var run := Button.new()
-	run_control = run
-	root.add_child(run)
-	run.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	run.position += Vector2(-140,-110)
-	run.size = Vector2(116,78)
-	run.text = "RUN"
-	run.toggle_mode = true
-	run.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stick_thumb = StyleBoxFlat.new()
+	stick_thumb.set_corner_radius_all(32)
+	stick_knob.add_theme_stylebox_override("panel",stick_thumb)
+	show_sprint_feedback()
 	var home := Button.new()
 	root.add_child(home)
 	home.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -3346,28 +3341,25 @@ func setup_alien():
 	view_camera.look_at(camera_focus)
 
 func alien_touch(event: InputEvent):
-	if not is_instance_valid(stick_base) or home_computer_open or bus_state==BusState.RIDING or bus_picker.visible or load_menu.visible: return
+	if event is InputEventScreenTouch and not event.pressed and event.index==stick_id:
+		stop_player_input()
+		return
+	if not is_instance_valid(stick_base) or not stick_base.visible or sleeping_transition or emergency_active or bus_picker.visible or load_menu.visible: return
 	if event is InputEventScreenTouch:
-		if event.pressed and run_control.visible and run_control.get_global_rect().has_point(event.position):
-			alien_running = not alien_running
-			run_control.set_pressed_no_signal(alien_running)
-			run_control.text = "RUN ON" if alien_running else "RUN"
-			get_viewport().set_input_as_handled()
-			return
 		if event.pressed and stick_id == -1 and stick_base.get_global_rect().has_point(event.position):
 			stick_id = event.index
 			move_alien_stick(event.position)
-		elif not event.pressed and event.index == stick_id:
-			stick_id = -1
-			stick_vector = Vector2.ZERO
-			stick_knob.position = Vector2(45,45)
 	elif event is InputEventScreenDrag and event.index == stick_id:
 		move_alien_stick(event.position)
 
 func move_alien_stick(point: Vector2):
 	var offset := point-stick_base.get_global_rect().get_center()
-	stick_vector = (offset/55.0).limit_length()
-	stick_knob.position = Vector2(45,45)+stick_vector*45
+	stick_vector = (offset/STICK_TRAVEL).limit_length()
+	stick_knob.position = STICK_NEUTRAL+stick_vector*STICK_NEUTRAL.x
+
+func show_sprint_feedback():
+	stick_ring.border_color = Color("#ffd48c") if alien_running else Color("#ffffff77")
+	stick_thumb.bg_color = Color("#ffe2a7") if alien_running else Color("#d6e7e3bb")
 
 func update_alien(delta: float):
 	if wall_map_open or load_menu.visible: return
@@ -3419,6 +3411,11 @@ func update_alien(delta: float):
 	forward.y = 0
 	var direction_3d := right.normalized()*motion.x-forward.normalized()*motion.y
 	var sneaking := westwood.is_sneaking()
+	var sprint_threshold := SPRINT_RELEASE if alien_running else SPRINT_START
+	var sprinting := not sneaking and motion.length()>.08 and stick_vector.length()>=sprint_threshold
+	if sprinting!=alien_running:
+		alien_running = sprinting
+		show_sprint_feedback()
 	var speed := 1.9 if sneaking else (5.5 if alien_running else 2.8)
 	var previous_player_position := alien.position
 	if motion.length()>.08:
@@ -3426,7 +3423,8 @@ func update_alien(delta: float):
 		alien.position.x = clampf(alien.position.x,-MAP_HALF_WIDTH,MAP_HALF_WIDTH)
 		alien.position.z = clampf(alien.position.z,-MAP_HALF_DEPTH,MAP_HALF_DEPTH)
 		alien.rotation.y = lerp_angle(alien.rotation.y,atan2(direction_3d.x,direction_3d.z),minf(delta*14,1))
-		alien_stride += delta*(7.5 if sneaking else (15.0 if alien_running else 9.0))
+		var cadence := 7.5 if sneaking else (15.0 if alien_running else 9.0)
+		alien_stride += delta*cadence*motion.length()
 		alien.get_node("LeftLeg").rotation.x = sin(alien_stride)*.65
 		alien.get_node("RightLeg").rotation.x = -sin(alien_stride)*.65
 	else:
@@ -3570,7 +3568,10 @@ func teleport_player(target: Vector3):
 func stop_player_input():
 	stick_vector = Vector2.ZERO
 	stick_id = -1
-	stick_knob.position = Vector2(45,45)
+	stick_knob.position = STICK_NEUTRAL
+	if alien_running:
+		alien_running = false
+		show_sprint_feedback()
 
 enum BusState { IDLE, COMING, WAITING, RIDING, LEAVING }
 
@@ -3675,7 +3676,6 @@ func use_bus_stop():
 			clear_bus_stop_marker(bus_departure)
 			bus_control.hide()
 			stick_base.hide()
-			run_control.hide()
 			flea_button.hide()
 			pickup_button.hide()
 			recycle_button.hide()
@@ -3747,7 +3747,6 @@ func update_bus(delta: float) -> bool:
 				teleport_player(stop.shelter)
 				alien.show()
 				stick_base.show()
-				run_control.show()
 				collision_cooldown = maxf(collision_cooldown,2.5)
 			else:
 				alien.position = bus_vehicle.position
@@ -3977,7 +3976,6 @@ func leave_home_mode():
 	home_controls.hide()
 	alien.show()
 	stick_base.show()
-	run_control.show()
 	teleport_player(Vector3(tent_footprint.get_center().x,0,tent_footprint.end.y+1.25) if was_inside else alien_home)
 	door_delay = 2.0
 	reset_camera()
@@ -3994,8 +3992,7 @@ func rest_at_home():
 	home_controls.hide()
 	alien.show()
 	alien.position = interior_origin+Vector3(.25,0,1.4)
-	stick_vector = Vector2.ZERO
-	stick_id = -1
+	stop_player_input()
 	sleep_overlay.show()
 	sleep_overlay.color.a = 0
 	sleep_caption.text = ""
@@ -4017,9 +4014,7 @@ func begin_emergency():
 	emergency_active = true
 	emergency_elapsed = 0
 	ambulance_loaded = false
-	stick_vector = Vector2.ZERO
-	stick_id = -1
-	stick_knob.position = Vector2(45,45)
+	stop_player_input()
 	alien.rotation.z = PI/2
 	alien.position.y = .25
 	ranger_recovered = false
@@ -4564,7 +4559,6 @@ func open_interior():
 	end_police_contact(5.0)
 	at_home_mode = true
 	enter_home_button.hide()
-	run_control.hide()
 	inside_mode = true
 	inside_button.hide()
 	enter_home_button.hide()
@@ -4574,7 +4568,7 @@ func open_interior():
 	interior_controls.hide()
 	stick_base.show()
 	interior_room.show()
-	alien.position = interior_origin+Vector3(.25,0,.7)
+	teleport_player(interior_origin+Vector3(.25,0,.7))
 	alien.show()
 	update_interior_view()
 
@@ -4803,7 +4797,7 @@ func begin_police_escort(pos: Vector3):
 	close_fishing()
 	cancel_bus_trip()
 	release_crate_customer()
-	for control in [stick_base,run_control,pickup_button,recycle_button,flea_button,bus_control]:
+	for control in [stick_base,pickup_button,recycle_button,flea_button,bus_control]:
 		control.hide()
 	alien.hide()
 	escort_vehicle = Node3D.new()
@@ -4838,7 +4832,7 @@ func enter_jail_room():
 	teleport_player(JailRoom.ORIGIN+JailRoom.ENTRY)
 	alien.show()
 	stick_base.show()
-	for control in [run_control,pickup_button,recycle_button,flea_button,bus_control,inside_button,plaza_button,yard_buy]:
+	for control in [pickup_button,recycle_button,flea_button,bus_control,inside_button,plaza_button,yard_buy]:
 		control.hide()
 	police_status.hide()
 	jail_room.show_room()
@@ -4869,7 +4863,6 @@ func release_jail(destination: Vector3 = alien_home):
 	police_status.hide()
 	alien.show()
 	stick_base.show()
-	run_control.show()
 	teleport_player(destination)
 	view_camera.size = 17
 	follow_player(0.0)
@@ -6585,8 +6578,7 @@ func setup_wall_map(root: Control):
 func open_wall_map():
 	if jailed: return
 	wall_map_open = true
-	stick_vector = Vector2.ZERO
-	stick_id = -1
+	stop_player_input()
 	stick_base.hide()
 	inside_button.hide()
 	hat_wear.hide()
@@ -6839,7 +6831,6 @@ func reset_for_load():
 	alien.rotation = Vector3.ZERO
 	alien.show()
 	stick_base.show()
-	run_control.show()
 	view_camera.size = 17
 	door_delay = 1.0
 
@@ -6926,3 +6917,5 @@ func _exit_tree():
 func _notification(what: int):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:
 		save_ready = false
+	elif what==NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(stick_knob):
+		stop_player_input()
