@@ -410,7 +410,7 @@ func _ready():
 	camera.size = 35.0
 	camera.current = true
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
-	box(Vector3(0,-0.25,0),Vector3(GROUND_HALF_WIDTH*2,.4,GROUND_HALF_DEPTH*2),Color("#668c59"))
+	OuterAreas.build_land(self,GROUND_HALF_WIDTH,GROUND_HALF_DEPTH)
 	var paving := PackedVector3Array()
 	for i in range(-162,163): paving.append(Vector3(i*1.2,0,1.55))
 	repeated_road_boxes(paving,Vector3(1.17,.22,1.6),Color("#b5ada0"))
@@ -504,7 +504,7 @@ func _ready():
 	box(Vector3(.65,1.65,0),Vector3(.4,.45,.4),Color("#f7e6a0"))
 	for n in get_children().slice(canopy_start):
 		n.reparent(stand)
-	var main_asphalt := box(Vector3(0,-.03,4.7),Vector3(394,.15,4.4),Color("#515462"))
+	var main_asphalt := box(Vector3(0,-.03,4.7),Vector3(ROAD_END*2,.15,4.4),Color("#515462"))
 	main_asphalt.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var lane_marks := PackedVector3Array()
 	for i in range(-107,108):
@@ -1168,6 +1168,7 @@ func _input(event: InputEvent):
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
+	if is_instance_valid(options_menu) and options_menu.visible: return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
 		if event.pressed and tap_shop_monitor(event.position):
 			get_viewport().set_input_as_handled()
@@ -3178,6 +3179,8 @@ var town_hud: TownHUD
 var alien_status: Label
 const STICK_NEUTRAL := Vector2(45,45)
 const STICK_TRAVEL := 55.0
+const STICK_SIZES := [.80,1.0,1.25]
+const OPTIONS_PATH := "user://baby_bucks_options.cfg"
 const SPRINT_START := .84
 const SPRINT_RELEASE := .70
 var stick_base: Panel
@@ -3186,9 +3189,13 @@ var stick_ring: StyleBoxFlat
 var stick_thumb: StyleBoxFlat
 var stick_id := -1
 var stick_vector := Vector2.ZERO
+var stick_size_index := 1
 var alien_running := false
 var bus_control: Button
 var settings_panel: PanelContainer
+const OptionsMenu := preload("res://OptionsMenu.gd")
+var options_menu: OptionsMenu
+var options_file := ConfigFile.new()
 var recovery_time := 0.0
 var hospital_spawn := Vector3(-37,0,-57.8)
 var alien_home := Vector3(-2,0,-11)
@@ -3287,32 +3294,7 @@ func setup_alien():
 	var options_button := Button.new()
 	options_button.text = "Options"
 	save_menu.add_child(options_button)
-	var options := VBoxContainer.new()
-	save_menu.add_child(options)
-	options.hide()
-	options_button.pressed.connect(func(): options.visible = not options.visible)
-	var autosave := CheckButton.new()
-	autosave.text = "Autosave on sleep"
-	var sleep_prefs := ConfigFile.new()
-	if sleep_prefs.load("user://baby_bucks_options.cfg")==OK:
-		autosave_enabled = bool(sleep_prefs.get_value("options","sleep_autosave",true))
-	autosave.button_pressed = autosave_enabled
-	options.add_child(autosave)
-	autosave.toggled.connect(func(enabled: bool):
-		autosave_enabled = enabled
-		var updated_sleep_prefs := ConfigFile.new()
-		updated_sleep_prefs.set_value("options","sleep_autosave",enabled)
-		updated_sleep_prefs.save("user://baby_bucks_options.cfg"))
-	var volume_label := Label.new()
-	volume_label.text = "Master volume"
-	options.add_child(volume_label)
-	var volume := HSlider.new()
-	volume.min_value = 0
-	volume.max_value = 1
-	volume.step = .05
-	volume.value = db_to_linear(AudioServer.get_bus_volume_db(0))
-	options.add_child(volume)
-	volume.value_changed.connect(func(value: float): AudioServer.set_bus_volume_db(0,linear_to_db(maxf(value,.0001))))
+	options_button.pressed.connect(show_options)
 	var quit_button := Button.new()
 	quit_button.text = "Quit"
 	save_menu.add_child(quit_button)
@@ -3331,6 +3313,7 @@ func setup_alien():
 	gear.pressed.connect(func(): settings_panel.visible = not settings_panel.visible)
 	setup_bus_controls(root)
 	setup_load_menu(root)
+	setup_options_menu(root)
 	setup_recycling(root)
 	setup_home_mode(root)
 	setup_hat_cart(root)
@@ -3357,7 +3340,7 @@ func alien_touch(event: InputEvent):
 	if event is InputEventScreenTouch and not event.pressed and event.index==stick_id:
 		stop_player_input()
 		return
-	if not is_instance_valid(stick_base) or not stick_base.visible or sleeping_transition or emergency_active or bus_picker.visible or load_menu.visible: return
+	if not is_instance_valid(stick_base) or not stick_base.visible or sleeping_transition or emergency_active or bus_picker.visible or load_menu.visible or options_menu.visible: return
 	if event is InputEventScreenTouch:
 		if event.pressed and stick_id == -1 and stick_base.get_global_rect().has_point(event.position):
 			stick_id = event.index
@@ -3367,15 +3350,16 @@ func alien_touch(event: InputEvent):
 
 func move_alien_stick(point: Vector2):
 	var offset := point-stick_base.get_global_rect().get_center()
-	stick_vector = (offset/STICK_TRAVEL).limit_length()
-	stick_knob.position = STICK_NEUTRAL+stick_vector*STICK_NEUTRAL.x
+	var scale_factor: float = STICK_SIZES[stick_size_index]
+	stick_vector = (offset/(STICK_TRAVEL*scale_factor)).limit_length()
+	stick_knob.position = (STICK_NEUTRAL+stick_vector*STICK_NEUTRAL.x)*scale_factor
 
 func show_sprint_feedback():
 	stick_ring.border_color = Color("#ffd48c") if alien_running else Color("#ffffff77")
 	stick_thumb.bg_color = Color("#ffe2a7") if alien_running else Color("#d6e7e3bb")
 
 func update_alien(delta: float):
-	if wall_map_open or load_menu.visible: return
+	if wall_map_open or load_menu.visible or options_menu.visible: return
 	if cliff_fall_elapsed>=0.0:
 		update_cliff_fall(delta)
 		return
@@ -3590,7 +3574,7 @@ func teleport_player(target: Vector3):
 func stop_player_input():
 	stick_vector = Vector2.ZERO
 	stick_id = -1
-	stick_knob.position = STICK_NEUTRAL
+	stick_knob.position = STICK_NEUTRAL*STICK_SIZES[stick_size_index]
 	if alien_running:
 		alien_running = false
 		show_sprint_feedback()
@@ -6343,7 +6327,6 @@ func build_road_network():
 	for branch in road_branches:
 		var nodes := add_road(branch)
 		connect_roads(outer_nodes,nodes,branch.get_point_position(0))
-	connect_roads(outer_nodes,add_road(outer_areas.southside_route),Southside.ENTER)
 	for i in range(district_spines.size()):
 		var spine := add_road(district_spines[i])
 		var link := add_road(district_links[i])
@@ -6755,6 +6738,8 @@ func open_wall_map():
 	stop_player_input()
 	stick_base.hide()
 	inside_button.hide()
+	interior_room.hide()
+	if inside_mode: alien.hide()
 	hat_wear.hide()
 	home_controls.hide()
 	apply_home_actions(["","",""])
@@ -6791,7 +6776,14 @@ func close_wall_map():
 	outer_areas.show_map_names(false)
 	wall_map_close.hide()
 	stick_base.show()
-	update_interior_view()
+	if inside_mode:
+		interior_room.show()
+		alien.show()
+		update_interior_view()
+	else:
+		camera_focus = alien.position
+		view_camera.size = 17.0
+		follow_player(0.0)
 
 func build_rescue_dog(parent: Node3D):
 	var tint := Color("#b78a59")
@@ -6824,6 +6816,7 @@ func capture_progress() -> Dictionary:
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
+	progress.land_layout = 1
 	if bus_state==BusState.RIDING:
 		progress.position = BUS_STOPS[bus_departure].shelter
 	return progress.duplicate(true)
@@ -6935,6 +6928,51 @@ func valid_saved_progress(progress: Variant) -> bool:
 	return offer_index >= 0 and offer_index < hat_names.size()
 
 var load_menu: Control
+
+func setup_options_menu(root: Control):
+	options_file.load(OPTIONS_PATH)
+	autosave_enabled = bool(options_file.get_value("options","sleep_autosave",true))
+	set_joystick_size(clampi(int(options_file.get_value("options","joystick_size",1)),0,STICK_SIZES.size()-1))
+	set_master_volume(clampf(float(options_file.get_value("options","master_volume",1.0)),0.0,1.0))
+	options_menu = OptionsMenu.new()
+	root.add_child(options_menu)
+	options_menu.build()
+	options_menu.closed.connect(options_menu.hide)
+	options_menu.joystick_size_changed.connect(func(index: int):
+		set_joystick_size(index)
+		write_option("joystick_size",index))
+	options_menu.autosave_changed.connect(func(enabled: bool):
+		autosave_enabled = enabled
+		write_option("sleep_autosave",enabled))
+	options_menu.volume_changed.connect(func(value: float):
+		set_master_volume(value)
+		write_option("master_volume",value))
+
+func show_options():
+	stop_player_input()
+	settings_panel.hide()
+	bus_picker.hide()
+	options_menu.open(stick_size_index,autosave_enabled,db_to_linear(AudioServer.get_bus_volume_db(0)))
+
+func set_joystick_size(index: int):
+	stick_size_index = index
+	var factor: float = STICK_SIZES[index]
+	var diameter := 150.0*factor
+	stick_base.offset_left = 24.0
+	stick_base.offset_right = 24.0+diameter
+	stick_base.offset_top = -30.0-diameter
+	stick_base.offset_bottom = -30.0
+	stick_knob.size = Vector2(60,60)*factor
+	stick_ring.set_corner_radius_all(ceili(diameter/2.0))
+	stick_thumb.set_corner_radius_all(ceili(stick_knob.size.x/2.0))
+	stop_player_input()
+
+func set_master_volume(value: float):
+	AudioServer.set_bus_volume_db(0,linear_to_db(maxf(value,.0001)))
+
+func write_option(key: String, value: Variant):
+	options_file.set_value("options",key,value)
+	options_file.save(OPTIONS_PATH)
 
 func setup_load_menu(root: Control):
 	load_menu = preload("res://SaveMenu.gd").new()
@@ -7068,11 +7106,12 @@ func restore_progress(progress: Dictionary):
 		hat_cart.hide()
 	if flyer_active and flyer_day==day and flyer_stops>=0 and flyer_stops<3: show_flyer_marker()
 	var position: Vector3 = values.position
+	if not progress.has("land_layout"): position = OuterAreas.relocate_old_position(position)
 	if not progress.has("westwood_cache_day") and Westwood.inside(position):
 		position = Westwood.FRONT_GATE+Vector3(0,0,3.4)
 	if tent_footprint.grow(.15).has_point(Vector2(position.x,position.z)): position = alien_home
 	if OuterAreas.in_district_water(position):
-		position = OuterAreas.PARK_DESK if position.x<0.0 else Vector3(138,0,-90)
+		position = OuterAreas.PARK_DESK if OuterAreas.ellipse_contains(position,OuterAreas.LAKE) else Vector3(138,0,-90)
 	if NorthsideCliffs.AREA.has_point(Vector2(position.x,position.z)):
 		position = NorthsideCliffs.on_ground(position)
 	teleport_player(position)

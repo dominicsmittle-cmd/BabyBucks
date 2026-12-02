@@ -1,11 +1,13 @@
 extends RefCounted
 
-const AREA := Rect2(-44,73,121,105)
-const ENTER := Vector3(47,0,53)
-const POLICE_START := Vector3(60,0,33)
-const BAY := Vector3(42,0,94)
-const WALKWAY := Vector3(36,0,95.8)
-const MEMBER_SPOTS := [Vector3(22,0,102),Vector3(29,0,99.2),Vector3(20,0,94.5),Vector3(13,0,101)]
+const OFFSET := Vector3(-166,0,0)
+const OLD_AREA := Rect2(-44,73,121,105)
+const AREA := Rect2(OLD_AREA.position+Vector2(OFFSET.x,OFFSET.z),OLD_AREA.size)
+const ENTER := Vector3(-145,0,52)
+const POLICE_START := Vector3(-145,0,24)
+const BAY := Vector3(42,0,94)+OFFSET
+const WALKWAY := Vector3(36,0,95.8)+OFFSET
+const MEMBER_SPOTS := [Vector3(22,0,102)+OFFSET,Vector3(29,0,99.2)+OFFSET,Vector3(20,0,94.5)+OFFSET,Vector3(13,0,101)+OFFSET]
 const NAMES := ["Mona Two-Coats","Sal the Receipt","No-Shoes Nico","Vinny Velvet"]
 const RUMORS := [
 	"Mona: We never talk business before the pigeons leave.",
@@ -13,14 +15,14 @@ const RUMORS := [
 	"Mona: There are two rules. The second one is on lunch.",
 ]
 const JOB_CONTACTS := [0,3]
-const FINDS := [Vector3(-9,0,108),Vector3(33,0,111)]
+const FINDS := [Vector3(-9,0,108)+OFFSET,Vector3(33,0,111)+OFFSET]
 const ITEMS := ["getaway flamingo","briefcase of socks"]
 const REQUESTS := [
 	"Mona: Someone moved our getaway flamingo. Look by Lost Property.",
 	"Vinny: I lost a briefcase full of socks near the east side of the warehouse. Don't ask.",
 ]
 const REWARDS := [5.5,7.0]
-const SWAP_STALL := Vector3(39,0,150)
+const SWAP_STALL := Vector3(39,0,150)+OFFSET
 const SWAP_PRICE := 1.0
 enum Job { AVAILABLE, SEARCHING, RETURNING, PAID, LOST }
 enum Visit { WAITING, ARRIVING, APPROACHING, WALKING_BACK, LEAVING }
@@ -43,35 +45,35 @@ var rng := RandomNumberGenerator.new()
 
 static func build(world: Node3D) -> Curve3D:
 	var route := Curve3D.new()
-	route.add_point(ENTER,Vector3.ZERO,Vector3(6,0,2.0))
-	route.add_point(Vector3(52,0,70),Vector3(0,0,-9),Vector3(0,0,8))
-	route.add_point(Vector3(48,0,86),Vector3(2.5,0,-7),Vector3(-2.5,0,5))
-	route.add_point(BAY,Vector3(5,0,-1.6))
+	route.add_point(ENTER,Vector3.ZERO,Vector3(0,0,5.4))
+	route.add_point(Vector3(-144,0,70),Vector3(-1,0,-6),Vector3(1,0,6))
+	route.add_point(Vector3(-132,0,82),Vector3(-4,0,-5),Vector3(4,0,5))
+	route.add_point(BAY,Vector3(-4,0,-5))
 	world.town_strip(route.get_baked_points(),3.5,.116,Color("#8d8480"))
 	world.town_strip(route.get_baked_points(),2.65,.183,Color("#51505b"))
-	world.town_strip(PackedVector3Array([Vector3(45,0,94),Vector3(25,0,101),Vector3(6,0,109),Vector3(-13,0,109)]),6.8,.085,Color("#8d8070"))
-	world.town_strip(PackedVector3Array([Vector3(34,0,98),Vector3(32,0,117),Vector3(35,0,131),Vector3(38,0,154),Vector3(49,0,167)]),3.0,.07,Color("#968673"))
-	world.box(Vector3(42,.10,94.6),Vector3(9,.13,6),Color("#5e5960"))
-	world.destination_sign("SOUTHSIDE",Vector3(30,3.55,89.3),57)
-	warehouse(world,Vector3(13,0,118),Vector3(26,6.0,8.5),Color("#766768"),"BACKLOT STORAGE")
-	warehouse(world,Vector3(49,0,108),Vector3(11,4.1,9.8),Color("#70666e"),"NO REFUNDS")
-	warehouse(world,Vector3(-18,0,105),Vector3(9,3.5,10.6),Color("#777267"),"LOST PROPERTY")
+	world.town_strip(PackedVector3Array([Vector3(45,0,94)+OFFSET,Vector3(25,0,101)+OFFSET,Vector3(6,0,109)+OFFSET,Vector3(-13,0,109)+OFFSET]),6.8,.085,Color("#8d8070"))
+	world.town_strip(PackedVector3Array([Vector3(34,0,98)+OFFSET,Vector3(32,0,117)+OFFSET,Vector3(35,0,131)+OFFSET,Vector3(38,0,154)+OFFSET,Vector3(49,0,167)+OFFSET]),3.0,.07,Color("#968673"))
+	world.box(Vector3(42,.10,94.6)+OFFSET,Vector3(9,.13,6),Color("#5e5960"))
+	world.destination_sign("SOUTHSIDE",Vector3(30,3.55,89.3)+OFFSET,57)
+	warehouse(world,Vector3(13,0,118)+OFFSET,Vector3(26,6.0,8.5),Color("#766768"),"BACKLOT STORAGE")
+	warehouse(world,Vector3(49,0,108)+OFFSET,Vector3(11,4.1,9.8),Color("#70666e"),"NO REFUNDS")
+	warehouse(world,Vector3(-18,0,105)+OFFSET,Vector3(9,3.5,10.6),Color("#777267"),"LOST PROPERTY")
 	for x in [-8.0,4.0,28.0]:
-		world.community_lamp(Vector3(x,0,110))
+		world.community_lamp(Vector3(x,0,110)+OFFSET)
 	for x in [-7.0,2.0,11.0]:
-		world.box(Vector3(x,.33,112),Vector3(2.45,.64,1.73),Color("#7e6d57"))
-		world.box(Vector3(x,.70,112),Vector3(2.5,.11,1.77),Color("#a08969"))
+		world.box(Vector3(x,.33,112)+OFFSET,Vector3(2.45,.64,1.73),Color("#7e6d57"))
+		world.box(Vector3(x,.70,112)+OFFSET,Vector3(2.5,.11,1.77),Color("#a08969"))
 	for i in range(6):
 		var x := -9.0+float(i)*5.85
-		world.box(Vector3(x,1.05,125.8),Vector3(.17,2.10,.17),Color("#666d63"))
-	world.box(Vector3(5.45,.63,125.8),Vector3(29.1,.12,.12),Color("#5e605b"))
-	world.box(Vector3(5.45,1.76,125.8),Vector3(29.1,.12,.12),Color("#5e605b"))
+		world.box(Vector3(x,1.05,125.8)+OFFSET,Vector3(.17,2.10,.17),Color("#666d63"))
+	world.box(Vector3(5.45,.63,125.8)+OFFSET,Vector3(29.1,.12,.12),Color("#5e605b"))
+	world.box(Vector3(5.45,1.76,125.8)+OFFSET,Vector3(29.1,.12,.12),Color("#5e605b"))
 	for x in [-34.0,-27.0,59.0,65.0]:
-		world.imported_prop("tree-oak-dark",Vector3(x,0,115+sin(x)*7),3.4,world)
+		world.imported_prop("tree-oak-dark",Vector3(x,0,115+sin(x)*7)+OFFSET,3.4,world)
 	for x in [-12.0,-8.0,31.0,56.0]:
-		world.box(Vector3(x,.43,115),Vector3(.65,.86,.65),Color("#4d6162"))
-		world.box(Vector3(x,.90,115),Vector3(.7,.10,.70),Color("#7f8d82"))
-	warehouse(world,Vector3(8,0,149),Vector3(20,4.3,10),Color("#69655f"),"RETURN TO SENDER")
+		world.box(Vector3(x,.43,115)+OFFSET,Vector3(.65,.86,.65),Color("#4d6162"))
+		world.box(Vector3(x,.90,115)+OFFSET,Vector3(.7,.10,.70),Color("#7f8d82"))
+	warehouse(world,Vector3(8,0,149)+OFFSET,Vector3(20,4.3,10),Color("#69655f"),"RETURN TO SENDER")
 	for i in range(4):
 		var market := SWAP_STALL+Vector3(-8+float(i)*5.5,0,3.4)
 		world.box(market+Vector3(0,.46,0),Vector3(3.6,.89,1.5),Color("#73634f"))
@@ -81,8 +83,11 @@ static func build(world: Node3D) -> Curve3D:
 		var awning: Color = [Color("#916666"),Color("#a4865e"),Color("#687e76"),Color("#726983")][i]
 		world.box(market+Vector3(0,2.54,0),Vector3(4.21,.16,2.21),awning)
 		world.box(market+Vector3(.55,1.14,.02),Vector3(.61,.30,.51),Color("#b29677"))
-	for pos in [Vector3(30,0,131),Vector3(28,0,150),Vector3(53,0,147),Vector3(56,0,165)]:
+	for pos in [Vector3(30,0,131)+OFFSET,Vector3(28,0,150)+OFFSET,Vector3(53,0,147)+OFFSET,Vector3(56,0,165)+OFFSET]:
 		world.community_lamp(pos)
+	for post in [Vector3(-156,0,70),Vector3(-145,0,82)]:
+		world.box(post+Vector3(0,.85,0),Vector3(.14,1.7,.14),Color("#6c6a5c"))
+	world.destination_sign("SOUTHSIDE • WAREHOUSE ROAD",Vector3(-156,1.88,70),35)
 	world.destination_sign("AFTER-HOURS SWAP MEET",SWAP_STALL+Vector3(0,2.82,-3.8),45)
 	return route
 

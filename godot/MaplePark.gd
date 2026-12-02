@@ -88,7 +88,8 @@ func move_ducks():
 		ducks[i].rotation.y = atan2(-sin(angle)*15.2,cos(angle)*10.9)
 
 func updates():
-	if world.alien.position.x< -93.0 and world.alien.position.z>60.0: move_ducks()
+	var p: Vector3 = world.alien.position
+	if Areas.PARK_AREA.grow(12.0).has_point(Vector2(p.x,p.z)): move_ducks()
 	update_action()
 	update_photo_action()
 

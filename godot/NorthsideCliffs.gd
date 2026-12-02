@@ -26,8 +26,9 @@ var showing_view := false
 
 static func height(p: Vector3) -> float:
 	if not AREA.has_point(Vector2(p.x,p.z)): return 0.0
-	var shoulders := 1.0-smoothstep(39.0,64.0,absf(p.x))
-	var rise := smoothstep(90.0,142.0,-p.z)
+	var shoulders := 1.0-smoothstep(36.0+2.8*sin(p.z*.17),64.0,absf(p.x))
+	var foothills := 94.0+3.6*cos(p.x*.09)+1.5*sin(p.x*.22)
+	var rise := smoothstep(foothills,142.0,-p.z)
 	var back := 1.0-smoothstep(164.0,174.0,-p.z)
 	return 13.8*shoulders*rise*back
 
@@ -52,7 +53,7 @@ static func frame_terrain(world: Node3D):
 			for j in [0,1,2,0,2,3]:
 				var site: Vector3 = corners[j]
 				var rock := smoothstep(161.0,166.0,-site.z)*(1.0-smoothstep(171.0,175.0,-site.z))
-				var green := Color("#668c59").lerp(Color("#6e8d61"),.5+.5*sin(site.x*.24+site.z*.18))
+				var green := Color("#668c59").lerp(Color("#617e57"),.55+.30*sin(site.x*.23+site.z*.17)+.14*cos(site.x*.51-site.z*.23))
 				surface.set_color(green.lerp(Color("#626a67"),rock))
 				var dx := (height(site+Vector3.RIGHT)-height(site+Vector3.LEFT))*.5
 				var dz := (height(site+Vector3.BACK)-height(site+Vector3.FORWARD))*.5
@@ -99,6 +100,11 @@ static func build(world: Node3D):
 		if absf(site.x)<18.0: continue
 		world.imported_prop("tree-oak-dark",on_ground(site),3.1+float(i%3)*.5,world)
 		world.ball(on_ground(site+Vector3(1.5,0,3))+Vector3(0,.25,0),Vector3(1.8,.85,1.25),Color("#747970"))
+	for site in [Vector3(-43,0,-119),Vector3(-31,0,-138),Vector3(-44,0,-154),Vector3(30,0,-120),Vector3(37,0,-142),Vector3(47,0,-155)]:
+		for i in range(4):
+			var boulder: Vector3 = site+Vector3(sin(i*2.5)*3.6,0,cos(i*2.5)*2.7)
+			var scale_factor := 1.25+absf(sin(boulder.x))*.9
+			world.ball(on_ground(boulder)+Vector3(0,.235,0),Vector3(1.7,.76,1.14)*scale_factor,Color("#738074"))
 	for x in [-5.0,7.0]:
 		var picnic := on_ground(Vector3(x,0,-151.8))
 		world.box(picnic+Vector3(0,.092,0),Vector3(2.15,.06,1.65),Color("#bf766d"))
