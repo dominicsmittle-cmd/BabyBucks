@@ -608,6 +608,8 @@ func _ready():
 	outer_areas.build(self)
 	build_road_network()
 	build_bus_routes()
+	patrols.setup(self,bus_graph)
+	setup_ambulance()
 	build_sanitation()
 	build_residential_details()
 	build_community_update()
@@ -830,8 +832,7 @@ func legacy_business_process(delta):
 	update_local_residents(delta)
 	update_living_town(delta)
 	update_bike_patrol(delta)
-	update_outer_traffic(delta)
-	update_district_patrols(delta)
+	patrols.step(delta)
 	update_shop_owners(delta)
 	update_laundry_crew(delta)
 	update_laundry_visitors(delta)
@@ -1173,6 +1174,7 @@ func _input(event: InputEvent):
 func _unhandled_input(event: InputEvent):
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
+	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
 		if event.pressed and (tap_bus_door(event.position) or tap_shop_monitor(event.position)):
 			get_viewport().set_input_as_handled()
@@ -1227,11 +1229,7 @@ func advance_traffic(car: Node3D, delta: float):
 			var gap := (pedestrian.position.x-car.position.x)*dir
 			if gap>0 and gap<4.5 and pedestrian.get_meta("crossing",false):
 				return
-		for other in outer_cars:
-			# Once an outer-loop car enters a junction, let it clear both lanes.
-			if not other.get_meta("in_junction",false): continue
-			var gap := (other.position.x-car.position.x)*dir
-			if gap>0 and gap<5.0: return
+		if patrols.blocks_main_traffic(car.position,dir): return
 		car.position.x += dir*delta*6.0
 		if car.get_meta("tuner",false):
 			var cooldown: float = car.get_meta("drift_wait",45.0)-delta
@@ -1716,31 +1714,51 @@ func sync_cozy_arms(p: Node3D):
 		p.get_node("RightArm").rotation.x = p.get_node("LeftLeg").rotation.x*.7
 
 func build_cozy_person(p: Node3D, tint: Color):
+	var customizable := p==alien
 	p.set_meta("no_character_shadow",true)
 	var skin: Color = [Color("#f0c8a3"),Color("#b87d58"),Color("#875137"),Color("#dfab89")][randi()%4]
 	var hair: Color = [Color("#46332e"),Color("#b47b42"),Color("#282b30"),Color("#9b9690")][randi()%4]
 	var face := ball(Vector3(0,1.32,0),Vector3(.71,.72,.67),skin,p)
 	p.set_meta("head",face)
 	p.set_meta("skin",skin)
-	ball(Vector3(0,1.54,-.06),Vector3(.72,.38,.66),hair,p)
-	ball(Vector3(0,.81,0),Vector3(.59,.63,.43),tint,p)
+	var haircut := ball(Vector3(0,1.54,-.06),Vector3(.72,.38,.66),hair,p)
+	var shirt := ball(Vector3(0,.81,0),Vector3(.59,.63,.43),tint,p)
+	if customizable:
+		appearance_parts[0].append(shirt)
+		appearance_parts[1].append(haircut)
+		appearance_parts[2].append(face)
 	for x in [-.25,.25]:
-		ball(Vector3(x,1.31,0),Vector3(.19,.22,.19),skin,p)
+		var ear := ball(Vector3(x,1.31,0),Vector3(.19,.22,.19),skin,p)
+		if customizable: appearance_parts[2].append(ear)
 	for x in [-.14,.14]:
-		ball(Vector3(x,1.36,.305),Vector3(.075,.1,.045),Color("#302b32"),p)
+		if customizable:
+			ball(Vector3(x,1.36,.318),Vector3(.109,.125,.05),Color("#e4ded5"),p)
+			var iris := ball(Vector3(x,1.36,.344),Vector3(.080,.096,.037),Color("#50352d"),p)
+			ball(Vector3(x,1.355,.362),Vector3(.029,.037,.012),Color("#25232b"),p)
+			ball(Vector3(x-.017,1.382,.363),Vector3(.019,.019,.012),Color("#f4eee3"),p)
+			appearance_parts[3].append(iris)
+		else:
+			ball(Vector3(x,1.36,.305),Vector3(.075,.1,.045),Color("#302b32"),p)
 		var leg := Node3D.new()
 		p.add_child(leg)
 		leg.position = Vector3(x,.55,0)
 		leg.name = "LeftLeg" if x < 0 else "RightLeg"
 		ball(Vector3(0,-.2,0),Vector3(.22,.44,.23),Color("#384450"),leg)
-		ball(Vector3(0,-.44,.055),Vector3(.25,.19,.34),Color("#373137"),leg)
+		var shoe := ball(Vector3(0,-.44,.055),Vector3(.25,.19,.34),Color("#373137"),leg)
+		if customizable:
+			appearance_parts[4].append(shoe)
+			var collar := ball(Vector3(0,-.36,.015),Vector3(.237,.22,.24),Color("#bc5152"),leg)
+			shoe_collars.append(collar)
 	for side in [-1,1]:
 		var arm := Node3D.new()
 		p.add_child(arm)
 		arm.position = Vector3(side*.29,1.0,0)
 		arm.name = "LeftArm" if side < 0 else "RightArm"
-		ball(Vector3(side*.035,-.13,0),Vector3(.22,.34,.23),tint,arm)
-		ball(Vector3(side*.065,-.31,0),Vector3(.17,.24,.18),skin,arm)
+		var sleeve := ball(Vector3(side*.035,-.13,0),Vector3(.22,.34,.23),tint,arm)
+		var hand := ball(Vector3(side*.065,-.31,0),Vector3(.17,.24,.18),skin,arm)
+		if customizable:
+			appearance_parts[0].append(sleeve)
+			appearance_parts[2].append(hand)
 	ball(Vector3(0,1.19,.30),Vector3(.13,.035,.04),Color("#a46252"),p)
 
 var household_count := 0
@@ -2593,7 +2611,6 @@ func build_outer_loop():
 	build_north_businesses()
 	build_south_district()
 	build_nature_polish()
-	build_outer_traffic()
 
 func update_bike_patrol(delta: float):
 	if not is_instance_valid(bike_patrol):
@@ -2610,45 +2627,8 @@ func update_bike_patrol(delta: float):
 		bike_patrol.position += shoulder
 		bike_patrol.rotation.y = atan2(direction.x,direction.z)
 
-var outer_cars: Array[Node3D] = []
-
-func build_outer_traffic():
-	for i in range(4):
-		var car := Node3D.new()
-		add_child(car)
-		if not imported_prop("ambulance" if i==3 else "police",Vector3.ZERO,3.1,car):
-			room_piece(car,Vector3(0,.65,0),Vector3(1.5,1.3,3.1),Color("#344d73"))
-		car.set_meta("distance",bike_route.get_baked_length()*(.10+i*.25))
-		car.set_meta("pace",4.5+i*.6)
-		car.set_meta("police",i<3)
-		outer_cars.append(car)
-	update_outer_traffic(0.0)
-
-func update_outer_traffic(delta: float):
-	var length := bike_route.get_baked_length()
-	if length < 1.0: return
-	for car in outer_cars:
-		var d: float = car.get_meta("distance")
-		var next_d := fposmod(d+delta*float(car.get_meta("pace")),length)
-		var pos := bike_route.sample_baked(next_d)
-		var tangent := (bike_route.sample_baked(fposmod(next_d+.4,length))-pos).normalized()
-		var target := pos+Vector3(-tangent.z,0,tangent.x)*1.2+Vector3(0,.20,0)
-		var blocked := false
-		for other in outer_cars:
-			if other == car: continue
-			var gap := fposmod(float(other.get_meta("distance"))-d,length)
-			if gap>0 and gap<5.5: blocked = true
-		var in_junction := absf(target.z-4.7)<4.6
-		if in_junction and not car.get_meta("in_junction",false):
-			for other in traffic:
-				if int(other.get_meta("route_mode",0)) != 0: continue
-				var gap := (target.x-other.position.x)*float(other.get_meta("dir"))
-				if gap>-3.5 and gap<9.0: blocked = true
-		if blocked and delta>0: continue
-		car.set_meta("distance",next_d)
-		car.set_meta("in_junction",in_junction)
-		car.position = target
-		car.rotation.y = atan2(tangent.x,tangent.z)
+const PolicePatrols := preload("res://PolicePatrols.gd")
+var patrols := PolicePatrols.new()
 
 func build_north_businesses():
 	# Civic storefronts on the far side of the street, facing the home camera.
@@ -2696,8 +2676,9 @@ func build_north_businesses():
 			box(Vector3(x,.10,-55.5),Vector3(4,.12,3.8),Color("#515462"))
 		if i<3:
 			box(Vector3(x+5,.12,-58),Vector3(5,.12,4),Color("#777b80"))
-			var vehicle: String = ["city/veiculos/caminhao_bombeiros","city/veiculos/ambulancia","suv"][i]
-			imported_prop(vehicle,Vector3(x+5,.19,-58),3.5,self)
+			if i!=1:
+				var vehicle := "city/veiculos/caminhao_bombeiros" if i==0 else "suv"
+				imported_prop(vehicle,Vector3(x+5,.19,-58),3.5,self)
 		box(Vector3(x,.065,-56),Vector3(2,.12,5),Color("#c9c1b0"))
 		box(Vector3((x+road_x)*.5,.07,-54),Vector3(absf(x-road_x)+2,.12,2),Color("#c9c1b0"))
 		box(Vector3(road_x,.07,-53.8),Vector3(2,.12,1.6),Color("#c9c1b0"))
@@ -2805,7 +2786,6 @@ func build_south_district():
 
 var district_spines: Array[Curve3D] = []
 var district_links: Array[Curve3D] = []
-var district_patrols: Array[Node3D] = []
 
 func repeated_road_boxes(points: PackedVector3Array, dimensions: Vector3, tint: Color, unshaded: bool = false):
 	var shape := BoxMesh.new()
@@ -2868,14 +2848,6 @@ func build_outer_districts():
 		for x in [118.0,132.0]:
 			build_district_home(side*x,60.0,55.2,side)
 		build_district_grove(side)
-		var patrol := Node3D.new()
-		add_child(patrol)
-		if not imported_prop("police",Vector3.ZERO,3.1,patrol):
-			room_piece(patrol,Vector3(0,.55,0),Vector3(1.4,1.1,3),Color("#344d73"))
-		patrol.position = Vector3(bridge_x,.16,-11.5)
-		patrol.set_meta("route",spine)
-		patrol.set_meta("progress",63.0)
-		district_patrols.append(patrol)
 
 func build_district_home(x: float, z: float, sidewalk: float, side: float):
 	var toward_street := signf(sidewalk-z)
@@ -2913,18 +2885,6 @@ func build_district_grove(side: float):
 	canopy.rings = 4
 	forest_batch(trunk,sites,heights,false)
 	forest_batch(canopy,sites,heights,true)
-
-func update_district_patrols(delta: float):
-	for patrol in district_patrols:
-		var route: Curve3D = patrol.get_meta("route")
-		var length := route.get_baked_length()
-		var progress := fposmod(float(patrol.get_meta("progress"))+delta*4.6,length*2)
-		patrol.set_meta("progress",progress)
-		var distance := progress if progress<=length else length*2-progress
-		var direction := 1.0 if progress<=length else -1.0
-		var tangent := (route.sample_baked(minf(distance+.5,length))-route.sample_baked(maxf(distance-.5,0.0))).normalized()*direction
-		patrol.position = route.sample_baked(distance)+Vector3(-tangent.z,.17,tangent.x)*1.15
-		if tangent.length_squared()>.01: patrol.rotation.y = atan2(tangent.x,tangent.z)
 
 func build_nature_polish():
 	var rng := RandomNumberGenerator.new()
@@ -3218,6 +3178,7 @@ func setup_alien():
 	add_child(alien)
 	alien.position = alien_home
 	build_cozy_person(alien,Color("#637d99"))
+	paint_player_appearance()
 	alien.scale = Vector3.ONE*.95
 	view_camera.size = 17.0
 	alien_hud = CanvasLayer.new()
@@ -3347,7 +3308,7 @@ func alien_touch(event: InputEvent):
 	if event is InputEventScreenTouch and not event.pressed and event.index==stick_id:
 		stop_player_input()
 		return
-	if not is_instance_valid(stick_base) or not stick_base.visible or sleeping_transition or emergency_active or water.in_recovery() or bus_picker.visible or load_menu.visible or options_menu.visible: return
+	if not is_instance_valid(stick_base) or not stick_base.visible or sleeping_transition or emergency_active or water.in_recovery() or bus_picker.visible or load_menu.visible or options_menu.visible or appearance_menu.visible: return
 	if event is InputEventScreenTouch:
 		if event.pressed and stick_id == -1 and stick_base.get_global_rect().has_point(event.position):
 			stick_id = event.index
@@ -3373,7 +3334,7 @@ func show_sprint_feedback():
 	stick_thumb.bg_color = Color("#ffe2a7") if alien_running else Color("#d6e7e3bb")
 
 func update_alien(delta: float):
-	if wall_map_open or load_menu.visible or options_menu.visible or bus_picker.visible: return
+	if wall_map_open or load_menu.visible or options_menu.visible or bus_picker.visible or appearance_menu.visible: return
 	if water.in_recovery():
 		water.step_recovery(delta)
 		return
@@ -3404,8 +3365,7 @@ func update_alien(delta: float):
 	update_local_residents(delta)
 	update_living_town(delta)
 	update_bike_patrol(delta)
-	update_outer_traffic(delta)
-	update_district_patrols(delta)
+	patrols.step(delta)
 	update_shop_owners(delta)
 	update_laundry_crew(delta)
 	update_laundry_visitors(delta)
@@ -4136,8 +4096,11 @@ func rest_at_home():
 	sleep_overlay.color.a = 0
 	sleep_caption.text = ""
 
+const AMBULANCE_BAY := Vector3(-44,.20,-56.5)
 var emergency_active := false
 var emergency_vehicle: Node3D
+var parked_ambulance: Node3D
+var ambulance_beacon: OmniLight3D
 var emergency_elapsed := 0.0
 var collision_cooldown := 0.0
 var dvd_owned := false
@@ -4160,18 +4123,28 @@ func begin_emergency():
 	if OuterAreas.is_forest(alien.position):
 		forest.start_rescue()
 		return
-	emergency_vehicle = Node3D.new()
-	add_child(emergency_vehicle)
-	emergency_vehicle.position = road_position(hospital_spawn)
-	if not imported_prop("ambulance",Vector3.ZERO,3.3,emergency_vehicle):
-		var body := BoxMesh.new()
-		body.size = Vector3(1.6,1.7,3.3)
-		mesh_at(body,Vector3(0,.9,0),Color.WHITE,emergency_vehicle)
-	var beacon := OmniLight3D.new()
-	beacon.light_color = Color("#ff3333")
-	beacon.omni_range = 5
-	beacon.position.y = 2
-	emergency_vehicle.add_child(beacon)
+	emergency_vehicle = parked_ambulance
+	ambulance_beacon.show()
+
+func setup_ambulance():
+	parked_ambulance = Node3D.new()
+	parked_ambulance.name = "HospitalAmbulance"
+	add_child(parked_ambulance)
+	if not imported_prop("ambulance",Vector3.ZERO,3.3,parked_ambulance):
+		room_piece(parked_ambulance,Vector3(0,.9,0),Vector3(1.6,1.7,3.3),Color.WHITE)
+	ambulance_beacon = OmniLight3D.new()
+	ambulance_beacon.light_color = Color("#ff3333")
+	ambulance_beacon.omni_range = 5
+	ambulance_beacon.position.y = 2
+	parked_ambulance.add_child(ambulance_beacon)
+	park_ambulance()
+
+func park_ambulance():
+	emergency_vehicle = null
+	parked_ambulance.position = AMBULANCE_BAY
+	parked_ambulance.rotation.y = 0
+	if parked_ambulance.has_meta("road_destination"): parked_ambulance.remove_meta("road_destination")
+	ambulance_beacon.hide()
 
 func update_emergency(delta: float):
 	collision_cooldown = maxf(0,collision_cooldown-delta)
@@ -4180,13 +4153,12 @@ func update_emergency(delta: float):
 		if forest.rescue_phase!=ForestRanger.Rescue.NONE:
 			forest.step_rescue(delta)
 			return
-		var target := hospital_spawn if ambulance_loaded else Vector3(alien.position.x,0,alien.position.z)
+		var target := AMBULANCE_BAY if ambulance_loaded else Vector3(alien.position.x,0,alien.position.z)
 		var arrived := drive_road_route(emergency_vehicle,target,delta,18.0 if ambulance_loaded else 28.0)
 		if ambulance_loaded:
 			alien.position = emergency_vehicle.position
 			if arrived:
-				emergency_vehicle.queue_free()
-				emergency_vehicle = null
+				park_ambulance()
 				emergency_active = false
 				ambulance_loaded = false
 				alien.rotation.z = 0
@@ -4201,7 +4173,7 @@ func update_emergency(delta: float):
 			recycle_notice_time = 15
 		return
 	if at_home_mode or police_escort or jailed or collision_cooldown>0: return
-	for car in traffic+outer_cars:
+	for car in traffic+patrols.moving_cars():
 		if alien.position.distance_to(car.position)<1.3:
 			if randf()<.2:
 				begin_emergency()
@@ -4618,12 +4590,12 @@ func setup_interior(root: Control):
 		paint_interior())
 	var wall := management_button("Change wall color",interior_controls)
 	wall.pressed.connect(change_tent_canvas)
-	var shirt := management_button("Closet • Change outfit",interior_controls)
-	shirt.pressed.connect(func(): change_disguise(0))
-	var hair := management_button("Mirror • Hair color",interior_controls)
-	hair.pressed.connect(func(): change_disguise(1))
-	var skin := management_button("Mirror • Skin tone",interior_controls)
-	skin.pressed.connect(func(): change_disguise(2))
+	var mirror := management_button("Mirror • Change appearance",interior_controls)
+	mirror.pressed.connect(open_appearance_menu)
+	appearance_menu = AppearanceMenu.new()
+	root.add_child(appearance_menu)
+	appearance_menu.build()
+	appearance_menu.color_selected.connect(set_appearance_color)
 	var computer := management_button("Use touchscreen",interior_controls)
 	computer.pressed.connect(open_shop_computer)
 	var sleep := management_button("Go to bed • End day",interior_controls)
@@ -4719,6 +4691,7 @@ func update_interior_view():
 
 func close_interior():
 	close_shop_computer()
+	appearance_menu.hide()
 	inside_mode = false
 	interior_room.hide()
 	interior_controls.hide()
@@ -4812,6 +4785,7 @@ func end_police_contact(cooldown: float = 0.0, notice: String = ""):
 	if is_instance_valid(active_officer): active_officer.queue_free()
 	active_officer = null
 	officer_hat = null
+	patrols.officers_out = null
 	watch_on_duty = null
 	chasing_police = false
 	police_cooldown = maxf(police_cooldown,cooldown)
@@ -4822,10 +4796,8 @@ func end_police_contact(cooldown: float = 0.0, notice: String = ""):
 
 func patrol_source() -> Node3D:
 	var sources: Array[Node3D] = police_watch.duplicate()
-	sources.append_array(district_patrols)
+	sources.append_array(patrols.cars)
 	if is_instance_valid(bike_patrol): sources.append(bike_patrol)
-	for car in outer_cars:
-		if car.get_meta("police",false): sources.append(car)
 	if is_instance_valid(southside.car): sources.append(southside.car)
 	var nearest: Node3D
 	var best := 17.0
@@ -4867,6 +4839,7 @@ func update_night_police(delta: float, player_step: Vector3 = Vector3.ZERO):
 			start_police_stop(origin,source)
 		else:
 			var verge := (alien.position-origin).limit_length(1.7)
+			if source in patrols.cars: patrols.officers_out = source
 			start_police_stop(solid_walk(origin,verge))
 		return
 	update_police_contact(delta,player_step)
@@ -5014,31 +4987,49 @@ func release_jail(destination: Vector3 = alien_home):
 	follow_player(0.0)
 	alien_status.text = "Home • Tent" if destination==alien_home else "Behind the police station"
 
+const AppearanceMenu := preload("res://AppearanceMenu.gd")
+const MIRROR_STAND := Vector3(2.05,0,-1.05)
+const SHOE_SILHOUETTES := [Vector3(.25,.19,.34),Vector3(.27,.21,.36),Vector3(.233,.175,.38),Vector3(.26,.16,.32)]
+var appearance_menu: AppearanceMenu
+var appearance_parts := [[],[],[],[],[]]
+var shoe_collars: Array[MeshInstance3D] = []
 var disguise_indices := [0,0,0]
+var eye_color_index := 0
+var shoe_color_index := 0
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center","Bait & tackle","Crooked Hook Tackle"]
 var business_doors := [Vector3(-8,0,17.7),Vector3(7,0,17.7),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-61),Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(0,0,400),Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
 
-func change_disguise(kind: int):
-	disguise_indices[kind] = (disguise_indices[kind]+1)%4
-	var palette := [Color("#536c91"),Color("#a35b4c"),Color("#63836b"),Color("#c4a36b")]
-	if kind==1: palette = [Color("#46332e"),Color("#b47b42"),Color("#282b30"),Color("#9b9690")]
-	if kind==2: palette = [Color("#f0c8a3"),Color("#b87d58"),Color("#875137"),Color("#dfab89")]
-	var tint: Color = palette[disguise_indices[kind]]
-	var meshes: Array[MeshInstance3D] = []
-	for child in alien.get_children():
-		if child is MeshInstance3D:
-			var m := child as MeshInstance3D
-			if (kind==0 and absf(m.position.y-.81)<.05) or (kind==1 and absf(m.position.y-1.54)<.05) or (kind==2 and absf(m.position.y-1.32)<.06): meshes.append(m)
-		elif child.name in ["LeftArm","RightArm"] and kind!=1:
-			for part in child.get_children():
-				if part is MeshInstance3D and ((kind==0 and part.position.y>-.2) or (kind==2 and part.position.y<-.2)): meshes.append(part)
-	for m in meshes:
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = tint
-		m.material_override = mat
+func appearance_colors() -> Array:
+	return disguise_indices+[eye_color_index,shoe_color_index]
+
+func paint_player_appearance():
+	var indices := appearance_colors()
+	for category in range(indices.size()):
+		var tint: Color = AppearanceMenu.COLORS[category][indices[category]]
+		for part: MeshInstance3D in appearance_parts[category]:
+			part.material_override.albedo_color = tint
+	for shoe: MeshInstance3D in appearance_parts[4]:
+		shoe.scale = SHOE_SILHOUETTES[shoe_color_index]
+	for collar in shoe_collars:
+		collar.visible = shoe_color_index==1
+	alien.set_meta("skin",AppearanceMenu.COLORS[2][disguise_indices[2]])
+
+func set_appearance_color(category: int, index: int):
+	match category:
+		3: eye_color_index = index
+		4: shoe_color_index = index
+		_: disguise_indices[category] = index
+	paint_player_appearance()
+
+func open_appearance_menu():
+	if not inside_mode or sleeping_transition or wall_map_open or home_computer_open: return
+	if alien.position.distance_to(interior_origin+MIRROR_STAND)>=1.2: return
+	stop_player_input()
+	alien.rotation.y = 0.16
+	appearance_menu.open(appearance_colors())
 
 func room_piece(parent: Node3D,pos: Vector3,dimensions: Vector3,tint: Color):
 	var shape := BoxMesh.new()
@@ -6031,8 +6022,8 @@ func object_action(i: int):
 			else:
 				bed_index = (bed_index+1)%interior_palette.size()
 				paint_interior()
-		elif p.distance_to(Vector3(2.05,0,-1.05))<1.2:
-			change_disguise(i)
+		elif i==0 and p.distance_to(MIRROR_STAND)<1.2:
+			open_appearance_menu()
 	elif active_business==7:
 		if i==0 and not community_job:
 			community_job = true
@@ -6082,10 +6073,8 @@ func update_walkable_home(delta: float):
 	elif p.distance_to(Vector3(-1.85,0,.25))<1.05:
 		desired[0] = "Sleep"
 		desired[1] = "Change sleeping roll"
-	elif p.distance_to(Vector3(2.05,0,-1.05))<1.2:
-		desired[0] = "Change outfit"
-		desired[1] = "Hair color"
-		desired[2] = "Skin tone"
+	elif p.distance_to(MIRROR_STAND)<1.2:
+		desired[0] = "Customize appearance"
 	apply_home_actions(desired)
 	update_interior_view()
 	if p.z>2.1 and absf(p.x)<1: leave_home_mode()
@@ -6448,8 +6437,11 @@ func build_road_network():
 	road_graph.connect_points(outer_nodes[0],outer_nodes[-1])
 	var loop_nodes := add_road(side_route)
 	# Connect the existing hospital and detention forecourts to the northern road.
-	for entry in [Vector3(-37,0,-50),Vector3(46,0,-50)]:
-		var dropoff := hospital_spawn if entry.x<0 else jail_location
+	var forecourts := [[Vector3(-37,0,-50),hospital_spawn],
+		[Vector3(46,0,-50),jail_location],[Vector3(AMBULANCE_BAY.x,0,-50),AMBULANCE_BAY]]
+	for driveway in forecourts:
+		var entry: Vector3 = driveway[0]
+		var dropoff: Vector3 = driveway[1]
 		var access := Curve3D.new()
 		access.add_point(entry)
 		access.add_point(dropoff)
@@ -7002,7 +6994,7 @@ const LEGACY_SAVE_PATHS := ["user://baby_bucks_save.cfg", "user://baby_bucks_sav
 var autosave_enabled := true
 var save_ready := false
 var save_defaults := {}
-const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","crate_orders","dvd_owned","dvd_stock","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","disguise_indices","bed_index","rug_index","canvas_index","flyer_day","flyer_active","flyer_stops","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
+const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","crate_orders","dvd_owned","dvd_stock","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","disguise_indices","eye_color_index","shoe_color_index","bed_index","rug_index","canvas_index","flyer_day","flyer_active","flyer_stops","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
 	"crate_prices_cents", "crate_stock_cost_cents", "crate_delivery_stock", "shop_sales", "shop_revenue_cents", "shop_cost_cents",
 	"shop_report_day", "shop_report_units", "shop_report_revenue_cents", "shop_report_cost_cents",
 	"forest_jobs","forest_survey_mask","forest_kit_found",
@@ -7096,6 +7088,11 @@ func valid_saved_progress(progress: Variant) -> bool:
 					return false
 				if field == "southside_night_jobs" and entry>Southside.Job.LOST:
 					return false
+	var old_colors: Array = progress.get("disguise_indices",save_defaults.disguise_indices)
+	for i in range(old_colors.size()):
+		if old_colors[i]>=AppearanceMenu.COLORS[i].size(): return false
+	if progress.get("eye_color_index",0) not in range(AppearanceMenu.COLORS[3].size()): return false
+	if progress.get("shoe_color_index",0) not in range(AppearanceMenu.COLORS[4].size()): return false
 	if not progress.has("fish_catch") and progress.has("fish_counts"):
 		var old_fish: Variant = progress.fish_counts
 		if not old_fish is Array or old_fish.size()!=FishingCatch.LEGACY_SPECIES_COUNT: return false
@@ -7152,6 +7149,7 @@ func show_options():
 	stop_player_input()
 	settings_panel.hide()
 	bus_picker.hide()
+	appearance_menu.hide()
 	options_menu.open(stick_size_index,autosave_enabled,db_to_linear(AudioServer.get_bus_volume_db(0)))
 
 func set_joystick_size(index: int):
@@ -7185,6 +7183,7 @@ func setup_load_menu(root: Control):
 func show_load_history():
 	stop_player_input()
 	bus_picker.hide()
+	appearance_menu.hide()
 	settings_panel.hide()
 	load_menu.show_history(read_save_history())
 
@@ -7232,7 +7231,8 @@ func reset_for_load():
 	release_crate_customer()
 	police_cooldown = 0.0
 	end_police_contact()
-	for node in [emergency_vehicle, escort_vehicle, flyer_marker]:
+	park_ambulance()
+	for node in [escort_vehicle, flyer_marker]:
 		if is_instance_valid(node): node.queue_free()
 	flyer_marker = null
 	for job in plaza_jobs:
@@ -7284,10 +7284,7 @@ func restore_progress(progress: Dictionary):
 		dvd_crate.queue_free()
 		dvd_crate = null
 	paint_interior()
-	for i in range(3):
-		var chosen: int = disguise_indices[i]
-		disguise_indices[i] = posmod(chosen-1,4)
-		change_disguise(i)
+	paint_player_appearance()
 	if is_instance_valid(worn_hat): worn_hat.queue_free()
 	worn_hat = null
 	if hat_equipped>=0 and hat_equipped<hat_names.size() and hat_owned.has(hat_equipped):
