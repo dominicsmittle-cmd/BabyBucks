@@ -13,7 +13,9 @@ const BEAR_DENS := [
 	Vector3(140,0,87),Vector3(153,0,99),Vector3(168,0,87),
 ]
 const Westwood := preload("res://Westwood.gd")
-const AREA_NAMES := ["Westwood","Eastbank Forgotten Town","Maple Lake & Park","Pinewatch Forest"]
+const NorthsideCliffs := preload("res://NorthsideCliffs.gd")
+const Southside := preload("res://Southside.gd")
+const AREA_NAMES := ["Westwood","Eastbank Forgotten Town","Maple Lake & Park","Pinewatch Forest","Northside Cliffs","Southside"]
 const BOG_HOMES := [
 	Vector3(105,0,-97),Vector3(123,0,-96),Vector3(150,0,-97),Vector3(173,0,-96),
 ]
@@ -45,8 +47,12 @@ static func in_district_water(p: Vector3) -> bool:
 
 var map_labels: Array[Label3D] = []
 var access_roads: Array[Curve3D] = []
+var southside_route: Curve3D
 
 static func area_at(point: Vector3) -> int:
+	var p := Vector2(point.x,point.z)
+	if NorthsideCliffs.AREA.has_point(p): return 4
+	if Southside.AREA.has_point(p): return 5
 	if point.z<-60.0:
 		if point.x<-87.0: return 0
 		if point.x>87.0: return 1
@@ -75,7 +81,9 @@ func build(world: Node3D):
 	build_forgotten_town(world)
 	build_maple_lake(world)
 	build_forest(world)
-	var positions := [Vector3(-131,7,-100),Vector3(140,7,-125),Vector3(-143,7,121),Vector3(133,7,98)]
+	NorthsideCliffs.build(world)
+	southside_route = Southside.build(world)
+	var positions := [Vector3(-131,7,-100),Vector3(140,7,-125),Vector3(-143,7,121),Vector3(133,7,98),Vector3(0,16,-108),Vector3(22,8,106)]
 	for i in range(AREA_NAMES.size()):
 		var label := Label3D.new()
 		label.text = AREA_NAMES[i].to_upper()

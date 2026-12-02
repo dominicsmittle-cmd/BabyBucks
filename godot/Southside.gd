@@ -1,0 +1,292 @@
+extends RefCounted
+
+const AREA := Rect2(-34,73,105,61)
+const ENTER := Vector3(47,0,53)
+const POLICE_START := Vector3(60,0,33)
+const BAY := Vector3(42,0,94)
+const WALKWAY := Vector3(36,0,95.8)
+const MEMBER_SPOTS := [Vector3(22,0,102),Vector3(29,0,99.2),Vector3(20,0,94.5),Vector3(13,0,101)]
+const NAMES := ["Mona Two-Coats","Sal the Receipt","No-Shoes Nico","Vinny Velvet"]
+const RUMORS := [
+	"Mona: We never talk business before the pigeons leave.",
+	"Mona: Sal claims that receipt is a diploma.",
+	"Mona: There are two rules. The second one is on lunch.",
+]
+const JOB_CONTACTS := [0,3]
+const FINDS := [Vector3(-9,0,108),Vector3(33,0,111)]
+const ITEMS := ["getaway flamingo","briefcase of socks"]
+const REQUESTS := [
+	"Mona: Someone moved our getaway flamingo. Look by Lost Property.",
+	"Vinny: I lost a briefcase full of socks near the east side of the warehouse. Don't ask.",
+]
+const REWARDS := [5.5,7.0]
+enum Job { AVAILABLE, SEARCHING, RETURNING, PAID, LOST }
+enum Visit { WAITING, ARRIVING, APPROACHING, WALKING_BACK, LEAVING }
+
+var world: Node3D
+var crew: Array[Node3D] = []
+var finds: Array[Node3D] = []
+var action: Button
+var officer: Node3D
+var car: Node3D
+var beacon: StandardMaterial3D
+var phase := Visit.WAITING
+var visit_time := 0.0
+var detention_time := 0.0
+var selected := 0
+var active_job := -1
+var rng := RandomNumberGenerator.new()
+
+static func build(world: Node3D) -> Curve3D:
+	var route := Curve3D.new()
+	route.add_point(ENTER,Vector3.ZERO,Vector3(6,0,2.0))
+	route.add_point(Vector3(52,0,70),Vector3(0,0,-9),Vector3(0,0,8))
+	route.add_point(Vector3(48,0,86),Vector3(2.5,0,-7),Vector3(-2.5,0,5))
+	route.add_point(BAY,Vector3(5,0,-1.6))
+	world.town_strip(route.get_baked_points(),3.5,.116,Color("#8d8480"))
+	world.town_strip(route.get_baked_points(),2.65,.183,Color("#51505b"))
+	world.box(Vector3(23,.025,104),Vector3(75,.13,37),Color("#857f70"))
+	world.box(Vector3(22,.061,104),Vector3(37,.13,22),Color("#9d8c78"))
+	world.box(Vector3(42,.10,94.6),Vector3(9,.13,6),Color("#5e5960"))
+	world.destination_sign("SOUTHSIDE",Vector3(30,3.55,89.3),57)
+	warehouse(world,Vector3(13,0,118),Vector3(26,6.0,8.5),Color("#766768"),"BACKLOT STORAGE")
+	warehouse(world,Vector3(49,0,108),Vector3(11,4.1,9.8),Color("#70666e"),"NO REFUNDS")
+	warehouse(world,Vector3(-18,0,105),Vector3(9,3.5,10.6),Color("#777267"),"LOST PROPERTY")
+	for x in [-8.0,4.0,28.0]:
+		world.community_lamp(Vector3(x,0,110))
+	for x in [-7.0,2.0,11.0]:
+		world.box(Vector3(x,.33,112),Vector3(2.45,.64,1.73),Color("#7e6d57"))
+		world.box(Vector3(x,.70,112),Vector3(2.5,.11,1.77),Color("#a08969"))
+	for i in range(6):
+		var x := -9.0+float(i)*5.85
+		world.box(Vector3(x,1.05,125.8),Vector3(.17,2.10,.17),Color("#666d63"))
+	world.box(Vector3(5.45,.63,125.8),Vector3(29.1,.12,.12),Color("#5e605b"))
+	world.box(Vector3(5.45,1.76,125.8),Vector3(29.1,.12,.12),Color("#5e605b"))
+	for x in [-34.0,-27.0,59.0,65.0]:
+		world.imported_prop("tree-oak-dark",Vector3(x,0,115+sin(x)*7),3.4,world)
+	for x in [-12.0,-8.0,31.0,56.0]:
+		world.box(Vector3(x,.43,115),Vector3(.65,.86,.65),Color("#4d6162"))
+		world.box(Vector3(x,.90,115),Vector3(.7,.10,.70),Color("#7f8d82"))
+	return route
+
+static func warehouse(world: Node3D, center: Vector3, size: Vector3, tint: Color, title: String):
+	world.box(center+Vector3(0,size.y*.5,0),size,tint)
+	world.box(center+Vector3(0,size.y+.09,0),size*Vector3(1.04,0,1.07)+Vector3(0,.19,0),Color("#464c50"))
+	var front := center+Vector3(0,0,-size.z*.5)
+	world.box(front+Vector3(0,1.35,-.045),Vector3(minf(size.x*.56,4.8),2.7,.13),Color("#51494e"))
+	for y in [.42,.85,1.28,1.71,2.14,2.57]:
+		world.box(front+Vector3(0,y,-.13),Vector3(minf(size.x*.55,4.75),.035,.028),Color("#8c807b"))
+	if size.x>10:
+		for x in [-.35,.35]:
+			world.box(front+Vector3(x*size.x,size.y*.66,-.08),Vector3(1.6,.77,.12),Color("#c9a66e"))
+	var label := Label3D.new()
+	world.add_child(label)
+	label.text = title
+	label.font_size = 48
+	label.pixel_size = .012
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.position = front+Vector3(0,size.y+.65,-.12)
+
+func setup(game: Node3D, root: Control):
+	world = game
+	rng.randomize()
+	for i in range(MEMBER_SPOTS.size()):
+		var person := Node3D.new()
+		world.add_child(person)
+		person.position = MEMBER_SPOTS[i]
+		world.build_cozy_person(person,[Color("#55475e"),Color("#494b60"),Color("#695568"),Color("#4a4049")][i])
+		world.ball(Vector3(0,1.64,0),Vector3(.77,.14,.75),Color("#29252f"),person)
+		world.ball(Vector3(0,1.73,0),Vector3(.55,.31,.56),Color("#35313c"),person)
+		var label := Label3D.new()
+		person.add_child(label)
+		label.text = NAMES[i]
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.pixel_size = .008
+		label.position.y = 2.0
+		person.rotation.y = .7+float(i)*.71
+		crew.append(person)
+	build_finds()
+	action = Button.new()
+	root.add_child(action)
+	action.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	action.position += Vector2(-299,-194)
+	action.size = Vector2(278,57)
+	action.add_theme_font_size_override("font_size",18)
+	action.pressed.connect(interact)
+	reset()
+
+func build_finds():
+	var flamingo := Node3D.new()
+	world.add_child(flamingo)
+	flamingo.position = FINDS[0]
+	var pink := Color("#d67390")
+	world.room_piece(flamingo,Vector3(.05,.22,.05),Vector3(.035,.44,.035),Color("#8b5c74"))
+	world.ball(Vector3(0,.5,0),Vector3(.44,.25,.22),pink,flamingo)
+	world.ball(Vector3(.18,.68,0),Vector3(.13,.34,.13),pink,flamingo)
+	world.ball(Vector3(.25,.83,0),Vector3(.21,.13,.12),pink,flamingo)
+	world.ball(Vector3(.37,.82,0),Vector3(.09,.09,.085),Color("#574952"),flamingo)
+	finds.append(flamingo)
+	var briefcase := Node3D.new()
+	world.add_child(briefcase)
+	briefcase.position = FINDS[1]
+	world.room_piece(briefcase,Vector3(0,.23,0),Vector3(.66,.46,.24),Color("#644e51"))
+	world.room_piece(briefcase,Vector3(0,.49,0),Vector3(.23,.08,.11),Color("#362e38"))
+	world.room_piece(briefcase,Vector3(.16,.30,-.13),Vector3(.07,.075,.03),Color("#bda377"))
+	finds.append(briefcase)
+	for item in finds:
+		var marker := Label3D.new()
+		item.add_child(marker)
+		marker.text = "◆"
+		marker.modulate = Color("#ffcce0")
+		marker.position.y = 1.22
+		marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		marker.pixel_size = .014
+
+func update(delta: float):
+	var at: Vector3 = world.alien.position
+	var near := AREA.grow(15.0).has_point(Vector2(at.x,at.z))
+	if detention_time>0.0:
+		detention_time = maxf(0.0,detention_time-delta)
+		if detention_time==0.0:
+			crew[selected].position = MEMBER_SPOTS[selected]
+			crew[selected].show()
+	match phase:
+		Visit.WAITING:
+			if near and detention_time==0.0:
+				visit_time -= delta
+				if visit_time<=0.0: start_visit()
+		Visit.ARRIVING:
+			if world.drive_road_route(car,BAY,delta,10.0):
+				officer = world.make_patrol_officer(WALKWAY)
+				beacon = officer.get_meta("hat_beacon")
+				beacon.emission_enabled = true
+				beacon.emission_energy_multiplier = 1.4
+				phase = Visit.APPROACHING
+		Visit.APPROACHING:
+			flash()
+			var person := crew[selected]
+			if world.walk_crate_customer(officer,person.position+Vector3(1.2,0,.25),delta,3.5):
+				if at.distance_to(person.position)<24:
+					notice("Police are detaining %s for questioning." % NAMES[selected])
+				phase = Visit.WALKING_BACK
+		Visit.WALKING_BACK:
+			flash()
+			var person := crew[selected]
+			var point := WALKWAY+Vector3(1.5,0,-.9)
+			var arrived: bool = world.walk_crate_customer(officer,point,delta,2.75)
+			var walked: bool = world.walk_crate_customer(person,WALKWAY,delta,2.75)
+			if arrived and walked:
+				officer.queue_free()
+				officer = null
+				person.hide()
+				phase = Visit.LEAVING
+		Visit.LEAVING:
+			if world.drive_road_route(car,POLICE_START,delta,12.0):
+				car.queue_free()
+				car = null
+				phase = Visit.WAITING
+				detention_time = rng.randf_range(17.0,26.0)
+				visit_time = rng.randf_range(45.0,85.0)
+	refresh_action()
+
+func start_visit():
+	selected = rng.randi_range(1,2)
+	car = Node3D.new()
+	world.add_child(car)
+	car.position = world.road_position(POLICE_START)
+	if not world.imported_prop("police",Vector3.ZERO,3.2,car):
+		world.room_piece(car,Vector3(0,.62,0),Vector3(1.55,1.24,3.2),Color("#4b607d"))
+	phase = Visit.ARRIVING
+
+func flash():
+	var color := Color("#ff4656") if int(world.clock*5.0)%2==0 else Color("#4283ff")
+	beacon.albedo_color = color
+	beacon.emission = color
+
+func refresh_action():
+	var p: Vector3 = world.alien.position
+	active_job = -1
+	hide_action()
+	if world.at_home_mode or world.emergency_active or world.police_escort or world.jailed: return
+	for i in range(JOB_CONTACTS.size()):
+		if finds[i].visible and p.distance_to(FINDS[i])<2.15:
+			active_job = i
+			action.text = "Pick up the "+ITEMS[i]
+			break
+		if p.distance_to(crew[JOB_CONTACTS[i]].position)>=2.9: continue
+		active_job = i
+		var state: int = world.southside_night_jobs[i]
+		if state==Job.RETURNING:
+			action.text = "Return %s • $%.2f" % [ITEMS[i],REWARDS[i]]
+		elif world.night_patrol_active() and state==Job.AVAILABLE:
+			action.text = "Night job • $%.2f" % REWARDS[i]
+		else:
+			action.text = "Talk to "+["Mona","Vinny"][i]
+		break
+	action.visible = active_job>=0
+
+func interact():
+	refresh_action()
+	if not action.visible: return
+	var i := active_job
+	var state: int = world.southside_night_jobs[i]
+	if finds[i].visible and world.alien.position.distance_to(FINDS[i])<2.15:
+		world.southside_night_jobs[i] = Job.RETURNING
+		notice("Found the %s. Bring it back before dawn." % ITEMS[i])
+	elif state==Job.AVAILABLE and world.night_patrol_active():
+		world.southside_night_jobs[i] = Job.SEARCHING
+		notice(REQUESTS[i])
+	elif state==Job.RETURNING:
+		world.southside_night_jobs[i] = Job.PAID
+		world.recycling_cash += REWARDS[i]
+		var thanks := "Mona: You saw nothing. The flamingo saw everything." if i==0 else "Vinny: Perfect. They're all still suspiciously warm."
+		notice("%s  +$%.2f" % [thanks,REWARDS[i]])
+	elif state==Job.SEARCHING:
+		notice(REQUESTS[i])
+	elif state==Job.LOST:
+		notice("Word got around about your detention. This job is off.")
+	elif i==0:
+		notice(RUMORS[posmod(world.day-1,RUMORS.size())])
+	else:
+		notice("Vinny: Check back at midnight. I have a laundry situation.")
+	refresh_markers()
+	refresh_action()
+
+func notice(message: String):
+	world.recycle_notice = message
+	world.recycle_notice_time = 7.5
+
+func refresh_markers():
+	if world.southside_night_day!=world.day:
+		world.southside_night_day = world.day
+		world.southside_night_jobs = [Job.AVAILABLE,Job.AVAILABLE]
+	for i in range(finds.size()):
+		finds[i].visible = world.southside_night_jobs[i]==Job.SEARCHING
+
+func lose_jobs() -> bool:
+	var lost := false
+	for i in range(JOB_CONTACTS.size()):
+		if world.southside_night_jobs[i] in [Job.SEARCHING,Job.RETURNING]:
+			world.southside_night_jobs[i] = Job.LOST
+			lost = true
+	refresh_markers()
+	return lost
+
+func hide_action():
+	action.hide()
+
+func reset():
+	for node in [car,officer]:
+		if is_instance_valid(node):
+			node.hide()
+			node.queue_free()
+	car = null
+	officer = null
+	phase = Visit.WAITING
+	detention_time = 0.0
+	visit_time = rng.randf_range(12.0,23.0)
+	for i in range(crew.size()):
+		crew[i].position = MEMBER_SPOTS[i]
+		crew[i].show()
+	refresh_markers()
+	hide_action()

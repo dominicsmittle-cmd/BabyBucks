@@ -1,0 +1,200 @@
+extends RefCounted
+
+const AREA := Rect2(-54,-134,108,58)
+const RAIL := Rect2(-14.25,-120.47,28.5,.64)
+const LOOKOUT := Vector3(0,0,-112)
+const HOST := Vector3(-7,0,-108)
+const TRAIL := [Vector3(-17,0,-73),Vector3(-17,0,-82),Vector3(-14,0,-89),Vector3(-4,0,-97),Vector3(1,0,-105),LOOKOUT]
+const LEAVE_TIME := 103.125
+const PICNICS := [Vector3(-5,0,-111.5),Vector3(-3.4,0,-112.5),Vector3(6,0,-111.5),Vector3(7.65,0,-112.3)]
+const OPENING_LINES := [
+	"Kit: I packed sandwiches. A crow packed the same sandwiches.",
+	"Kit: I tell everyone this is a private overlook. So does everyone else.",
+	"Kit: See that light in Eastbank? Let's agree that's a porch.",
+]
+
+var world: Node3D
+var visitors: Array[Node3D] = []
+var departure_steps: Array[int] = []
+var host: Node3D
+var action: Button
+var visitor_day := -1
+var date_day := -1
+var date_time := 0.0
+var showing_view := false
+
+static func height(p: Vector3) -> float:
+	if not AREA.has_point(Vector2(p.x,p.z)): return 0.0
+	var shoulders := 1.0-smoothstep(35.0,54.0,absf(p.x))
+	var rise := smoothstep(76.0,106.0,-p.z)
+	var back := 1.0-smoothstep(121.0,132.0,-p.z)
+	return 9.2*shoulders*rise*back
+
+static func on_ground(p: Vector3) -> Vector3:
+	return Vector3(p.x,height(p),p.z)
+
+static func walkable(from: Vector3, to: Vector3) -> bool:
+	if RAIL.has_point(Vector2(to.x,to.z)) and not RAIL.has_point(Vector2(from.x,from.z)): return false
+	var step := Vector2(to.x-from.x,to.z-from.z).length()
+	return step<=.00001 or absf(height(from)-height(to)) <= step*.9
+
+static func frame_terrain(world: Node3D):
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for x in range(-54,54,2):
+		for z in range(-134,-76,2):
+			var corners := [Vector3(x,0,z),Vector3(x+2,0,z),Vector3(x+2,0,z+2),Vector3(x,0,z+2)]
+			for j in [0,1,2,0,2,3]:
+				var site: Vector3 = corners[j]
+				var rock := smoothstep(120.0,123.0,-site.z)*(1.0-smoothstep(129.0,132.0,-site.z))
+				var green := Color("#638863").lerp(Color("#78926a"),.5+.5*sin(site.x*.24+site.z*.18))
+				surface.set_color(green.lerp(Color("#626a67"),rock))
+				var dx := (height(site+Vector3.RIGHT)-height(site+Vector3.LEFT))*.5
+				var dz := (height(site+Vector3.BACK)-height(site+Vector3.FORWARD))*.5
+				surface.set_normal(Vector3(-dx,1,-dz).normalized())
+				surface.add_vertex(on_ground(site)+Vector3(0,.025,0))
+	var mesh: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
+	mesh.material_override.vertex_color_use_as_albedo = true
+	mesh.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+static func build(world: Node3D):
+	frame_terrain(world)
+	var points := PackedVector3Array()
+	for i in range(TRAIL.size()-1):
+		var start: Vector3 = TRAIL[i]
+		var finish: Vector3 = TRAIL[i+1]
+		var steps := ceili(start.distance_to(finish))
+		for j in range(steps):
+			points.append(on_ground(start.lerp(finish,float(j)/steps)))
+	points.append(on_ground(LOOKOUT))
+	world.town_strip(points,2.05,.098,Color("#c7ae83"))
+	world.box(on_ground(LOOKOUT)+Vector3(0,.035,-1),Vector3(29,.11,15),Color("#bcac8c"))
+	world.destination_sign("NORTHSIDE CLIFFS",Vector3(-17,2.75,-74),51)
+	var rim := Color("#536264")
+	var posts := PackedVector3Array()
+	for x in range(-14,15,2):
+		posts.append(on_ground(Vector3(x,0,-120.15))+Vector3(0,.63,0))
+	world.repeated_road_boxes(posts,Vector3(.13,1.26,.13),rim)
+	world.box(on_ground(Vector3(0,0,-120.15))+Vector3(0,1.14,0),Vector3(28.18,.10,.11),rim)
+	world.box(on_ground(Vector3(0,0,-120.15))+Vector3(0,.59,0),Vector3(28.18,.095,.10),rim)
+	for x in [-10.0,-.6,10.0]:
+		var bench := on_ground(Vector3(x,0,-115.1))
+		world.box(bench+Vector3(0,.40,0),Vector3(2.7,.18,.73),Color("#967052"))
+		world.box(bench+Vector3(0,.74,-.35),Vector3(2.7,.43,.14),Color("#967052"))
+		for side in [-.92,.92]:
+			world.box(bench+Vector3(side,.21,0),Vector3(.15,.42,.57),rim)
+	for site in [Vector3(-12.5,0,-110),Vector3(12.5,0,-109),Vector3(-16,0,-99),Vector3(12,0,-95)]:
+		world.community_lamp(on_ground(site))
+	for i in range(18):
+		var site := Vector3(-44+i*5.2,0,-98.0-9.0*sin(i*2.0))
+		if absf(site.x)<18.0: continue
+		world.imported_prop("tree-oak-dark",on_ground(site),3.1+float(i%3)*.5,world)
+		world.ball(on_ground(site+Vector3(1.5,0,3))+Vector3(0,.25,0),Vector3(1.8,.85,1.25),Color("#747970"))
+	for x in [-5.0,7.0]:
+		var picnic := on_ground(Vector3(x,0,-112.8))
+		world.box(picnic+Vector3(0,.092,0),Vector3(2.15,.06,1.65),Color("#bf766d"))
+		world.box(picnic+Vector3(.45,.22,.35),Vector3(.53,.28,.38),Color("#ab8054"))
+
+func setup(game: Node3D, root: Control):
+	world = game
+	host = visitor("Kit",HOST,Color("#9f6b79"))
+	visitors.append(host)
+	for i in range(PICNICS.size()):
+		visitors.append(visitor(["Jules","Rin","Avery","Basil"][i],PICNICS[i],[Color("#766c91"),Color("#b28b59"),Color("#58877e"),Color("#7987ab")][i]))
+	action = Button.new()
+	root.add_child(action)
+	action.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	action.position += Vector2(-299,-194)
+	action.size = Vector2(278,57)
+	action.add_theme_font_size_override("font_size",18)
+	action.pressed.connect(ask_kit)
+	reset()
+
+func visitor(title: String, site: Vector3, tint: Color) -> Node3D:
+	var person := Node3D.new()
+	world.add_child(person)
+	world.build_cozy_person(person,tint)
+	person.position = on_ground(site)
+	var nameplate := Label3D.new()
+	person.add_child(nameplate)
+	nameplate.text = title
+	nameplate.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	nameplate.pixel_size = .009
+	nameplate.position.y = 1.94
+	return person
+
+func updates(delta: float):
+	if visitor_day!=world.day: reset_visitors()
+	if world.day_time>=LEAVE_TIME:
+		end_date()
+		for i in range(visitors.size()):
+			var person := visitors[i]
+			if not person.visible: continue
+			var step := departure_steps[i]
+			var trail_point: Vector3 = TRAIL[step]
+			trail_point.x += (float(i)-2.0)*.58
+			if world.walk_crate_customer(person,on_ground(trail_point),delta,3.15):
+				if step==0:
+					person.hide()
+				else:
+					departure_steps[i] -= 1
+			person.position.y = height(person.position)
+	if date_time>0.0:
+		date_time = maxf(0.0,date_time-delta)
+		if date_time==0.0 or world.alien.position.distance_to(host.position)>4.4:
+			end_date()
+	refresh_action()
+
+func refresh_action():
+	var can_talk: bool = not world.at_home_mode and not world.emergency_active and not world.police_escort and not world.jailed
+	var close: bool = world.alien.position.distance_to(host.position)<3.0
+	action.visible = can_talk and close and world.day_time<LEAVE_TIME and date_day!=world.day
+	action.text = "Watch the lights with Kit" if world.day_time>=world.CIVILIAN_EVENING else "Share the view with Kit"
+
+func ask_kit():
+	refresh_action()
+	if not action.visible: return
+	date_day = world.day
+	date_time = 4.5
+	host.rotation.y = .1
+	world.alien.rotation.y = .1
+	world.stop_player_input()
+	world.recycle_notice = OPENING_LINES[posmod(world.day-1,OPENING_LINES.size())]
+	world.recycle_notice_time = 7.0
+	refresh_action()
+
+func frame_date_view() -> bool:
+	if date_time<=0.0: return false
+	var at: Vector3 = world.alien.position
+	world.view_camera.size = 25.0
+	world.view_camera.position = at+Vector3(-9,13,-24)
+	world.view_camera.look_at(at+Vector3(0,.8,5.5))
+	showing_view = true
+	return true
+
+func end_date():
+	date_time = 0.0
+	if showing_view:
+		world.view_camera.size = 17.0
+		showing_view = false
+
+func hide_action():
+	action.hide()
+
+func reset():
+	date_day = -1
+	end_date()
+	reset_visitors()
+	if world.night_patrol_active():
+		for guest in visitors: guest.hide()
+	hide_action()
+
+func reset_visitors():
+	visitor_day = world.day
+	departure_steps.resize(visitors.size())
+	for i in range(visitors.size()):
+		var site: Vector3 = HOST if i==0 else PICNICS[i-1]
+		visitors[i].position = on_ground(site)
+		visitors[i].rotation.y = .95 if i%2==1 else -1.55
+		visitors[i].show()
+		departure_steps[i] = TRAIL.size()-2

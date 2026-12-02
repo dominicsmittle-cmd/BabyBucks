@@ -17,9 +17,15 @@ var forest := ForestRanger.new()
 const BogTown := preload("res://BogTown.gd")
 const MaplePark := preload("res://MaplePark.gd")
 const Westwood := preload("res://Westwood.gd")
+const NorthsideCliffs := preload("res://NorthsideCliffs.gd")
+const Southside := preload("res://Southside.gd")
 var bog_town := BogTown.new()
 var maple_park := MaplePark.new()
 var westwood := Westwood.new()
+var northside := NorthsideCliffs.new()
+var southside := Southside.new()
+var southside_night_day := 0
+var southside_night_jobs := [0,0]
 var westwood_cache_day := 0
 var westwood_cache_mask := 0
 var eastbank_bell_job := 0
@@ -3335,6 +3341,8 @@ func setup_alien():
 	bog_town.setup(self,root)
 	maple_park.setup(self,root)
 	westwood.setup(self,root)
+	northside.setup(self,root)
+	southside.setup(self,root)
 	setup_sleep_overlay(root)
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
@@ -3422,6 +3430,7 @@ func update_alien(delta: float):
 		alien.position = solid_walk(alien.position,direction_3d*speed*delta)
 		alien.position.x = clampf(alien.position.x,-MAP_HALF_WIDTH,MAP_HALF_WIDTH)
 		alien.position.z = clampf(alien.position.z,-MAP_HALF_DEPTH,MAP_HALF_DEPTH)
+		alien.position.y = NorthsideCliffs.height(alien.position)
 		alien.rotation.y = lerp_angle(alien.rotation.y,atan2(direction_3d.x,direction_3d.z),minf(delta*14,1))
 		var cadence := 7.5 if sneaking else (15.0 if alien_running else 9.0)
 		alien_stride += delta*cadence*motion.length()
@@ -3442,6 +3451,8 @@ func update_alien(delta: float):
 	forest.updates(delta)
 	bog_town.updates(delta)
 	maple_park.updates()
+	northside.updates(delta)
+	southside.update(delta)
 	westwood.step(delta)
 	update_night_police(delta,alien.position-previous_player_position)
 	if jailed:
@@ -3459,11 +3470,11 @@ func update_alien(delta: float):
 	if at_home_mode:
 		pickup_button.hide()
 		recycle_button.hide()
-	else:
+	elif not northside.frame_date_view():
 		follow_player(delta)
 	sunlight.light_energy = lerpf(.65,.18,clampf((day_time-100)/50,0,1))
 	var district := OuterAreas.area_at(alien.position)
-	alien_status.text = OuterAreas.AREA_NAMES[district] if district>=0 else "Explore the neighborhood"
+	alien_status.text = OuterAreas.AREA_NAMES[district] if district>=0 else "Explore town • Find work"
 	if alien.position.distance_to(alien_home)<5: alien_status.text = "Home • Tent"
 	if at_home_mode: alien_status.text = "Town management"
 	if emergency_active:
@@ -4687,6 +4698,7 @@ func patrol_source() -> Node3D:
 	if is_instance_valid(bike_patrol): sources.append(bike_patrol)
 	for car in outer_cars:
 		if car.get_meta("police",false): sources.append(car)
+	if is_instance_valid(southside.car): sources.append(southside.car)
 	var nearest: Node3D
 	var best := 17.0
 	for source in sources:
@@ -4805,7 +4817,7 @@ func begin_police_escort(pos: Vector3):
 	escort_vehicle.position = road_position(pos)
 	if not imported_prop("police",Vector3.ZERO,3.3,escort_vehicle):
 		room_piece(escort_vehicle,Vector3(0,.65,0),Vector3(1.6,1.2,3.3),Color("#344d73"))
-	police_status.text = "Detained • Riding to the station"
+	police_status.text = "Detained • Night jobs lost" if southside.lose_jobs() else "Detained • Riding to the station"
 	police_status.show()
 
 func detain_at_westwood():
@@ -4816,11 +4828,14 @@ func detain_at_westwood():
 	release_crate_customer()
 	westwood.reset_controls()
 	recovery_time = 0.0
-	book_into_jail()
 	recycle_notice = "Caught by Westwood security"
 	recycle_notice_time = 6.0
+	book_into_jail()
 
 func book_into_jail():
+	if southside.lose_jobs():
+		recycle_notice = "Detained • Night jobs lost"
+		recycle_notice_time = 7.0
 	jail_release_day = day+1
 	jail_losses = 0
 	jail_escape_ready = false
@@ -4835,6 +4850,9 @@ func enter_jail_room():
 	for control in [pickup_button,recycle_button,flea_button,bus_control,inside_button,plaza_button,yard_buy]:
 		control.hide()
 	police_status.hide()
+	northside.end_date()
+	northside.hide_action()
+	southside.hide_action()
 	jail_room.show_room()
 
 func update_jail_room(delta: float):
@@ -5057,6 +5075,7 @@ func advance_alien_day():
 	day_time = 0
 	day += 1
 	westwood.refresh_cache()
+	southside.refresh_markers()
 	if interrupted_day: reset_civilian_routes()
 	for worker in office_workers: worker.set_meta("office_tour",-1)
 	roll_hat_cart()
@@ -6143,6 +6162,7 @@ func solid_walk(p: Vector3, step: Vector3) -> Vector3:
 
 func can_step_on_land(from: Vector3, to: Vector3) -> bool:
 	if world_blocked(to,from) or bridge_edge_blocked(from,to): return false
+	if not NorthsideCliffs.walkable(from,to): return false
 	return not OuterAreas.in_district_water(to) or OuterAreas.in_district_water(from)
 
 var road_graph := AStar3D.new()
@@ -6171,6 +6191,7 @@ func build_road_network():
 	for branch in road_branches:
 		var nodes := add_road(branch)
 		connect_roads(outer_nodes,nodes,branch.get_point_position(0))
+	connect_roads(outer_nodes,add_road(outer_areas.southside_route),Southside.ENTER)
 	for i in range(district_spines.size()):
 		var spine := add_road(district_spines[i])
 		var link := add_road(district_links[i])
@@ -6578,6 +6599,7 @@ func setup_wall_map(root: Control):
 func open_wall_map():
 	if jailed: return
 	wall_map_open = true
+	northside.end_date()
 	stop_player_input()
 	stick_base.hide()
 	inside_button.hide()
@@ -6591,6 +6613,8 @@ func open_wall_map():
 	bog_town.hide_actions()
 	maple_park.action.hide()
 	westwood.reset_controls()
+	northside.hide_action()
+	southside.hide_action()
 	alien_status.text = "Town map • Drag or pinch"
 	wall_map_close.show()
 
@@ -6640,7 +6664,8 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crat
 	"shop_report_day", "shop_report_units", "shop_report_revenue_cents", "shop_report_cost_cents",
 	"forest_jobs","forest_survey_mask","forest_kit_found",
 	"eastbank_bell_job","eastbank_trade_day","maple_cleanup_mask","maple_cleanup_active",
-	"westwood_cache_day","westwood_cache_mask","jail_release_day","jail_losses","jail_cellmate","jail_escape_ready"]
+	"westwood_cache_day","westwood_cache_mask","jail_release_day","jail_losses","jail_cellmate","jail_escape_ready",
+	"southside_night_day","southside_night_jobs"]
 
 func capture_progress() -> Dictionary:
 	var progress := {}
@@ -6724,6 +6749,8 @@ func valid_saved_progress(progress: Variant) -> bool:
 					return false
 				if field == "forest_jobs" and entry>2:
 					return false
+				if field == "southside_night_jobs" and entry>Southside.Job.LOST:
+					return false
 	if not progress.has("fish_catch") and progress.has("fish_counts"):
 		var old_fish: Variant = progress.fish_counts
 		if not old_fish is Array or old_fish.size()!=FishingCatch.LEGACY_SPECIES_COUNT: return false
@@ -6734,6 +6761,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if progress.get("eastbank_bell_job",0) not in range(4): return false
 	if progress.get("maple_cleanup_mask",0) not in range(16): return false
 	if progress.get("eastbank_trade_day",0)<0: return false
+	if progress.get("southside_night_day",0)<0 or progress.get("southside_night_day",0)>progress.day: return false
 	if progress.get("westwood_cache_day",0)<0: return false
 	if progress.get("westwood_cache_mask",0) not in range(Westwood.CACHE_MASK+1): return false
 	var old_sentence: Variant = progress.get("westwood_jail_day",0)
@@ -6801,6 +6829,7 @@ func reset_for_load():
 	bog_town.reset()
 	maple_park.action.hide()
 	westwood.reset_controls()
+	southside.reset()
 	mafia_chasing = false
 	mafia_loiter = 0.0
 	danger_cooldown = 0.0
@@ -6846,6 +6875,8 @@ func restore_progress(progress: Dictionary):
 	bog_town.refresh_markers()
 	maple_park.refresh_markers()
 	westwood.refresh_cache()
+	northside.reset()
+	southside.refresh_markers()
 	if not progress.has("fish_catch") and progress.has("fish_counts"):
 		for kind in range(FishingCatch.LEGACY_SPECIES_COUNT):
 			for count in range(progress.fish_counts[kind]):
@@ -6886,6 +6917,8 @@ func restore_progress(progress: Dictionary):
 	if tent_footprint.grow(.15).has_point(Vector2(position.x,position.z)): position = alien_home
 	if OuterAreas.in_district_water(position):
 		position = OuterAreas.PARK_DESK if position.x<0.0 else Vector3(138,0,-90)
+	if NorthsideCliffs.AREA.has_point(Vector2(position.x,position.z)):
+		position = NorthsideCliffs.on_ground(position)
 	teleport_player(position)
 	reset_civilian_routes()
 	if progress.get("westwood_jail_day",0)>day and not progress.has("jail_release_day"):
