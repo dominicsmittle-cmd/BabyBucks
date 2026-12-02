@@ -12,7 +12,8 @@ const BEAR_DENS := [
 	Vector3(100,0,95),Vector3(112,0,78),Vector3(121,0,105),
 	Vector3(140,0,87),Vector3(153,0,99),Vector3(168,0,87),
 ]
-const AREA_NAMES := ["Westwood Orchard","Eastbank Forgotten Town","Maple Lake & Park","Pinewatch Forest"]
+const Westwood := preload("res://Westwood.gd")
+const AREA_NAMES := ["Westwood","Eastbank Forgotten Town","Maple Lake & Park","Pinewatch Forest"]
 const BOG_HOMES := [
 	Vector3(105,0,-97),Vector3(123,0,-96),Vector3(150,0,-97),Vector3(173,0,-96),
 ]
@@ -70,7 +71,7 @@ func build(world: Node3D):
 		access_roads.append(curve)
 		world.town_strip(curve.get_baked_points(),3.35,.084,Color("#c3b49e"))
 		world.town_strip(curve.get_baked_points(),2.45,.17,Color("#515462"))
-	build_orchard(world)
+	Westwood.build_estate(world)
 	build_forgotten_town(world)
 	build_maple_lake(world)
 	build_forest(world)
@@ -90,36 +91,6 @@ func build(world: Node3D):
 
 func show_map_names(enabled: bool):
 	for label in map_labels: label.visible = enabled
-
-func build_orchard(world: Node3D):
-	world.box(Vector3(-139,-.016,-101),Vector3(102,.11,65),Color("#98a46a"))
-	world.box(Vector3(-96,.045,-83),Vector3(8,.11,7),Color("#beaf91"))
-	world.destination_sign("WESTWOOD ORCHARD",Vector3(-112,2.4,-80),48)
-	var positions: Array[Vector3] = []
-	var sizes: Array[float] = []
-	var fruit := PackedVector3Array()
-	for row in range(4):
-		var z := -91.0-row*5.4
-		world.box(Vector3(-125,.042,z),Vector3(44,.09,3.7),Color("#9d8556"))
-		for index in range(8):
-			var x := -145.0+index*5.6
-			positions.append(Vector3(x,0,z))
-			sizes.append(1.08+float((index+row)%3)*.13)
-			fruit.append(Vector3(x-.55,1.93,z+.4))
-			fruit.append(Vector3(x+.49,2.04,z-.18))
-	plant_grove(world,positions,sizes,false)
-	world.repeated_road_boxes(fruit,Vector3(.25,.27,.24),Color("#d46e55"))
-	world.box(Vector3(-157,1.75,-99),Vector3(12,3.5,8.2),Color("#a65b45"))
-	roof_piece(world,Vector3(-157,4.1,-99),Vector3(12.8,2.0,9),Color("#624237"))
-	world.box(Vector3(-157,1.35,-94.85),Vector3(3.5,2.7,.16),Color("#633b32"))
-	world.destination_sign("PACKING BARN",Vector3(-157,3.3,-94.75),39)
-	for x in [-163.0,-160.5,-151.0,-148.5]:
-		world.box(Vector3(x,.45,-91),Vector3(1.6,.9,1.45),Color("#a57545"))
-		world.box(Vector3(x,.91,-91),Vector3(1.55,.2,1.4),Color("#c98453"))
-	var posts := PackedVector3Array()
-	for x in range(-172,-92,4): posts.append(Vector3(x,.48,-111))
-	world.repeated_road_boxes(posts,Vector3(.15,.95,.16),Color("#c6ac80"))
-	world.box(Vector3(-134,.63,-111),Vector3(76,.14,.13),Color("#c6ac80"))
 
 func ellipse_surface(world: Node3D, shape: Vector4, height: float, tint: Color):
 	var cylinder := CylinderMesh.new()
