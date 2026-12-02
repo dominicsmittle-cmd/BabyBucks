@@ -22,7 +22,6 @@ var maple_park := MaplePark.new()
 var westwood := Westwood.new()
 var westwood_cache_day := 0
 var westwood_cache_mask := 0
-var westwood_jail_day := 0
 var eastbank_bell_job := 0
 var eastbank_trade_day := 0
 var maple_cleanup_mask := 0
@@ -2489,6 +2488,9 @@ func build_riverside_district():
 		box(Vector3(53+dx,1.65,-59.43),Vector3(1.2,1.1,.12),Color("#45515c"))
 		for j in range(4):
 			box(Vector3(53+dx-.45+j*.3,1.65,-59.32),Vector3(.07,1.1,.08),Color("#bac3c7"))
+	box(Vector3(53,1.13,-66.55),Vector3(1.42,2.26,.09),Color("#3d5661"))
+	box(Vector3(53,2.48,-66.63),Vector3(.45,.17,.15),Color("#c9d9b5"))
+	box(Vector3(53,.018,-67.32),Vector3(2.7,.12,1.55),Color("#aaaeb1"))
 	# Recycling yard farther west, with separate collection bays.
 	box(Vector3(-9,.04,-60),Vector3(20,.15,15),Color("#a8aa9c"))
 	box(Vector3(-7,1.8,-65),Vector3(14,3.6,5),Color("#b8c5aa"))
@@ -3399,6 +3401,9 @@ func update_alien(delta: float):
 	update_laundry_crew(delta)
 	update_laundry_visitors(delta)
 	update_sidewalk_walkers(delta)
+	if jailed:
+		update_jail_room(delta)
+		return
 	if update_bus(delta):
 		follow_player(delta)
 		refresh_day_hud()
@@ -3441,6 +3446,9 @@ func update_alien(delta: float):
 	maple_park.updates()
 	westwood.step(delta)
 	update_night_police(delta,alien.position-previous_player_position)
+	if jailed:
+		update_jail_room(0.0)
+		return
 	update_recycling(delta)
 	enter_home_button.hide()
 	var can_enter_tent := not at_home_mode and not emergency_active and not police_escort and not jailed and door_delay<=0 and near_tent_entrance()
@@ -3460,9 +3468,7 @@ func update_alien(delta: float):
 	alien_status.text = OuterAreas.AREA_NAMES[district] if district>=0 else "Explore the neighborhood"
 	if alien.position.distance_to(alien_home)<5: alien_status.text = "Home • Tent"
 	if at_home_mode: alien_status.text = "Town management"
-	if jailed:
-		alien_status.text = "Jail • Release at 6 AM"
-	elif emergency_active:
+	if emergency_active:
 		if forest.rescue_phase==ForestRanger.Rescue.NONE:
 			alien_status.text = "Ambulance responding"
 		elif forest.rescue_phase==ForestRanger.Rescue.CARRYING:
@@ -4607,42 +4613,21 @@ var police_cooldown := 0.0
 var police_status: Label
 var jailed := false
 var escort_vehicle: Node3D
-var jail_controls: VBoxContainer
-var jail_wait: Button
-var jail_message: Label
-var jail_target := 0
-var jail_score := 0
-var jail_buttons: Array[Button] = []
+const JailRoom := preload("res://JailRoom.gd")
+const JAIL_REAR_EXIT := Vector3(53,0,-68.4)
+var jail_room := JailRoom.new()
 var jail_location := Vector3(53,0,-57.5)
+var jail_release_day := 0
+var jail_losses := 0
+var jail_cellmate := -1
+var jail_escape_ready := false
 
 func setup_police(root: Control):
 	for point in [Vector3(7.2,0,1.75),Vector3(-33.9,0,2.05),Vector3(39.0,0,8.25)]:
 		var watcher := make_patrol_officer(point)
 		watcher.hide()
 		police_watch.append(watcher)
-	jail_controls = VBoxContainer.new()
-	root.add_child(jail_controls)
-	jail_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	jail_controls.position += Vector2(24,-250)
-	jail_controls.custom_minimum_size = Vector2(280,0)
-	jail_message = Label.new()
-	jail_controls.add_child(jail_message)
-	for i in range(3):
-		var b := management_button(["Red","Blue","Green"][i],jail_controls)
-		b.pressed.connect(func(): jail_pick(i))
-		jail_buttons.append(b)
-	var puzzle := management_button("New number puzzle",jail_controls)
-	puzzle.pressed.connect(new_jail_puzzle)
-	jail_controls.hide()
-	jail_wait = Button.new()
-	root.add_child(jail_wait)
-	jail_wait.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	jail_wait.position += Vector2(-187,-106)
-	jail_wait.size = Vector2(168,68)
-	jail_wait.text = "Wait until 6 AM"
-	jail_wait.pressed.connect(func():
-		if jailed and westwood_jail_day>day: advance_alien_day())
-	jail_wait.hide()
+	jail_room.setup(self,root)
 
 func night_patrol_active() -> bool:
 	return day_time>=PATROL_START and day_time<150.0
@@ -4722,10 +4707,7 @@ func update_night_police(delta: float, player_step: Vector3 = Vector3.ZERO):
 	for watcher in police_watch:
 		watcher.visible = on_duty and watcher!=watch_on_duty
 	police_cooldown = maxf(0.0,police_cooldown-delta)
-	if jailed:
-		if (westwood_jail_day>0 and day>=westwood_jail_day) or (westwood_jail_day==0 and not on_duty):
-			release_jail()
-		return
+	if jailed: return
 	if police_escort:
 		if not on_duty:
 			if is_instance_valid(escort_vehicle): escort_vehicle.queue_free()
@@ -4734,11 +4716,7 @@ func update_night_police(delta: float, player_step: Vector3 = Vector3.ZERO):
 		elif drive_road_route(escort_vehicle,jail_location,delta,16.0):
 			escort_vehicle.queue_free()
 			police_escort = false
-			teleport_player(jail_location)
-			jailed = true
-			jail_controls.show()
-			new_jail_puzzle()
-			police_status.hide()
+			book_into_jail()
 		else:
 			alien.position = escort_vehicle.position
 		return
@@ -4836,19 +4814,6 @@ func begin_police_escort(pos: Vector3):
 	police_status.text = "Detained • Riding to the station"
 	police_status.show()
 
-func new_jail_puzzle():
-	jail_target = randi_range(0,2)
-	var a := randi_range(1,8)
-	var answer := a+randi_range(1,8)
-	jail_message.text = "JAIL • Until 06:00\nScore: %d\n%d + %d = ?" % [jail_score,a,answer-a]
-	for i in range(3):
-		jail_buttons[i].text = str(answer+i-jail_target)
-
-func jail_pick(index: int):
-	if not jailed: return
-	if index==jail_target: jail_score += 1
-	new_jail_puzzle()
-
 func detain_at_westwood():
 	if jailed or emergency_active or police_escort: return
 	end_police_contact()
@@ -4857,31 +4822,58 @@ func detain_at_westwood():
 	release_crate_customer()
 	westwood.reset_controls()
 	recovery_time = 0.0
-	westwood_jail_day = day+1
-	show_westwood_jail()
+	book_into_jail()
 	recycle_notice = "Caught by Westwood security"
 	recycle_notice_time = 6.0
 
-func show_westwood_jail():
-	jailed = true
-	teleport_player(jail_location)
-	alien.show()
-	for control in [stick_base,run_control,pickup_button,recycle_button,flea_button,bus_control]:
-		control.hide()
-	jail_controls.show()
-	jail_wait.show()
-	new_jail_puzzle()
+func book_into_jail():
+	jail_release_day = day+1
+	jail_losses = 0
+	jail_escape_ready = false
+	jail_cellmate = randi_range(0,JailRoom.CELL_NAMES.size()-1)
+	enter_jail_room()
 
-func release_jail():
-	jailed = false
-	westwood_jail_day = 0
+func enter_jail_room():
+	jailed = true
+	teleport_player(JailRoom.ORIGIN+JailRoom.ENTRY)
+	alien.show()
+	stick_base.show()
+	for control in [run_control,pickup_button,recycle_button,flea_button,bus_control,inside_button,plaza_button,yard_buy]:
+		control.hide()
 	police_status.hide()
-	jail_controls.hide()
-	jail_wait.hide()
+	jail_room.show_room()
+
+func update_jail_room(delta: float):
+	jail_room.update(delta)
+	refresh_day_hud()
+	update_daylight()
+	update_recycling(delta)
+
+func escape_jail():
+	if not jailed or not jail_escape_ready: return
+	release_jail(JAIL_REAR_EXIT)
+	police_cooldown = maxf(police_cooldown,20.0)
+	recycle_notice = "You slipped out the back"
+	recycle_notice_time = 5.0
+
+func clear_jail_sentence():
+	jailed = false
+	jail_release_day = 0
+	jail_losses = 0
+	jail_cellmate = -1
+	jail_escape_ready = false
+	jail_room.hide_room()
+
+func release_jail(destination: Vector3 = alien_home):
+	clear_jail_sentence()
+	police_status.hide()
 	alien.show()
 	stick_base.show()
 	run_control.show()
-	teleport_player(alien_home)
+	teleport_player(destination)
+	view_camera.size = 17
+	follow_player(0.0)
+	alien_status.text = "Home • Tent" if destination==alien_home else "Behind the police station"
 
 var disguise_indices := [0,0,0]
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center","Bait & tackle"]
@@ -5077,7 +5069,7 @@ func advance_alien_day():
 	roll_hat_cart()
 	police_cooldown = 0.0
 	if is_instance_valid(active_officer): end_police_contact()
-	if jailed and (westwood_jail_day==0 or day>=westwood_jail_day): release_jail()
+	if jailed and day>=jail_release_day: release_jail()
 	spawn_litter()
 	reset_sanitation()
 	roll_shop_moods()
@@ -6591,6 +6583,7 @@ func setup_wall_map(root: Control):
 	wall_map_close.hide()
 
 func open_wall_map():
+	if jailed: return
 	wall_map_open = true
 	stick_vector = Vector2.ZERO
 	stick_id = -1
@@ -6655,7 +6648,7 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crat
 	"shop_report_day", "shop_report_units", "shop_report_revenue_cents", "shop_report_cost_cents",
 	"forest_jobs","forest_survey_mask","forest_kit_found",
 	"eastbank_bell_job","eastbank_trade_day","maple_cleanup_mask","maple_cleanup_active",
-	"westwood_cache_day","westwood_cache_mask","westwood_jail_day"]
+	"westwood_cache_day","westwood_cache_mask","jail_release_day","jail_losses","jail_cellmate","jail_escape_ready"]
 
 func capture_progress() -> Dictionary:
 	var progress := {}
@@ -6751,7 +6744,15 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if progress.get("eastbank_trade_day",0)<0: return false
 	if progress.get("westwood_cache_day",0)<0: return false
 	if progress.get("westwood_cache_mask",0) not in range(Westwood.CACHE_MASK+1): return false
-	if progress.get("westwood_jail_day",0) not in [0,progress.day+1]: return false
+	var old_sentence: Variant = progress.get("westwood_jail_day",0)
+	if not old_sentence is int or old_sentence not in [0,progress.day+1]: return false
+	var release_day: int = progress.get("jail_release_day",0)
+	if release_day not in [0,progress.day+1]: return false
+	var losses: int = progress.get("jail_losses",0)
+	if losses<0 or losses>JailRoom.MAX_LOSSES: return false
+	var inmate: int = progress.get("jail_cellmate",-1)
+	if release_day>0 and (inmate<0 or inmate>=JailRoom.CELL_NAMES.size()): return false
+	if losses==JailRoom.MAX_LOSSES and progress.get("jail_escape_ready",false): return false
 	for field in ["bed_index", "rug_index", "canvas_index"]:
 		if progress.get(field, 0) < 0 or progress.get(field, 0) >= interior_palette.size():
 			return false
@@ -6801,8 +6802,7 @@ func reset_for_load():
 	emergency_active = false
 	ambulance_loaded = false
 	police_escort = false
-	jailed = false
-	westwood_jail_day = 0
+	clear_jail_sentence()
 	recovery_time = 0.0
 	ranger_recovered = false
 	forest.reset()
@@ -6833,7 +6833,7 @@ func reset_for_load():
 		item_node.queue_free()
 	litter.clear()
 	nearest_litter = null
-	for control in [inside_button, home_controls, jail_controls, jail_wait, sleep_overlay, plaza_button, yard_buy, pickup_button]:
+	for control in [inside_button, home_controls, sleep_overlay, plaza_button, yard_buy, pickup_button]:
 		control.hide()
 	apply_home_actions(["", "", ""])
 	alien.rotation = Vector3.ZERO
@@ -6896,10 +6896,13 @@ func restore_progress(progress: Dictionary):
 	if OuterAreas.in_district_water(position):
 		position = OuterAreas.PARK_DESK if position.x<0.0 else Vector3(138,0,-90)
 	teleport_player(position)
-	if westwood_jail_day>day: show_westwood_jail()
 	reset_civilian_routes()
-	view_camera.position = camera_focus + Vector3(36,90,132)
-	view_camera.look_at(camera_focus)
+	if progress.get("westwood_jail_day",0)>day and not progress.has("jail_release_day"):
+		book_into_jail()
+	elif jail_release_day>day:
+		enter_jail_room()
+	else:
+		follow_player(0.0)
 	collision_cooldown = 10
 	postal_step = 0
 	if is_instance_valid(postal_worker):
