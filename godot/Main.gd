@@ -1207,7 +1207,7 @@ func _unhandled_input(event: InputEvent):
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible or house_co_owner.panel.visible or escape_pod.storage.visible: return
 	if social.stage!=TownSocial.Stage.NONE: return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
-		if event.pressed and not wall_map_open and (tap_shop_monitor(event.position) or social.tap_person(event.position)):
+		if event.pressed and not wall_map_open and (tap_waiting_bus(event.position) or tap_shop_monitor(event.position) or social.tap_person(event.position)):
 			get_viewport().set_input_as_handled()
 			return
 	if not wall_map_open and (inside_mode or (is_instance_valid(alien) and not at_home_mode)): return
@@ -1654,9 +1654,10 @@ func final_neighborhood():
 	for x in [-24.0,24.0]:
 		for side in [-1.0,1.0]:
 			box(Vector3(x+side*2.85,.055,7.45),Vector3(.95,.11,.95),Color("#b5ada0"))
-	for x in [-54.0,54.0]:
+	for side in [-1.0,1.0]:
+		var shoulder: float = side*58.25 if side<0 else 55.0
 		for j in range(5):
-			imported_prop("tree-oak-dark",Vector3(x,0,-3-j*3),3.4,self)
+			imported_prop("tree-oak-dark",Vector3(shoulder,0,-3-j*3),3.4,self)
 
 
 var local_residents: Array[Node3D] = []
@@ -1812,8 +1813,9 @@ func build_neighborhood_part_one():
 
 func sync_cozy_arms(p: Node3D):
 	if p.has_node("LeftArm") and p.has_node("RightArm"):
-		p.get_node("LeftArm").rotation.x = p.get_node("RightLeg").rotation.x*.7
-		p.get_node("RightArm").rotation.x = p.get_node("LeftLeg").rotation.x*.7
+		var swing: float = p.get_meta("arm_swing",.7)
+		p.get_node("LeftArm").rotation.x = p.get_node("RightLeg").rotation.x*swing
+		p.get_node("RightArm").rotation.x = p.get_node("LeftLeg").rotation.x*swing
 
 const TownCharacters := preload("res://TownCharacters.gd")
 var character_art := TownCharacters.new()
@@ -3781,7 +3783,6 @@ const TransitArt := preload("res://TransitArt.gd")
 var bus_door: Node3D
 var bus_platform_stop := -1
 var bus_board_time := 0.0
-var bus_board_origin := Vector3.ZERO
 var bus_departure := -1
 var bus_destination := -1
 var bus_wait := 0.0
@@ -3807,20 +3808,36 @@ func nearest_bus_stop() -> int:
 			return i
 	return -1
 
-func bus_board_point() -> Vector3:
-	var step := bus_vehicle.to_global(Vector3(-1.32,0,1.43))
-	return NorthsideCliffs.on_ground(step)
+func can_board_waiting_bus() -> bool:
+	return bus_state==BusState.WAITING and bus_door.position.z<-.87 and not (
+		at_home_mode or inside_mode or escape_pod.inside or active_business>=0 or emergency_active
+		or police_escort or jailed or water.wet() or water.in_recovery() or settings_panel.visible)
 
-func at_bus_door() -> bool:
-	var position_at_bus := bus_vehicle.to_local(alien.position)
-	return position_at_bus.x> -1.78 and position_at_bus.x<-.88 and absf(position_at_bus.z-1.43)<.57
+func touches_waiting_bus() -> bool:
+	var local := bus_vehicle.to_local(alien.position)
+	return absf(local.y)<.95 and TransitArt.BOARDING_FOOTPRINT.has_point(Vector2(local.x,local.z))
+
+func tap_waiting_bus(point: Vector2) -> bool:
+	if not can_board_waiting_bus(): return false
+	var local := bus_vehicle.to_local(alien.position)
+	if not TransitArt.BOARDING_FOOTPRINT.grow(1.15).has_point(Vector2(local.x,local.z)): return false
+	var inverse := bus_vehicle.global_transform.affine_inverse()
+	var from := inverse*view_camera.project_ray_origin(point)
+	var direction := inverse.basis*view_camera.project_ray_normal(point)
+	if TransitArt.BUS_HITBOX.intersects_ray(from,direction)==null: return false
+	start_bus_boarding()
+	return true
 
 func start_bus_boarding():
 	escape_pod.hide_actions()
 	bus_state = BusState.BOARDING
-	bus_board_origin = alien.position
-	bus_board_time = 0.0
+	bus_board_time = .27
 	stop_player_input()
+	var toward_bus := bus_vehicle.position-alien.position
+	alien.rotation.y = atan2(toward_bus.x,toward_bus.z)
+	alien.get_node("LeftLeg").rotation.x = 0.0
+	alien.get_node("RightLeg").rotation.x = 0.0
+	sync_cozy_arms(alien)
 	end_police_contact(5.0)
 	clear_bus_stop_marker(bus_departure)
 	for control in [stick_base,flea_button,pickup_button,recycle_button,yard_buy]:
@@ -3916,20 +3933,14 @@ func update_bus(delta: float) -> bool:
 				bus_stop_markers[bus_departure].modulate = Color("#bdf2d5")
 		BusState.WAITING:
 			bus_door.position.z = move_toward(bus_door.position.z,-1.12,4.5*delta)
-			if bus_door.position.z<-.87 and at_bus_door():
+			if can_board_waiting_bus() and touches_waiting_bus():
 				start_bus_boarding()
 				return true
 			bus_wait -= delta
 			if bus_wait<=0: leave_bus_stop(bus_departure)
 		BusState.BOARDING:
-			bus_board_time += delta
-			var step := bus_board_point()-alien.position
-			var duration := maxf(.35,bus_board_origin.distance_to(bus_board_point())/4.9)
-			alien.rotation.y = atan2(step.x,step.z)
-			alien.position = bus_board_origin.lerp(bus_board_point(),clampf(bus_board_time/duration,0.0,1.0))
-			alien.get_node("LeftLeg").rotation.x = sin(bus_board_time*14.0)*.65
-			alien.get_node("RightLeg").rotation.x = -sin(bus_board_time*14.0)*.65
-			if bus_board_time>=duration: finish_bus_boarding()
+			bus_board_time -= delta
+			if bus_board_time<=0.0: finish_bus_boarding()
 			return true
 		BusState.RIDING:
 			var stop: Dictionary = BUS_STOPS[bus_destination]
@@ -6598,13 +6609,10 @@ func add_bus_turnaround(curve: Curve3D, lanes: Array, end: int):
 	var outgoing: int = lanes[1][0] if end==1 else lanes[0][0]
 	var first := bus_graph.get_point_position(incoming)
 	var last := bus_graph.get_point_position(outgoing)
-	var pavement := CylinderMesh.new()
-	pavement.top_radius = 3.45
-	pavement.bottom_radius = 3.45
-	pavement.height = .13
-	pavement.radial_segments = 28
-	var turn := mesh_at(pavement,center+Vector3(0,.10,0),Color("#515462"))
+	var turn := box(center+outward*1.84+Vector3(0,.124,0),Vector3(6.52,.10,7.45),Color("#515462"))
+	turn.rotation.y = atan2(outward.x,outward.z)
 	turn.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	turn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var prior := incoming
 	for i in range(1,10):
 		var angle := float(i)*PI/10.0

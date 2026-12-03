@@ -1,5 +1,8 @@
 extends RefCounted
 
+# The whole body and bumpers count, plus the space occupied by the player at contact.
+const BUS_HITBOX := AABB(Vector3(-1.18,.015,-2.56),Vector3(2.29,2.02,5.13))
+const BOARDING_FOOTPRINT := Rect2(-1.42,-2.80,2.77,5.63)
 const FRAME := Color("#274c53")
 const TEAL := Color("#3d7e82")
 const CREAM := Color("#f1dfb8")

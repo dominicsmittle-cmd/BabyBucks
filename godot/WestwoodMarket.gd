@@ -14,7 +14,7 @@ const STOPS := [
 ]
 
 static func build(world: Node3D, access: Curve3D) -> Curve3D:
-	var plaza := world.box(Vector3(-115,.029,-101.2),Vector3(76,.13,12.8),Color("#b3ad91")) as MeshInstance3D
+	var plaza := world.box(Vector3(-115,.007,-101.2),Vector3(76,.13,12.8),Color("#b3ad91")) as MeshInstance3D
 	plaza.material_override = world.district_art.surface("concrete",Color("#b8ac96"))
 	plaza.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var road_entry := access.get_closest_point(Vector3(-149,0,-99))
@@ -24,15 +24,6 @@ static func build(world: Node3D, access: Curve3D) -> Curve3D:
 	driveway.add_point(Vector3(-139,0,-99),Vector3(-3,0,0),Vector3(7,0,0))
 	driveway.add_point(Vector3(-86.2,0,-99),Vector3(-5,0,0),Vector3.ZERO)
 	world.town_strip(driveway.get_baked_points(),2.1,.176,Color("#515462"))
-	for x in [-86.2,-139.0]:
-		var cap := CylinderMesh.new()
-		cap.height = .02
-		cap.top_radius = 2.10
-		cap.bottom_radius = 2.10
-		cap.radial_segments = 24
-		var surface: MeshInstance3D = world.mesh_at(cap,Vector3(x,.163,-99),Color("#515462"))
-		surface.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.destination_sign("WESTWOOD MARKET",Vector3(-140,2.5,-94),47)
 	var bays := PackedVector3Array()
 	for i in range(20):
@@ -65,7 +56,9 @@ static func storefront(world: Node3D, shop: Array, index: int):
 	var finish: StandardMaterial3D = world.district_art.surface(kind,wall)
 	world.box(p+Vector3(0,1.75,-.85),Vector3(12,3.5,5.80),wall).material_override = finish
 	for side in [-1.0,1.0]:
-		world.box(p+Vector3(side*3.48,1.75,2.90),Vector3(5.04,3.5,1.70),wall).material_override = finish
+		var wing := p+Vector3(side*3.48,1.75,2.90)
+		world.box(wing,Vector3(5.04,3.5,1.70),wall).material_override = finish
+		world.register_world_solid(Rect2(wing.x-2.52,wing.z-.85,5.04,1.70),true)
 	world.box(p+Vector3(0,2.95,2.90),Vector3(1.94,1.10,1.70),wall)
 	var art: RefCounted = world.district_art
 	var roof_tint := trim.darkened(.13)
@@ -81,12 +74,11 @@ static func storefront(world: Node3D, shop: Array, index: int):
 			for x in [-4.9,4.9]:
 				world.box(p+Vector3(x,1.69,3.78),Vector3(.27,3.38,.30),wall.lightened(.21))
 		2:
-			art.gable(world,world,p+Vector3(0,3.67,0),Vector3(12.65,1.38,8.17),roof_tint)
-			art.gable(world,world,p+Vector3(0,3.94,2.27),Vector3(5.34,1.33,4.25),roof_tint.darkened(.08)).rotation.y = PI*.5
+			art.gable(world,world,p+Vector3(0,4.12,0),Vector3(8.17,1.38,12.65),roof_tint).rotation.y = PI*.5
+			world.box(p+Vector3(0,3.49,3.69),Vector3(12.64,.18,.28),trim)
 		3:
-			art.gable(world,world,p+Vector3(0,3.68,0),Vector3(12.72,2.05,8.34),roof_tint)
-			art.gable(world,world,p+Vector3(-2.95,3.77,2.08),Vector3(3.4,1.24,3.86),trim).rotation.y = PI*.5
-			art.gable(world,world,p+Vector3(2.95,3.77,2.08),Vector3(3.4,1.24,3.86),trim).rotation.y = PI*.5
+			art.gable(world,world,p+Vector3(0,4.40,0),Vector3(8.34,1.92,12.72),roof_tint).rotation.y = PI*.5
+			world.box(p+Vector3(0,3.48,3.72),Vector3(12.65,.18,.31),trim)
 	world.box(p+Vector3(0,.12,4.22),Vector3(12,.23,.94),Color("#d9c8a5"))
 	world.box(p+Vector3(0,1.16,3.65),Vector3(1.91,2.32,.13),trim.darkened(.47))
 	world.box(p+Vector3(0,.135,3.84),Vector3(1.86,.24,.52),Color("#cab08c"))

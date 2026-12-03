@@ -4,11 +4,24 @@ const SKIN := [Color("#efbc91"),Color("#bc805b"),Color("#805139"),Color("#d89d79
 const HAIR := [Color("#49352c"),Color("#a26139"),Color("#292628"),Color("#8e8d84")]
 const FABRIC := [Color("#445360"),Color("#6c5144"),Color("#515b48"),Color("#41424e")]
 const INK := Color("#352a30")
-const IVORY := Color("#e5d5b8")
+const IVORY := Color("#eee0c5")
+enum Temperament { FRIENDLY, RESTLESS, QUIET, GRUMPY }
+# Width/depth of the coat, length of the torso, and length of the legs.
+const POSTURES := [
+	Vector4(1.19,1.11,1.05,.92),
+	Vector4(.77,.87,.94,1.25),
+	Vector4(.97,1.03,.98,1.02),
+	Vector4(1.39,1.19,1.15,.83),
+]
+const FACE_SCALES := [Vector3(1.10,.96,1.01),Vector3(.84,1.24,1.0),Vector3(.94,1.07,1.02),Vector3(1.13,.97,1.15)]
+const ARM_SWING := [.78,1.02,.49,.57]
+const ROLE_TEMPERAMENTS := {"tom":Temperament.QUIET,"larry":Temperament.GRUMPY,"ellis":Temperament.FRIENDLY,
+	"ranger":Temperament.RESTLESS,"police":Temperament.QUIET,"nurse":Temperament.FRIENDLY}
 
 var shapes := {}
 var paints := {}
 var box := BoxMesh.new()
+var sphere := SphereMesh.new()
 var costume_material: StandardMaterial3D
 
 func profile(key: String, rows: Array) -> Mesh:
@@ -57,6 +70,19 @@ func part(parent: Node3D, shape: Mesh, at: Vector3, scale: Vector3, color: Color
 func trim(parent: Node3D, at: Vector3, scale: Vector3, color: Color) -> MeshInstance3D:
 	return part(parent,box,at,scale,color)
 
+func _init():
+	sphere.radial_segments = 12
+	sphere.rings = 5
+
+func oval(parent: Node3D, at: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
+	return part(parent,sphere,at,dimensions,tint)
+
+func line(parent: Node3D, points: PackedVector3Array, tint: Color, thickness: float):
+	for i in range(1,points.size()):
+		var segment := points[i]-points[i-1]
+		var mark := oval(parent,(points[i]+points[i-1])*.5,Vector3(thickness,segment.length()+thickness,thickness),tint)
+		mark.quaternion = Quaternion(Vector3.UP,segment.normalized())
+
 func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: String):
 	var variant := posmod(hair_roll/4,12)
 	var skin: Color = SKIN[skin_roll%SKIN.size()]
@@ -73,6 +99,10 @@ func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: 
 	var coat := tint.darkened(.12)
 	var broad: float = [.93,1.01,1.12,1.04][variant%4]
 	person.set_meta("no_character_shadow",true)
+	person.set_meta("costume_width",broad)
+	person.set_meta("costume_role",flavor)
+	var body := joint(person,"StoryCoat",Vector3.ZERO)
+	var skull := joint(person,"StoryHead",Vector3(0,1.385,0))
 	person.set_meta("skin",skin)
 	person.set_meta("wardrobe_style",flavor if not flavor.is_empty() else "resident_%d" % variant)
 
@@ -80,82 +110,90 @@ func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: 
 	var hem := .263 if wardrobe==3 else (.229 if wardrobe==4 else .204)
 	var chest := profile("jacket%d" % wardrobe,[Vector4(length-.02,.04,.06,0),Vector4(length,hem,.13,0),Vector4(-.12,.183,.142,0),
 		Vector4(.13,.248,.137,0),Vector4(.242,.217,.115,0),Vector4(.291,.091,.083,0),Vector4(.297,.015,.021,0)])
-	part(person,chest,Vector3(0,.865,0),Vector3(broad,1,1),tint)
-	trim(person,Vector3(0,.865+length+.027,.137),Vector3(hem*2.0*broad,.033,.038),coat)
+	part(body,chest,Vector3(0,.865,0),Vector3(broad,1,1),tint)
+	trim(body,Vector3(0,.865+length+.027,.137),Vector3(hem*2.0*broad,.033,.038),coat)
 	if wardrobe==5:
 		for y in [.75,.84,.93]:
-			trim(person,Vector3(0,y,.143),Vector3(.333*broad,.049,.032),accent.darkened(.25))
+			trim(body,Vector3(0,y,.143),Vector3(.333*broad,.049,.032),accent.darkened(.25))
 	elif wardrobe==3:
 		var hood := profile("rolled hood",[Vector4(-.071,.077,.06,0),Vector4(-.052,.15,.09,0),Vector4(.072,.161,.072,-.012),Vector4(.10,.091,.045,-.025)])
-		part(person,hood,Vector3(0,1.144,-.12),Vector3.ONE,coat)
+		part(body,hood,Vector3(0,1.144,-.12),Vector3.ONE,coat)
 		for x in [-.041,.041]:
-			trim(person,Vector3(x,.95,.156),Vector3(.017,.22,.023),accent)
+			trim(body,Vector3(x,.95,.156),Vector3(.017,.22,.023),accent)
 	else:
-		trim(person,Vector3(0,.868,.148),Vector3(.025,.36,.027),coat)
+		trim(body,Vector3(0,.868,.148),Vector3(.025,.36,.027),coat)
 		for side in [-1.0,1.0]:
-			var lapel := trim(person,Vector3(side*.062,1.06,.137),Vector3(.068,.135,.034),accent.darkened(.10 if wardrobe==4 else .32))
+			var lapel := oval(body,Vector3(side*.062,1.06,.137),Vector3(.068,.135,.034),accent.darkened(.10 if wardrobe==4 else .32))
 			lapel.rotation.z = side*.39
-			trim(person,Vector3(side*.103,.80,.144),Vector3(.087,.032,.026),coat.lightened(.08))
+			trim(body,Vector3(side*.103,.80,.144),Vector3(.087,.032,.026),coat.lightened(.08))
 	if flavor in ["tom","worker"]:
-		trim(person,Vector3(0,.863,.167),Vector3(.31,.29,.035),Color("#876653"))
-		trim(person,Vector3(0,.83,.190),Vector3(.165,.064,.029),Color("#ac8867"))
+		trim(body,Vector3(0,.863,.167),Vector3(.31,.29,.035),Color("#876653"))
+		trim(body,Vector3(0,.83,.190),Vector3(.165,.064,.029),Color("#ac8867"))
 	elif flavor in ["police","ranger","ellis"]:
-		trim(person,Vector3(.135,.98,.139),Vector3(.086,.09,.046),accent)
+		trim(body,Vector3(.135,.98,.139),Vector3(.086,.09,.046),accent)
 	elif flavor=="larry":
-		trim(person,Vector3(0,.96,.154),Vector3(.045,.215,.03),Color("#b74c49"))
+		trim(body,Vector3(0,.96,.154),Vector3(.045,.215,.03),Color("#b74c49"))
 	elif variant%5==3 and wardrobe!=3:
-		var tie := trim(person,Vector3(0,1.01,.151),Vector3(.100,.042,.035),accent)
+		var tie := oval(body,Vector3(0,1.01,.151),Vector3(.100,.042,.035),accent)
 		tie.rotation.z = -.11
 	elif variant%5==1:
-		trim(person,Vector3(.147,.96,.146),Vector3(.105,.023,.034),accent)
-		trim(person,Vector3(.147,.88,.146),Vector3(.096,.023,.034),accent)
+		trim(body,Vector3(.147,.96,.146),Vector3(.105,.023,.034),accent)
+		trim(body,Vector3(.147,.88,.146),Vector3(.096,.023,.034),accent)
 	elif variant%5==2:
-		var strap := trim(person,Vector3(.123,.88,.163),Vector3(.056,.46,.022),accent.darkened(.40))
+		var strap := trim(body,Vector3(.123,.88,.163),Vector3(.056,.46,.022),accent.darkened(.40))
 		strap.rotation.z = -.32
-		trim(person,Vector3(.229,.67,.121),Vector3(.141,.20,.14),accent.darkened(.26))
+		trim(body,Vector3(.229,.67,.121),Vector3(.141,.20,.14),accent.darkened(.26))
 
-	var jaw := profile("head",[Vector4(-.24,.018,.031,.022),Vector4(-.209,.132,.128,.024),Vector4(-.105,.212,.181,.012),
-		Vector4(.031,.235,.199,0),Vector4(.135,.218,.178,-.013),Vector4(.206,.155,.137,-.018),Vector4(.232,.025,.028,-.021)])
-	var head_width: float = [.94,1.05,1.12,1.0][variant%4]
-	var face := part(person,jaw,Vector3(0,1.385,0),Vector3(head_width,1,1),skin,true)
+	var chin: float = [.126,.097,.132,.174][variant%4]
+	var jaw := profile("storybook jaw %d" % (variant%4),[
+		Vector4(-.254,0,0,.057),Vector4(-.229,chin,.130,.053),
+		Vector4(-.126,.201,.183,.030),Vector4(-.042,.239,.199,.005),
+		Vector4(.088,.218,.193,-.014),Vector4(.185,.175,.141,-.026),
+		Vector4(.237,.081,.078,-.021),Vector4(.253,0,0,-.020),
+	])
+	var face := part(skull,jaw,Vector3.ZERO,Vector3.ONE,skin,true)
 	person.set_meta("head",face)
-	var ear_shape := profile("ear",[Vector4(-.058,.013,.017,0),Vector4(-.035,.037,.040,0),
-		Vector4(.034,.039,.038,0),Vector4(.060,.011,.014,0)])
+	var eye_gap := .084 if variant%4==1 else .095
 	for side in [-1.0,1.0]:
-		part(person,ear_shape,Vector3(side*.217*head_width,1.367,-.002),Vector3.ONE,skin)
-		var eye_x: float = side*.079*head_width
-		trim(person,Vector3(eye_x,1.431,.182),Vector3(.069,.054,.022),Color("#f6e9dc"))
-		part(person,box,Vector3(eye_x+side*.003,1.429,.196),Vector3(.037,.046,.022),Color("#493534"))
-		trim(person,Vector3(eye_x-.010,1.441,.210),Vector3(.012,.012,.013),Color("#fbf1dd"))
-		var brow := trim(person,Vector3(eye_x,1.488,.178),Vector3(.078,.025,.021),hair.darkened(.27))
-		brow.rotation.z = side*(.09 if variant%3==0 else -.16)
-	var nose := profile("nose",[Vector4(-.040,.018,.028,0),Vector4(-.023,.035,.043,.003),Vector4(.029,.024,.019,0),Vector4(.056,.008,.009,0)])
-	part(person,nose,Vector3(0,1.370,.183),Vector3.ONE,skin)
-	var mouth := trim(person,Vector3(0,1.300,.183),Vector3(.072 if variant%3==0 else .091,.016,.019),Color("#804c4b"))
-	mouth.rotation.z = .12 if variant%3==0 else -.08
-	if flavor=="larry" or variant==3:
-		trim(person,Vector3(0,1.330,.211),Vector3(.123,.020,.025),hair)
+		var x: float = side*eye_gap
+		oval(skull,Vector3(side*.218,-.095,-.011),Vector3(.100,.144,.106),skin)
+		oval(skull,Vector3(side*.252,-.097,.031),Vector3(.036,.064,.026),skin.darkened(.22))
+		var lid := oval(skull,Vector3(x,.027,.172),Vector3(.087,.062,.025),IVORY)
+		lid.rotation.z = .095*side
+		oval(skull,Vector3(x+.005,.023,.188),Vector3(.038,.049,.023),INK)
+		oval(skull,Vector3(x-.003,.032,.199),Vector3(.009,.009,.010),IVORY)
+		var brow := oval(skull,Vector3(x,.090-side*.007,.174),Vector3(.099,.027,.032),hair.darkened(.22))
+		brow.rotation.z = side*(-.26 if flavor=="larry" else (.16 if variant%3==0 else -.06))
+	var nose_width: float = [.100,.077,.121,.136][variant%4]
+	if flavor=="tom": nose_width = .151
+	var nose := oval(skull,Vector3(.009,-.049,.194),Vector3(nose_width,.112,.136),skin.lightened(.035))
+	nose.rotation.z = -.17 if variant%2==0 else .16
+	var rise := .025 if flavor!="larry" else -.016
+	line(skull,PackedVector3Array([Vector3(-.059,-.131,.205),Vector3(-.019,-.141,.211),Vector3(.031,-.138,.210),Vector3(.068,-.139+rise,.197)]),skin.darkened(.50),.014)
+	if flavor=="larry" or variant in [3,9]:
+		for side in [-1.0,1.0]:
+			var whisker := oval(skull,Vector3(side*.042,-.110,.224),Vector3(.106,.033,.029),hair.darkened(.13))
+			whisker.rotation.z = -.26*side
 	if flavor=="ellis" or variant in [2,8]:
-		glasses(person,head_width)
+		glasses(skull,eye_gap)
 
 	var cut := variant%5
 	if flavor in ["police","ranger"]: cut = 0
 	if flavor=="larry": cut = 1
 	if flavor=="ellis": cut = 2
 	if flavor=="tom": cut = 4
-	var hairline := -.175 if cut==3 else (-.116 if cut==1 else -.015)
-	var crown := profile("hair%d" % cut,[Vector4(hairline,.193,.171,-.055),Vector4(.049,.226,.193,-.040),
-		Vector4(.145,.186 if cut==1 else .21,.174,-.025),Vector4(.165 if cut==0 else .266,.098 if cut!=1 else .141,.122,-.017),Vector4(.191 if cut==0 else .276,.013,.018,-.009)])
-	part(person,crown,Vector3(0,1.425,0),Vector3(head_width,1,1),hair)
+	var hairline := -.157 if cut==3 else (-.105 if cut==1 else .010)
+	var crown := profile("story hair %d" % cut,[
+		Vector4(hairline,.182,.162,-.069),Vector4(.076,.228,.191,-.033),
+		Vector4(.151,.217,.187,-.019),Vector4(.245 if cut!=0 else .199,.177,.147,-.026),
+		Vector4(.284 if cut!=0 else .220,.100,.088,-.030),Vector4(.300 if cut!=0 else .224,0,0,-.029),
+	])
+	part(skull,crown,Vector3.ZERO,Vector3.ONE,hair)
 	if cut in [2,4]:
-		var fringe := profile("fringe",[Vector4(-.065,.014,.015,.003),Vector4(-.034,.061,.040,.012),
-			Vector4(.025,.101,.056,0),Vector4(.075,.083,.047,-.016),Vector4(.107,.014,.009,-.04)])
-		var lock: MeshInstance3D = part(person,fringe,Vector3(-.053,1.55,.116),Vector3(1.27,1,.92),hair.lightened(.15))
-		lock.rotation.z = -.53 if cut==2 else .41
+		var sweep := oval(skull,Vector3(-.072,.168,.143),Vector3(.297,.112,.152),hair.lightened(.035))
+		sweep.rotation.z = -.47 if cut==2 else .42
 	elif cut==3:
-		var bundle := profile("bun",[Vector4(-.085,.012,.023,0),Vector4(-.065,.095,.076,0),
-			Vector4(.051,.087,.084,0),Vector4(.088,.019,.020,0)])
-		part(person,bundle,Vector3(0,1.507,-.231),Vector3.ONE,hair)
+		oval(skull,Vector3(.040,.137,-.216),Vector3(.188,.180,.159),hair)
 
 	var leg_mesh := profile("trousers",[Vector4(-.414,.047,.056,0),Vector4(-.385,.076,.083,0),
 		Vector4(-.19,.082,.097,0),Vector4(.01,.107,.103,0),Vector4(.058,.09,.087,0),Vector4(.069,.012,.012,0)])
@@ -176,27 +214,61 @@ func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: 
 		sleeve.rotation.z = side*.217
 		trim(arm,Vector3(side*.102,-.289,.005),Vector3(.151,.056,.146),coat)
 		part(arm,palm,Vector3(side*.105,-.372,.016),Vector3.ONE,skin)
-	if flavor=="tom":
-		var cap := profile("work cap",[Vector4(-.006,.223,.17,0),Vector4(.069,.222,.172,0),Vector4(.128,.125,.10,-.024),Vector4(.141,.010,.014,0)])
-		part(person,cap,Vector3(0,1.611,-.013),Vector3.ONE,Color("#356069"))
-		var visor := trim(person,Vector3(0,1.622,.178),Vector3(.47,.042,.29),Color("#356069"))
-		visor.rotation.x = .17
-	elif flavor=="ranger":
-		trim(person,Vector3(0,.94,-.173),Vector3(.325,.355,.202),Color("#8b7655"))
+	if flavor in ["tom","ranger","police"]:
+		var cap_tint: Color = {"tom":Color("#356069"),"ranger":Color("#687347"),"police":Color("#344766")}[flavor]
+		oval(skull,Vector3(0,.244,-.007),Vector3(.468,.218,.411),cap_tint)
+		oval(skull,Vector3(.015,.218,.153),Vector3(.488,.044,.325),cap_tint)
+	elif flavor=="larry":
+		oval(skull,Vector3(-.047,.268,-.012),Vector3(.503,.150,.400),Color("#593c3a")).rotation.z = -.14
+	elif flavor=="ellis":
+		oval(body,Vector3(.145,.999,.147),Vector3(.096,.087,.055),Color("#e4ae69"))
+	if flavor=="ranger":
+		oval(body,Vector3(0,.94,-.173),Vector3(.345,.375,.231),Color("#8b7655"))
 		for x in [-.119,.119]:
-			trim(person,Vector3(x,.94,.151),Vector3(.047,.34,.027),Color("#af9068"))
-	bake_costume(person,face)
+			oval(body,Vector3(x,.94,.151),Vector3(.047,.34,.042),Color("#af9068"))
+	bake_costume(body)
+	bake_costume(skull,face)
 	for limb in ["LeftLeg","RightLeg","LeftArm","RightArm"]:
 		bake_costume(person.get_node(limb))
+	set_personality(person,variant%POSTURES.size())
 
-func glasses(person: Node3D,width: float):
+func set_personality(person: Node3D, temperament: int):
+	var body := person.get_node_or_null("StoryCoat") as Node3D
+	if body==null: return
+	var role: String = person.get_meta("costume_role","")
+	var style: int = ROLE_TEMPERAMENTS.get(role,temperament)
+	var frame: Vector4 = POSTURES[style]
+	person.set_meta("story_temperament",style)
+	person.set_meta("arm_swing",ARM_SWING[style])
+	body.scale = Vector3(frame.x,frame.z,frame.y)
+	body.position.y = .583*(frame.w-frame.z)
+	var skull := person.get_node("StoryHead") as Node3D
+	skull.position.y = body.position.y+1.373*frame.z
+	skull.position.z = [.014,.039,-.007,.026][style]
+	skull.scale = FACE_SCALES[style]
+	skull.rotation = Vector3([-.04,-.09,.07,.11][style],0,[.055,-.105,.072,-.038][style])
+	var broad: float = person.get_meta("costume_width")
 	for side in [-1.0,1.0]:
-		var x: float = side*.08*width
-		for y in [1.399,1.469]:
-			trim(person,Vector3(x,y,.221),Vector3(.127,.017,.019),INK)
-		for wing in [-.054,.054]:
-			trim(person,Vector3(x+wing,1.435,.221),Vector3(.019,.065,.019),INK)
-	trim(person,Vector3(0,1.441,.222),Vector3(.041,.018,.02),INK)
+		var leg := person.get_node("LeftLeg" if side<0 else "RightLeg") as Node3D
+		var arm := person.get_node("LeftArm" if side<0 else "RightArm") as Node3D
+		leg.position.x = side*.125*frame.x
+		leg.position.y = .583*frame.w
+		leg.scale = Vector3(.69+frame.x*.31,frame.w,.82+frame.y*.18)
+		arm.position.x = side*.235*broad*frame.x
+		arm.position.y = body.position.y+1.025*frame.z
+		arm.scale = Vector3(.72+frame.x*.28,frame.z,.82+frame.y*.18)
+	var label_height := skull.position.y+.50*skull.scale.y
+	for child in person.get_children():
+		if child is Label3D and child.billboard==BaseMaterial3D.BILLBOARD_ENABLED:
+			child.position.y = maxf(child.position.y,label_height)
+
+func glasses(head: Node3D, gap: float):
+	for side in [-1.0,1.0]:
+		var x: float = side*gap
+		var lens := PackedVector3Array([Vector3(x-.065,-.008,.199),Vector3(x-.060,.057,.199),
+			Vector3(x+.056,.058,.199),Vector3(x+.061,-.009,.199),Vector3(x-.065,-.008,.199)])
+		line(head,lens,INK,.013)
+	oval(head,Vector3(0,.022,.211),Vector3(.058,.015,.018),INK)
 
 func joint(parent: Node3D,node_name: String,at: Vector3) -> Node3D:
 	var limb := Node3D.new()

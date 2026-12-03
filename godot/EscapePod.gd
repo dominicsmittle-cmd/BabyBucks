@@ -11,6 +11,10 @@ const WORKSTATION := Vector3(0,0,-1.34)
 const LOCKBOX := Vector3(2.16,0,.62)
 const RESPAWN_TUBE := Vector3(-2.09,0,-1.61)
 const TELEPORT_TUBE := Vector3(2.09,0,-1.61)
+const WORKBENCH_FOOTPRINT := Rect2(-.97,-2.48,1.94,.84)
+const LOCKBOX_FOOTPRINT := Rect2(1.53,.215,1.26,.81)
+const WALK_CLEARANCE := .29
+const TUBE_RADIUS := .69
 const METAL := Color("#53796e")
 const DARK := Color("#273a3b")
 const LIGHT := Color("#99f6d5")
@@ -38,6 +42,7 @@ var stored_costs := [0,0,0]
 var inside := false
 var crash_time := -1.0
 var hatch_armed := false
+var arrival_tube := Vector3.INF
 
 func setup(game: Node3D, root: Control):
 	world = game
@@ -128,8 +133,8 @@ func build_tube(at: Vector3, tint: Color, words: String):
 	glass.material_override.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var rim := CylinderMesh.new()
-	rim.top_radius = .69
-	rim.bottom_radius = .69
+	rim.top_radius = TUBE_RADIUS
+	rim.bottom_radius = TUBE_RADIUS
 	rim.height = .13
 	rim.radial_segments = 16
 	for h in [.12,2.18]:
@@ -144,7 +149,8 @@ func build_tube(at: Vector3, tint: Color, words: String):
 	badge.font_size = 48
 	badge.pixel_size = .007
 	badge.outline_size = 1
-	badge.position = at+Vector3(0,.16,.665)
+	badge.position = at+Vector3(0,2.39,.38)
+	badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	for j in range(3):
 		glow(room,at+Vector3(-.18+j*.18,2.22,.50),Vector3(.10,.072,.105),tint)
 
@@ -316,6 +322,7 @@ func stop_crash_visuals():
 func enter(spawn: Vector3 = HATCH):
 	inside = true
 	hatch_armed = false
+	arrival_tube = spawn if spawn in [RESPAWN_TUBE,TELEPORT_TUBE] else Vector3.INF
 	hide_actions()
 	world.cancel_bus_trip()
 	world.social.hide_actions()
@@ -326,7 +333,8 @@ func enter(spawn: Vector3 = HATCH):
 	room.show()
 	world.alien.show()
 	world.alien.rotation = Vector3.ZERO
-	world.teleport_player(ORIGIN+spawn)
+	var platform_height := .19 if arrival_tube!=Vector3.INF else 0.0
+	world.teleport_player(ORIGIN+spawn+Vector3.UP*platform_height)
 	world.stick_base.show()
 	world.recall_button.hide()
 	update_view()
@@ -362,9 +370,9 @@ func near_home_hatch() -> bool:
 func use_station():
 	if not inside or world.technology.panel.visible or storage.visible: return
 	var p: Vector3 = world.alien.position-ORIGIN
-	if p.distance_to(WORKSTATION)<1.15:
+	if near_workstation(p):
 		world.technology.use_pod_workstation()
-	elif p.distance_to(LOCKBOX)<1.05:
+	elif near_lockbox(p):
 		open_storage()
 
 func hide_actions():
@@ -375,6 +383,7 @@ func close():
 	if inside: world.recall_button.show()
 	if world.view_camera.environment==room_light: world.view_camera.environment = null
 	inside = false
+	arrival_tube = Vector3.INF
 	room.hide()
 	hide_actions()
 	world.recall_button.text = "Return to Escape Pod"
@@ -403,9 +412,7 @@ func update_room(delta: float):
 	right.y = 0
 	forward.y = 0
 	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
-	var local: Vector3 = world.alien.position-ORIGIN+direction*delta*world.walking_pace(2.2)
-	local.x = clampf(local.x,-2.68,2.68)
-	local.z = clampf(local.z,-2.14,2.39)
+	var local := walk_in_room(world.alien.position-ORIGIN,direction*delta*world.walking_pace(2.2))
 	world.alien.position = ORIGIN+local
 	if motion.length()>.08: world.alien.rotation.y = atan2(direction.x,direction.z)
 	world.alien_stride += delta*9.0*motion.length()
@@ -416,10 +423,37 @@ func update_room(delta: float):
 	if hatch_armed and local.z>2.12 and absf(local.x)<.68 and direction.z>.12:
 		use_door()
 		return
-	var near_work := local.distance_to(WORKSTATION)<1.15
-	station.visible = near_work or local.distance_to(LOCKBOX)<1.05
+	var near_work := near_workstation(local)
+	station.visible = near_work or near_lockbox(local)
 	station.text = "Use alien workstation" if near_work else "Open lockbox"
 	update_view()
+
+func near_workstation(local: Vector3) -> bool:
+	return local.z>WORKBENCH_FOOTPRINT.end.y and local.distance_to(WORKSTATION)<1.02
+
+func near_lockbox(local: Vector3) -> bool:
+	return local.distance_to(LOCKBOX)<1.27
+
+func walk_in_room(local: Vector3, step: Vector3) -> Vector3:
+	var sections := maxi(1,ceili(step.length()/.18))
+	var stride := step/float(sections)
+	for i in range(sections):
+		var next := Vector3(clampf(local.x+stride.x,-2.68,2.68),local.y,local.z)
+		if room_floor_open(next): local = next
+		next = Vector3(local.x,local.y,clampf(local.z+stride.z,-2.14,2.39))
+		if room_floor_open(next): local = next
+		if arrival_tube!=Vector3.INF and Vector2(local.x-arrival_tube.x,local.z-arrival_tube.z).length()>=TUBE_RADIUS+WALK_CLEARANCE:
+			arrival_tube = Vector3.INF
+			local.y = 0.0
+	return local
+
+func room_floor_open(local: Vector3) -> bool:
+	var floor_point := Vector2(local.x,local.z)
+	if WORKBENCH_FOOTPRINT.grow(WALK_CLEARANCE).has_point(floor_point): return false
+	if LOCKBOX_FOOTPRINT.grow(WALK_CLEARANCE).has_point(floor_point): return false
+	for tube in [RESPAWN_TUBE,TELEPORT_TUBE]:
+		if tube!=arrival_tube and floor_point.distance_to(Vector2(tube.x,tube.z))<TUBE_RADIUS+WALK_CLEARANCE: return false
+	return true
 
 func update_outside():
 	door.visible = not world.starter_home and world.alien.position.distance_to(EXIT)<1.55 and world.technology.outdoor_safe()

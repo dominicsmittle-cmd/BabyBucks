@@ -166,7 +166,9 @@ func setup(game: Node3D, root: Control):
 	place_intro()
 
 func register(id: String, person: Node3D, title: String, home: Vector3 = Vector3.INF, resident_index: int = -1):
-	profiles[id] = {"person":person,"name":title,"home":home,"resident":resident_index,"temperament":posmod(id.hash(),MOODS.size()),
+	var temperament := posmod(id.hash(),MOODS.size())
+	world.character_art.set_personality(person,temperament)
+	profiles[id] = {"person":person,"name":title,"home":home,"resident":resident_index,"temperament":temperament,
 		"voice":ResidentDialogue.voice(id,title,person.has_meta("resident_name"))}
 	by_node[person] = id
 
