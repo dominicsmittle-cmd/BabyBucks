@@ -5104,7 +5104,7 @@ func enter_jail_room():
 	teleport_player(JailRoom.ORIGIN+JailRoom.ENTRY)
 	alien.show()
 	stick_base.show()
-	for control in [pickup_button,recycle_button,flea_button,bus_control,inside_button,yard_buy]:
+	for control in [pickup_button,recycle_button,flea_button,bus_control,inside_button,yard_buy,recall_button,enter_home_button]:
 		control.hide()
 	police_status.hide()
 	northside.end_date()
@@ -5126,6 +5126,7 @@ func escape_jail():
 	recycle_notice_time = 5.0
 
 func clear_jail_sentence():
+	if jailed: recall_button.show()
 	jailed = false
 	jail_release_day = 0
 	jail_losses = 0

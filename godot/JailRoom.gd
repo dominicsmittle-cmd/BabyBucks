@@ -12,7 +12,8 @@ const TABLE_SEAT := Vector3(1.9,0,-.7)
 const REAR_GATE := Vector3(3.35,0,-3.8)
 const GUIDE_ROUTE := [Vector3(3.35,0,-.7),Vector3(3.35,0,-2.9)]
 const BOUNDS := Rect2(-4.55,-3.48,9.1,7.15)
-const FURNITURE := [Rect2(-4.6,-2.94,1.7,2.8),Rect2(-4.6,.28,1.7,2.8),Rect2(-.95,-1.4,2.0,1.65)]
+const FURNITURE := [Rect2(-4.6,-2.94,1.7,2.8),Rect2(-4.6,.28,1.7,2.8),
+	Rect2(-4.68,2.96,1.84,.68),Rect2(-.95,-1.4,2.0,1.65)]
 const CELL_NAMES := ["Milo","Rudy","Dex","Ollie"]
 const OUTFITS := [Color("#b97546"),Color("#aa8651"),Color("#779283"),Color("#8a779a")]
 const MAX_LOSSES := 2
