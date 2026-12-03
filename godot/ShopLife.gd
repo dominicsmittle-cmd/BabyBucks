@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Menu := preload("res://MenuCard.gd")
+const Owner := preload("res://HouseCoOwner.gd")
 
 enum Venue {
 	GAS, LAUNDRY, HOSPITAL, WORKSHOP, MOTEL, POLICE, RECYCLER, COMMUNITY,
@@ -15,7 +16,7 @@ const BAG_LIMIT := 8
 const SHOE_TIERS := 4
 const RETAIL := [Venue.GAS,Venue.LAUNDRY,Venue.WORKSHOP,Venue.MOTEL,Venue.TACKLE,Venue.BOG,Venue.SHOE_STORE,Venue.OUTFITTER,Venue.BANK,Venue.HOUSE_CO,Venue.CONVENIENCE,Venue.FLEA,Venue.BACKLOT,Venue.NO_REFUNDS,Venue.RETURN_DEPOT]
 const NAMES := ["Tom","Larry","Reception","Casey","Jo","Desk officer","Mina","Community desk",
-	"Mara","Tilly","Pippin","Outfitter","Bank teller","House Co clerk","Quinn","Parcel clerk","Booth keeper","Duty crew",
+	"Mara","Tilly","Pippin","Outfitter","Bank teller",Owner.TITLE,"Quinn","Parcel clerk","Booth keeper","Duty crew",
 	"Zed","June","Francis","Vera"]
 const COUNTER_TEXT := ["Coffee and roadside supplies","Laundry service and small gifts","First-aid supplies",
 	"Salvaged parts for home and lab projects","Rooms and lobby snacks","Patrol information and shop reports",
@@ -157,6 +158,10 @@ func decorate_new_room(index: int, room: Node3D):
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6718+index*391
 	world.build_cozy_person(who,tint,rng)
+	if index==Venue.HOUSE_CO:
+		world.ball(Vector3(0,1.59,0),Vector3(.75,.12,.71),Color("#504545"),who)
+		world.ball(Vector3(0,1.68,-.03),Vector3(.59,.25,.58),Color("#74625c"),who)
+		world.room_piece(who,Vector3(.22,1.01,.30),Vector3(.16,.13,.04),Color("#e1c48b"))
 	add_clerk(index,who)
 	world.fishing_shop_sign(room,world.business_names[index].to_upper(),Vector3(0,2.2,-3.79))
 
@@ -267,7 +272,7 @@ func indoors_update(delta: float):
 	elif stage in [Scene.WALK_IN,Scene.WAITING_FOR_POLICE,Scene.OFFICER_IN]:
 		counter_button.hide()
 	else:
-		counter_button.text = "Use counter"
+		counter_button.text = "Talk to Ellis" if active==Venue.HOUSE_CO else "Use counter"
 
 func step_scene(delta: float):
 	if fleeing and is_instance_valid(customer):
@@ -426,6 +431,8 @@ func close_menu():
 func show_catalog(message: String = ""):
 	if active<0 or blocks_shop(): return
 	var details: String = COUNTER_TEXT[active]
+	if active==Venue.HOUSE_CO and not world.starter_home:
+		details = "Ellis: You made it. The starter catalog has your free tent and computer. Come back when you’re ready to make the place your own."
 	var wallet := "Cash $%.2f" % (world.cash_cents()/100.0)
 	activate_menu(details+"\n"+wallet if message.is_empty() else message+"\n"+wallet)
 	for row in GOODS[active]:
@@ -443,6 +450,13 @@ func show_catalog(message: String = ""):
 		if effect=="reply" and parcel_due>world.day: button = "Reply expected tomorrow"
 		if effect=="bargain" and bargain_day==world.day: button = "Bargain box · Sold today"
 		add_choice(button,buy.bind(effect,price),not available(effect) or world.cash_cents()<cost)
+	if active==Venue.HOUSE_CO and world.house_co_owner.introduction==Owner.Introduction.INVITED:
+		add_choice("Speak privately with Ellis",talk_to_ellis_privately)
+
+func talk_to_ellis_privately():
+	if active!=Venue.HOUSE_CO or blocks_shop(): return
+	activate_menu("Ellis lowers his voice. “Your secret is safe. I’m hoping that free tent turns into a house one day. When it does, remember who got you started.”")
+	add_choice("Back to the counter",show_catalog)
 
 func available(effect: String) -> bool:
 	if effect.begins_with("shoe_"): return int(effect.right(1))>speed_shoe_tier

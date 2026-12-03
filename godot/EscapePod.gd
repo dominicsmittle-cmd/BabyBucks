@@ -13,14 +13,11 @@ const LIGHT := Color("#95dfc0")
 var world: Node3D
 var room: Node3D
 var hull: Node3D
-var onlooker: Node3D
-var onlooker_text: Label3D
 var door: Button
 var station: Button
 var map_button: Button
 var inside := false
 var crash_time := -1.0
-var witness_time := -1.0
 
 func setup(game: Node3D, root: Control):
 	world = game
@@ -34,19 +31,6 @@ func setup(game: Node3D, root: Control):
 	for x in [-1.03,1.03]:
 		world.room_piece(hull,Vector3(x,-.36,0),Vector3(.28,1.20,.85),DARK)
 	hull.hide()
-	onlooker = Node3D.new()
-	world.add_child(onlooker)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 41580
-	world.build_cozy_person(onlooker,Color("#8a684d"),rng)
-	onlooker_text = Label3D.new()
-	onlooker.add_child(onlooker_text)
-	onlooker_text.text = "What made that hole?"
-	onlooker_text.font_size = 35
-	onlooker_text.pixel_size = .011
-	onlooker_text.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	onlooker_text.position = Vector3(0,2.05,0)
-	onlooker.hide()
 	door = make_button(root,Control.PRESET_BOTTOM_RIGHT,Vector2(-234,-110))
 	door.pressed.connect(use_door)
 	station = make_button(root,Control.PRESET_CENTER_BOTTOM,Vector2(-126,-73))
@@ -120,6 +104,7 @@ func build_room():
 	room.hide()
 
 func start_crash():
+	world.house_co_owner.prepare_crash()
 	crash_time = 0.0
 	world.stop_player_input()
 	world.alien.hide()
@@ -139,12 +124,11 @@ func advance_crash(delta: float):
 	hull.rotation.z = lerpf(-.5,0,t)
 	if crash_time>=1.62: hull.hide()
 	if crash_time<2.2: return
+	if not world.house_co_owner.run_to_crater(delta): return
 	crash_time = -1.0
-	witness_time = 0.0
-	onlooker_text.show()
 	enter()
-	world.recycle_notice = "Pick up your tent and computer at House Co in Westwood Market."
-	world.recycle_notice_time = 11.0
+	world.recycle_notice = "Someone is calling from above."
+	world.recycle_notice_time = 9.0
 
 func enter():
 	inside = true
@@ -168,6 +152,7 @@ func use_door():
 		world.teleport_player(EXIT)
 		world.view_camera.size = 17.0
 		world.follow_player(0.0)
+		world.house_co_owner.greet_at_crater()
 	else:
 		enter()
 
@@ -191,9 +176,7 @@ func close():
 func reset():
 	close()
 	crash_time = -1.0
-	witness_time = -1.0
 	hull.hide()
-	onlooker.hide()
 
 func update_view():
 	world.view_camera.size = 8.8
@@ -226,18 +209,7 @@ func update_room(delta: float):
 	station.text = "Read crash recorder" if near_console else "Rest until morning"
 	update_view()
 
-func update_outside(delta: float):
+func update_outside():
 	var distance: float = world.alien.position.distance_to(EXIT)
 	door.visible = distance<1.55 and world.technology.outdoor_safe() and not world.technology.panel.visible
 	door.text = "Enter escape pod"
-	if witness_time>=0.0 and world.alien.position.distance_to(HOLE)<17.0:
-		if not onlooker.visible:
-			onlooker.position = HOLE+Vector3(2.7,0,1.75)
-			onlooker.rotation.y = -1.96
-			onlooker.show()
-		witness_time += delta
-		if witness_time>=5.0:
-			onlooker_text.hide()
-			if world.walk_crate_customer(onlooker,HOLE+Vector3(3,0,14.0),delta,2.3):
-				onlooker.hide()
-				witness_time = -1.0

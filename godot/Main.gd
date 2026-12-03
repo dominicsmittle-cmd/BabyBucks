@@ -23,6 +23,8 @@ const ShopLife := preload("res://ShopLife.gd")
 var shop_life := ShopLife.new()
 const EscapePod := preload("res://EscapePod.gd")
 var escape_pod := EscapePod.new()
+const HouseCoOwner := preload("res://HouseCoOwner.gd")
+var house_co_owner := HouseCoOwner.new()
 var starter_home := false
 const NorthsideCliffs := preload("res://NorthsideCliffs.gd")
 const Southside := preload("res://Southside.gd")
@@ -1225,7 +1227,7 @@ func _unhandled_input(event: InputEvent):
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
-	if home_computer_open or technology.panel.visible or shop_life.panel.visible: return
+	if home_computer_open or technology.panel.visible or shop_life.panel.visible or house_co_owner.panel.visible: return
 	if social.stage!=TownSocial.Stage.NONE: return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
 		if event.pressed and (tap_bus_door(event.position) or tap_shop_monitor(event.position) or social.tap_person(event.position)):
@@ -3433,12 +3435,13 @@ func setup_alien():
 	water.setup(self,root)
 	technology.setup(self,root)
 	escape_pod.setup(self,root)
+	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
 
 func return_to_escape_pod():
-	if escape_pod.crash_time>=0.0 or sleeping_transition: return
+	if escape_pod.crash_time>=0.0 or sleeping_transition or house_co_owner.panel.visible: return
 	if wall_map_open: close_wall_map()
 	if escape_pod.inside or not technology.field_safe() or technology.panel.visible or shop_life.panel.visible: return
 	if active_business>=0: leave_business_room()
@@ -3482,6 +3485,7 @@ func update_alien(delta: float):
 	if escape_pod.crash_time>=0.0:
 		escape_pod.advance_crash(delta)
 		return
+	if house_co_owner.panel.visible: return
 	technology.tick(delta)
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible: return
 	if social.stage!=TownSocial.Stage.NONE:
@@ -3625,7 +3629,11 @@ func update_alien(delta: float):
 	if WestwoodMarket.AREA.has_point(Vector2(alien.position.x,alien.position.z)): alien_status.text = "Westwood Market"
 	if alien.position.distance_to(alien_home)<5:
 		alien_status.text = "Home • "+lot.home_name() if starter_home else "Crash site • Collect your tent at House Co"
-	escape_pod.update_outside(delta)
+	escape_pod.update_outside()
+	house_co_owner.update_outside(delta)
+	if house_co_owner.panel.visible:
+		escape_pod.hide_actions()
+		return
 	if at_home_mode: alien_status.text = "Town management"
 	if emergency_active:
 		if forest.rescue_phase==ForestRanger.Rescue.NONE:
@@ -4205,8 +4213,11 @@ func claim_starter_home() -> bool:
 	if starter_home or not home_computer_open: return false
 	if active_business!=ShopLife.Venue.HOUSE_CO and alien.position.distance_to(WestwoodMarket.KIOSKS[1])>=3.3: return false
 	starter_home = true
+	if house_co_owner.introduction==HouseCoOwner.Introduction.WAITING:
+		house_co_owner.introduction = HouseCoOwner.Introduction.INVITED
+	house_co_owner.return_to_shop()
 	lot.rebuild()
-	social.notice("Tent and computer set up at your lot.")
+	social.notice("Ellis set up your tent and computer at the lot.")
 	return true
 var house_owned := {}
 var house_installed := {}
@@ -5258,6 +5269,7 @@ func enter_business_room(index: int):
 	social.hide_actions()
 	southside.hide_action()
 	active_business = index
+	if index==ShopLife.Venue.HOUSE_CO: house_co_owner.return_to_shop()
 	for button in market_kiosks: button.hide()
 	shop_life.enter(index)
 	if fishing_scales.has(index):
@@ -7038,7 +7050,8 @@ func capture_progress() -> Dictionary:
 	var progress := {"town_social":social.snapshot(),"alien_technology":technology.snapshot(),"shop_life":shop_life.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
 		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"southside_job_day":southside.job_day,"southside_job_stage":southside.job_stage,
-		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0}
+		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
+		"house_co_intro":house_co_owner.introduction}
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
@@ -7121,6 +7134,8 @@ func valid_saved_progress(progress: Variant) -> bool:
 				if field == "fish_catch" and not FishingCatch.valid_fish(entry):
 					return false
 	if not progress.get("starter_home",true) is bool or not progress.get("inside_escape_pod",false) is bool: return false
+	var introduction: Variant = progress.get("house_co_intro",0)
+	if not introduction is int or introduction not in HouseCoOwner.Introduction.values(): return false
 	if not progress.get("starter_home",true):
 		if progress.get("lot_level",0)!=0 or progress.get("lot_fixtures",0)!=0: return false
 	if not social.valid_snapshot(progress.get("town_social",{}),progress.day) or not valid_house_account(progress): return false
@@ -7301,6 +7316,7 @@ func restore_progress(progress: Dictionary):
 		else:
 			set(field, values[field])
 	starter_home = progress.get("starter_home",true)
+	house_co_owner.restore(progress.get("house_co_intro",HouseCoOwner.Introduction.NONE))
 	social.restore(progress.get("town_social",{}))
 	technology.restore(progress.get("alien_technology",{}))
 	shop_life.restore(progress.get("shop_life",{}))
