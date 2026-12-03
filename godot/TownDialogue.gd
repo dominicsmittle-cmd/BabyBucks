@@ -11,11 +11,6 @@ var buttons: Array[Button] = []
 func build():
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	z_index = 42
-	var band := ColorRect.new()
-	add_child(band)
-	band.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	band.offset_bottom = 23
-	band.color = Color("#71513c")
 	var row := CenterContainer.new()
 	add_child(row)
 	row.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)

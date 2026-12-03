@@ -1,8 +1,9 @@
 extends RefCounted
 
 const TownDialogue := preload("res://TownDialogue.gd")
+const ResidentDialogue := preload("res://ResidentDialogue.gd")
 enum Job { FRIEND, DISTRACTION, ADVERTISING, BOUNDARY }
-enum Stage { NONE, CHAT, OFFER, FRIEND, DISTRACTION, RESPONSE }
+enum Stage { NONE, CHAT, OFFER, FRIEND, DISTRACTION, RESPONSE, TOPIC, RUMOR }
 
 const AD_NAMES := ["Sunrise Coffee mascot","Maple Duck costume","Neon Laundromat jacket"]
 const AD_COLORS := [Color("#e28742"),Color("#e2bc52"),Color("#489fa7")]
@@ -17,16 +18,6 @@ const DISTRACTION_SECONDS := 11.0
 const DISTRACTION_SPOT := Vector3(-8,0,12.42)
 
 const MOODS := ["Friendly","Restless","Quiet","Grumpy"]
-const LOCAL_LINES := [
-	"I saw a duck waiting for the bus. It let two go by.",
-	"I came outside to remember what I came outside for.",
-	"I like this town best when the streets are quiet.",
-	"If anybody asks, I never saw that lawn chair.",
-	"The bus driver calls it the scenic route. The bus calls it overtime.",
-	"Pippin put running shoes on the window mannequin. It still hasn’t moved.",
-	"Someone donated an empty jar to the flea market. The label said invisible jam.",
-	"I told my mailbox we needed boundaries. It ate the letter.",
-]
 const FRIEND_LINES := [
 	"Thanks for hanging out. I never know how to start these things.",
 	"Say we’re opening a tiny café. What would you call it?",
@@ -71,6 +62,7 @@ var offer_day := -1
 var intro_id := ""
 var intro_step := 0
 var opinions := {}
+var conversations := {}
 var taken := {}
 var contracts := {}
 var arrests := 0
@@ -99,6 +91,10 @@ var close_to_flee := false
 var stage_clock := 0.0
 var camera_before: Transform3D
 var zoom_before := 17.0
+var chat_topics: Array[int] = []
+var active_topic := -1
+var chat_rumor := ""
+var conversation_angle := Vector3.ZERO
 
 func setup(game: Node3D, root: Control):
 	world = game
@@ -170,7 +166,8 @@ func setup(game: Node3D, root: Control):
 	place_intro()
 
 func register(id: String, person: Node3D, title: String, home: Vector3 = Vector3.INF, resident_index: int = -1):
-	profiles[id] = {"person":person,"name":title,"home":home,"resident":resident_index,"temperament":posmod(id.hash(),MOODS.size())}
+	profiles[id] = {"person":person,"name":title,"home":home,"resident":resident_index,"temperament":posmod(id.hash(),MOODS.size()),
+		"voice":ResidentDialogue.voice(id,title,person.has_meta("resident_name"))}
 	by_node[person] = id
 
 func make_bubble(font: int, pixel: float, tint: Color) -> Label3D:
@@ -375,7 +372,9 @@ func update_chatter(delta: float):
 		face(second,first.position)
 		var speaker_node := first if pair_left>2.3 else second
 		pair_bubble.position = speaker_node.position+Vector3(0,2.3,0)
-		var topic: String = LOCAL_LINES[posmod(pair[0].hash()+world.day,LOCAL_LINES.size())]
+		var voice: Dictionary = profiles[pair[0]].voice
+		var topics: Array = voice.topics
+		var topic: String = topics[posmod(pair[0].hash()+world.day,topics.size())].line
 		pair_bubble.text = topic if speaker_node==first else ["I needed that laugh.","Remind me later. I’m running behind.","That explains a lot.","The whole street’s gone strange."][mood(pair[1])]
 		pair_bubble.show()
 		return
@@ -420,8 +419,10 @@ func start_talk(id: String):
 	hide_actions()
 	speaker_id = id
 	speaking = person
+	if id=="shop_0": world.district_art.fuel_canopy.hide()
 	camera_before = world.view_camera.global_transform
 	zoom_before = world.view_camera.size
+	conversation_angle = pick_conversation_angle(person.position)
 	stage_clock = 0
 	face(speaking,world.alien.position)
 	face(world.alien,speaking.position)
@@ -445,16 +446,84 @@ func start_talk(id: String):
 			stage = Stage.OFFER
 			show_offer()
 		else:
-			stage = Stage.CHAT
-			var line: String = LOCAL_LINES[posmod(id.hash()+world.day+int(world.day_time/20),LOCAL_LINES.size())]
-			if active_contract(id): line = "We had an agreement. My guard remembers."
-			elif opinion(id)<=-2: line = "Word gets around. I’m keeping this conversation short."
-			elif opinion(id)>=2: line = "Good to see you again. You always have a story."
-			elif arrests>=2: line = "I heard you’ve been giving the night patrol plenty to do."
-			else:
-				var rumor: String = world.technology.rumor_for(id)
-				if not rumor.is_empty(): line = rumor
-			present(line,["Be friendly","Make a silly joke","Tease them","See you"])
+			show_chat()
+
+func show_chat():
+	stage = Stage.CHAT
+	var voice: Dictionary = profiles[speaker_id].voice
+	var visited: Dictionary = conversations.get(speaker_id,{})
+	var topics: Array = voice.topics
+	var first := posmod(speaker_id.hash()+int(visited.get("count",0)),topics.size())
+	if first==int(visited.get("topic",-1)): first = (first+1)%topics.size()
+	chat_topics.assign([first,(first+1)%topics.size()])
+	chat_rumor = world.technology.rumor_for(speaker_id)
+	var options: Array[String] = [topics[chat_topics[0]].label,topics[chat_topics[1]].label]
+	if not chat_rumor.is_empty(): options.append("Ask about the town rumors")
+	options.append("See you")
+	var line: String = voice.greeting
+	if world.rain_today: line = voice.get("rain",line)
+	if not visited.is_empty() and int(visited.day)<world.day:
+		var last: Array = topics[int(visited.topic)].answers[int(visited.answer)]
+		line = last[2]
+	if active_contract(speaker_id):
+		present("We agreed you’d stay off my property until tomorrow.",["See you"])
+		chat_topics.clear()
+		chat_rumor = ""
+		return
+	if opinion(speaker_id)<=-2:
+		line = "I can spare a minute. What is it?"
+	present(line,options)
+
+func pick_conversation_angle(at: Vector3) -> Vector3:
+	var midpoint: Vector3 = world.alien.position.lerp(at,.5)
+	var between: Vector3 = at-world.alien.position
+	var side := Vector3(-between.z,0,between.x).normalized() if between.length_squared()>.05 else Vector3.BACK
+	if side.z<0.0: side = -side
+	if world.active_business<0:
+		if world.police_has_sight(midpoint,midpoint+side*7.0): return side*7.0+Vector3.UP*6.7
+		if world.police_has_sight(midpoint,midpoint-side*7.0): return -side*7.0+Vector3.UP*6.7
+	return Vector3(2.0,11.4,4.1)
+
+func answer_chat(index: int):
+	if index<chat_topics.size():
+		active_topic = chat_topics[index]
+		stage = Stage.TOPIC
+		var topic: Dictionary = profiles[speaker_id].voice.topics[active_topic]
+		var line: String = current_yard_sale() if topic.label=="Find a yard sale" else topic.line
+		if line.is_empty(): line = topic.line
+		present(line,[topic.answers[0][0],topic.answers[1][0],"See you"])
+	elif not chat_rumor.is_empty() and index==chat_topics.size():
+		stage = Stage.RUMOR
+		present(chat_rumor,["Back to our conversation","See you"])
+	else:
+		close_scene()
+
+func current_yard_sale() -> String:
+	var closest: Node3D
+	var distance := INF
+	for sale: Node3D in world.community_events:
+		if not sale.visible or sale.get_node("EventSign").text!="YARD SALE" or int(sale.get_meta("sale_count",0))<1: continue
+		var gap := sale.position.distance_squared_to(speaking.position)
+		if gap<distance:
+			closest = sale
+			distance = gap
+	if closest==null: return "I haven’t seen a sale set up right now. Look for tables in front yards as the day gets going."
+	var where := "south of the community center road"
+	if closest.position.z< -25.0: where = "on the north road, on the river side"
+	elif closest.position.z<0.0: where = "on the house side of Main Street"
+	elif closest.position.z<20.0: where = "on the shop side of Main Street"
+	return "There’s a table set up %s. Last I heard they still had a %s for sale." % [where,world.crate_names[int(closest.get_meta("sale_item",0))].to_lower()]
+
+func finish_topic(index: int):
+	if index>=2:
+		close_scene()
+		return
+	var choice: Array = profiles[speaker_id].voice.topics[active_topic].answers[index]
+	var past: Dictionary = conversations.get(speaker_id,{})
+	conversations[speaker_id] = {"count":mini(1000000,int(past.get("count",0))+1),
+		"topic":active_topic,"answer":index,"day":world.day}
+	change_opinion(speaker_id,int(choice[3]))
+	respond(choice[1])
 
 func present(line: String, choices: Array, timed: bool = false):
 	dialogue.present("%s  •  %s" % [profiles[speaker_id].name,MOODS[mood(speaker_id)]],line,choices,timed)
@@ -498,14 +567,10 @@ func animate(delta: float):
 		close_scene()
 		return
 	var midpoint: Vector3 = world.alien.position.lerp(speaking.position,.5)
-	var along: Vector3 = speaking.position-world.alien.position
-	along.y = 0
-	var side := Vector3(-along.z,0,along.x).normalized() if along.length_squared()>.05 else Vector3.BACK
-	if side.z<-.05: side = -side
-	var target := midpoint+side*8.1+Vector3(0,3.9,0)
+	var target := midpoint+conversation_angle
 	var camera: Camera3D = world.view_camera
 	camera.position = camera.position.lerp(target,minf(delta*9.0,1.0))
-	camera.look_at(midpoint+Vector3(0,-.18,0))
+	camera.look_at(midpoint+Vector3(0,-.65,0))
 	camera.size = lerpf(camera.size,6.35,minf(delta*10.0,1.0))
 	var emote := speaking.get_node("RightArm") as Node3D
 	emote.rotation.x = -.38+sin(stage_clock*7.0)*.21
@@ -518,19 +583,11 @@ func animate(delta: float):
 func reply(index: int):
 	match stage:
 		Stage.OFFER: answer_offer(index)
-		Stage.CHAT:
-			if index==3:
-				close_scene()
-			else:
-				var disposition := mood(speaker_id)
-				var reaction := -2 if index==2 else (1 if index==0 or disposition==0 else -1 if disposition==3 else 0)
-				change_opinion(speaker_id,reaction)
-				if index==2:
-					respond("Maybe give me some space for a while.")
-				elif index==1:
-					respond(["Okay, that one was pretty funny.","Tell that one again when I have a minute.","I’m saving that one for my mailbox.","I think I liked the silence better."][disposition])
-				else:
-					respond(["I appreciate that. See you around.","Thanks! I’d better get moving.","That was nice to hear today.","Well. That was unusually decent of you."][disposition])
+		Stage.CHAT: answer_chat(index)
+		Stage.TOPIC: finish_topic(index)
+		Stage.RUMOR:
+			if index==0: show_chat()
+			else: close_scene()
 		Stage.FRIEND:
 			if index==3:
 				cancel_job("Rent-a-Friend ended early.")
@@ -623,6 +680,7 @@ func dismiss():
 
 func close_scene():
 	if stage==Stage.NONE: return
+	if speaker_id=="shop_0": world.district_art.fuel_canopy.show()
 	if is_instance_valid(speaking):
 		speaking.get_node("RightArm").rotation.z = 0
 		world.sync_cozy_arms(speaking)
@@ -838,7 +896,7 @@ func refresh_costume():
 
 func snapshot() -> Dictionary:
 	return {"opinions":opinions.duplicate(),"taken":taken.duplicate(),"contracts":contracts.duplicate(),
-		"arrests":arrests,"outfits":outfits,"equipped":equipped,"job":job.duplicate()}
+		"conversations":conversations.duplicate(true),"arrests":arrests,"outfits":outfits,"equipped":equipped,"job":job.duplicate()}
 
 func valid_snapshot(data: Variant, day: int) -> bool:
 	if not data is Dictionary: return false
@@ -850,6 +908,15 @@ func valid_snapshot(data: Variant, day: int) -> bool:
 			if field=="opinions":
 				if entries[id] < -6 or entries[id]>6: return false
 			elif entries[id]<0 or entries[id]>day+1: return false
+	var memories: Variant = data.get("conversations",{})
+	if not memories is Dictionary or memories.size()>profiles.size(): return false
+	for id in memories:
+		var entry: Variant = memories[id]
+		if not id is String or not profiles.has(id) or not entry is Dictionary: return false
+		for key in ["count","topic","answer","day"]:
+			if not entry.get(key) is int: return false
+		if entry.count<1 or entry.count>1000000 or entry.day<1 or entry.day>day: return false
+		if entry.topic<0 or entry.topic>=profiles[id].voice.topics.size() or entry.answer not in [0,1]: return false
 	var record: Variant = data.get("arrests",0)
 	var wardrobe: Variant = data.get("outfits",0)
 	var wearing: Variant = data.get("equipped",-1)
@@ -881,6 +948,7 @@ func restore(data: Dictionary):
 	guard_grace = 3.0
 	for star in stars: star.hide()
 	opinions = data.get("opinions",{}).duplicate()
+	conversations = data.get("conversations",{}).duplicate(true)
 	taken = data.get("taken",{}).duplicate()
 	contracts = data.get("contracts",{}).duplicate()
 	arrests = data.get("arrests",0)

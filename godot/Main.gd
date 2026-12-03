@@ -335,6 +335,9 @@ func haggle():
 	refresh_offer()
 	if patience <= 0: finish_sale(false)
 
+const DistrictArt := preload("res://DistrictArt.gd")
+var district_art := DistrictArt.new()
+
 var surface_textures: Dictionary = {}
 
 func surface_texture(tint: Color) -> ImageTexture:
@@ -366,7 +369,7 @@ func mesh_at(mesh: Mesh, p: Vector3, tint: Color, parent: Node3D = self) -> Mesh
 	if mesh is BoxMesh and mesh.size.x > 100 and mesh.size.z > 100:
 		mat.albedo_texture = surface_texture(tint)
 		mat.uv1_scale = Vector3(24,24,24)
-	node.material_override = mat
+	node.material_override = district_art.surface("asphalt",tint) if tint==DistrictArt.ASPHALT else mat
 	parent.add_child(node)
 	node.position = p
 	return node
@@ -599,11 +602,12 @@ func _ready():
 		box(Vector3(hx,1.5,3.0),Vector3(.09,3,.09),Color("#48545b"))
 		box(Vector3(hx,3,3.35),Vector3(.28,.16,.8),Color("#48545b"))
 		box(Vector3(hx,2.89,3.6),Vector3(.24,.08,.35),Color("#ffe4a1"))
-	build_commercial_block()
+	district_art.storefronts(self)
+	district_art.starter_yard(self)
 	build_loop_road()
 	build_backyards()
 	blueprint_details()
-	visual_polish()
+	seed_frontage_traffic()
 	build_town_exits()
 	neighborhood_details()
 	street_polish()
@@ -998,29 +1002,6 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 		register_cover(site,radius,maxf(.22,radius*.26))
 	return true
 
-func build_commercial_block():
-	# Across the street: closed businesses reserved for future ownership.
-	for x in [-8.0,7.0]:
-		box(Vector3(x,.015,13),Vector3(9,.12,9),Color("#99958b"))
-		for j in range(4):
-			var crack := box(Vector3(x-3+j*1.7,.085,19.6),Vector3(.045,.015,1.4),Color("#65635e"))
-			crack.rotation_degrees.y = -25+j*17
-		box(Vector3(x,1.65,15),Vector3(7.8,3.3,4.6),Color("#c1b6a0"))
-		box(Vector3(x,3.4,15),Vector3(8.1,.25,4.9),Color("#65736e"))
-		for j in range(3):
-			box(Vector3(x-2.6+j*2.6,1.45,17.35),Vector3(1.7,1.65,.1),Color("#555e60"))
-			for k in range(3):
-				var plank := box(Vector3(x-2.6+j*2.6,1.05+k*.38,17.44),Vector3(1.65,.18,.04),Color("#d6d2c7"))
-				plank.rotation_degrees.z = 0
-
-	for x in [-10.0,-6.0]:
-		box(Vector3(x,.85,19.6),Vector3(.65,1.7,.55),Color("#a76c52"))
-		box(Vector3(x,1.2,19.9),Vector3(.42,.36,.06),Color("#484e50"))
-		box(Vector3(x+.43,.72,19.6),Vector3(.06,1.15,.08),Color("#383d3b"))
-		box(Vector3(x,1.8,19.6),Vector3(.8,.15,.7),Color("#ded2b6"))
-		box(Vector3(x,1.65,18.6),Vector3(.16,3.3,.16),Color("#8c8980"))
-	box(Vector3(-8,3.35,19.0),Vector3(7,.28,3.2),Color("#b07b61"))
-
 func build_backyards():
 	# Enclose the actual rear gardens, rather than fencing in front of furniture.
 	for hx in [-22.0,22.0,34.0]:
@@ -1094,21 +1075,7 @@ func blueprint_details():
 		sale.position = Vector3(x+4,1.35,23.08)
 		add_child(sale)
 
-func visual_polish():
-	for x in [-8.0,7.0]:
-		var tint := Color("#a84e40") if x < 0 else Color("#376c93")
-		box(Vector3(x,3.95,17.55),Vector3(7.8,.7,.22),tint)
-		var sign := Label3D.new()
-		sign.text = "GAS STATION" if x < 0 else "LAUNDROMAT"
-		sign.font_size = 72
-		sign.pixel_size = .012
-		sign.position = Vector3(x,3.95,17.69)
-		add_child(sign)
-		for j in range(8):
-			box(Vector3(x-3.5+j,.22,17.48),Vector3(.92,.24,.14),Color("#8d7765"))
-		box(Vector3(x,1.05,17.51),Vector3(.85,2.1,.13),Color("#514c43"))
-		for side in [-1.0,1.0]:
-			box(Vector3(x+side*2.6,2.35,17.52),Vector3(1.9,.12,.18),tint)
+func seed_frontage_traffic():
 	for x in [-12.0,12.0]:
 		for j in range(8):
 			ball(Vector3(x,.15,-2-j*1.9),Vector3(.55,.35,.65),Color("#527b3f"))
@@ -2657,8 +2624,14 @@ func build_riverside_district():
 			box(Vector3(60+side*3.1,.85,-31+j*2),Vector3(.18,1.2,.18),Color("#7e8587"))
 		box(Vector3(60+side*3.1,1.35,-27),Vector3(.15,.15,9),Color("#7e8587"))
 	# Police station on the north side of the new road.
-	box(Vector3(44,.04,-60),Vector3(18,.15,15),Color("#aaaeb1"))
-	box(Vector3(44,2.1,-63),Vector3(13,4.2,7),Color("#e4e7e8"))
+	var police_paving := box(Vector3(44,.056,-59.7),Vector3(18,.152,14.0),Color("#b8b5ad"))
+	police_paving.material_override = district_art.surface("concrete",Color("#b8b5ad"))
+	var police_apron := box(Vector3(49.52,.097,-54.94),Vector3(3.9,.145,5.9),DistrictArt.ASPHALT)
+	police_apron.name = "Detention driveway"
+	police_apron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for x in [47.6,51.45]:
+		box(Vector3(x,.102,-55.47),Vector3(.14,.126,4.1),Color("#b6aa96"))
+	box(Vector3(44,2.1,-63),Vector3(13,4.2,7),Color("#b2b8b7")).material_override = district_art.surface("brick",Color("#b2b8b7"))
 	box(Vector3(44,4.3,-63),Vector3(13.5,.35,7.5),Color("#345d8d"))
 	box(Vector3(44,3.55,-59.43),Vector3(12,.85,.18),Color("#345d8d"))
 	destination_sign("POLICE STATION",Vector3(44,3.55,-59.31),62)
@@ -2671,7 +2644,7 @@ func build_riverside_district():
 	box(Vector3(44,2.5,-59.1),Vector3(2.4,.2,1.1),Color("#345d8d"))
 	box(Vector3(48,4.65,-63),Vector3(2,.6,1.5),Color("#8d999d"))
 	# Attached detention wing.
-	box(Vector3(53,1.6,-63),Vector3(5,3.2,7),Color("#aab3b9"))
+	box(Vector3(53,1.6,-63),Vector3(5,3.2,7),Color("#aab3b9")).material_override = district_art.surface("brick",Color("#aab3b9"))
 	box(Vector3(53,3.3,-63),Vector3(5.3,.3,7.3),Color("#345d8d"))
 	destination_sign("JAIL",Vector3(53,2.8,-59.4),40)
 	for dx in [-1.4,1.4]:
@@ -2800,7 +2773,7 @@ func build_north_businesses():
 		add_child(building)
 		var loaded := false
 		if i == 1:
-			box(Vector3(x,2.6,z),Vector3(19,5.2,8),Color("#e5e9e4"))
+			box(Vector3(x,2.6,z),Vector3(19,5.2,8),Color("#d4d9d2")).material_override = district_art.surface("brick",Color("#d4d9d2"))
 			box(Vector3(x,5.3,z),Vector3(19.4,.3,8.4),tint)
 			for j in range(6):
 				box(Vector3(x-7.5+j*3,3.5,z+4.05),Vector3(1.8,1.5,.12),Color("#78a4ba"))
@@ -2855,17 +2828,16 @@ func build_hospital_forecourt():
 	var paint := Color("#f5ebd1")
 	var trim := Color("#7c9c9e")
 	# A single pedestrian plaza joins the ward entrance and the bus platform.
-	box(Vector3(-35.1,.07,-57.39),Vector3(27.1,.16,6.4),paving)
+	box(Vector3(-35.1,.07,-57.39),Vector3(27.1,.16,6.4),paving).material_override = district_art.surface("concrete",paving)
 	box(Vector3(-37,.151,-56.40),Vector3(1.88,.025,6.28),paving.lightened(.18))
 	box(Vector3(-32.36,.153,-55.45),Vector3(10.8,.026,1.55),paving.lightened(.18))
 	box(Vector3(-32.34,.143,-54.64),Vector3(10.75,.099,.16),trim)
 	for x in [-47.5,-45.4,-40.26,-34.5,-32.4,-30.3,-28.2,-26.1,-24.0]:
 		box(Vector3(x,.154,-57.26),Vector3(.028,.01,5.92),paving.darkened(.14))
-	box(Vector3(-44,.12,-55.45),Vector3(4.65,.12,6.9),Color("#797c83"))
+	box(Vector3(-44,.115,-55.29),Vector3(4.65,.12,7.24),DistrictArt.ASPHALT)
 	for x in [-45.70,-42.30]:
 		box(Vector3(x,.185,-56.13),Vector3(.075,.019,4.8),paint)
 	box(Vector3(-44,.185,-58.50),Vector3(3.45,.017,.09),paint)
-	box(Vector3(-44,.132,-52.63),Vector3(3.4,.09,1.65),Color("#515462"))
 	for side in [-1.0,1.0]:
 		box(Vector3(-37+side*2.72,.27,-59.13),Vector3(1.0,.33,1.18),trim)
 		for x in [-.25,.25]:
@@ -3032,16 +3004,11 @@ func build_outer_districts():
 
 func build_district_home(x: float, z: float, sidewalk: float, side: float):
 	var toward_street := signf(sidewalk-z)
-	var warm := Color("#cdb493") if side<0 else Color("#c9d9d8")
-	var roof_color := Color("#6a554e") if side<0 else Color("#4c7184")
-	box(Vector3(x,.025,z),Vector3(9.3,.12,8.5),Color("#83a26b"))
-	box(Vector3(x,1.45,z),Vector3(6.15,2.9,5.5),warm)
-	var roof := mesh_at(PrismMesh.new(),Vector3(x,3.23,z),roof_color)
-	roof.scale = Vector3(6.65,1.25,5.96)
-	var front: float = z+toward_street*2.78
-	box(Vector3(x,.95,front),Vector3(1.06,1.9,.12),Color("#685644"))
-	for window_x in [-1.93,1.93]:
-		box(Vector3(x+window_x,1.53,front),Vector3(1.17,.90,.14),Color("#7eabad"))
+	var variant := posmod(roundi(absf(x)*3.0+absf(z)*7.0)+(5 if side>0.0 else 0),12)
+	var roof_color: Color = DistrictArt.ROOFS[variant%DistrictArt.ROOFS.size()]
+	box(Vector3(x,.025,z),Vector3(9.3,.12,8.5),Color("#83a26b")).material_override = district_art.surface("earth",Color("#799663"))
+	district_art.neighborhood_house(self,Vector3(x,0,z),toward_street,variant)
+	var front := z+toward_street*2.78
 	var doorway := Vector3(x,0,front+toward_street*.36)
 	var walk := Vector3(x,0,sidewalk)
 	var path_length := absf(walk.z-doorway.z)
@@ -4320,6 +4287,7 @@ func setup_home_mode(root: Control):
 	enter_home_button.size = Vector2(206,68)
 	enter_home_button.text = "Management"
 	enter_home_button.pressed.connect(enter_home_mode)
+	enter_home_button.hide()
 	home_controls = ShopComputer.new()
 	root.add_child(home_controls)
 	home_controls.build(self)
@@ -5366,9 +5334,9 @@ func update_daylight():
 	var sky_color := Color("#111b36").lerp(Color("#b9def5"),daylight)
 	sky_color = sky_color.lerp(Color("#dc8b65"),twilight*.65)
 	day_environment.environment.background_color = sky_color
-	day_environment.environment.ambient_light_color = Color("#6c80b4").lerp(Color("#fff1de"),daylight)
-	day_environment.environment.ambient_light_energy = lerpf(.12,.48,daylight)
-	sunlight.light_energy = lerpf(.035,.65,daylight)+technology.weather_flash()
+	day_environment.environment.ambient_light_color = Color("#7285b2").lerp(Color("#ffe9cf"),daylight)
+	day_environment.environment.ambient_light_energy = lerpf(.14,.43,daylight)
+	sunlight.light_energy = lerpf(.045,.59,daylight)+technology.weather_flash()
 	sunlight.rotation_degrees.x = -15-daylight*50
 
 func setup_second_bear():
@@ -6538,7 +6506,7 @@ func build_road_network():
 	var loop_nodes := add_road(side_route)
 	# Connect the existing hospital and detention forecourts to the northern road.
 	var forecourts := [[Vector3(-37,0,-50),hospital_spawn],
-		[Vector3(46,0,-50),jail_location],[Vector3(AMBULANCE_BAY.x,0,-50),AMBULANCE_BAY]]
+		[Vector3(49.5,0,-49.9),jail_location],[Vector3(AMBULANCE_BAY.x,0,-50),AMBULANCE_BAY]]
 	for driveway in forecourts:
 		var entry: Vector3 = driveway[0]
 		var dropoff: Vector3 = driveway[1]
@@ -6546,7 +6514,7 @@ func build_road_network():
 		access.add_point(entry)
 		access.add_point(dropoff)
 		if dropoff==jail_location:
-			town_strip(access.get_baked_points(),1.45,.185,Color("#626771"))
+			access.add_point(Vector3(49.52,0,-56.9),Vector3(0,0,1.2),Vector3(0,0,-.35),1)
 		connect_roads(outer_nodes,add_road(access),entry)
 	for x in [-53.0,60.0]:
 		connect_roads(main_nodes,outer_nodes,Vector3(x,0,4.7))
