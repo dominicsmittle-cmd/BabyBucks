@@ -318,7 +318,9 @@ func update(delta: float):
 	show_wave(waving)
 	nearby = chosen
 	talk.visible = not nearby.is_empty()
-	if talk.visible: talk.text = "Talk to "+profiles[nearby].name
+	if talk.visible:
+		var offer := offer_for(nearby)
+		talk.text = "Job • "+JOB_NAMES[offer] if offer>=0 else "Talk to "+profiles[nearby].name
 
 func hide_actions():
 	talk.hide()
@@ -345,7 +347,7 @@ func show_wave(id: String):
 	arm.rotation.x = -.46
 	arm.rotation.z = 2.24+sin(phase)*.30
 	bubble.position = person.position+Vector3(0,2.44+sin(phase*.45)*.06,0)
-	bubble.text = ["Hey! Come here!","Hey, got a minute?","Psst. Over here.","You. A quick word."][mood(id)]
+	bubble.text = "Job available"
 
 func face(person: Node3D, target: Vector3):
 	var direction := target-person.position
@@ -802,7 +804,7 @@ func show_offer(prefix: String = ""):
 	var payment := "$%.2f" % (pitch_cash/100.0)
 	if pitch_bonus: payment += " and a rare collectible"
 	if not prefix.is_empty(): line = prefix+"\n"+line
-	var choices := ["Yes • "+payment,"No thanks"]
+	var choices := ["Accept job • "+payment,"No thanks"]
 	if pitch_kind!=Job.BOUNDARY:
 		choices.append_array(["Ask for more cash","Ask for a rare item"])
 	present(line,choices)

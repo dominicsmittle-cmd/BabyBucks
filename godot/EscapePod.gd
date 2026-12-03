@@ -356,6 +356,22 @@ func use_door():
 	elif world.technology.outdoor_safe() and not world.starter_home and world.alien.position.distance_to(EXIT)<1.6:
 		enter()
 
+func tap_hatch(screen: Vector2) -> bool:
+	if not world.technology.field_safe() or storage.visible or crash_time>=0.0: return false
+	var target := HOLE
+	if inside:
+		target = ORIGIN+HATCH
+		if world.alien.position.distance_to(target)>1.45: return false
+	elif world.inside_mode:
+		if not near_home_hatch(): return false
+		target = world.interior_origin+HOME_HATCH
+	elif not world.technology.outdoor_safe() or world.starter_home or world.alien.position.distance_to(EXIT)>=1.6:
+		return false
+	if world.view_camera.unproject_position(target).distance_to(screen)>42.0: return false
+	if world.inside_mode: use_home_hatch()
+	else: use_door()
+	return true
+
 func use_home_hatch():
 	if not world.inside_mode or not world.technology.field_safe() or world.technology.panel.visible: return
 	if not near_home_hatch(): return

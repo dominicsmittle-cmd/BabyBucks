@@ -9,6 +9,7 @@ const QUARRY_RADIUS := Vector2(32,34)
 const OLD_BRIDGE_X := -197.0
 const GRAVE_GATE := Vector3(-213,0,17.0)
 const QUARRY_GATE := Vector3(-77,0,95.0)
+const QUARRY_SAMPLE_STEPS := [32,76,126]
 const QuarryGround := preload("res://QuarryGround.gdshader")
 const STONE := Color("#93897c")
 const IRON := Color("#414c49")
@@ -130,8 +131,21 @@ func old_town(world: Node3D):
 
 func ruins(world: Node3D):
 	var path := craft_street([Vector3(-116.4,0,-103.7),Vector3(-116.45,0,-113.5),Vector3(-115.9,0,-126),Vector3(-116,0,-141),
-		Vector3(-111,0,-151),Vector3(-97,0,-156),Vector3(-91,0,-163)])
-	world.landscape.walk(world,path.get_baked_points(),1.06,.092)
+		Vector3(-111,0,-153),Vector3(-101,0,-160),Vector3(-91,0,-163)])
+	world.landscape.walk(world,path.get_baked_points(),1.2,.092)
+	var west_path := craft_street([Vector3(-113,0,-149),Vector3(-118,0,-152),Vector3(-119,0,-155)])
+	world.landscape.walk(world,west_path.get_baked_points(),.8,.087)
+	for i in range(3):
+		var pad: Vector3 = [Vector3(-115.8,0,-139.9),Vector3(-101,0,-164),Vector3(-91,0,-164)][i]
+		var stone: MeshInstance3D = world.box(pad+Vector3(0,.052,0),Vector3(3.55,.10,3.35),STONE)
+		stone.material_override = world.district_art.surface("stone",STONE)
+	for i in range(8):
+		var x := -87.5-float(i)*.91
+		world.box(Vector3(x,.15,-165.85),Vector3(.88,.3,.67),STONE.darkened(float(i%3)*.07))
+	for lamp in [Vector3(-114.3,0,-138.5),Vector3(-109.4,0,-155.0),Vector3(-94,0,-163),Vector3(-120.4,0,-153.9)]:
+		world.community_lamp(lamp)
+	wayfinding(world,Vector3(-118,0,-147.3),"Bell post")
+	wayfinding(world,Vector3(-101,0,-159.5),"Canal gate • Cistern")
 	for i in range(6):
 		world.box(Vector3(-116.4,.190,-100.77+i*.69),Vector3(1.51,.017,.27),Color("#ece0c4")).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.destination_sign("RUINS TRAIL ↑",Vector3(-116.47,1.48,-104.8),34)
@@ -161,7 +175,7 @@ func ruins(world: Node3D):
 		var x := -139.0+fmod(i*11.7,62.0)
 		var z := -144.0-fmod(i*7.8,29.0)
 		var at := Vector3(x,0,z)
-		if path.get_closest_point(at).distance_to(at)<3.4: continue
+		if minf(path.get_closest_point(at).distance_to(at),west_path.get_closest_point(at).distance_to(at))<3.4: continue
 		world.imported_prop("plant-bush",at,1.36+float(i%3)*.37,world)
 		if i%4==1:
 			world.imported_prop("tree-oak-dark",at,4.8,world)
@@ -259,7 +273,28 @@ func quarry(world: Node3D):
 	ground.set_shader_parameter("meadow",world.landscape.terrain_texture(world.GROUND_HALF_WIDTH,world.GROUND_HALF_DEPTH))
 	bowl.material_override = ground
 	var ramp := spiral_route()
-	world.town_strip(ramp,1.10,.078,EARTH,quarry_height)
+	world.town_strip(ramp,1.35,.078,EARTH,quarry_height)
+	for i in range(5,ramp.size()-3,7):
+		var at := ramp[i]
+		var tangent := (ramp[i+1]-at).normalized()
+		var side := Vector3(tangent.z,0,-tangent.x)
+		var post := at+side*1.66
+		post.y = quarry_height(post)
+		world.box(post+Vector3(0,.41,0),Vector3(.13,.82,.13),IRON)
+		var cap: MeshInstance3D = world.box(post+Vector3(0,.84,0),Vector3(.21,.12,.21),Color("#dba35b"))
+		cap.material_override.emission_enabled = true
+		cap.material_override.emission = Color("#b68743")
+		cap.material_override.emission_energy_multiplier = .65
+	for i in range(QUARRY_SAMPLE_STEPS.size()):
+		var index: int = QUARRY_SAMPLE_STEPS[i]
+		var stop := ramp[index]
+		var tangent := (ramp[index+1]-stop).normalized()
+		var side := Vector3(-tangent.z,0,tangent.x)
+		var color: Color = [Color("#926d58"),Color("#9a937e"),Color("#92aa9c")][i]
+		for j in range(3):
+			var rock := stop+side*(2.25+float(j%2)*.6)+tangent*(float(j)-1.0)*.85
+			rock.y = quarry_height(rock)
+			world.ball(rock+Vector3(0,.48,0),Vector3(1.65,1.12,1.48),color.darkened(float(j)*.06))
 	world.landscape.walk(world,PackedVector3Array([Vector3(-77,0,89.78),QUARRY_GATE]),1.03,.088)
 	world.landscape.walk(world,craft_street([Vector3(-46,0,105),Vector3(-38,0,106),Vector3(-27,0,111),Vector3(-16,0,113),Vector3(-5,0,110)]).get_baked_points(),1.01,.086)
 	for side in [-1.0,1.0]:
@@ -280,6 +315,8 @@ func quarry(world: Node3D):
 		var scale := .74+fmod(i*.31,1.51)
 		var stone: MeshInstance3D = world.ball(at+Vector3(0,.33,0),Vector3(scale,scale*.72,scale*.82),STONE.darkened(.14*fmod(i*.23,1.0)))
 		stone.rotation.z = i*.28
+	world.community_lamp(Vector3(-73.6,0,92.4))
+	wayfinding(world,Vector3(-74.0,0,91.0),"Quarry surveys")
 	var shed := Vector3(-94,0,91.5)
 	world.box(shed+Vector3(0,1.04,0),Vector3(4.2,2.08,3.0),Color("#8c725c"))
 	world.district_art.gable(world,world,shed+Vector3(0,2.41,0),Vector3(4.58,.82,3.37),Color("#5f6d6c"))

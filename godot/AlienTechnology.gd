@@ -5,6 +5,7 @@ const Cliffs := preload("res://NorthsideCliffs.gd")
 const Areas := preload("res://OuterAreas.gd")
 const South := preload("res://Southside.gd")
 const Catch := preload("res://FishingCatch.gd")
+const WestFieldwork := preload("res://WestFieldwork.gd")
 
 enum Project { MATTER, WEATHER, NEURAL, QUANTUM, GRAVITY, SIGNAL }
 
@@ -21,8 +22,12 @@ const BOG_CORE := Vector3(174.82, 0, -152.9)
 const CLIFF_MARKS := [Vector3(27, 0, -177.8), Vector3(39.8, 0, -181.8), Vector3(48, 0, -187.3)]
 const MARNIE := Vector3(-139, 0, -102)
 const BROOCH := Vector3(-242, 0, -186)
-const DROP := South.SWAP_STALL + Vector3(4.5, 0, 2.9)
-const LOCKBOX := Vector3(11.6, 0, 20.2)
+const DROP := South.DELIVERY_CRATE+Vector3(0,.50,0)
+const LARRY := Vector3(7, 0, 19.1)
+const LARRY_START := 80.0
+const LOCKBOX := Vector3(10.99, 0, 16.16)
+const OPEN_LID := Vector3(1.25,.11,-.36)
+const HATCH_NAMES := ["Maple Lake", "Pinewatch", "Eastbank"]
 const FOREST_FINAL := Areas.SPLIT_ROCK
 const TUNERS := [Vector3(68, 0, 85), Vector3(68, 0, -37), Areas.EASTBANK_TUNER]
 const STASHES := [Vector3(34, 0, 149), Areas.FOREST_STASH, Vector3(219, 0, -101)]
@@ -46,9 +51,9 @@ const HINTS := [
 	["An estate resident visits Pippin’s shoe store at Westwood Market during the day. She lost something inside the hedge.",
 		"Marnie lost her dragonfly brooch in the northwest garden near the tall hedge. Watch for estate security.",
 		"Take the brooch back to Marnie at Westwood Market outside the shoe store the next morning."],
-	["Larry hears things after the laundromat closes. Ask him about the noise coming from Washer Twelve.",
-		"Wait until the next evening. The crew’s delivery is tucked behind the swap stall in Southside.",
-		"Take the ticket back to the washers. Listen for the old service latch under the east window."],
+	["Ask Larry about Washer Twelve outside Neon Laundry in the late afternoon or evening.",
+		"Meet the delivery truck at the loading bay behind the Southside swap stalls.",
+		"Use the ticket at the marked service hatch on the east side of Neon Laundry. The ticket says Cold / Gentle / Repeat."],
 	["Ranger Rowan saw a rock fall uphill. Start at the Pinewatch Ranger Station.",
 		"Rowan marked a fork toward the long forest loop. Check the trail post nearest the station.",
 		"The marked post points toward the far glade on the big loop. Look for the two stones by the bend.",
@@ -62,11 +67,14 @@ const FIELD_HINTS := [
 	"Switch between showers and clear sky. A rainy pulse can turn into a thunderstorm.",
 	"Read the nearest citizen’s actual mood and opinion.",
 	"Copy one piece of bait or a collectible already in your bag. One copy a day.",
-	"Lift heavy sealed hatches near the lake, Pinewatch and Eastbank.",
+	"Walk up to a metal hatch and use the glove at Maple Lake’s south meadow, beside the Pinewatch loop, or on the dry Eastbank approach.",
 	"Get a direction and signal strength for the nearest active anomaly.",
 ]
 
 var world: Node3D
+var west := WestFieldwork.new()
+var tracked_quest := ""
+var pickup_truck_day := 0
 var device_rng := RandomNumberGenerator.new()
 var marnie: Node3D
 var contact: Node3D
@@ -113,9 +121,13 @@ func setup(game: Node3D, root: Control):
 	world.social.register("marnie", marnie, "Marnie", MARNIE)
 	add_site("marnie", MARNIE, "Ask Marnie about Westwood")
 	add_site("brooch", BROOCH, "Search by the hedge", "brooch")
-	add_site("larry", Vector3(7, 0, 19.1), "Ask Larry about Washer Twelve")
-	add_site("ticket", DROP, "Check behind the swap stall", "ticket")
-	add_site("washer", LOCKBOX, "Open the washer service latch", "case")
+	add_site("larry", LARRY, "Start Washer Twelve with Larry")
+	set_site_marker("larry","Washer Twelve lead",2.35)
+	add_site("ticket", DROP, "Collect laundry ticket", "ticket")
+	set_site_marker("ticket","Laundry delivery",1.22)
+	var service_hatch := add_site("washer", LOCKBOX, "Use ticket on service hatch", "case")
+	service_hatch.rotation.y = PI*.5
+	set_site_marker("washer","Washer Twelve",1.12)
 	add_site("kit", Cliffs.on_ground(Cliffs.HOST), "Ask Kit about the lightning")
 	add_site("ranger", Areas.FOREST_DESK, "Ask Rowan about the fallen rock")
 	add_site("tree_mark", Areas.FOREST_SIGN_SPOTS[0], "Read the marked trail post")
@@ -124,9 +136,11 @@ func setup(game: Node3D, root: Control):
 	for i in range(TUNERS.size()):
 		add_site("radio_%d" % i, TUNERS[i], "Tune in the signal", "radio")
 	for i in range(STASHES.size()):
-		add_site("stash_%d" % i, STASHES[i], "Search the exposed compartment", "hatch")
-		lifted_parts.append(points["stash_%d" % i].node.get_node("Lid"))
+		var hatch := add_site("stash_%d" % i, STASHES[i], "", "hatch")
+		set_site_marker("stash_%d" % i,HATCH_NAMES[i]+" hatch",1.0)
+		lifted_parts.append(hatch.get_node("Lid"))
 	add_site("investigator", INQUIRY, "Speak to the investigator")
+	west.setup(world)
 
 	use_button = Button.new()
 	root.add_child(use_button)
@@ -139,13 +153,13 @@ func setup(game: Node3D, root: Control):
 	use_button.hide()
 	field_button = Button.new()
 	root.add_child(field_button)
-	field_button.text = "Field notes"
+	field_button.text = "Quest journal"
 	field_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	field_button.offset_left = -71
 	field_button.offset_right = 71
 	field_button.offset_top = 16
 	field_button.offset_bottom = 63
-	field_button.pressed.connect(show_notes)
+	field_button.pressed.connect(show_journal)
 	field_button.hide()
 
 	panel = MenuCard.new()
@@ -194,11 +208,12 @@ func add_site(id: String, at: Vector3, prompt: String, shape: String = "") -> No
 			for side in [-1,1]:
 				world.ball(Vector3(side*.13,.11,.045), Vector3(.27,.10,.13), Color("#bca374"), holder)
 		"ticket":
-			var paper: MeshInstance3D = world.room_piece(holder, Vector3(0,.065,0), Vector3(.25,.04,.31), Color("#d8bb83"))
+			var paper: MeshInstance3D = world.room_piece(holder, Vector3(0,.065,0), Vector3(.38,.05,.43), Color("#f9d892"))
 			paper.rotation.y = .43
 		"case":
-			world.room_piece(holder, Vector3(0,.16,0), Vector3(.64,.31,.49), METAL)
-			world.room_piece(holder, Vector3(0,.22,.25), Vector3(.13,.11,.035), COPPER)
+			world.room_piece(holder, Vector3(0,.34,0), Vector3(.88,.69,.24), METAL)
+			world.room_piece(holder, Vector3(0,.36,.13), Vector3(.66,.45,.05), INK)
+			glow(holder, Vector3(.19,.36,.17), Vector3(.16,.08,.08), LIGHT)
 		"radio":
 			world.room_piece(holder, Vector3(0,.26,0), Vector3(.62,.53,.43), METAL)
 			world.room_piece(holder, Vector3(-.15,.59,0), Vector3(.032,.55,.032), COPPER)
@@ -212,7 +227,42 @@ func add_site(id: String, at: Vector3, prompt: String, shape: String = "") -> No
 			for side in [-1,1]:
 				world.room_piece(lid, Vector3(side*.48,.164,0), Vector3(.08,.05,.87), COPPER)
 			world.room_piece(lid, Vector3(0,.18,.26), Vector3(.34,.08,.08), COPPER)
+		"quarry_desk", "ruins_desk":
+			world.room_piece(holder, Vector3(0,.37,0), Vector3(1.42,.74,.69), Color("#787563"))
+			world.room_piece(holder, Vector3(0,.78,0), Vector3(1.61,.14,.84), Color("#b38c61"))
+			world.room_piece(holder, Vector3(.23,.88,.02), Vector3(.48,.07,.32), Color("#e1d8b1"))
+			set_site_marker(id,"Survey desk" if shape=="quarry_desk" else "Caretaker’s desk",2.12)
+		"sample":
+			world.room_piece(holder, Vector3(0,.17,0), Vector3(.75,.27,.63), METAL)
+			for i in range(3):
+				glow(holder, Vector3((i-1)*.17,.36,.025*i), Vector3(.14,.16+.06*i,.17), Color("#e7b267"))
+			set_site_marker(id,WestFieldwork.SAMPLE_NAMES[int(id.right(1))],1.07)
+		"relic":
+			world.room_piece(holder, Vector3(0,.25,0), Vector3(.68,.51,.56), Color("#7b8a77"))
+			world.room_piece(holder, Vector3(0,.53,0), Vector3(.61,.13,.44), COPPER)
+			set_site_marker(id,WestFieldwork.RELIC_NAMES[int(id.right(1))],1.15)
+		"cistern":
+			world.room_piece(holder, Vector3(0,.08,0), Vector3(1.9,.25,1.46), INK)
+			var lid := Node3D.new()
+			lid.name = "Lid"
+			holder.add_child(lid)
+			world.room_piece(lid,Vector3(0,.24,0),Vector3(1.83,.14,1.39),METAL)
+			for i in range(3):
+				world.room_piece(lid,Vector3((i-1)*.45,.35,-.07),Vector3(.23,.12,.32),COPPER)
+			set_site_marker(id,"Waterworks cistern",1.23)
 	return holder
+
+func set_site_marker(id: String, words: String, height: float):
+	var label := Label3D.new()
+	points[id].node.add_child(label)
+	points[id].marker = label
+	label.position.y = height
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.pixel_size = .008
+	label.font_size = 34
+	label.modulate = Color("#ffe6b1")
+	label.outline_size = 7
+	label.text = words
 
 func glow(parent: Node3D, at: Vector3, size: Vector3, tint: Color) -> MeshInstance3D:
 	var mesh: MeshInstance3D = world.room_piece(parent, at, size, tint)
@@ -266,7 +316,18 @@ func storm() -> bool:
 func radio_hours() -> bool:
 	return world.day_time>=RADIO_START and world.day_time<RADIO_END
 
+func delivery_scheduled() -> bool:
+	return found and stage[Project.QUANTUM]==1 and world.day>dates[Project.QUANTUM]
+
+func ticket_ready() -> bool:
+	return delivery_scheduled() and (world.day>dates[Project.QUANTUM]+1 or world.day_time>=world.southside.delivery_arrival())
+
+func quiet_laundry() -> bool:
+	if not found: return false
+	return (stage[Project.QUANTUM]==0 and world.day_time>=LARRY_START) or stage[Project.QUANTUM]==2
+
 func field_ready(id: String) -> bool:
+	if west.owns(id): return west.ready(id)
 	if not found: return false
 	match id:
 		"inez": return stage[Project.MATTER]==0 and world.day_time<world.CIVILIAN_EVENING
@@ -275,8 +336,8 @@ func field_ready(id: String) -> bool:
 		"kit": return stage[Project.WEATHER]==0 and world.northside.host.visible
 		"marnie": return marnie.visible and (stage[Project.NEURAL]==0 or (stage[Project.NEURAL]==2 and world.day>dates[Project.NEURAL]))
 		"brooch": return stage[Project.NEURAL]==1
-		"larry": return stage[Project.QUANTUM]==0 and world.day_time>=88.0 and world.shop_owners[1].visible
-		"ticket": return stage[Project.QUANTUM]==1 and world.day>dates[Project.QUANTUM] and world.day_time>=86.0
+		"larry": return stage[Project.QUANTUM]==0 and world.day_time>=LARRY_START and world.shop_owners[1].visible
+		"ticket": return ticket_ready()
 		"washer": return stage[Project.QUANTUM]==2
 		"ranger": return stage[Project.GRAVITY]==0 and world.forest.rescue_phase==0
 		"tree_mark": return stage[Project.GRAVITY]==1
@@ -287,17 +348,30 @@ func field_ready(id: String) -> bool:
 	if id.begins_with("radio_"): return radio_hours() and stage[Project.SIGNAL]==int(id.right(1))
 	if id.begins_with("stash_"):
 		var flag := 1<<int(id.right(1))
-		return lifted&flag!=0 and emptied&flag==0
+		return emptied&flag==0
 	return false
 
 func refresh_sites():
+	world.southside.update_delivery(delivery_scheduled() or pickup_truck_day==world.day)
+	points.larry.node.position = world.shop_owners[1].position
+	west.refresh()
 	marnie.visible = found and world.day_time>=7.0 and world.day_time<72.0
 	for id in points:
 		var site: Node3D = points[id].node
+		var mark: Label3D = points[id].get("marker")
+		if mark!=null: mark.visible = site.position.distance_squared_to(world.alien.position)<24.0*24.0
 		if id.begins_with("stash_"):
 			var i := int(id.right(1))
 			site.visible = found
-			lifted_parts[i].position = Vector3(1.25,.11,-.36) if lifted&(1<<i)!=0 else Vector3.ZERO
+			var open := lifted&(1<<i)!=0
+			points[id].prompt = "Search "+HATCH_NAMES[i]+" hatch" if open else (
+				"Lift "+HATCH_NAMES[i]+" hatch" if unlocked&(1<<Project.GRAVITY)!=0 else "Inspect sealed hatch")
+			mark.visible = mark.visible and emptied&(1<<i)==0
+		elif id.begins_with("ruins_"):
+			site.visible = true
+			if id!="ruins_desk": mark.visible = mark.visible and west.ready(id)
+		elif id=="quarry_desk":
+			site.visible = true
 		else:
 			site.visible = field_ready(id)
 	for i in range(workbench_lights.size()):
@@ -307,7 +381,7 @@ func tick(delta: float):
 	near_action = ""
 	var ready := not panel.visible and field_safe()
 	var in_town := ready and outdoor_safe()
-	field_button.visible = ready and found and (world.inside_mode or in_town and world.day_time<150.0)
+	field_button.visible = ready and (world.inside_mode or in_town)
 	if ready and cooldown>0.0: cooldown = maxf(0.0,cooldown-delta)
 	if in_town:
 		if contact_next:
@@ -318,24 +392,59 @@ func tick(delta: float):
 		var nearest := 2.18
 		for id in points:
 			if not field_ready(id): continue
-			var site: Node3D = points[id].node
-			var gap: float = world.alien.position.distance_to(site.position)
+			var gap := field_distance(id)
 			if gap<nearest:
 				nearest = gap
 				near_action = id
 	use_button.visible = not near_action.is_empty()
 	if use_button.visible: use_button.text = points[near_action].prompt
+	world.town_hud.show_quest(quest_objective() if in_town else "")
+
+func quest_objective() -> String:
+	match tracked_quest:
+		"quarry":
+			if west.quarry_step>0: return west.objective(true)
+		"ruins":
+			if west.ruins_started and not west.ruins_paid: return west.objective(false)
+		"night":
+			if world.southside.job_day==world.day and world.southside.job_stage in [South.Job.PICKUP,South.Job.ACTIVE]:
+				return world.southside.job_objective(world.southside.night_job())
+		"washer":
+			match int(stage[Project.QUANTUM]):
+				1: return "Collect the ticket behind the swap stalls." if ticket_ready() else (
+					"Meet the Southside delivery truck at dusk." if delivery_scheduled() else "Meet the Southside delivery truck tomorrow at dusk.")
+				2: return "Use the ticket at Neon Laundry’s east-side hatch."
+	return ""
+
+func toggle_tracking(quest: String, reopen: Callable):
+	tracked_quest = "" if tracked_quest==quest else quest
+	reopen.call()
+
+func add_tracking(quest: String, reopen: Callable):
+	add_choice("Unpin objective" if tracked_quest==quest else "Pin objective",toggle_tracking.bind(quest,reopen))
 
 func weather_flash() -> float:
 	if not storm() or absf(world.alien.position.z+172.0)>=59.0: return 0.0
 	var phase := fposmod(world.clock,11.0)
 	return 1.15 if phase<.12 or (phase>.25 and phase<.31) else 0.0
 
+func field_distance(id: String) -> float:
+	if id=="larry": return world.alien.position.distance_to(world.shop_owners[1].position)
+	return world.alien.position.distance_to(points[id].node.position)
+
 func activate():
-	if not field_safe() or panel.visible: return
+	if not outdoor_safe() or panel.visible: return
 	var id := near_action
-	if outdoor_safe() and points.has(id) and field_ready(id) and world.alien.position.distance_to(points[id].node.position)<2.2:
+	if points.has(id) and field_ready(id) and field_distance(id)<2.2:
 		examine(id)
+
+func tap_site(screen: Vector2) -> bool:
+	if not use_button.visible or near_action.is_empty() or panel.visible or not outdoor_safe(): return false
+	if near_action not in ["washer","ticket"] and not near_action.begins_with("stash_") and not west.owns(near_action): return false
+	var site: Node3D = points[near_action].node
+	if world.view_camera.unproject_position(site.global_position+Vector3.UP*.5).distance_to(screen)>43.0: return false
+	activate()
+	return true
 
 func use_pod_workstation():
 	if not world.escape_pod.inside or panel.visible or not field_safe(): return
@@ -349,6 +458,11 @@ func use_pod_workstation():
 	add_choice("Open workstation",show_workbench)
 
 func examine(id: String):
+	if west.owns(id):
+		west.examine(id)
+		refresh_sites()
+		world.refresh_recycling_hud()
+		return
 	match id:
 		"inez":
 			if world.wet_tires<1:
@@ -391,13 +505,15 @@ func examine(id: String):
 			show_story("Dragonfly brooch", "Brass wings stick out of the leaves by the hedge. It’s Marnie’s. Meet her outside the shoe store tomorrow.")
 		"larry":
 			advance(Project.QUANTUM)
-			show_story("Larry", "Washer Twelve ate my delivery slip, then spat out two. Come back tomorrow night. I’ll leave a ticket behind the Southside swap stall. Read the wash instructions closely.")
+			tracked_quest = "washer"
+			show_story("Washer Twelve started", "Tomorrow at dusk, follow Warehouse Road to the Southside swap meet. The truck unloads at the marked delivery bay behind the stalls. Pick up the ticket from the crate.")
 		"ticket":
+			if world.southside.delivery_truck.visible: pickup_truck_day = world.day
 			advance(Project.QUANTUM)
-			show_story("Laundry ticket", "Under the swap stall is a folded slip. ‘Service hatch, east side of the laundromat. Start cold, spin gently, repeat.’")
+			show_story("Laundry ticket collected", "Return to Neon Laundry. The marked service hatch is just outside the east wall. The ticket says ‘Start cold, spin gently, repeat.’")
 		"washer":
 			open_panel("Washer Twelve", "Service latch", "The ticket reads ‘Start cold, spin gently, repeat.’ Which program will open the latch?")
-			add_choice("Cold / Gentle / Repeat", func(): recover(Project.QUANTUM, "The motor clicks twice. An iridescent module drops into the coin return."))
+			add_choice("Cold / Gentle / Repeat", open_washer)
 			add_choice("Hot / Fast / Stop", wrong_program)
 			add_choice("Cold / Fast / Stop", wrong_program)
 		"ranger":
@@ -413,7 +529,7 @@ func examine(id: String):
 		"investigator": interview()
 		_:
 			if id.begins_with("radio_"): radio_puzzle(int(id.right(1)))
-			elif id.begins_with("stash_"): collect_stash(int(id.right(1)))
+			elif id.begins_with("stash_"): use_hatch(int(id.right(1)))
 	refresh_sites()
 	world.refresh_recycling_hud()
 
@@ -427,6 +543,11 @@ func recover(project: int, line: String):
 	dates[project] = world.day
 	refresh_sites()
 	show_story(COMPONENTS[project]+" recovered", line+" Take it to the research bench under your home.")
+
+func open_washer():
+	if not field_ready("washer"): return
+	recover(Project.QUANTUM, "The latch clicks twice and opens. An iridescent module drops into the service tray.")
+	refresh_sites()
 
 func wrong_program():
 	show_story("Washer Twelve", "The machine shakes and spits the ticket back out. Read the instructions and try again.")
@@ -477,6 +598,7 @@ func open_panel(heading: String, subtitle: String, words: String):
 	world.stop_player_input()
 	world.close_fishing()
 	world.social.hide_actions()
+	world.southside.hide_action()
 	world.settings_panel.hide()
 	world.stick_base.hide()
 	field_button.hide()
@@ -508,6 +630,47 @@ func show_story(heading: String, words: String):
 	open_panel(heading, "", words)
 	add_choice("Continue", close_panel)
 
+func show_journal():
+	if not field_safe(): return
+	open_panel("Quest journal","","Choose a lead for directions or to check your next step.")
+	add_choice("Quarry survey",show_west_quest.bind(true))
+	add_choice("Ruins investigation",show_west_quest.bind(false))
+	add_choice("Southside night work",show_night_work)
+	add_choice("Jobs from neighbors",show_neighbor_jobs)
+	add_choice("Alien field notes" if found else "Crash investigation",show_notes if found else show_crash_lead)
+
+func show_west_quest(quarry: bool):
+	var words := west.objective(quarry)
+	if not quarry and west.relics>0 and not west.cistern_open:
+		for i in range(WestFieldwork.INSCRIPTIONS.size()):
+			if west.relics&(1<<i)!=0: words += "\n"+WestFieldwork.INSCRIPTIONS[i]
+	open_panel("Quest journal","Quarry survey" if quarry else "Ruins investigation",words)
+	if (quarry and west.quarry_step>0) or (not quarry and west.ruins_started and not west.ruins_paid):
+		add_tracking("quarry" if quarry else "ruins",show_west_quest.bind(quarry))
+	add_choice("Back",show_journal)
+
+func show_night_work():
+	var job: Dictionary = world.southside.night_job()
+	var words := "Read the Night Work board by the Southside bus stop. Accept a job at the board or speak to the contact outside their shop after dusk."
+	if world.southside.job_day==world.day and world.southside.job_stage in [South.Job.PICKUP,South.Job.ACTIVE]:
+		words = world.southside.job_objective(job)
+	elif world.southside.job_day==world.day and world.southside.job_stage in [South.Job.DONE,South.Job.CANCELED]:
+		words = "Tonight’s shift is over. Check back tomorrow."
+	open_panel("Quest journal","Southside night work",words)
+	if world.southside.job_day==world.day and world.southside.job_stage in [South.Job.PICKUP,South.Job.ACTIVE]:
+		add_tracking("night",show_night_work)
+	add_choice("Back",show_journal)
+
+func show_neighbor_jobs():
+	open_panel("Quest journal","Jobs from neighbors","Look for a resident waving with a job offer before evening. Walk up and tap their job button to hear the offer, then accept it to start.")
+	if not world.social.job.is_empty():
+		description.text = world.social.objective.text
+	add_choice("Back",show_journal)
+
+func show_crash_lead():
+	open_panel("Quest journal","Crash investigation","Use Return to Escape Pod, then inspect the alien workstation inside. The recorder will give you six leads to follow around town.")
+	add_choice("Back",show_journal)
+
 func show_notes():
 	if not found or not field_safe(): return
 	var total := 0
@@ -518,12 +681,21 @@ func show_notes():
 		add_choice(("✓  " if stage[i]==FINISH[i] else "")+COMPONENTS[i], show_lead.bind(i))
 	if unlocked>0 and outdoor_safe(): add_choice("Use a gadget", show_devices)
 	if suspicion>0: add_choice("Town rumors · %d" % suspicion, show_rumors)
+	add_choice("Back to journal",show_journal)
 
 func show_lead(i: int):
 	var words: String = "Recovered. Assemble the device at your research bench."
 	if unlocked&(1<<i)!=0: words = "Installed on the research bench. "+FIELD_HINTS[i]
 	elif stage[i]<FINISH[i]: words = HINTS[i][stage[i]]
+	if i==Project.QUANTUM and stage[i]==1:
+		if ticket_ready():
+			words = "The ticket is ready in the marked crate behind the swap stalls. You can collect it even after the truck leaves."
+		elif not delivery_scheduled():
+			words = "The delivery truck is due tomorrow at dusk. Follow Warehouse Road to the loading bay behind the swap stalls."
+		else:
+			words = "The truck unloads tonight, just after dusk. Wait by the marked delivery bay behind the swap stalls."
 	open_panel("Field notes", COMPONENTS[i], words)
+	if i==Project.QUANTUM and stage[i] in [1,2]: add_tracking("washer",show_lead.bind(i))
 	add_choice("Back", show_notes)
 
 func show_workbench():
@@ -632,17 +804,13 @@ func use_device(i: int):
 		Project.GRAVITY:
 			var match_index := -1
 			for n in range(STASHES.size()):
-				if lifted&(1<<n)==0 and world.alien.position.distance_to(STASHES[n])<3.2:
+				if lifted&(1<<n)==0 and field_distance("stash_%d" % n)<3.2:
 					match_index = n
 					break
 			if match_index<0:
 				show_story(DEVICES[i], "No sealed hatch within reach. Look for metal plates set into the ground away from the paths.")
 				return
-			lifted |= 1<<match_index
-			var lid := lifted_parts[match_index]
-			var slide := world.create_tween()
-			slide.tween_property(lid,"position",Vector3(0,.92,0),.32)
-			slide.tween_property(lid,"position",Vector3(1.25,.11,-.36),.38)
+			lift_hatch(match_index)
 			message = "The lid floats up and slides aside. You can reach inside now."
 		Project.SIGNAL:
 			message = scanner_reading()
@@ -657,8 +825,29 @@ func use_device(i: int):
 	world.refresh_recycling_hud()
 	show_story(DEVICES[i], message)
 
+func lift_hatch(i: int):
+	lifted |= 1<<i
+	var lid := lifted_parts[i]
+	var slide := world.create_tween()
+	lid.set_meta("opening",slide)
+	slide.tween_property(lid,"position",Vector3(0,.92,0),.32)
+	slide.tween_property(lid,"position",OPEN_LID,.38)
+	refresh_sites()
+
+func use_hatch(i: int):
+	var flag := 1<<i
+	if emptied&flag!=0: return
+	if lifted&flag!=0:
+		collect_stash(i)
+	elif unlocked&(1<<Project.GRAVITY)==0:
+		show_story(HATCH_NAMES[i]+" hatch","The lid is too heavy to move. Follow Ranger Rowan’s lead in the alien field notes, then build the Gravity Glove at the pod workstation.")
+	elif cooldown>0.0:
+		show_story("Gravity Glove","Recharging for %d more seconds." % ceili(cooldown))
+	else:
+		use_device(Project.GRAVITY)
+
 func collect_stash(i: int):
-	if emptied&(1<<i)!=0: return
+	if lifted&(1<<i)==0 or emptied&(1<<i)!=0: return
 	emptied |= 1<<i
 	if i==0:
 		world.fishing_bait += 7
@@ -675,7 +864,7 @@ func scanner_reading() -> String:
 	var best := INF
 	var bearing := Vector3.ZERO
 	for id in points:
-		if id in ["inez","reed","kit","marnie","larry","ranger","investigator"]: continue
+		if west.owns(id) or id in ["inez","reed","kit","marnie","larry","ranger","investigator"]: continue
 		var candidate := field_ready(id)
 		if id.begins_with("stash_"):
 			candidate = emptied&(1<<int(id.right(1)))==0
@@ -784,13 +973,16 @@ func next_day():
 func snapshot() -> Dictionary:
 	return {"found":found,"stage":stage.duplicate(),"dates":dates.duplicate(),"unlocked":unlocked,
 		"lifted":lifted,"emptied":emptied,"suspicion":suspicion,"witness":witness,"inquiry_day":inquiry_day,
-		"agents_day":agents_day,"copy_day":copy_day,"forced_storm_day":forced_storm_day,"observed_day":observed_day}
+		"agents_day":agents_day,"copy_day":copy_day,"forced_storm_day":forced_storm_day,"observed_day":observed_day,
+		"west_fieldwork":west.snapshot(),"tracked_quest":tracked_quest,"pickup_truck_day":pickup_truck_day}
 
 func valid_snapshot(data: Variant, day: int) -> bool:
 	if not data is Dictionary: return false
 	if data.is_empty(): return true
 	if not data.get("found") is bool or not data.get("witness") is String: return false
-	for name in ["inquiry_day","agents_day","copy_day","forced_storm_day","observed_day"]:
+	if not west.valid_snapshot(data.get("west_fieldwork",{}),day): return false
+	if data.get("tracked_quest","") not in ["","quarry","ruins","night","washer"]: return false
+	for name in ["inquiry_day","agents_day","copy_day","forced_storm_day","observed_day","pickup_truck_day"]:
 		var value: Variant = data.get(name,0)
 		if not value is int or value<0 or value>day: return false
 	for name in ["unlocked","lifted","emptied","suspicion"]:
@@ -815,6 +1007,14 @@ func restore(data: Dictionary):
 	unlocked = data.get("unlocked",0)
 	lifted = data.get("lifted",0)
 	emptied = data.get("emptied",0)
+	for i in range(lifted_parts.size()):
+		var lid := lifted_parts[i]
+		var opening: Tween = lid.get_meta("opening",null) if lid.has_meta("opening") else null
+		if opening!=null and opening.is_valid(): opening.kill()
+		lid.position = OPEN_LID if lifted&(1<<i)!=0 else Vector3.ZERO
+	west.restore(data.get("west_fieldwork",{}))
+	tracked_quest = data.get("tracked_quest","")
+	pickup_truck_day = data.get("pickup_truck_day",0)
 	suspicion = data.get("suspicion",0)
 	witness = data.get("witness","")
 	inquiry_day = data.get("inquiry_day",0)

@@ -8,6 +8,7 @@ var cash: Label
 var trash: Label
 var notice: Label
 var alert: Label
+var quest: Label
 var meter: DayMeter
 
 func _ready():
@@ -45,7 +46,8 @@ func _ready():
 	content.add_child(meter)
 	alert = make_label(content,15,Color("#8c332c"))
 	notice = make_label(content,15,Color("#39675a"))
-	for line in [alert,notice]:
+	quest = make_label(content,15,Color("#6b502e"))
+	for line in [alert,notice,quest]:
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		line.hide()
 
@@ -66,3 +68,8 @@ func show_resources(amount: float, collected: int, message: String):
 	trash.text = "Trash  %d/30" % collected
 	notice.text = message
 	notice.visible = not message.is_empty()
+
+
+func show_quest(objective: String):
+	if quest.text!=objective: quest.text = objective
+	quest.visible = not objective.is_empty()

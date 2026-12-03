@@ -1211,7 +1211,7 @@ func _unhandled_input(event: InputEvent):
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible or house_co_owner.panel.visible or escape_pod.storage.visible: return
 	if social.stage!=TownSocial.Stage.NONE: return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
-		if event.pressed and not wall_map_open and (tap_waiting_bus(event.position) or tap_shop_monitor(event.position) or social.tap_person(event.position)):
+		if event.pressed and not wall_map_open and (tap_waiting_bus(event.position) or escape_pod.tap_hatch(event.position) or technology.tap_site(event.position) or tap_shop_monitor(event.position) or social.tap_person(event.position)):
 			get_viewport().set_input_as_handled()
 			return
 	if not wall_map_open and (inside_mode or (is_instance_valid(alien) and not at_home_mode)): return
@@ -4584,7 +4584,7 @@ func update_danger(delta: float):
 	flea_button.text = "Sell rare finds • $%.2f" % flea_total
 	danger_cooldown = maxf(0,danger_cooldown-delta)
 	var distance := alien.position.distance_to(Vector3(7,0,19.5))
-	if at_home_mode or emergency_active or shop_owned[1] or distance>15 or social.carries_larrys_errand():
+	if at_home_mode or emergency_active or shop_owned[1] or distance>15 or social.carries_larrys_errand() or technology.quiet_laundry():
 		mafia_chasing = false
 		mafia_loiter = 0
 	elif distance<7:
