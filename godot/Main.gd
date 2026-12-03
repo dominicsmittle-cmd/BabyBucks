@@ -1932,8 +1932,11 @@ func update_local_residents(delta: float):
 		if day_time>=evening:
 			update_resident_return(p,route,delta)
 			continue
+		var departure := social.resident_departure(p,1.0+float(i%7)*.72)
+		if day_time<departure and (p.has_meta("night_home") or p.position.distance_to(route[0])<.12):
+			if not p.has_meta("night_home"): put_resident_home(p,route[0])
+			continue
 		if p.has_meta("night_home"):
-			if day_time<1.0+float(i%7)*.72: continue
 			p.remove_meta("night_home")
 			p.show()
 		var wait: float = p.get_meta("wait")
@@ -1956,7 +1959,7 @@ func update_local_residents(delta: float):
 		if movement.length() < .08:
 			if p.position.distance_to(route[j])>.15: continue
 			p.set_meta("waypoint",(j+1)%route.size())
-			p.set_meta("wait",float(p.get_meta("home_wait",randf_range(1,4))) if j == 0 else 0.0)
+			p.set_meta("wait",social.resident_pause(p,j,route))
 			continue
 		p.rotation.y = lerp_angle(p.rotation.y,atan2(movement.x,movement.z),minf(delta*7.0,1.0))
 		p.position = p.position.move_toward(target,delta*(4.0 if float(p.get_meta("flee_until",0.0))>clock else 2.2))
@@ -4581,7 +4584,7 @@ func update_danger(delta: float):
 	flea_button.text = "Sell rare finds • $%.2f" % flea_total
 	danger_cooldown = maxf(0,danger_cooldown-delta)
 	var distance := alien.position.distance_to(Vector3(7,0,19.5))
-	if at_home_mode or emergency_active or shop_owned[1] or distance>15:
+	if at_home_mode or emergency_active or shop_owned[1] or distance>15 or social.carries_larrys_errand():
 		mafia_chasing = false
 		mafia_loiter = 0
 	elif distance<7:
@@ -5435,6 +5438,7 @@ func advance_alien_day():
 	var interrupted_day := day_time<CIVILIAN_EVENING
 	day_time = 0
 	day += 1
+	social.update_gathering()
 	westwood.refresh_cache()
 	if interrupted_day: reset_civilian_routes()
 	for worker in office_workers: worker.set_meta("office_tour",-1)
@@ -6510,7 +6514,7 @@ func solid_walk(p: Vector3, step: Vector3, allow_water: bool = false) -> Vector3
 	return p
 
 func can_step_on_land(from: Vector3, to: Vector3, allow_water: bool = false) -> bool:
-	if world_blocked(to,from) or bridge_edge_blocked(from,to): return false
+	if world_blocked(to,from) or bridge_edge_blocked(from,to) or westwood.gate_blocks(from,to): return false
 	if not NorthsideCliffs.walkable(from,to): return false
 	if WestDistricts.in_quarry_cut(from) or WestDistricts.in_quarry_cut(to):
 		if absf(ground_height(from)-ground_height(to))>Vector2(to.x-from.x,to.z-from.z).length()*.94: return false

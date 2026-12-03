@@ -1,6 +1,15 @@
 extends RefCounted
 
 const VOICES := {
+	"vivian ashford": {
+		"greeting":"The walk by this gate is the only bit of Westwood where I meet anyone new.",
+		"rain":"Rain is good for the roses. I worry more about what the delivery trucks do to the roots.",
+		"topics":[
+			{"label":"Ask about the gardens","line":"We used to grow all our own roses. Now the caretaker asks before he changes a single bed.",
+				"answers":[["Ask what she still plants","White roses by the front steps. My grandmother started those.","The white roses are still holding up.",1],["Ask about the fountain","That’s where I like to sit when there are guests.","Next visit I’ll point out the fountain.",1]]},
+			{"label":"Ask about estate security","line":"The guards know the neighbors. It helps if they have a name before somebody wanders through the side hedge.",
+				"answers":[["Ask how to visit properly","Get to know someone who lives here. I can add trusted guests to the front-gate list.","Glad you asked about visiting the right way.",1],["Say you prefer the side hedge","The guards will have an opinion about that.","I hope you’ve been keeping clear of the hedge.",-1]]}
+		]},
 	"tom": {
 		"greeting":"If you’re here for coffee, give me a minute. I’m counting a delivery that hasn’t arrived.",
 		"rain":"Rain like this makes the pump receipts turn into little white flags.",

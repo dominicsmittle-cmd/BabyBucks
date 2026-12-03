@@ -2,20 +2,30 @@ extends RefCounted
 
 const TownDialogue := preload("res://TownDialogue.gd")
 const ResidentDialogue := preload("res://ResidentDialogue.gd")
-enum Job { FRIEND, DISTRACTION, ADVERTISING, BOUNDARY }
-enum Stage { NONE, CHAT, OFFER, FRIEND, DISTRACTION, RESPONSE, TOPIC, RUMOR }
+const Relationships := preload("res://ResidentRelationships.gd")
+enum Job { FRIEND, DISTRACTION, ADVERTISING, BOUNDARY, ERRAND }
+enum Stage { NONE, CHAT, OFFER, FRIEND, DISTRACTION, RESPONSE, TOPIC, RUMOR, RELATIONSHIP, GIFT, ERRAND }
 
 const AD_NAMES := ["Sunrise Coffee mascot","Maple Duck costume","Neon Laundromat jacket"]
 const AD_COLORS := [Color("#e28742"),Color("#e2bc52"),Color("#489fa7")]
 const AD_SPOTS := [Vector3(-24,0,1.25),Vector3(25,0,1.25)]
-const JOB_NAMES := ["Rent-a-Friend","Distraction for Hire","Human Advertising","Stay away"]
-const PAY := [500,650,800,200]
+const JOB_NAMES := ["Rent-a-Friend","Distraction for Hire","Human Advertising","Stay away","Larry’s private errand"]
+const PAY := [500,650,800,200,900]
 const RARE_AD_CHANCE := 15
 const INTRO_SPOT := Vector3(-4.9,0,-1.75)
 const TALK_RANGE := 3.5
 const WAVE_RANGE := 11.0
 const DISTRACTION_SECONDS := 11.0
 const DISTRACTION_SPOT := Vector3(-8,0,22.7)
+const ERRAND_SPOT := Vector3(52.0,0,24.65)
+const GATHER_START := 44.0
+const GATHER_END := 70.0
+const SOCIAL_TIES := {
+	"shop_0":["mail","shop_1"], "shop_1":["wick","shop_0"], "ranger":["park",""], "park":["ranger",""],
+}
+const RELATIONSHIP_ACTIONS := {"discount":"Ask about regulars’ prices","errand":"Ask about private work",
+	"pass":"Ask for a Westwood invitation","gather":"Ask about the get-together","invite":"Ask about getting together",
+	"gift":"Give a gift","rumor":"Ask about town rumors","back":"Back to conversation"}
 
 const MOODS := ["Friendly","Restless","Quiet","Grumpy"]
 const FRIEND_LINES := [
@@ -62,6 +72,11 @@ var offer_day := -1
 var intro_id := ""
 var intro_step := 0
 var opinions := {}
+var relationships := Relationships.new()
+var household_members := {}
+var errand_prop: Node3D
+var party_prop: Node3D
+var relationship_actions: Array[String] = []
 var conversations := {}
 var taken := {}
 var contracts := {}
@@ -137,8 +152,12 @@ func setup(game: Node3D, root: Control):
 		var id := "resident_%d" % i
 		var title: String = person.get_meta("resident_name","Neighbor %d" % (i+1))
 		register(id,person,title,route[0],i)
-		if person.has_meta("resident_name") and route[0].distance_to(world.alien_home)<110.0:
-			household_ids.append(id)
+		if person.has_meta("household"):
+			var key: int = person.get_meta("household")
+			if not household_members.has(key): household_members[key] = []
+			household_members[key].append(id)
+			if route[0].distance_to(world.alien_home)<110.0:
+				household_ids.append(id)
 	for i in range(world.walkers.size()):
 		register("walker_%d" % i,world.walkers[i],["Avery","Sam","Casey","Morgan","Riley","Jamie","Blair","Charlie"][i%8])
 	for i in range(world.office_workers.size()):
@@ -154,6 +173,7 @@ func setup(game: Node3D, root: Control):
 	register("park",world.maple_park.keeper,"Keeper June")
 	register("ranger",world.forest.ranger,"Ranger Rowan")
 	register("kit",world.northside.host,"Kit")
+	register("estate_host",world.westwood.host,"Vivian Ashford")
 	for i in range(1,world.northside.visitors.size()):
 		register("lookout_%d" % i,world.northside.visitors[i],["Drew","Emery","Frankie","Ari"][i-1])
 	for i in range(world.laundry_visitors.size()):
@@ -162,6 +182,7 @@ func setup(game: Node3D, root: Control):
 	for i in range(world.indoor_contacts.size()):
 		var entry: Dictionary = world.indoor_contacts[i]
 		register("counter_%d" % i,entry.person,entry.title)
+	setup_relationship_props()
 	seed_offers()
 	place_intro()
 
@@ -169,7 +190,8 @@ func register(id: String, person: Node3D, title: String, home: Vector3 = Vector3
 	var temperament := posmod(id.hash(),MOODS.size())
 	world.set_character_temperament(person,temperament)
 	profiles[id] = {"person":person,"name":title,"home":home,"resident":resident_index,"temperament":temperament,
-		"voice":ResidentDialogue.voice(id,title,person.has_meta("resident_name"))}
+		"voice":ResidentDialogue.voice(id,title,person.has_meta("resident_name")),
+		"life":Relationships.describe(id,person.has_meta("household"))}
 	by_node[person] = id
 
 func make_bubble(font: int, pixel: float, tint: Color) -> Label3D:
@@ -231,6 +253,14 @@ func opinion(id: String) -> int:
 func change_opinion(id: String, amount: int):
 	if profiles.has(id): opinions[id] = clampi(opinion(id)+amount,-6,6)
 
+func is_trusted(id: String) -> bool:
+	return relationships.trusted(id,opinion(id))
+
+func remember(id: String, event: String, points: int):
+	if not profiles.has(id): return
+	relationships.remember(id,event,world.day)
+	change_opinion(id,points)
+
 func mood(id: String) -> int:
 	var temperament: int = profiles[id].temperament
 	if opinion(id)<=-2: return 3
@@ -239,6 +269,7 @@ func mood(id: String) -> int:
 	return temperament if posmod(world.day+int(world.day_time/21.0)+temperament,5)>0 else posmod(temperament+1,MOODS.size())
 
 func offer_for(id: String) -> int:
+	if gathering_open() and id==relationships.gathering.host: return -1
 	if int(taken.get(id,-1))==world.day or world.day_time>=72.0 or not job.is_empty(): return -1
 	if active_contract(id): return -1
 	var offered := int(offers.get(id,-1))
@@ -263,6 +294,7 @@ func update(delta: float):
 		hide_actions()
 		return
 	seed_offers()
+	update_gathering()
 	update_job()
 	if world.active_business<0: update_guard(delta)
 	if stun_left>0: return
@@ -335,6 +367,15 @@ func handle_resident(person: Node3D, delta: float) -> bool:
 			return true
 		person.set_meta("waypoint",mini(3,house_route.size()-1))
 		intro_id = ""
+	if gathering_open() and party_attendee(id):
+		person.show()
+		var destination := gathering_spot()
+		if id!=relationships.gathering.host:
+			var index: int = profiles[id].resident
+			var route: PackedVector3Array = world.local_routes[index]
+			destination = destination.move_toward(route[2],1.15)
+		world.walk_crate_customer(person,world.pedestrian_target(person.position,destination),delta,2.35)
+		return true
 	if fleeing.get(id,-1)==world.day:
 		if person.visible:
 			world.update_resident_return(person,world.local_routes[profiles[id].resident],delta,5.3)
@@ -421,6 +462,7 @@ func start_talk(id: String):
 	hide_actions()
 	speaker_id = id
 	speaking = person
+	relationships.meet(id,world.day)
 	if id=="shop_0": world.district_art.fuel_canopy.hide()
 	camera_before = world.view_camera.global_transform
 	zoom_before = world.view_camera.size
@@ -430,7 +472,10 @@ func start_talk(id: String):
 	face(world.alien,speaking.position)
 	idle_walk_pose(speaking)
 	idle_walk_pose(world.alien)
-	if not job.is_empty() and job.target==id and job.kind==Job.DISTRACTION:
+	if not job.is_empty() and job.kind==Job.ERRAND and job.employer==id and job.visits==1:
+		stage = Stage.ERRAND
+		present("You brought it back sealed. Good. Here’s what I promised.",["Hand over the parcel","Keep it for now"])
+	elif not job.is_empty() and job.target==id and job.kind==Job.DISTRACTION:
 		stage = Stage.DISTRACTION
 		beat = 0
 		show_distraction()
@@ -459,9 +504,8 @@ func show_chat():
 	if first==int(visited.get("topic",-1)): first = (first+1)%topics.size()
 	chat_topics.assign([first,(first+1)%topics.size()])
 	chat_rumor = world.technology.rumor_for(speaker_id)
-	var options: Array[String] = [topics[chat_topics[0]].label,topics[chat_topics[1]].label]
-	if not chat_rumor.is_empty(): options.append("Ask about the town rumors")
-	options.append("See you")
+	var options: Array[String] = [topics[chat_topics[0]].label,topics[chat_topics[1]].label,
+		"Get to know "+str(profiles[speaker_id].name).get_slice(" ",0),"See you"]
 	var line: String = voice.greeting
 	if world.rain_today: line = voice.get("rain",line)
 	if not visited.is_empty() and int(visited.day)<world.day:
@@ -472,8 +516,16 @@ func show_chat():
 		chat_topics.clear()
 		chat_rumor = ""
 		return
-	if opinion(speaker_id)<=-2:
+	var remembered := relationships.reminder(speaker_id,world.day)
+	if not remembered.is_empty():
+		line = remembered
+	elif opinion(speaker_id)<=-2:
 		line = "I can spare a minute. What is it?"
+	elif can_offer_gathering(speaker_id):
+		line = "I’m thinking of getting the neighbors together. Ask me about it before you go."
+	elif is_trusted(speaker_id):
+		var local_news := relationship_news(speaker_id)
+		if not local_news.is_empty(): line = local_news
 	present(line,options)
 
 func pick_conversation_angle(at: Vector3) -> Vector3:
@@ -494,11 +546,213 @@ func answer_chat(index: int):
 		var line: String = current_yard_sale() if topic.label=="Find a yard sale" else topic.line
 		if line.is_empty(): line = topic.line
 		present(line,[topic.answers[0][0],topic.answers[1][0],"See you"])
-	elif not chat_rumor.is_empty() and index==chat_topics.size():
-		stage = Stage.RUMOR
-		present(chat_rumor,["Back to our conversation","See you"])
+	elif index==chat_topics.size() and not chat_topics.is_empty():
+		show_relationship()
 	else:
 		close_scene()
+
+func relationship_news(id: String) -> String:
+	var person: Node3D = profiles[id].person
+	if SOCIAL_TIES.has(id):
+		var ally: String = SOCIAL_TIES[id][0]
+		var memory: Dictionary = relationships.contacts.get(ally,{})
+		var age: int = world.day-int(memory.get("event_day",0))
+		if age in range(1,4) and memory.get("event") in ["gift","helped"]:
+			return "%s told me about your favor. I trust their judgment." % str(profiles[ally].name)
+	if id=="shop_0":
+		return "Good to see a regular. Ask at the counter and I’ll take a little off your bill."
+	if id=="shop_1":
+		return "You’ve earned a little trust. Ask if you want to hear about private work."
+	if id=="estate_host":
+		return "If you feel like seeing the gardens, ask me for an invitation."
+	for neighbor in household_members.get(person.get_meta("household",-1),[]):
+		if neighbor==id: continue
+		var memory: Dictionary = relationships.contacts.get(neighbor,{})
+		var age: int = world.day-int(memory.get("event_day",0))
+		if age not in range(1,5): continue
+		if memory.get("event") in ["gift","helped","gathering"]:
+			return "%s told me you stopped to help. Word gets around at our doorstep." % str(profiles[neighbor].name).get_slice(" ",0)
+		if memory.get("event")=="let_down":
+			return "%s mentioned a favor that fell through. I told them to give you another chance." % str(profiles[neighbor].name).get_slice(" ",0)
+	return ""
+
+func show_relationship():
+	stage = Stage.RELATIONSHIP
+	relationship_actions.clear()
+	var id := speaker_id
+	var life: Dictionary = profiles[id].life
+	var details: Array[String] = [life.occupation,life.personality,life.means]
+	if not str(life.routine_name).is_empty(): details.append(life.routine_name)
+	var note := ""
+	if SOCIAL_TIES.has(id):
+		var ties: Array = SOCIAL_TIES[id]
+		note = "Friends with "+str(profiles[ties[0]].name)+"."
+		if not str(ties[1]).is_empty(): note += " Rivalry with "+str(profiles[ties[1]].name)+"."
+	if id=="shop_0":
+		if is_trusted(id): note += " Regulars get better counter prices."
+		if is_trusted(id): relationship_actions.append("discount")
+	elif id=="shop_1":
+		if not is_trusted(id): note += " Larry remembers who keeps their word."
+		if is_trusted(id) and opinion(id)>=4 and offer_for_private_errand():
+			relationship_actions.append("errand")
+	elif id=="estate_host":
+		note = "Vivian can put your name on the Westwood guest list."
+		if is_trusted(id): relationship_actions.append("pass")
+	elif id in household_ids and relationships.gathering.get("host","")==id:
+		relationship_actions.append("gather")
+	elif can_offer_gathering(id):
+		relationship_actions.append("invite")
+	if (world.shop_life.flowers>0 or world.shop_life.gifts>0) and relationships.gift_available(id,world.day):
+		relationship_actions.append("gift")
+	if not chat_rumor.is_empty():
+		relationship_actions.append("rumor")
+	relationship_actions.append("back")
+	var choices: Array[String] = []
+	for action in relationship_actions:
+		choices.append(RELATIONSHIP_ACTIONS[action])
+	var line := " · ".join(details)
+	if not note.is_empty(): line += "\n"+note
+	present(line,choices)
+
+func answer_relationship(index: int):
+	if index not in range(relationship_actions.size()): return
+	match relationship_actions[index]:
+		"discount":
+			respond("Inside, I’ll take 20% off coffee and gift boxes. You’ve been good company.")
+		"errand":
+			if not offer_for_private_errand(): return
+			pitch_kind = Job.ERRAND
+			pitch_cash = PAY[pitch_kind]
+			pitch_bonus = false
+			asks = 0
+			close_to_flee = false
+			stage = Stage.OFFER
+			show_offer()
+		"pass":
+			relationships.guest_day = world.day
+			respond("I’ve put you on today’s guest list. Go through the front gate, and please leave the display cases alone.")
+		"invite":
+			relationships.gathering = {"host":speaker_id,"day":world.day+1}
+			relationships.last_invitation = world.day
+			respond("Come by my front walk tomorrow afternoon. Bring yourself. There’ll be a table and a couple of neighbors.")
+		"gather":
+			if not gathering_open() or speaking.position.distance_to(gathering_spot())>3.6:
+				respond("Meet me at my place in the afternoon. Look for the table out front.")
+				return
+			var attendee := speaker_id
+			relationships.gathering.clear()
+			party_prop.hide()
+			remember(attendee,"gathering",2)
+			for neighbor in household_members.get(speaking.get_meta("household",-1),[]):
+				if neighbor!=attendee:
+					relationships.meet(neighbor,world.day)
+					remember(neighbor,"gathering",1)
+			world.add_crate_stock(0,2,0.0)
+			respond("You made it! Take these two spare DVDs when you go. I was going to put them out at the next yard sale.")
+		"gift":
+			stage = Stage.GIFT
+			var choices: Array[String] = []
+			if world.shop_life.flowers>0: choices.append("Give wildflower")
+			if world.shop_life.gifts>0: choices.append("Give wrapped gift")
+			choices.append("Back")
+			present("What would you like to give?",choices)
+		"rumor":
+			stage = Stage.RUMOR
+			present(chat_rumor,["Back","See you"])
+		"back": show_chat()
+
+func answer_gift(index: int):
+	var has_flower: bool = world.shop_life.flowers>0
+	var flower := has_flower and index==0
+	var wrapped: bool = world.shop_life.gifts>0 and index==(1 if has_flower else 0)
+	if (not flower and not wrapped) or not relationships.gift_available(speaker_id,world.day):
+		show_relationship()
+		return
+	if flower:
+		world.shop_life.flowers -= 1
+	else:
+		world.shop_life.gifts -= 1
+	relationships.gave_gift(speaker_id,world.day)
+	remember(speaker_id,"gift",1 if flower else 2)
+	respond("You thought of me? Thanks. I’ll remember this.")
+
+func offer_for_private_errand() -> bool:
+	return speaker_id=="shop_1" and job.is_empty() and int(taken.get("shop_1",0))!=world.day and world.day_time<65.0
+
+func carries_larrys_errand() -> bool:
+	return not job.is_empty() and job.kind==Job.ERRAND and job.day==world.day and world.day_time<=job.deadline
+
+func setup_relationship_props():
+	errand_prop = Node3D.new()
+	world.add_child(errand_prop)
+	errand_prop.position = ERRAND_SPOT
+	world.room_piece(errand_prop,Vector3(0,.18,0),Vector3(.54,.36,.47),Color("#935f40"))
+	world.room_piece(errand_prop,Vector3(0,.37,0),Vector3(.09,.025,.48),Color("#ffe4a7"))
+	var parcel_label := make_bubble(31,.010,Color("#fff0ba"))
+	parcel_label.reparent(errand_prop,false)
+	parcel_label.position.y = 1.1
+	parcel_label.text = "Sealed parcel"
+	parcel_label.show()
+	errand_prop.hide()
+	party_prop = Node3D.new()
+	world.add_child(party_prop)
+	world.room_piece(party_prop,Vector3(0,.61,0),Vector3(1.15,.14,.66),Color("#e8b36e"))
+	for x in [-.43,.43]:
+		for z in [-.22,.22]:
+			world.room_piece(party_prop,Vector3(x,.27,z),Vector3(.085,.55,.085),Color("#775642"))
+	for x in [-.35,.0,.35]:
+		world.ball(Vector3(x,.72,0),Vector3(.19,.12,.18),Color("#ae5744"),party_prop)
+	var party_label := make_bubble(30,.010,Color("#fff0ba"))
+	party_label.reparent(party_prop,false)
+	party_label.position.y = 2.45
+	party_label.text = "Neighborhood get-together"
+	party_label.show()
+	party_prop.hide()
+
+func can_offer_gathering(id: String) -> bool:
+	return id in household_ids and is_trusted(id) and relationships.gathering.is_empty() \
+		and (relationships.last_invitation==0 or world.day-relationships.last_invitation>=3)
+
+func gathering_open() -> bool:
+	return relationships.gathering.get("day",0)==world.day and world.day_time>=GATHER_START and world.day_time<GATHER_END
+
+func gathering_spot() -> Vector3:
+	var index: int = profiles[relationships.gathering.host].resident
+	return world.local_routes[index][1]
+
+func party_attendee(id: String) -> bool:
+	if not profiles.has(id): return false
+	var host: String = relationships.gathering.host
+	var person: Node3D = profiles[host].person
+	return id==host or id in household_members.get(person.get_meta("household",-1),[])
+
+func update_gathering():
+	var booking := relationships.gathering
+	if not booking.is_empty() and (booking.day<world.day or (booking.day==world.day and world.day_time>=GATHER_END)):
+		var host: String = booking.host
+		relationships.gathering.clear()
+		remember(host,"let_down",-1)
+		notice("You missed %s’s get-together." % str(profiles[host].name).get_slice(" ",0))
+	party_prop.visible = gathering_open()
+	if party_prop.visible:
+		var index: int = profiles[booking.host].resident
+		var home: Vector3 = world.local_routes[index][0]
+		party_prop.position = gathering_spot().move_toward(home,1.12)
+
+func resident_departure(person: Node3D, fallback: float) -> float:
+	var id: String = by_node.get(person,"")
+	if not person.has_meta("household") or not profiles.has(id): return fallback
+	var routine: int = profiles[id].life.routine
+	return Relationships.DEPARTURES[routine]+float(posmod(int(person.get_meta("household")),4))*.8
+
+func resident_pause(person: Node3D, waypoint: int, route: PackedVector3Array) -> float:
+	if waypoint==0:
+		return float(person.get_meta("home_wait",3.0))
+	if not person.has_meta("household") or waypoint!=route.size()/2: return 0.0
+	var id: String = by_node.get(person,"")
+	if not profiles.has(id): return 0.0
+	var routine: int = profiles[id].life.routine
+	return [3.0,8.0,5.0,12.0][routine]
 
 func current_yard_sale() -> String:
 	var closest: Node3D
@@ -524,11 +778,14 @@ func finish_topic(index: int):
 	var past: Dictionary = conversations.get(speaker_id,{})
 	conversations[speaker_id] = {"count":mini(1000000,int(past.get("count",0))+1),
 		"topic":active_topic,"answer":index,"day":world.day}
-	change_opinion(speaker_id,int(choice[3]))
+	var points: int = choice[3]
+	if points<=0 or int(past.get("day",0))!=world.day:
+		change_opinion(speaker_id,points)
 	respond(choice[1])
 
 func present(line: String, choices: Array, timed: bool = false):
-	dialogue.present("%s  •  %s" % [profiles[speaker_id].name,MOODS[mood(speaker_id)]],line,choices,timed)
+	dialogue.present("%s  •  %s  •  %s" % [profiles[speaker_id].name,MOODS[mood(speaker_id)],
+		relationships.standing(speaker_id,opinion(speaker_id))],line,choices,timed)
 
 func show_offer(prefix: String = ""):
 	var line: String
@@ -587,8 +844,15 @@ func reply(index: int):
 		Stage.OFFER: answer_offer(index)
 		Stage.CHAT: answer_chat(index)
 		Stage.TOPIC: finish_topic(index)
+		Stage.RELATIONSHIP: answer_relationship(index)
+		Stage.GIFT: answer_gift(index)
+		Stage.ERRAND:
+			if index==0 and carries_larrys_errand() and job.visits==1:
+				finish_job()
+				respond("You kept your word. I’ll remember that.")
+			else: close_scene()
 		Stage.RUMOR:
-			if index==0: show_chat()
+			if index==0: show_relationship()
 			else: close_scene()
 		Stage.FRIEND:
 			if index==3:
@@ -627,8 +891,10 @@ func answer_offer(index: int):
 			respond("Here you go. You have a few seconds to clear the front walk.")
 			return
 		var target := distraction_target(speaker_id) if pitch_kind==Job.DISTRACTION else speaker_id
+		var deadline := minf(world.day_time+39.0,87.0)
+		if pitch_kind==Job.ERRAND: deadline = minf(world.day_time+53.0,115.0)
 		job = {"kind":pitch_kind,"day":world.day,"employer":speaker_id,"target":target,"cash":pitch_cash,
-			"bonus":pitch_bonus,"outfit":outfit_today(),"visits":0,"deadline":minf(world.day_time+39.0,87.0)}
+			"bonus":pitch_bonus,"outfit":outfit_today(),"visits":0,"deadline":deadline}
 		refresh_costume()
 		if pitch_kind==Job.FRIEND:
 			stage = Stage.FRIEND
@@ -700,7 +966,14 @@ func close_scene():
 
 func update_job():
 	objective.hide()
-	if job.is_empty(): return
+	errand_prop.visible = not job.is_empty() and job.kind==Job.ERRAND and job.visits==0 and world.active_business<0
+	if job.is_empty():
+		var booking := relationships.gathering
+		if not booking.is_empty() and world.active_business<0:
+			var host_name: String = profiles[booking.host].name
+			objective.text = "Get-together · %s’s home %s" % [host_name,"tomorrow afternoon" if booking.day>world.day else "this afternoon"]
+			objective.show()
+		return
 	if int(job.day)!=world.day or world.day_time>float(job.deadline):
 		cancel_job("The job expired. Try a new offer tomorrow.")
 		return
@@ -709,6 +982,12 @@ func update_job():
 			objective.text = "Rent-a-Friend • Talk to "+profiles[job.target].name
 		Job.DISTRACTION:
 			objective.text = "Distraction • Find "+profiles[job.target].name+" outside the gas station"
+		Job.ERRAND:
+			if job.visits==0 and world.active_business<0 and world.alien.position.distance_to(ERRAND_SPOT)<1.6:
+				job.visits = 1
+				errand_prop.hide()
+				notice("Sealed parcel picked up. Bring it back to Larry.")
+			objective.text = "Private errand · "+("Pick up the parcel by the Post Office" if job.visits==0 else "Return the parcel to Larry")
 		Job.ADVERTISING:
 			for i in range(AD_SPOTS.size()):
 				if world.alien.position.distance_to(AD_SPOTS[i])<3.8:
@@ -729,7 +1008,7 @@ func finish_job():
 		outfits |= 1<<index
 		equipped = index
 		title = AD_NAMES[index]+" unlocked"
-	change_opinion(job.employer,2)
+	remember(job.employer,"helped",2)
 	world.recycling_cash += payment/100.0
 	if bonus: world.add_crate_stock(2,1,0.0)
 	job.clear()
@@ -739,8 +1018,9 @@ func finish_job():
 
 func cancel_job(text: String):
 	if job.is_empty(): return
-	change_opinion(job.employer,-1)
+	remember(job.employer,"let_down",-1)
 	job.clear()
+	errand_prop.hide()
 	objective.hide()
 	refresh_costume()
 	notice(text)
@@ -898,7 +1178,8 @@ func refresh_costume():
 
 func snapshot() -> Dictionary:
 	return {"opinions":opinions.duplicate(),"taken":taken.duplicate(),"contracts":contracts.duplicate(),
-		"conversations":conversations.duplicate(true),"arrests":arrests,"outfits":outfits,"equipped":equipped,"job":job.duplicate()}
+		"conversations":conversations.duplicate(true),"arrests":arrests,"outfits":outfits,"equipped":equipped,
+		"job":job.duplicate(),"relationships":relationships.snapshot()}
 
 func valid_snapshot(data: Variant, day: int) -> bool:
 	if not data is Dictionary: return false
@@ -925,17 +1206,19 @@ func valid_snapshot(data: Variant, day: int) -> bool:
 	if not record is int or record<0 or not wardrobe is int or wardrobe<0 or wardrobe>=8: return false
 	if not wearing is int or wearing< -1 or wearing>=AD_NAMES.size(): return false
 	if wearing>=0 and (wardrobe&(1<<wearing))==0: return false
+	if not relationships.valid(data.get("relationships",{}),day,profiles): return false
 	var work: Variant = data.get("job",{})
 	if not work is Dictionary: return false
 	if work.is_empty(): return true
 	for key in ["kind","day","cash","outfit","visits"]:
 		if not work.get(key) is int: return false
-	if work.kind<0 or work.kind>=Job.BOUNDARY or work.day!=day or work.cash<0 or work.cash>2500: return false
+	if work.kind not in [Job.FRIEND,Job.DISTRACTION,Job.ADVERTISING,Job.ERRAND] or work.day!=day or work.cash<0 or work.cash>2500: return false
 	if work.outfit<0 or work.outfit>=AD_NAMES.size() or work.visits<0 or work.visits>3: return false
 	if not work.get("deadline") is float or not is_finite(work.deadline) or work.deadline<0 or work.deadline>150: return false
 	if not work.get("bonus") is bool: return false
 	for key in ["employer","target"]:
 		if not work.get(key) is String or not profiles.has(work[key]): return false
+	if work.kind==Job.ERRAND and (work.employer!="shop_1" or work.target!="shop_1" or work.visits>1): return false
 	return true
 
 func restore(data: Dictionary):
@@ -951,6 +1234,9 @@ func restore(data: Dictionary):
 	for star in stars: star.hide()
 	opinions = data.get("opinions",{}).duplicate()
 	conversations = data.get("conversations",{}).duplicate(true)
+	relationships.restore(data.get("relationships",{}),conversations)
+	errand_prop.hide()
+	party_prop.hide()
 	taken = data.get("taken",{}).duplicate()
 	contracts = data.get("contracts",{}).duplicate()
 	arrests = data.get("arrests",0)

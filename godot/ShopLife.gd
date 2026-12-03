@@ -425,6 +425,12 @@ func give_item(flower: bool):
 	if visit!=Visit.GIFT or (flowers if flower else gifts)<=0: return
 	if flower: flowers -= 1
 	else: gifts -= 1
+	if active in [Venue.GAS,Venue.LAUNDRY]:
+		var resident := "shop_0" if active==Venue.GAS else "shop_1"
+		if world.social.relationships.gift_available(resident,world.day):
+			world.social.relationships.meet(resident,world.day)
+			world.social.relationships.gave_gift(resident,world.day)
+			world.social.remember(resident,"gift",1 if flower else 2)
 	world.recycling_cash = (world.cash_cents()+ (0 if flower else 100))/100.0
 	settle_mood("%s smiles and opens the register.%s" % [NAMES[active],"" if flower else " The clerk tips you $1.00."])
 
@@ -440,12 +446,13 @@ func show_catalog(message: String = ""):
 	if active==Venue.HOUSE_CO and not world.starter_home:
 		details = "Ellis: You made it. The starter catalog has your free tent and computer. Come back when you’re ready to make the place your own."
 	var wallet := "Cash $%.2f" % (world.cash_cents()/100.0)
+	if active==Venue.GAS and world.social.is_trusted("shop_0"): wallet += " · Tom’s regulars discount"
 	activate_menu(details+"\n"+wallet if message.is_empty() else message+"\n"+wallet)
 	for row in GOODS[active]:
 		var title: String = row[0]
 		var price: int = row[1]
 		var effect: String = row[2]
-		var cost := 0 if effect.begins_with("hat_") and world.hat_owned.has(int(effect.right(1))) else price
+		var cost := price_at_counter(effect,price)
 		var button := title if cost==0 else "%s · $%.2f" % [title,cost/100.0]
 		if effect.begins_with("hat_") and cost==0: button = "Equip "+title
 		if effect=="wash" and not available(effect): button = "Wash and press · No active rumors"
@@ -480,10 +487,16 @@ func available(effect: String) -> bool:
 		"bargain": return bargain_day!=world.day
 	return true
 
+func price_at_counter(effect: String, price: int) -> int:
+	if effect.begins_with("hat_") and world.hat_owned.has(int(effect.right(1))): return 0
+	if active==Venue.GAS and effect in ["gift","snack"] and world.social.is_trusted("shop_0"):
+		return roundi(price*.8)
+	return price
+
 func buy(effect: String, price: int):
 	if active<0 or active!=world.active_business or not panel.visible or blocks_shop() or not available(effect): return
 	if not GOODS[active].any(func(row): return row[2]==effect and row[1]==price): return
-	if effect.begins_with("hat_") and world.hat_owned.has(int(effect.right(1))): price = 0
+	price = price_at_counter(effect,price)
 	var cash: int = world.cash_cents()
 	if cash<price: return
 	world.recycling_cash = (cash-price)/100.0

@@ -8,6 +8,8 @@ const PREVIOUS_PROPERTY := Rect2(OLD_PROPERTY.position+Vector2(PREVIOUS_OFFSET.x
 const NORTH_GAP := Vector3(-149.4,0,-131)+OFFSET
 const FRONT_GATE := Vector3(-119,0,-86)+OFFSET
 const SIDE_GAP := Vector3(-184,0,-108.5)+OFFSET
+const GATE_HALF_WIDTH := 2.2
+const HOST_ROUTE := [FRONT_GATE+Vector3(4.6,0,2.5),FRONT_GATE+Vector3(7.6,0,2.5)]
 const CACHE_MASK := 15
 const WALK_RANGE := 9.5
 const SNEAK_RANGE := 4.8
@@ -26,6 +28,10 @@ const PATROLS := [
 
 var world: Node3D
 var guards: Array[Dictionary] = []
+var gates: Array[Node3D] = []
+var host: Node3D
+var host_stop := 1
+var host_pause := 3.5
 var finds: Array[Node3D] = []
 var cones: Array[MeshInstance3D] = []
 var sneak_button: Button
@@ -97,7 +103,8 @@ static func build_fence(game: Node3D):
 	hedge(game,Vector2(-93,-131),Vector2(-93,-86))
 	hedge(game,Vector2(-184,-86),Vector2(-123.3,-86))
 	hedge(game,Vector2(-114.7,-86),Vector2(-93,-86))
-	fence_line(game,Vector2(-123.3,-86),Vector2(-114.7,-86),Color("#46504f"))
+	fence_line(game,Vector2(-123.3,-86),Vector2(-119-GATE_HALF_WIDTH,-86),Color("#46504f"))
+	fence_line(game,Vector2(-119+GATE_HALF_WIDTH,-86),Vector2(-114.7,-86),Color("#46504f"))
 	hedge(game,Vector2(-184,-131),Vector2(-184,-110.35))
 	hedge(game,Vector2(-184,-106.65),Vector2(-184,-86))
 	for j in range(5):
@@ -197,6 +204,18 @@ static func build_mansion(game: Node3D, site: Vector3, index: int):
 
 func setup(game: Node3D, root: Control):
 	world = game
+	build_guest_gate()
+	host = Node3D.new()
+	world.add_child(host)
+	world.build_cozy_person(host,Color("#914c5c"),null,"estate_host")
+	host.position = HOST_ROUTE[0]
+	var nameplate := Label3D.new()
+	nameplate.text = "Vivian Ashford"
+	nameplate.position.y = 2.02
+	nameplate.font_size = 32
+	nameplate.pixel_size = .009
+	nameplate.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	host.add_child(nameplate)
 	detection_mesh = make_cone()
 	for route in PATROLS:
 		var guard := Node3D.new()
@@ -234,6 +253,35 @@ func setup(game: Node3D, root: Control):
 	loot_button = action_button(root,-254.0)
 	loot_button.pressed.connect(collect_cache)
 	refresh_cache()
+
+func build_guest_gate():
+	for direction in [1.0,-1.0]:
+		var gate := Node3D.new()
+		world.add_child(gate)
+		gate.position = FRONT_GATE+Vector3(-direction*GATE_HALF_WIDTH,0,0)
+		var tint := Color("#46504f")
+		for height in [.48,1.61]:
+			world.room_piece(gate,Vector3(direction*1.06,height,0),Vector3(2.12,.11,.17),tint)
+		for step in range(6):
+			world.room_piece(gate,Vector3(direction*(.14+step*.36),1.1,0),Vector3(.095,2.10,.12),tint)
+		gates.append(gate)
+
+func guest_access() -> bool:
+	return is_instance_valid(world) and world.social.relationships.guest_day==world.day
+
+func gate_blocks(from: Vector3, to: Vector3) -> bool:
+	if (from.z<FRONT_GATE.z)==(to.z<FRONT_GATE.z): return false
+	var crossing := lerpf(from.x,to.x,(FRONT_GATE.z-from.z)/(to.z-from.z))
+	return absf(crossing-FRONT_GATE.x)<=GATE_HALF_WIDTH+.25 and not guest_access()
+
+func update_host(delta: float):
+	host.visible = world.day_time<93.75
+	if not host.visible or world.social.pose_held(host): return
+	host_pause = maxf(0,host_pause-delta)
+	if host_pause>0.0: return
+	if world.walk_crate_customer(host,HOST_ROUTE[host_stop],delta,1.75):
+		host_stop = 1-host_stop
+		host_pause = 5.0
 
 func action_button(root: Control, offset: float) -> Button:
 	var button := Button.new()
@@ -278,6 +326,11 @@ func step(delta: float):
 	if not nearby(p) or not can_interact():
 		reset_controls()
 		return
+	update_host(delta)
+	var invited := guest_access()
+	for i in range(gates.size()):
+		var target := (1.52 if i==0 else -1.52) if invited else 0.0
+		gates[i].rotation.y = move_toward(gates[i].rotation.y,target,delta*3.0)
 	if world.westwood_cache_day!=world.day: refresh_cache()
 	for i in range(guards.size()):
 		var patrol := guards[i]
@@ -287,8 +340,8 @@ func step(delta: float):
 			patrol.target = (int(patrol.target)+1)%patrol.waypoints.size()
 		var reach := SNEAK_RANGE if sneaking else WALK_RANGE
 		cones[i].scale = Vector3(reach,1.0,reach)
-		cones[i].visible = true
-		if inside(p) and guard_sees(guard,p,reach):
+		cones[i].visible = not invited
+		if not invited and inside(p) and guard_sees(guard,p,reach):
 			world.detain_at_westwood()
 			return
 	refresh_actions()
@@ -318,9 +371,14 @@ func collect_cache():
 	refresh_actions()
 	if nearby_cache<0: return
 	var cache: Dictionary = CACHES[nearby_cache]
+	var caught_stealing := guest_access()
+	if caught_stealing:
+		world.social.relationships.guest_day = 0
+		world.social.remember("estate_host","stole",-4)
 	world.westwood_cache_mask |= 1<<nearby_cache
 	world.add_crate_stock(cache.item,cache.count,0.0)
 	world.recycle_notice = "%s • %d added to resale stock" % [cache.title,cache.count]
+	if caught_stealing: world.recycle_notice = "Guest pass revoked · "+str(cache.title)+" taken"
 	world.recycle_notice_time = 5.0
 	refresh_cache()
 	refresh_actions()
