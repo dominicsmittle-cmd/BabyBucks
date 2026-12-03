@@ -113,7 +113,7 @@ func build_face(person: Node3D, editable: Array, skin: Color, hair: Color):
 	var crown: Mesh = art.profile("traveler crown",[
 		Vector4(-.123,.174,.107,-.111),Vector4(-.092,.240,.157,-.101),Vector4(.028,.299,.201,-.074),
 		Vector4(.146,.293,.236,-.034),Vector4(.263,.239,.202,-.010),Vector4(.320,.158,.150,-.016),
-		Vector4(.346,.026,.029,-.021),
+		Vector4(.346,.026,.029,-.021),Vector4(.349,0,0,-.021),
 	])
 	editable[1].append(art.part(head,crown,Vector3.ZERO,Vector3.ONE,hair,true))
 	var quiff := oval(head,Vector3(-.078,.212,.164),Vector3(.395,.247,.286),hair,true)
