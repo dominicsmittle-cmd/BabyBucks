@@ -9,7 +9,7 @@ const SWIM_TIME := 8.0
 const LAKE_DROP := 2.45
 const RECOVERY_FADE := 1.50
 
-enum Phase { DRY, BOG, LAKE_SHALLOWS, RIVER_SLIP, CURRENT, SINKING, HOSPITAL }
+enum Phase { DRY, BOG, LAKE_SHALLOWS, RIVER_SLIP, CURRENT, SINKING, RESPAWNING }
 enum Cause { CURRENT, LAKE, ALLIGATOR }
 const RECOVERY_MESSAGES := [
 	"You ran out of strength in the river.",
@@ -105,7 +105,7 @@ func in_current() -> bool:
 	return phase in [Phase.RIVER_SLIP,Phase.CURRENT]
 
 func in_recovery() -> bool:
-	return phase in [Phase.SINKING,Phase.HOSPITAL]
+	return phase in [Phase.SINKING,Phase.RESPAWNING]
 
 func location_label() -> String:
 	if in_current() or (phase==Phase.SINKING and cause==Cause.CURRENT): return "River current"
@@ -249,7 +249,7 @@ func start_sinking(reason: Cause, message: String):
 
 func step_recovery(delta: float):
 	phase_time += delta
-	if phase==Phase.HOSPITAL:
+	if phase==Phase.RESPAWNING:
 		world.sleep_overlay.color.a = 1.0-smoothstep(.62,1.42,phase_time)
 		if phase_time>=1.42:
 			world.sleep_overlay.hide()
@@ -294,9 +294,9 @@ func step_recovery(delta: float):
 	if t>=1.0:
 		world.sleep_overlay.color.a = 1.0
 		reset()
-		phase = Phase.HOSPITAL
+		phase = Phase.RESPAWNING
 		phase_time = 0.0
-		world.wake_at_hospital(RECOVERY_MESSAGES[cause])
+		world.wake_in_respawn_tube(RECOVERY_MESSAGES[cause])
 
 func pose_arms(left: float, right: float):
 	world.alien.get_node("LeftArm").rotation.x = left

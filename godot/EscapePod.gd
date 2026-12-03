@@ -1,107 +1,210 @@
 extends RefCounted
 
-const HOLE := Vector3(-8.7,0,-16.8)
+const Menu := preload("res://MenuCard.gd")
+const HOLE := Vector3(-2,0,-14)
 const OPENING := Vector2(1.23,.94)
-const EXIT := HOLE+Vector3(.15,0,2.04)
+const EXIT := HOLE+Vector3(0,0,2.23)
 const ORIGIN := Vector3(-110,0,325)
-const CONSOLE := Vector3(0,0,-1.45)
-const BED := Vector3(-1.85,0,.65)
-const METAL := Color("#567264")
+const HOME_HATCH := Vector3(0,0,0)
+const HATCH := Vector3(0,0,2.26)
+const WORKSTATION := Vector3(0,0,-1.34)
+const LOCKBOX := Vector3(2.16,0,.62)
+const RESPAWN_TUBE := Vector3(-2.09,0,-1.61)
+const TELEPORT_TUBE := Vector3(2.09,0,-1.61)
+const METAL := Color("#53796e")
 const DARK := Color("#273a3b")
-const LIGHT := Color("#95dfc0")
+const LIGHT := Color("#99f6d5")
+const VIOLET := Color("#b0a1ff")
+const IMPACT := 2.3
+const SETTLED := 3.8
+const STORAGE_NAMES := ["Mystery DVDs","Watches","Rare finds","Fishing bait"]
 
 var world: Node3D
 var room: Node3D
+var crater: Node3D
 var hull: Node3D
+var exhaust: Node3D
+var impact_ring: MeshInstance3D
+var dust: Array[MeshInstance3D] = []
+var flash: ColorRect
+var skip: Button
 var door: Button
 var station: Button
-var map_button: Button
+var storage: Menu
+var stock_rows: VBoxContainer
+var stored_items := [0,0,0,0]
+var stored_costs := [0,0,0]
 var inside := false
 var crash_time := -1.0
+var hatch_armed := false
 
 func setup(game: Node3D, root: Control):
 	world = game
 	build_crater()
 	build_room()
-	hull = Node3D.new()
-	world.add_child(hull)
-	world.ball(Vector3.ZERO,Vector3(2.15,2.64,1.73),METAL,hull)
-	world.ball(Vector3(0,.06,.67),Vector3(1.50,1.15,.55),DARK,hull)
-	world.ball(Vector3(0,.22,.93),Vector3(.91,.21,.09),LIGHT,hull)
-	for x in [-1.03,1.03]:
-		world.room_piece(hull,Vector3(x,-.36,0),Vector3(.28,1.20,.85),DARK)
-	hull.hide()
-	door = make_button(root,Control.PRESET_BOTTOM_RIGHT,Vector2(-234,-110))
+	build_hatch(world.interior_room,HOME_HATCH,.222)
+	build_crash_props()
+	door = make_button(root,Control.PRESET_BOTTOM_RIGHT,Vector2(-244,-110))
 	door.pressed.connect(use_door)
-	station = make_button(root,Control.PRESET_CENTER_BOTTOM,Vector2(-126,-73))
+	station = make_button(root,Control.PRESET_CENTER_BOTTOM,Vector2(-123,-78))
 	station.pressed.connect(use_station)
-	map_button = make_button(root,Control.PRESET_BOTTOM_RIGHT,Vector2(-234,-175))
-	map_button.text = "Explore town map"
-	map_button.pressed.connect(world.open_wall_map)
+	skip = make_button(root,Control.PRESET_BOTTOM_RIGHT,Vector2(-244,-110))
+	skip.text = "Skip crash scene"
+	skip.pressed.connect(finish_crash)
+	flash = ColorRect.new()
+	root.add_child(flash)
+	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash.z_index = 40
+	flash.hide()
+	storage = Menu.new()
+	root.add_child(storage)
+	var body := storage.build_card("Pod lockbox",Vector2(490,0))
+	var instructions := Label.new()
+	instructions.text = "Move items between your bag and the pod."
+	body.add_child(instructions)
+	stock_rows = VBoxContainer.new()
+	body.add_child(stock_rows)
+	storage.closed.connect(close_storage)
+	storage.hide()
 
 func make_button(root: Control, preset: int, offset: Vector2) -> Button:
 	var button := Button.new()
 	root.add_child(button)
 	button.set_anchors_and_offsets_preset(preset)
 	button.position += offset
-	button.size = Vector2(234,54)
+	button.size = Vector2(244,56)
+	button.add_theme_font_size_override("font_size",17)
 	button.hide()
 	return button
 
 func build_crater():
+	crater = Node3D.new()
+	world.add_child(crater)
+	crater.position = HOLE
 	var shape := SurfaceTool.new()
 	shape.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(40):
 		var angle := float(i)*TAU/40.0
 		var next := float(i+1)*TAU/40.0
-		var a := Vector3(cos(angle)*OPENING.x,-.05,sin(angle)*OPENING.y)
-		var b := Vector3(cos(next)*OPENING.x,-.05,sin(next)*OPENING.y)
+		var a := Vector3(cos(angle)*OPENING.x,-.04,sin(angle)*OPENING.y)
+		var b := Vector3(cos(next)*OPENING.x,-.04,sin(next)*OPENING.y)
 		for p in [a,b,Vector3(0,-.98,0)]:
 			shape.set_normal(Vector3.UP)
 			shape.add_vertex(p)
-	var earth: MeshInstance3D = world.mesh_at(shape.commit(),HOLE,Color("#342d25"))
+	var earth: MeshInstance3D = world.mesh_at(shape.commit(),Vector3.ZERO,Color("#342d25"),crater)
 	earth.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 	earth.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	for i in range(15):
-		var angle := float(i)*TAU/15.0
-		var p := HOLE+Vector3(cos(angle)*(OPENING.x+.07),.014,sin(angle)*(OPENING.y+.06))
-		world.ball(p,Vector3(.48+.1*sin(i),.12,.29),Color("#716046").darkened(float(i%4)*.09))
+	for i in range(17):
+		var angle := float(i)*TAU/17.0
+		var p := Vector3(cos(angle)*(OPENING.x+.15),.014,sin(angle)*(OPENING.y+.12))
+		world.ball(p,Vector3(.47+.13*sin(i),.19,.34),Color("#716046").darkened(float(i%4)*.09),crater)
 	world.register_world_solid(Rect2(Vector2(HOLE.x,HOLE.z)-OPENING*.72,OPENING*1.44),false)
+
+func sync_surface():
+	crater.visible = not world.starter_home
+
+func build_hatch(parent: Node3D, center: Vector3, rim_height: float):
+	world.room_piece(parent,center+Vector3(0,rim_height,0),Vector3(1.25,.10,1.04),DARK)
+	world.room_piece(parent,center+Vector3(0,rim_height+.06,0),Vector3(1.07,.06,.89),METAL)
+	for x in [-.40,-.20,0.0,.20,.40]:
+		world.room_piece(parent,center+Vector3(x,rim_height+.097,0),Vector3(.07,.026,.65),Color("#a8c5ba"))
+	world.room_piece(parent,center+Vector3(0,rim_height+.118,.40),Vector3(.31,.05,.065),LIGHT)
+
+func glow(parent: Node3D, at: Vector3, size: Vector3, tint: Color) -> MeshInstance3D:
+	var mesh: MeshInstance3D = world.room_piece(parent,at,size,tint)
+	mesh.material_override.emission_enabled = true
+	mesh.material_override.emission = tint
+	return mesh
+
+func build_tube(at: Vector3, tint: Color, words: String):
+	var shell := CylinderMesh.new()
+	shell.top_radius = .59
+	shell.bottom_radius = .59
+	shell.height = 2.04
+	shell.radial_segments = 16
+	var glass: MeshInstance3D = world.mesh_at(shell,at+Vector3(0,1.16,0),Color(tint,.24),room)
+	glass.material_override.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var rim := CylinderMesh.new()
+	rim.top_radius = .69
+	rim.bottom_radius = .69
+	rim.height = .13
+	rim.radial_segments = 16
+	for h in [.12,2.18]:
+		world.mesh_at(rim,at+Vector3(0,h,0),DARK,room)
+	glow(room,at+Vector3(0,.18,.58),Vector3(.55,.105,.12),tint)
+	for x in [-.50,.50]:
+		world.room_piece(room,at+Vector3(x,1.14,-.25),Vector3(.075,2,.10),METAL)
+	world.fishing_shop_sign(room,words,at+Vector3(0,2.45,0))
 
 func build_room():
 	room = Node3D.new()
 	world.add_child(room)
 	room.position = ORIGIN
-	var backdrop: MeshInstance3D = world.room_piece(room,Vector3(0,-.41,0),Vector3(54,.17,53),Color("#424137"))
+	var backdrop: MeshInstance3D = world.room_piece(room,Vector3(0,-.41,0),Vector3(54,.17,53),Color("#333831"))
 	backdrop.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	world.room_piece(room,Vector3(0,-.16,0),Vector3(6.45,.30,5.5),DARK)
-	world.room_piece(room,Vector3(0,.005,0),Vector3(5.98,.09,5.05),Color("#9bada4"))
+	world.room_piece(room,Vector3(0,.005,0),Vector3(5.98,.09,5.15),Color("#a3b1a6"))
 	world.room_piece(room,Vector3(0,1.1,-2.50),Vector3(6.02,2.20,.18),METAL)
 	world.room_piece(room,Vector3(-3,1.05,0),Vector3(.20,2.10,5.15),METAL.darkened(.14))
-	for x in [-2.72,-1.5,1.5,2.72]:
+	for x in [-2.72,-1.18,1.18,2.72]:
 		world.room_piece(room,Vector3(x,1.05,-2.37),Vector3(.14,2.1,.14),DARK)
-	for z in [-2.15,-1.33,-.51,.31,1.13,1.95]:
+	for z in [-2.24,-1.40,-.56,.28,1.12,1.96]:
 		world.room_piece(room,Vector3(0,.057,z),Vector3(5.70,.015,.026),Color("#7d9b8a"))
-	world.room_piece(room,Vector3(0,.58,-2.12),Vector3(2.08,1.15,.63),DARK)
-	world.room_piece(room,Vector3(0,1.38,-2.19),Vector3(1.45,.52,.12),Color("#224b49"))
-	for x in [-.45,-.15,.15,.45]:
-		var window: MeshInstance3D = world.room_piece(room,Vector3(x,1.38,-2.104),Vector3(.16,.12+.20*absf(sin(x*4)),.03),LIGHT)
-		window.material_override.emission_enabled = true
-		window.material_override.emission = LIGHT
-	world.room_piece(room,BED+Vector3(0,.19,0),Vector3(.96,.34,1.90),DARK)
-	world.room_piece(room,BED+Vector3(0,.40,0),Vector3(.88,.18,1.78),Color("#96aaa4"))
-	world.room_piece(room,BED+Vector3(0,.49,-.62),Vector3(.70,.18,.43),Color("#d6dfc9"))
-	world.room_piece(room,Vector3(.1,.065,2.0),Vector3(1.57,.06,.88),METAL)
-	for x in [-.53,-.27,0.0,.27,.53]:
-		world.room_piece(room,Vector3(x,.104,2.0),Vector3(.11,.02,.68),Color("#a8bbab"))
-	world.fishing_shop_sign(room,"EMERGENCY EXIT",Vector3(.1,.42,2.42))
+	build_tube(RESPAWN_TUBE,LIGHT,"RESPAWN TUBE")
+	build_tube(TELEPORT_TUBE,VIOLET,"TELEPORT TUBE")
+	world.room_piece(room,Vector3(0,.50,-2.11),Vector3(1.79,1,.74),DARK)
+	world.room_piece(room,Vector3(0,1.02,-2.06),Vector3(1.94,.12,.84),METAL)
+	world.room_piece(room,Vector3(0,1.37,-2.26),Vector3(1.42,.60,.16),DARK)
+	glow(room,Vector3(0,1.39,-2.16),Vector3(1.14,.34,.045),Color("#58aeb9"))
+	world.technology.attach_workbench(room,Vector3(0,1.10,-1.88))
+	world.fishing_shop_sign(room,"ALIEN WORKSTATION",Vector3(0,1.92,-2.15))
+	world.room_piece(room,LOCKBOX+Vector3(0,.35,0),Vector3(1.25,.65,.79),DARK)
+	world.room_piece(room,LOCKBOX+Vector3(0,.70,0),Vector3(1.26,.12,.81),METAL)
+	glow(room,LOCKBOX+Vector3(0,.52,.405),Vector3(.25,.12,.037),LIGHT)
+	world.fishing_shop_sign(room,"LOCKBOX",LOCKBOX+Vector3(0,.98,0))
+	build_hatch(room,HATCH,.11)
+	world.fishing_shop_sign(room,"HATCH",HATCH+Vector3(0,.55,.05))
 	var lamp := OmniLight3D.new()
 	room.add_child(lamp)
 	lamp.position = Vector3(1.0,3.0,.5)
-	lamp.light_color = LIGHT
-	lamp.light_energy = .75
+	lamp.light_color = Color("#c8e7d9")
+	lamp.light_energy = 1.5
 	lamp.omni_range = 9
 	room.hide()
+
+func build_crash_props():
+	hull = Node3D.new()
+	world.add_child(hull)
+	world.ball(Vector3.ZERO,Vector3(1.95,2.86,1.68),Color("#8daaa0"),hull)
+	world.ball(Vector3(0,.31,.62),Vector3(1.46,1.27,.58),DARK,hull)
+	world.ball(Vector3(0,.49,.92),Vector3(1.02,.28,.07),LIGHT,hull)
+	for x in [-.94,.94]:
+		world.room_piece(hull,Vector3(x,-.46,0),Vector3(.33,1.38,.91),DARK)
+		glow(hull,Vector3(x,-.99,0),Vector3(.25,.20,.62),VIOLET)
+	exhaust = Node3D.new()
+	hull.add_child(exhaust)
+	for i in range(7):
+		var scale := 1.0-i*.11
+		var flame: MeshInstance3D = world.ball(Vector3(0,-1.25-i*.54,-.03*i),Vector3(.72,1.38,.53)*scale,Color("#6ccfff").lerp(Color("#edbd75"),i/6.0),exhaust)
+		flame.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var ring := TorusMesh.new()
+	ring.inner_radius = .78
+	ring.outer_radius = .92
+	ring.rings = 20
+	ring.ring_segments = 8
+	impact_ring = world.mesh_at(ring,HOLE+Vector3.UP*.11,Color("#d6bd8f"))
+	impact_ring.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	impact_ring.material_override.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for i in range(15):
+		var cloud: MeshInstance3D = world.ball(HOLE,Vector3(.9,.60,.84),Color("#c6ad84").darkened(i%4*.08))
+		cloud.material_override.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		cloud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		dust.append(cloud)
+	hull.hide()
+	impact_ring.hide()
+	for cloud in dust: cloud.hide()
 
 func start_crash():
 	world.house_co_owner.prepare_crash()
@@ -109,80 +212,142 @@ func start_crash():
 	world.stop_player_input()
 	world.alien.hide()
 	world.stick_base.hide()
-	world.camera_focus = HOLE
-	world.view_camera.position = HOLE+Vector3(36,90,132)
-	world.view_camera.look_at(HOLE)
-	hull.position = HOLE+Vector3(-4,14,-3)
-	hull.rotation.z = -.5
+	world.settings_panel.hide()
+	hide_actions()
 	hull.show()
+	exhaust.show()
+	skip.show()
+	flash.show()
+	advance_crash(0.0)
 	world.alien_status.text = "Day 1 • Crash landing"
 
 func advance_crash(delta: float):
 	crash_time += delta
-	var t := clampf(crash_time/1.25,0,1)
-	hull.position = HOLE+Vector3(-4.0,14,-3)*(1.0-t*t)-Vector3(0,.9*clampf((crash_time-1.25)/.38,0,1),0)
-	hull.rotation.z = lerpf(-.5,0,t)
-	if crash_time>=1.62: hull.hide()
-	if crash_time<2.2: return
-	if not world.house_co_owner.run_to_crater(delta): return
-	crash_time = -1.0
-	enter()
-	world.recycle_notice = "Someone is calling from above."
-	world.recycle_notice_time = 9.0
+	var t := clampf(crash_time/IMPACT,0,1)
+	var after := maxf(0,crash_time-IMPACT)
+	var flight := HOLE+Vector3(-35,31,-14)*(1-t)+Vector3(0,16*sin(t*PI),-5*sin(t*PI))
+	hull.position = flight+Vector3.UP*lerpf(1.3,-2.4,smoothstep(0.0,.58,after))
+	hull.rotation = Vector3(.35*sin(t*PI),t*TAU*.69,-.97+.86*t)
+	exhaust.scale.y = 1.0+.16*sin(crash_time*27.0)
+	hull.visible = crash_time<IMPACT+.58
+	exhaust.visible = crash_time<IMPACT
+	var effect := clampf(after/1.45,0,1)
+	impact_ring.visible = after>0 and effect<1.0
+	impact_ring.scale = Vector3(1.0+effect*5.0,.24,1.0+effect*5.0)
+	impact_ring.material_override.albedo_color.a = (1.0-effect)*.62
+	for i in range(dust.size()):
+		var angle := i*TAU/dust.size()
+		var spread := .67+effect*(2.1+float(i%4)*.53)
+		dust[i].visible = after>0 and effect<1.0
+		dust[i].position = HOLE+Vector3(cos(angle)*spread,.20+sin(effect*PI*.80)*(.7+float(i%5)*.23),sin(angle)*spread)
+		dust[i].scale = Vector3.ONE*(.68+effect*1.70)
+		dust[i].material_override.albedo_color.a = .7*(1.0-effect*effect)
+	flash.color = Color("#fff1cf") if after>0 else Color.BLACK
+	flash.color.a = .61*(1-smoothstep(0.0,.25,after)) if after>0 else .54*(1-smoothstep(0.0,.48,crash_time))
+	var look := flight.lerp(HOLE,smoothstep(.34,.98,t))
+	var pullback := 26.0-10.5*smoothstep(.12,1.0,t)
+	var shake := .56*(1-smoothstep(0.0,.55,after)) if after>0 else 0.0
+	if crash_time>=SETTLED:
+		if world.house_co_owner.run_to_crater(delta):
+			finish_crash()
+			return
+		look = HOLE.lerp(world.house_co_owner.person.position,.42)
+	world.camera_focus = look
+	world.view_camera.size = pullback
+	world.view_camera.position = look+Vector3(32,71,105)+Vector3(sin(after*71.0),cos(after*59.0),0)*shake
+	world.view_camera.look_at(look)
 
-func enter():
+func finish_crash():
+	if crash_time<0.0: return
+	crash_time = -1.0
+	stop_crash_visuals()
+	world.house_co_owner.wait_at_crater()
+	enter(RESPAWN_TUBE)
+	world.recycle_notice = "The hatch leads to the surface. Someone is calling from above."
+	world.recycle_notice_time = 10.0
+
+func stop_crash_visuals():
+	hull.hide()
+	skip.hide()
+	flash.hide()
+	impact_ring.hide()
+	for cloud in dust: cloud.hide()
+
+func enter(spawn: Vector3 = HATCH):
 	inside = true
+	hatch_armed = false
 	hide_actions()
 	world.cancel_bus_trip()
 	world.social.hide_actions()
 	world.close_fishing()
+	world.settings_panel.hide()
 	for control in [world.inside_button,world.bus_control,world.pickup_button,world.recycle_button,world.yard_buy,world.hat_buy,world.flea_button]:
 		control.hide()
 	room.show()
 	world.alien.show()
 	world.alien.rotation = Vector3.ZERO
-	world.teleport_player(ORIGIN+Vector3(.25,0,.7))
+	world.teleport_player(ORIGIN+spawn)
 	world.stick_base.show()
+	world.recall_button.text = "Climb upstairs" if world.starter_home else "Climb to the lot"
 	update_view()
 
 func use_door():
-	if not door.visible or crash_time>=0 or world.sleeping_transition or world.technology.panel.visible: return
+	if crash_time>=0 or world.sleeping_transition or world.technology.panel.visible or storage.visible: return
+	if world.water.in_recovery() or world.cliff_fall_elapsed>=0: return
+	if world.wall_map_open or world.options_menu.visible or world.load_menu.visible or world.house_co_owner.panel.visible: return
 	if inside:
 		close()
-		world.teleport_player(EXIT)
-		world.view_camera.size = 17.0
-		world.follow_player(0.0)
-		world.house_co_owner.greet_at_crater()
-	else:
+		if world.starter_home:
+			world.open_interior()
+			world.teleport_player(world.interior_origin+HOME_HATCH+Vector3(0,0,.63))
+		else:
+			world.teleport_player(EXIT)
+			world.view_camera.size = 17.0
+			world.follow_player(0.0)
+			world.house_co_owner.greet_at_crater()
+	elif world.technology.outdoor_safe() and not world.starter_home and world.alien.position.distance_to(EXIT)<1.6:
 		enter()
 
+func use_home_hatch():
+	if not world.inside_mode or not world.technology.field_safe() or world.technology.panel.visible: return
+	if not near_home_hatch(): return
+	world.close_interior()
+	world.at_home_mode = false
+	world.apply_home_actions(["","",""])
+	enter()
+
+func near_home_hatch() -> bool:
+	return world.alien.position.distance_to(world.interior_origin+HOME_HATCH)<.81
+
 func use_station():
-	if not inside or not station.visible or world.sleeping_transition: return
-	if world.alien.position.distance_to(ORIGIN+CONSOLE)<1.3:
-		world.technology.read_crash_recorder()
-	elif world.alien.position.distance_to(ORIGIN+BED)<1.10:
-		world.rest_at_home()
+	if not inside or world.technology.panel.visible or storage.visible: return
+	var p: Vector3 = world.alien.position-ORIGIN
+	if p.distance_to(WORKSTATION)<1.15:
+		world.technology.use_pod_workstation()
+	elif p.distance_to(LOCKBOX)<1.05:
+		open_storage()
 
 func hide_actions():
 	door.hide()
 	station.hide()
-	map_button.hide()
 
 func close():
 	inside = false
 	room.hide()
 	hide_actions()
+	world.recall_button.text = "Return to Escape Pod"
 
 func reset():
 	close()
+	close_storage()
 	crash_time = -1.0
-	hull.hide()
+	stop_crash_visuals()
 
 func update_view():
-	world.view_camera.size = 8.8
+	world.view_camera.size = 8.9
 	world.view_camera.position = ORIGIN+Vector3(4,9,12)
 	world.view_camera.look_at(ORIGIN+Vector3(0,.4,0))
-	world.alien_status.text = "Escape pod • Buried beneath the lot"
+	world.alien_status.text = "Escape pod"
 	world.refresh_recycling_hud()
 
 func update_room(delta: float):
@@ -194,22 +359,94 @@ func update_room(delta: float):
 	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
 	var local: Vector3 = world.alien.position-ORIGIN+direction*delta*world.walking_pace(2.2)
 	local.x = clampf(local.x,-2.68,2.68)
-	local.z = clampf(local.z,-2.14,2.26)
+	local.z = clampf(local.z,-2.14,2.39)
 	world.alien.position = ORIGIN+local
 	if motion.length()>.08: world.alien.rotation.y = atan2(direction.x,direction.z)
 	world.alien_stride += delta*9.0*motion.length()
 	world.alien.get_node("LeftLeg").rotation.x = sin(world.alien_stride)*.55*motion.length()
 	world.alien.get_node("RightLeg").rotation.x = -sin(world.alien_stride)*.55*motion.length()
 	world.sync_cozy_arms(world.alien)
-	map_button.show()
-	door.text = "Exit to the lot"
+	if local.z<1.78: hatch_armed = true
+	if hatch_armed and local.z>2.12 and absf(local.x)<.68 and direction.z>.12:
+		use_door()
+		return
+	door.text = "Climb upstairs" if world.starter_home else "Climb to the lot"
 	door.show()
-	var near_console := local.distance_to(CONSOLE)<1.3
-	station.visible = near_console or local.distance_to(BED)<1.1
-	station.text = "Read crash recorder" if near_console else "Rest until morning"
+	var near_work := local.distance_to(WORKSTATION)<1.15
+	station.visible = near_work or local.distance_to(LOCKBOX)<1.05
+	station.text = "Use alien workstation" if near_work else "Open lockbox"
 	update_view()
 
 func update_outside():
-	var distance: float = world.alien.position.distance_to(EXIT)
-	door.visible = distance<1.55 and world.technology.outdoor_safe() and not world.technology.panel.visible
-	door.text = "Enter escape pod"
+	door.visible = not world.starter_home and world.alien.position.distance_to(EXIT)<1.55 and world.technology.outdoor_safe()
+	door.text = "Climb into the pod"
+
+func open_storage():
+	hide_actions()
+	world.stop_player_input()
+	world.stick_base.hide()
+	world.settings_panel.hide()
+	build_storage_rows()
+	storage.show()
+
+func close_storage():
+	if not storage.visible: return
+	storage.hide()
+	world.stick_base.show()
+	world.stop_player_input()
+
+func build_storage_rows():
+	for child in stock_rows.get_children():
+		stock_rows.remove_child(child)
+		child.queue_free()
+	for i in range(STORAGE_NAMES.size()):
+		var on_hand: int = world.crate_goods[i] if i<3 else world.fishing_bait
+		var row := HBoxContainer.new()
+		stock_rows.add_child(row)
+		var description := Label.new()
+		description.text = "%s\nBag %d   •   Lockbox %d" % [STORAGE_NAMES[i],on_hand,stored_items[i]]
+		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(description)
+		var store_one := storage.button(row,"Store 1")
+		store_one.disabled = on_hand==0
+		store_one.pressed.connect(move_item.bind(i,true))
+		var retrieve := storage.button(row,"Take 1")
+		retrieve.disabled = stored_items[i]==0
+		retrieve.pressed.connect(move_item.bind(i,false))
+
+func move_item(i: int, deposit: bool):
+	if not inside or not storage.visible: return
+	var count: int = world.crate_goods[i] if i<3 else world.fishing_bait
+	var source: int = count if deposit else stored_items[i]
+	if source<=0: return
+	var movement := 1 if deposit else -1
+	if i<3:
+		var cost: int = world.crate_stock_cost_cents[i] if deposit else stored_costs[i]
+		var unit_cost := roundi(float(cost)/source)
+		world.crate_goods[i] -= movement
+		world.crate_stock_cost_cents[i] -= movement*unit_cost
+		stored_costs[i] += movement*unit_cost
+	else:
+		world.fishing_bait -= movement
+	stored_items[i] += movement
+	build_storage_rows()
+
+func valid_storage(data: Variant) -> bool:
+	if not data is Dictionary: return false
+	if data.is_empty(): return true
+	var items: Variant = data.get("items")
+	var costs: Variant = data.get("costs")
+	if not items is Array or not costs is Array or items.size()!=STORAGE_NAMES.size() or costs.size()!=3: return false
+	for value in items+costs:
+		if not value is int or value<0: return false
+	for i in range(costs.size()):
+		if items[i]==0 and costs[i]>0: return false
+	return true
+
+func snapshot() -> Dictionary:
+	return {"items":stored_items.duplicate(),"costs":stored_costs.duplicate()}
+
+func restore(data: Dictionary):
+	stored_items = data.get("items",[0,0,0,0]).duplicate()
+	stored_costs = data.get("costs",[0,0,0]).duplicate()
+	sync_surface()

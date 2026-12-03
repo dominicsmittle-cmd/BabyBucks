@@ -15,10 +15,6 @@ const INK := Color("#263a3a")
 const METAL := Color("#52605b")
 const COPPER := Color("#b08056")
 const LIGHT := Color("#8ce8cb")
-const HATCH := Vector3(1.70, 0, 1.17)
-const LAB_ORIGIN := Vector3(0, 0, 310)
-const BENCH := Vector3(0, 0, -2.05)
-const LADDER := Vector3(1.65, 0, 2.05)
 const INEZ := Vector3(105, 0, -93.1)
 const REED := Vector3(123, 0, -92.3)
 const BOG_CORE := Vector3(174.82, 0, -152.9)
@@ -72,16 +68,13 @@ const FIELD_HINTS := [
 
 var world: Node3D
 var device_rng := RandomNumberGenerator.new()
-var room: Node3D
-var hatch: Node3D
 var marnie: Node3D
 var contact: Node3D
 var contact_kind := 0
 var contact_arrived := false
 var contact_shown_day := 0
 var contact_next := false
-var light: OmniLight3D
-var lab_lights: Array[MeshInstance3D] = []
+var workbench_lights: Array[MeshInstance3D] = []
 var points: Dictionary = {}
 var lifted_parts: Array[Node3D] = []
 var panel: MenuCard
@@ -99,7 +92,6 @@ var unlocked := 0
 var lifted := 0
 var emptied := 0
 var found := false
-var in_lab := false
 var suspicion := 0
 var witness := ""
 var inquiry_day := 0
@@ -136,8 +128,6 @@ func setup(game: Node3D, root: Control):
 		lifted_parts.append(points["stash_%d" % i].node.get_node("Lid"))
 	add_site("investigator", INQUIRY, "Speak to the investigator")
 
-	hatch = add_site("lab", world.interior_origin+HATCH, "Open the concealed hatch", "hatch")
-	build_lab()
 	use_button = Button.new()
 	root.add_child(use_button)
 	use_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -248,39 +238,12 @@ func make_person(at: Vector3, words: String, color: Color) -> Node3D:
 	person.add_child(name_tag)
 	return person
 
-func build_lab():
-	room = Node3D.new()
-	world.add_child(room)
-	room.position = LAB_ORIGIN
-	world.room_piece(room, Vector3(0,-.24,0), Vector3(12.5,.35,9), Color("#50483e"))
-	world.room_piece(room, Vector3(0,-.08,0), Vector3(9.5,.16,7.3), INK)
-	world.room_piece(room, Vector3(0,1.3,-3.64), Vector3(9.5,2.6,.28), Color("#596560"))
-	world.room_piece(room, Vector3(-4.70,1.3,0), Vector3(.28,2.6,7.3), Color("#6b675b"))
-	for x in range(-4, 5):
-		world.room_piece(room, Vector3(x,.008,0), Vector3(.032,.014,7.12), METAL)
-	for z in [-2,0,2]:
-		world.room_piece(room, Vector3(0,.014,z), Vector3(9.25,.016,.032), METAL)
-	glow(room, Vector3(0,2.3,-3.48), Vector3(5.9,.09,.06), LIGHT)
-	world.room_piece(room, Vector3(0,.54,-2.82), Vector3(3.54,1.08,1.05), METAL)
-	world.room_piece(room, Vector3(0,1.11,-2.82), Vector3(3.76,.12,1.19), COPPER)
-	for i in range(DEVICES.size()):
-		var x := -.5+(i%3)*.5
-		var z := -2.65-int(i/3)*.41
-		lab_lights.append(glow(room, Vector3(x,1.22,z), Vector3(.27,.11,.19), Color("#68c1bc")))
-	for x in [-1.50, 1.50]:
-		world.room_piece(room, Vector3(x,1.44,-3.22), Vector3(.59,.58,.13), INK)
-		glow(room, Vector3(x,1.45,-3.13), Vector3(.46,.42,.09), Color("#609b8d"))
-	for x in [1.30, 2.0]:
-		world.room_piece(room, Vector3(x,.95,2.87), Vector3(.10,1.90,.12), COPPER)
-	for i in range(5):
-		world.room_piece(room, Vector3(1.65,.22+float(i)*.33,2.87), Vector3(.69,.082,.12), METAL)
-	light = OmniLight3D.new()
-	light.position = Vector3(0,3.2,-.42)
-	light.light_color = Color("#c5f5db")
-	light.omni_range = 11
-	light.light_energy = 1.1
-	room.add_child(light)
-	room.hide()
+func attach_workbench(parent: Node3D, at: Vector3):
+	for i in range(COMPONENTS.size()):
+		var x := (i-2.5)*.25
+		world.room_piece(parent,at+Vector3(x,0,0),Vector3(.20,.06,.20),METAL)
+		workbench_lights.append(glow(parent,at+Vector3(x,.048,0),Vector3(.15,.055,.15),LIGHT))
+	refresh_sites()
 
 func field_safe() -> bool:
 	return (
@@ -306,7 +269,6 @@ func radio_hours() -> bool:
 func field_ready(id: String) -> bool:
 	if not found: return false
 	match id:
-		"lab": return world.inside_mode and not in_lab
 		"inez": return stage[Project.MATTER]==0 and world.day_time<world.CIVILIAN_EVENING
 		"reed": return stage[Project.MATTER]==1 and world.day>dates[Project.MATTER] and world.day_time<world.CIVILIAN_EVENING
 		"matter": return stage[Project.MATTER]==2
@@ -338,76 +300,53 @@ func refresh_sites():
 			lifted_parts[i].position = Vector3(1.25,.11,-.36) if lifted&(1<<i)!=0 else Vector3.ZERO
 		else:
 			site.visible = field_ready(id)
-	for i in range(lab_lights.size()):
-		lab_lights[i].visible = unlocked&(1<<i)!=0
+	for i in range(workbench_lights.size()):
+		workbench_lights[i].visible = unlocked&(1<<i)!=0
 
 func tick(delta: float):
-	use_button.hide()
-	field_button.hide()
 	near_action = ""
-	if panel.visible or not field_safe(): return
-	if cooldown>0.0: cooldown = maxf(0.0, cooldown-delta)
-	if world.inside_mode:
-		if in_lab:
-			field_button.visible = true
-			use_button.text = "Climb back upstairs"
-			near_action = "ladder"
-			if world.alien.position.distance_to(LAB_ORIGIN+BENCH)<2.05:
-				use_button.text = "Use research bench"
-				near_action = "bench"
-			use_button.show()
-		else:
-			hatch.visible = found
-			field_button.visible = found
-			if found and world.alien.position.distance_to(hatch.position)<1.20: offer("lab")
-		return
-	if not outdoor_safe(): return
-	if contact_next:
-		contact_next = false
-		begin_inquiry()
-	update_inquiry(delta)
-	refresh_sites()
-	field_button.visible = found and world.day_time<150.0
-	var nearest := 2.18
-	for id in points:
-		if id=="lab" or not field_ready(id): continue
-		var site: Node3D = points[id].node
-		var gap: float = world.alien.position.distance_to(site.position)
-		if gap<nearest:
-			nearest = gap
-			near_action = id
-	if near_action!="": offer(near_action)
+	var ready := not panel.visible and field_safe()
+	var in_town := ready and outdoor_safe()
+	field_button.visible = ready and found and (world.inside_mode or in_town and world.day_time<150.0)
+	if ready and cooldown>0.0: cooldown = maxf(0.0,cooldown-delta)
+	if in_town:
+		if contact_next:
+			contact_next = false
+			begin_inquiry()
+		update_inquiry(delta)
+		refresh_sites()
+		var nearest := 2.18
+		for id in points:
+			if not field_ready(id): continue
+			var site: Node3D = points[id].node
+			var gap: float = world.alien.position.distance_to(site.position)
+			if gap<nearest:
+				nearest = gap
+				near_action = id
+	use_button.visible = not near_action.is_empty()
+	if use_button.visible: use_button.text = points[near_action].prompt
 
 func weather_flash() -> float:
 	if not storm() or absf(world.alien.position.z+172.0)>=59.0: return 0.0
 	var phase := fposmod(world.clock,11.0)
 	return 1.15 if phase<.12 or (phase>.25 and phase<.31) else 0.0
 
-func offer(id: String):
-	near_action = id
-	use_button.text = points[id].prompt
-	use_button.show()
-
 func activate():
 	if not field_safe() or panel.visible: return
-	match near_action:
-		"ladder": leave_lab()
-		"bench": show_workbench()
-		"lab":
-			if world.inside_mode and world.alien.position.distance_to(hatch.position)<1.21: enter_lab()
-		_:
-			var id := near_action
-			if outdoor_safe() and points.has(id) and field_ready(id) and world.alien.position.distance_to(points[id].node.position)<2.2:
-				examine(id)
+	var id := near_action
+	if outdoor_safe() and points.has(id) and field_ready(id) and world.alien.position.distance_to(points[id].node.position)<2.2:
+		examine(id)
 
-func read_crash_recorder():
+func use_pod_workstation():
 	if not world.escape_pod.inside or panel.visible or not field_safe(): return
 	if found:
-		show_notes()
+		show_workbench()
 		return
 	found = true
 	refresh_sites()
-	show_story("Crash recorder","The pod is buried beneath the lot. Six systems scattered across town during the crash. House Co at Westwood Market can set up your tent and computer. Inside the tent, look for the concealed hatch near the right wall.")
+	open_panel("Crash recorder","","Six systems scattered across town during the crash. Find their components and bring them to this workstation to rebuild the ship’s gadgets.")
+	add_choice("Read field notes",show_notes)
+	add_choice("Open workstation",show_workbench)
 
 func examine(id: String):
 	match id:
@@ -533,47 +472,6 @@ func accept_frequency(i: int, choice: int):
 		advance(Project.SIGNAL)
 		show_story("Signal locked", HINTS[Project.SIGNAL][i+1])
 
-func enter_lab():
-	in_lab = true
-	world.apply_home_actions(["","",""])
-	world.inside_button.hide()
-	world.outfit_button.hide()
-	world.interior_room.hide()
-	room.show()
-	world.teleport_player(LAB_ORIGIN+LADDER)
-	update_lab(0.0)
-
-func leave_lab():
-	in_lab = false
-	room.hide()
-	world.interior_room.show()
-	world.teleport_player(world.interior_origin+HATCH+Vector3(-.37,0,-.33))
-	world.update_interior_view()
-
-func update_lab(delta: float):
-	var motion: Vector2 = (world.stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")).limit_length()
-	var right: Vector3 = world.view_camera.global_transform.basis.x
-	right.y = 0
-	var forward: Vector3 = -world.view_camera.global_transform.basis.z
-	forward.y = 0
-	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
-	var at: Vector3 = world.alien.position+direction*delta*2.7-LAB_ORIGIN
-	at.x = clampf(at.x,-4.25,4.25)
-	at.z = clampf(at.z,-3.13,3.18)
-	if absf(at.x)<1.95 and at.z<-2.22: at.z = -2.22
-	world.alien.position = LAB_ORIGIN+at
-	if motion.length()>.08:
-		world.alien.rotation.y = atan2(direction.x,direction.z)
-	world.alien_stride += delta*9.0*motion.length()
-	world.alien.get_node("LeftLeg").rotation.x = sin(world.alien_stride)*.65*motion.length()
-	world.alien.get_node("RightLeg").rotation.x = -sin(world.alien_stride)*.65*motion.length()
-	world.sync_cozy_arms(world.alien)
-	world.view_camera.size = 12.6
-	world.view_camera.position = LAB_ORIGIN+Vector3(6,12,14)
-	world.view_camera.look_at(LAB_ORIGIN+Vector3(0,.45,0))
-	world.alien_status.text = "Home • Hidden laboratory"
-	world.stick_base.show()
-
 func open_panel(heading: String, subtitle: String, words: String):
 	radio_audio.stop()
 	world.stop_player_input()
@@ -629,8 +527,9 @@ func show_lead(i: int):
 	add_choice("Back", show_notes)
 
 func show_workbench():
-	if not in_lab: return
-	open_panel("Research bench", "Rebuild your ship’s gadgets", "Recovered components fit into the sockets on the bench.")
+	if not world.escape_pod.inside: return
+	open_panel("Alien workstation", "Rebuild your ship’s gadgets", "Recovered components fit into the sockets on the workbench.")
+	add_choice("Field notes",show_notes)
 	for i in range(DEVICES.size()):
 		var done := unlocked&(1<<i)!=0
 		add_choice(("✓  " if done else "")+DEVICES[i], show_recipe.bind(i))
@@ -644,7 +543,7 @@ func show_recipe(i: int):
 	add_choice("Assembled" if built else "Assemble", assemble.bind(i), built or stage[i]<FINISH[i])
 
 func assemble(i: int):
-	if not in_lab or stage[i]<FINISH[i] or unlocked&(1<<i)!=0: return
+	if not world.escape_pod.inside or stage[i]<FINISH[i] or unlocked&(1<<i)!=0: return
 	unlocked |= 1<<i
 	refresh_sites()
 	show_recipe(i)
@@ -776,7 +675,7 @@ func scanner_reading() -> String:
 	var best := INF
 	var bearing := Vector3.ZERO
 	for id in points:
-		if id in ["lab","inez","reed","kit","marnie","larry","ranger","investigator"]: continue
+		if id in ["inez","reed","kit","marnie","larry","ranger","investigator"]: continue
 		var candidate := field_ready(id)
 		if id.begins_with("stash_"):
 			candidate = emptied&(1<<int(id.right(1)))==0
@@ -910,8 +809,6 @@ func valid_snapshot(data: Variant, day: int) -> bool:
 
 func restore(data: Dictionary):
 	panel.hide()
-	room.hide()
-	in_lab = false
 	found = data.get("found",false)
 	stage = data.get("stage",[0,0,0,0,0,0]).duplicate()
 	dates = data.get("dates",[0,0,0,0,0,0]).duplicate()

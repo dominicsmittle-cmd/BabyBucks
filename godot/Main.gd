@@ -23,6 +23,7 @@ const ShopLife := preload("res://ShopLife.gd")
 var shop_life := ShopLife.new()
 const EscapePod := preload("res://EscapePod.gd")
 var escape_pod := EscapePod.new()
+var recall_button: Button
 const HouseCoOwner := preload("res://HouseCoOwner.gd")
 var house_co_owner := HouseCoOwner.new()
 var starter_home := false
@@ -1227,7 +1228,7 @@ func _unhandled_input(event: InputEvent):
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
-	if home_computer_open or technology.panel.visible or shop_life.panel.visible or house_co_owner.panel.visible: return
+	if home_computer_open or technology.panel.visible or shop_life.panel.visible or house_co_owner.panel.visible or escape_pod.storage.visible: return
 	if social.stage!=TownSocial.Stage.NONE: return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
 		if event.pressed and (tap_bus_door(event.position) or tap_shop_monitor(event.position) or social.tap_person(event.position)):
@@ -3361,6 +3362,7 @@ func setup_alien():
 	home.add_theme_font_size_override("font_size",17)
 	home.text = "Return to Escape Pod"
 	home.pressed.connect(return_to_escape_pod)
+	recall_button = home
 	var gear := Button.new()
 	root.add_child(gear)
 	gear.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -3442,13 +3444,17 @@ func setup_alien():
 
 func return_to_escape_pod():
 	if escape_pod.crash_time>=0.0 or sleeping_transition or house_co_owner.panel.visible: return
+	if water.in_recovery() or cliff_fall_elapsed>=0.0: return
 	if wall_map_open: close_wall_map()
-	if escape_pod.inside or not technology.field_safe() or technology.panel.visible or shop_life.panel.visible: return
+	if escape_pod.inside:
+		escape_pod.use_door()
+		return
+	if not technology.field_safe() or technology.panel.visible or shop_life.panel.visible: return
 	if active_business>=0: leave_business_room()
 	if inside_mode: close_interior()
 	at_home_mode = false
 	apply_home_actions(["","",""])
-	escape_pod.enter()
+	escape_pod.enter(EscapePod.TELEPORT_TUBE)
 
 func alien_touch(event: InputEvent):
 	if event is InputEventScreenTouch and not event.pressed and event.index==stick_id:
@@ -3481,21 +3487,25 @@ func show_sprint_feedback():
 
 func update_alien(delta: float):
 	shop_life.flower_button.hide()
-	escape_pod.hide_actions()
 	if escape_pod.crash_time>=0.0:
 		escape_pod.advance_crash(delta)
 		return
-	if house_co_owner.panel.visible: return
+	if house_co_owner.panel.visible or escape_pod.storage.visible: return
 	technology.tick(delta)
-	if home_computer_open or technology.panel.visible or shop_life.panel.visible: return
+	if home_computer_open or technology.panel.visible or shop_life.panel.visible:
+		escape_pod.hide_actions()
+		return
 	if social.stage!=TownSocial.Stage.NONE:
 		social.animate(delta)
 		return
 	if social.stun_left>0:
 		social.step_stun(delta)
 		return
-	if wall_map_open or load_menu.visible or options_menu.visible or bus_picker.visible or appearance_menu.visible: return
+	if wall_map_open or load_menu.visible or options_menu.visible or bus_picker.visible or appearance_menu.visible:
+		escape_pod.hide_actions()
+		return
 	if water.in_recovery():
+		escape_pod.hide_actions()
 		water.step_recovery(delta)
 		return
 	if cliff_fall_elapsed>=0.0:
@@ -3510,8 +3520,7 @@ func update_alien(delta: float):
 		escape_pod.update_room(delta)
 		return
 	if inside_mode:
-		if technology.in_lab: technology.update_lab(delta)
-		else: update_walkable_home(delta)
+		update_walkable_home(delta)
 		return
 	if active_business>=0:
 		clock += delta
@@ -3889,6 +3898,7 @@ func bus_board_point() -> Vector3:
 
 func start_bus_boarding():
 	if not can_board_bus(): return
+	escape_pod.hide_actions()
 	bus_state = BusState.BOARDING
 	bus_board_origin = alien.position
 	bus_board_time = 0.0
@@ -4213,6 +4223,7 @@ func claim_starter_home() -> bool:
 	if starter_home or not home_computer_open: return false
 	if active_business!=ShopLife.Venue.HOUSE_CO and alien.position.distance_to(WestwoodMarket.KIOSKS[1])>=3.3: return false
 	starter_home = true
+	escape_pod.sync_surface()
 	if house_co_owner.introduction==HouseCoOwner.Introduction.WAITING:
 		house_co_owner.introduction = HouseCoOwner.Introduction.INVITED
 	house_co_owner.return_to_shop()
@@ -4387,8 +4398,8 @@ func leave_home_mode():
 	reset_camera()
 
 func rest_at_home():
-	if (not at_home_mode and not escape_pod.inside) or sleeping_transition or emergency_active or jailed: return
-	if not inside_mode and not escape_pod.inside: open_interior()
+	if not starter_home or not at_home_mode or sleeping_transition or emergency_active or jailed: return
+	if not inside_mode: open_interior()
 	sleeping_transition = true
 	home_computer_open = false
 	apply_home_actions(["","",""])
@@ -4397,8 +4408,7 @@ func rest_at_home():
 	interior_controls.hide()
 	home_controls.hide()
 	alien.show()
-	var origin := EscapePod.ORIGIN if escape_pod.inside else interior_origin
-	alien.position = origin+Vector3(.25,0,1.4)
+	alien.position = interior_origin+Vector3(.25,0,1.4)
 	stop_player_input()
 	sleep_overlay.show()
 	sleep_overlay.color.a = 0
@@ -4797,6 +4807,7 @@ func open_interior():
 	social.hide_actions()
 
 	if not starter_home or escape_pod.inside or emergency_active or police_escort or jailed or bus_state in [BusState.BOARDING,BusState.RIDING]: return
+	escape_pod.hide_actions()
 	cancel_bus_trip()
 	end_police_contact(5.0)
 	at_home_mode = true
@@ -4820,7 +4831,6 @@ func update_interior_view():
 	alien_status.text = "Home • "+lot.home_name()+" interior"
 
 func close_interior():
-	if technology.in_lab: technology.leave_lab()
 	close_shop_computer()
 	outfit_button.hide()
 	appearance_menu.hide()
@@ -5262,6 +5272,7 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 			return
 
 func enter_business_room(index: int):
+	escape_pod.hide_actions()
 	if active_business>=0: leave_business_room()
 	cancel_bus_trip()
 	end_police_contact(5.0)
@@ -5398,7 +5409,7 @@ func update_cliff_fall(delta: float):
 		sleep_overlay.color.a = smoothstep(.20,.72,cliff_fall_elapsed)
 		follow_player(delta)
 		if cliff_fall_elapsed>=.82:
-			wake_at_hospital("You woke up in the hospital after the fall.")
+			wake_in_respawn_tube("The pod revived you after the fall.")
 	else:
 		sleep_overlay.color.a = 1.0-smoothstep(1.45,2.25,cliff_fall_elapsed)
 	if cliff_fall_elapsed>=2.25:
@@ -5406,15 +5417,12 @@ func update_cliff_fall(delta: float):
 		sleep_overlay.hide()
 		stop_player_input()
 
-func wake_at_hospital(message: String):
+func wake_in_respawn_tube(message: String):
 	advance_alien_day()
-	enter_business_room(2)
-	teleport_player(business_rooms[2].position+Vector3(-3.1,0,-.4))
-	alien.rotation = Vector3.ZERO
-	update_business_room(0.0)
+	escape_pod.enter(EscapePod.RESPAWN_TUBE)
 	refresh_day_hud()
 	update_daylight()
-	sleep_caption.text = "NEXT MORNING • HOSPITAL"
+	sleep_caption.text = "NEXT MORNING • ESCAPE POD"
 	recycle_notice = message
 	recycle_notice_time = 7.0
 	refresh_recycling_hud()
@@ -5460,9 +5468,8 @@ func setup_sleep_overlay(root: Control):
 
 func update_sleep_transition(delta: float):
 	sleep_elapsed += delta
-	var origin := EscapePod.ORIGIN if escape_pod.inside else interior_origin
-	if escape_pod.inside: escape_pod.update_view()
-	else: update_interior_view()
+	var origin := interior_origin
+	update_interior_view()
 	if sleep_elapsed<1.1:
 		var target := origin+Vector3(-1.85,0,.65)
 		var direction := target-alien.position
@@ -6196,7 +6203,9 @@ func object_action(i: int):
 		if home_computer_open or wall_map_open: return
 		var p := alien.position-interior_origin
 		p.y = 0
-		if p.distance_to(Vector3(0,0,-1.65))<.85:
+		if i==0 and escape_pod.near_home_hatch():
+			escape_pod.use_home_hatch()
+		elif p.distance_to(Vector3(0,0,-1.65))<.85:
 			if i==0: open_wall_map()
 			elif i==1: change_tent_canvas()
 		elif can_reach_shop_computer():
@@ -6240,7 +6249,9 @@ func update_walkable_home(delta: float):
 		alien.get_node("RightLeg").rotation.x = 0
 	sync_cozy_arms(alien)
 	var p := alien.position-interior_origin
-	if p.distance_to(Vector3(0,0,-1.65))<.85:
+	if escape_pod.near_home_hatch():
+		desired[0] = "Climb down to the pod"
+	elif p.distance_to(Vector3(0,0,-1.65))<.85:
 		desired[0] = "Explore town map"
 		desired[1] = "Change wall color"
 	elif can_reach_shop_computer(): desired[0] = "Use touchscreen"
@@ -7051,7 +7062,7 @@ func capture_progress() -> Dictionary:
 		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"southside_job_day":southside.job_day,"southside_job_stage":southside.job_stage,
 		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
-		"house_co_intro":house_co_owner.introduction}
+		"house_co_intro":house_co_owner.introduction,"pod_storage":escape_pod.snapshot()}
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
@@ -7134,6 +7145,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 				if field == "fish_catch" and not FishingCatch.valid_fish(entry):
 					return false
 	if not progress.get("starter_home",true) is bool or not progress.get("inside_escape_pod",false) is bool: return false
+	if not escape_pod.valid_storage(progress.get("pod_storage",{})): return false
 	var introduction: Variant = progress.get("house_co_intro",0)
 	if not introduction is int or introduction not in HouseCoOwner.Introduction.values(): return false
 	if not progress.get("starter_home",true):
@@ -7316,7 +7328,11 @@ func restore_progress(progress: Dictionary):
 		else:
 			set(field, values[field])
 	starter_home = progress.get("starter_home",true)
-	house_co_owner.restore(progress.get("house_co_intro",HouseCoOwner.Introduction.NONE))
+	escape_pod.restore(progress.get("pod_storage",{}))
+	var introduction: int = progress.get("house_co_intro",HouseCoOwner.Introduction.NONE)
+	if introduction==HouseCoOwner.Introduction.NONE and not starter_home and progress.get("inside_escape_pod",false):
+		introduction = HouseCoOwner.Introduction.WAITING
+	house_co_owner.restore(introduction)
 	social.restore(progress.get("town_social",{}))
 	technology.restore(progress.get("alien_technology",{}))
 	shop_life.restore(progress.get("shop_life",{}))
@@ -7361,6 +7377,7 @@ func restore_progress(progress: Dictionary):
 	if not progress.has("westwood_cache_day") and Westwood.inside(position):
 		position = Westwood.FRONT_GATE+Vector3(0,0,3.4)
 	var home_bounds := lot.footprint()
+	if not starter_home and position.distance_to(EscapePod.HOLE)<1.5: position = EscapePod.EXIT
 	if starter_home and home_bounds.grow(.15).has_point(Vector2(position.x,position.z)):
 		position = Vector3(home_bounds.get_center().x,0,home_bounds.end.y+1.25)
 	if OuterAreas.in_district_water(position):

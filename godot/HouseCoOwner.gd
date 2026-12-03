@@ -3,7 +3,7 @@ extends RefCounted
 const Menu := preload("res://MenuCard.gd")
 const Market := preload("res://WestwoodMarket.gd")
 const TITLE := "Ellis"
-const ARRIVAL := [Vector3(-5.9,0,-5.8),Vector3(-6.2,0,-13.2),Vector3(-6.2,0,-15.2)]
+const ARRIVAL := [Vector3(-4.6,0,-5.8),Vector3(-4.45,0,-11.25),Vector3(-4.08,0,-13.52)]
 const DIRECTIONS := "House Co is next to the bank in Westwood Market. Take the town bus to Westwood Estates, then follow the road east."
 enum Introduction { NONE, WAITING, INVITED }
 
@@ -46,6 +46,7 @@ func setup(game: Node3D, root: Control, clerk: Node3D):
 	panel.hide()
 
 func prepare_crash():
+	return_to_shop()
 	introduction = Introduction.WAITING
 	arrival_index = 0
 	leaving = false
@@ -61,16 +62,19 @@ func run_to_crater(delta: float) -> bool:
 		person.position = ARRIVAL[arrival_index]
 		arrival_index += 1
 		if arrival_index==ARRIVAL.size():
-			person.rotation.y = -PI/2
-			callout.show()
 			return true
 	return false
+
+func wait_at_crater():
+	if person.get_parent()!=world: person.reparent(world,false)
+	person.position = ARRIVAL[-1]
+	person.rotation.y = PI/2
+	callout.show()
 
 func greet_at_crater():
 	if introduction!=Introduction.WAITING or person.get_parent()!=world: return
 	var direction: Vector3 = world.alien.position-person.position
 	person.rotation.y = atan2(direction.x,direction.z)
-	introduction = Introduction.INVITED
 	callout.hide()
 	greeting.text = "I’m Ellis. I own House Co. Saw that ship go down, and I just saw you climb out. Your secret stays with me. A customer who sticks around is worth more than a story.\n\nCome by for a free tent and computer. " + DIRECTIONS
 	world.stop_player_input()
@@ -91,6 +95,7 @@ func update_outside(delta: float):
 func close_greeting():
 	if not panel.visible: return
 	panel.hide()
+	introduction = Introduction.INVITED
 	world.stick_base.show()
 	world.stop_player_input()
 	world.recycle_notice = "Starter tent and computer • House Co at Westwood Market"
@@ -124,8 +129,4 @@ func restore(saved: int):
 	panel.hide()
 	introduction = saved
 	return_to_shop()
-	if introduction==Introduction.WAITING:
-		person.reparent(world,false)
-		person.position = ARRIVAL[-1]
-		person.rotation.y = -PI/2
-		callout.show()
+	if introduction==Introduction.WAITING: wait_at_crater()
