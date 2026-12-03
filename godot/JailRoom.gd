@@ -1,6 +1,12 @@
 extends RefCounted
 
-const ORIGIN := Vector3(0,0,-210)
+const ORIGIN := Vector3(0,0,-275)
+const BUNK := Vector3(-2.64,0,1.65)
+const NOTICE_BOARD := Vector3(-2.10,0,-2.79)
+const NOTICES := ["Kitchen notice • Tuesday's soup is now Friday's stew.",
+	"Lost property • One left shoe and a very suspicious watch.",
+	"Dex's note • The cups are identical. Watch the path, not the paint."]
+const ShellGame := preload("res://JailShellGame.gd")
 const ENTRY := Vector3(0,0,2.25)
 const TABLE_SEAT := Vector3(1.9,0,-.7)
 const REAR_GATE := Vector3(3.35,0,-3.8)
@@ -9,8 +15,6 @@ const BOUNDS := Rect2(-4.55,-3.48,9.1,7.15)
 const FURNITURE := [Rect2(-4.6,-2.94,1.7,2.8),Rect2(-4.6,.28,1.7,2.8),Rect2(-.95,-1.4,2.0,1.65)]
 const CELL_NAMES := ["Milo","Rudy","Dex","Ollie"]
 const OUTFITS := [Color("#b97546"),Color("#aa8651"),Color("#779283"),Color("#8a779a")]
-const CAUTION := [.40,.67,.28,.52]
-const LINES := [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]
 const MAX_LOSSES := 2
 
 var world: Node3D
@@ -21,26 +25,32 @@ var gate: Node3D
 var exit_sign: Label3D
 var action: Button
 var wait_button: Button
-var overlay: ColorRect
-var heading: Label
-var message: Label
-var close_button: Button
-var replay: Button
-var tiles: Array[Button] = []
-var board: Array[int] = []
-var round_over := false
-var bot_delay := 0.0
+var read_button: Button
+var shell_game: ShellGame
+var room_environment := Environment.new()
 var guide_step := 0
+var notice_index := 0
 
 func setup(game: Node3D, root: Control):
 	world = game
 	build_cell()
-	action = action_button(root,"Play Tic-Tac-Toe")
-	action.pressed.connect(open_board)
-	wait_button = action_button(root,"Serve until 6 AM")
+	room_environment.background_mode = Environment.BG_COLOR
+	room_environment.background_color = Color("#29373e")
+	room_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	room_environment.ambient_light_color = Color("#e2e7e3")
+	room_environment.ambient_light_energy = .65
+	action = action_button(root,"Play cup and ball")
+	action.pressed.connect(open_challenge)
+	wait_button = action_button(root,"Sleep until 6 AM")
 	wait_button.pressed.connect(func():
-		if world.jailed and world.jail_losses>=MAX_LOSSES: world.advance_alien_day())
-	build_board(root)
+		if world.jailed and wait_button.visible: world.advance_alien_day())
+	read_button = action_button(root,"Read jail notice")
+	read_button.pressed.connect(read_notice)
+	shell_game = ShellGame.new()
+	root.add_child(shell_game)
+	shell_game.build()
+	shell_game.closed.connect(close_challenge)
+	shell_game.finished.connect(challenge_finished)
 	hide_room()
 
 func build_cell():
@@ -72,9 +82,27 @@ func build_cell():
 	world.room_piece(room,Vector3(0,.36,-.58),Vector3(1.65,.72,1.28),iron)
 	world.room_piece(room,Vector3(0,.76,-.58),Vector3(1.86,.14,1.42),Color("#746855"))
 	world.room_piece(room,Vector3(0,.84,-.58),Vector3(.73,.025,.73),Color("#d6c39e"))
-	for offset in [-.12,.12]:
-		world.room_piece(room,Vector3(offset,.859,-.58),Vector3(.024,.012,.68),iron)
-		world.room_piece(room,Vector3(0,.859,-.58+offset),Vector3(.68,.012,.024),iron)
+	for x in [-.23,0.0,.23]:
+		var cup := CylinderMesh.new()
+		cup.top_radius = .073
+		cup.bottom_radius = .108
+		cup.height = .19
+		cup.radial_segments = 12
+		world.mesh_at(cup,Vector3(x,.95,-.58),Color("#a75142"),room)
+	world.room_piece(room,Vector3(-2.1,1.23,-3.80),Vector3(1.35,.88,.08),Color("#9a7250"))
+	for x in [-2.48,-2.12,-1.77]:
+		world.room_piece(room,Vector3(x,1.28,-3.74),Vector3(.23,.38,.026),Color("#fff0d5"))
+	for x in [-4.55,-3.05]:
+		world.room_piece(room,Vector3(x,.19,3.3),Vector3(.18,.38,.6),iron)
+	world.room_piece(room,Vector3(-3.80,.41,3.3),Vector3(1.75,.12,.66),Color("#98755a"))
+	world.room_piece(room,Vector3(5.55,-.09,-.88),Vector3(1.2,.18,4.70),Color("#829297"))
+	for z in [-3.12,-2.65,-2.18,-1.71,-1.24,-.77,-.30,.17,.64,1.11]:
+		world.room_piece(room,Vector3(4.91,1.12,z),Vector3(.075,2.24,.075),iron)
+	world.room_piece(room,Vector3(4.91,1.97,-1.0),Vector3(.11,.10,4.43),iron)
+	var guard: Node3D = world.make_patrol_officer(ORIGIN+Vector3(5.58,0,-1.81))
+	guard.reparent(room)
+	guard.rotation.y = -1.16
+	label_3d(guard,Vector3(0,2.1,0),.009).text = "Guard"
 	for x in [2.35,4.37]:
 		world.room_piece(room,Vector3(x,1.12,-3.9),Vector3(.13,2.24,.21),iron)
 	world.room_piece(room,Vector3(3.36,2.23,-3.9),Vector3(2.15,.15,.21),iron)
@@ -112,62 +140,6 @@ func action_button(root: Control, caption: String) -> Button:
 	button.add_theme_font_size_override("font_size",19)
 	return button
 
-func build_board(root: Control):
-	overlay = ColorRect.new()
-	root.add_child(overlay)
-	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.color = Color("#252c237e")
-	overlay.z_index = 20
-	var center := CenterContainer.new()
-	overlay.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var card := PanelContainer.new()
-	center.add_child(card)
-	card.custom_minimum_size.x = 380
-	var design := preload("res://CozyTheme.gd")
-	card.add_theme_stylebox_override("panel",design.surface(Color("#fff0d1"),Color("#9e7458"),17,16))
-	card.theme = design.make()
-	var body := VBoxContainer.new()
-	card.add_child(body)
-	body.add_theme_constant_override("separation",9)
-	heading = Label.new()
-	body.add_child(heading)
-	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	heading.add_theme_font_size_override("font_size",23)
-	message = Label.new()
-	body.add_child(message)
-	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	message.add_theme_font_size_override("font_size",16)
-	var board_center := CenterContainer.new()
-	body.add_child(board_center)
-	var grid := GridContainer.new()
-	board_center.add_child(grid)
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation",6)
-	grid.add_theme_constant_override("v_separation",6)
-	for i in range(9):
-		var tile := Button.new()
-		grid.add_child(tile)
-		tile.custom_minimum_size = Vector2(65,60)
-		tile.add_theme_font_size_override("font_size",26)
-		tile.pressed.connect(play_tile.bind(i))
-		tiles.append(tile)
-	var footer := HBoxContainer.new()
-	body.add_child(footer)
-	footer.add_theme_constant_override("separation",8)
-	close_button = footer_button(footer,"Back to cell")
-	close_button.pressed.connect(close_board)
-	replay = footer_button(footer,"Play again")
-	replay.pressed.connect(reset_round)
-
-func footer_button(parent: Control, caption: String) -> Button:
-	var button := Button.new()
-	parent.add_child(button)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.custom_minimum_size.y = 45
-	button.text = caption
-	return button
-
 func show_room():
 	if is_instance_valid(cellmate):
 		cellmate.hide()
@@ -183,8 +155,9 @@ func show_room():
 	guide_step = 0
 	gate.rotation.y = 0.0
 	exit_sign.modulate = Color("#b7bfc4")
-	reset_round()
-	overlay.hide()
+	notice_index = 0
+	shell_game.reset_game(CELL_NAMES[inmate],world.jail_losses>=MAX_LOSSES)
+	shell_game.hide()
 	room.show()
 	frame_camera()
 	refresh_actions()
@@ -193,18 +166,20 @@ func hide_room():
 	room.hide()
 	action.hide()
 	wait_button.hide()
-	overlay.hide()
+	read_button.hide()
+	shell_game.hide()
+	if world.view_camera.environment==room_environment:
+		world.view_camera.environment = null
 
 func frame_camera():
+	world.view_camera.environment = room_environment
 	world.view_camera.size = 10.8
-	world.view_camera.position = ORIGIN+Vector3(4.3,16,19)
-	world.view_camera.look_at(ORIGIN+Vector3(0,.35,0))
+	world.view_camera.position = ORIGIN+Vector3(4.3,17,18)
+	world.view_camera.look_at(ORIGIN+Vector3(.35,.35,0))
 
 func update(delta: float):
-	if overlay.visible:
-		if bot_delay>0.0:
-			bot_delay = maxf(0.0,bot_delay-delta)
-			if bot_delay==0.0: play_bot()
+	if shell_game.visible:
+		shell_game.step(delta)
 		return
 	var player: Node3D = world.alien
 	var p := player.position-ORIGIN
@@ -248,93 +223,57 @@ func lead_to_gate(delta: float):
 			exit_sign.modulate = Color("#a9ebbd")
 
 func refresh_actions():
-	var available: bool = world.jail_losses<MAX_LOSSES and not world.jail_escape_ready
-	action.visible = available and not overlay.visible and world.alien.position.distance_to(ORIGIN+TABLE_SEAT)<2.6
-	wait_button.visible = world.jail_losses>=MAX_LOSSES and not overlay.visible
+	var serving: bool = world.jail_losses>=MAX_LOSSES
+	var at_table: bool = world.alien.position.distance_to(ORIGIN+TABLE_SEAT)<1.84
+	var at_bunk: bool = world.alien.position.distance_to(ORIGIN+BUNK)<1.30
+	var at_board: bool = world.alien.position.distance_to(ORIGIN+NOTICE_BOARD)<1.35
+	action.text = "Practice cup and ball" if serving else "Play cup and ball"
+	action.visible = not shell_game.visible and not world.jail_escape_ready and at_table
+	wait_button.visible = serving and not shell_game.visible and at_bunk
+	read_button.visible = serving and not shell_game.visible and at_board
 	if world.jail_escape_ready:
 		world.alien_status.text = "Jail • Follow %s to the rear exit" % CELL_NAMES[world.jail_cellmate]
-	elif world.jail_losses>=MAX_LOSSES:
-		world.alien_status.text = "Jail • Serve until 6 AM"
+	elif serving:
+		world.alien_status.text = "Jail • Practice, read notices, or rest at the bunk"
 	else:
-		world.alien_status.text = "Jail • Challenge %s (%d left)" % [CELL_NAMES[world.jail_cellmate],MAX_LOSSES-world.jail_losses]
+		world.alien_status.text = "Jail • Challenge %s (%d tries left)" % [CELL_NAMES[world.jail_cellmate],MAX_LOSSES-world.jail_losses]
 
-func open_board():
+func open_challenge():
 	if not world.jailed or not action.visible: return
-	overlay.show()
+	var serving: bool = world.jail_losses>=MAX_LOSSES
+	if shell_game.practice!=serving:
+		shell_game.reset_game(CELL_NAMES[world.jail_cellmate],serving)
+	shell_game.show()
 	world.settings_panel.hide()
 	world.stop_player_input()
 	world.stick_base.hide()
-	action.hide()
+	refresh_actions()
 
-func close_board():
-	overlay.hide()
+func close_challenge():
+	shell_game.hide()
 	world.stick_base.show()
 	refresh_actions()
 
-func reset_round():
-	board.assign([0,0,0,0,0,0,0,0,0])
-	round_over = false
-	bot_delay = 0.0
-	heading.text = "Tic-Tac-Toe vs %s" % CELL_NAMES[world.jail_cellmate]
-	message.text = "Your turn • You play X"
-	close_button.text = "Back to cell"
-	replay.hide()
-	refresh_board()
-
-func refresh_board():
-	for i in range(tiles.size()):
-		tiles[i].text = ["","X","O"][board[i]]
-		tiles[i].disabled = board[i]!=0 or round_over or bot_delay>0.0
-
-func play_tile(index: int):
-	if not overlay.visible or round_over or bot_delay>0.0 or board[index]!=0: return
-	board[index] = 1
-	if not check_round(1):
-		bot_delay = .44
-		message.text = "%s is thinking…" % CELL_NAMES[world.jail_cellmate]
-	refresh_board()
-
-func play_bot():
-	var options: Array[int] = []
-	for i in range(board.size()):
-		if board[i]==0: options.append(i)
-	var choice := winning_move(options,2)
-	if choice<0 and randf()<CAUTION[world.jail_cellmate]:
-		choice = winning_move(options,1)
-	if choice<0: choice = options.pick_random()
-	board[choice] = 2
-	if not check_round(2): message.text = "Your turn • You play X"
-	refresh_board()
-
-func winning_move(options: Array[int], mark: int) -> int:
-	for index in options:
-		board[index] = mark
-		var won := has_line(mark)
-		board[index] = 0
-		if won: return index
-	return -1
-
-func has_line(mark: int) -> bool:
-	for line in LINES:
-		if board[line[0]]==mark and board[line[1]]==mark and board[line[2]]==mark: return true
-	return false
-
-func check_round(mark: int) -> bool:
-	if has_line(mark):
-		round_over = true
-		if mark==1:
-			world.jail_escape_ready = true
-			message.text = "You won. %s knows a way out." % CELL_NAMES[world.jail_cellmate]
-			close_button.text = "Follow %s" % CELL_NAMES[world.jail_cellmate]
+func challenge_finished(won: bool):
+	if shell_game.practice:
+		pass_time("You passed time at the cup table.",3.125)
+		shell_game.show_result("Three correct picks!" if won else "A good warm-up. Give it another go.","Play again")
+	elif won:
+		world.jail_escape_ready = true
+		shell_game.show_result("Three correct picks. Follow %s." % CELL_NAMES[world.jail_cellmate])
+	else:
+		world.jail_losses += 1
+		if world.jail_losses>=MAX_LOSSES:
+			shell_game.show_result("Two misses. You are staying until morning.")
 		else:
-			world.jail_losses += 1
-			if world.jail_losses==MAX_LOSSES:
-				message.text = "Two losses. Your sentence ends at 6 AM."
-			else:
-				message.text = "%s won. One try left." % CELL_NAMES[world.jail_cellmate]
-				replay.show()
-	elif not board.has(0):
-		round_over = true
-		message.text = "Draw • Try again"
-		replay.show()
-	return round_over
+			shell_game.show_result("Wrong cup. One try left.","Try again")
+
+func read_notice():
+	if not read_button.visible: return
+	pass_time(NOTICES[notice_index],3.125)
+	notice_index = (notice_index+1)%NOTICES.size()
+
+func pass_time(words: String, time: float):
+	world.day_time = minf(149.95,world.day_time+time)
+	world.recycle_notice = words
+	world.recycle_notice_time = 8.0

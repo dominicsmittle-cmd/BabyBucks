@@ -51,6 +51,9 @@ const ROAD_END := 236.0
 const TRAFFIC_EDGE := 280.0
 const TRAFFIC_PORTAL := 277.0
 const TRAFFIC_MODELS := ["taxi","van","sedan-sports","delivery"]
+const CROSSWALK_STOP_LINE := 3.8
+const CROSSWALK_BRAKE_RANGE := 6.0
+const CROSSWALK_TAIL_CLEARANCE := 2.0
 var traffic_spawn_timer := 9.0
 const BRIDGES := [-145.0,-53.0,60.0,145.0,OuterAreas.EAST_FOOTBRIDGE]
 var office_door_user: Node3D
@@ -1282,6 +1285,23 @@ func yield_to_bus(position: Vector3, direction: Vector2) -> bool:
 	var heading := patrols.look_ahead(bus_vehicle)
 	return heading.dot(direction)>.25 or absf(heading.dot(direction))<.65 and ahead<3.8
 
+func yield_to_crosswalk(position: Vector3, direction: float) -> bool:
+	for pedestrian in walkers:
+		if not pedestrian.visible: continue
+		var gap := (pedestrian.position.x-position.x)*direction
+		if gap<=0.0 or gap>=CROSSWALK_BRAKE_RANGE: continue
+		if pedestrian.get_meta("crossing",false): return true
+		if gap>=CROSSWALK_STOP_LINE and pedestrian.has_meta("cross_target"): return true
+	return false
+
+func crosswalk_occupied(crossing_x: float, vehicle: Node3D, direction: float) -> bool:
+	if absf(vehicle.position.z-PolicePatrols.MAIN_Z)>2.6: return false
+	var offset := crossing_x-vehicle.position.x
+	if absf(direction)<.65: return absf(offset)<CROSSWALK_TAIL_CLEARANCE
+	var gap := offset*signf(direction)
+	# Waiting vehicles hold upstream. Vehicles already past the line can clear it.
+	return gap > -CROSSWALK_TAIL_CLEARANCE and gap < CROSSWALK_STOP_LINE
+
 func advance_traffic(car: Node3D, delta: float):
 	var dir: float = car.get_meta("dir")
 	var lane: float = 5.8 if dir > 0 else 3.6
@@ -1303,11 +1323,7 @@ func advance_traffic(car: Node3D, delta: float):
 			var ahead := (other.position.x-car.position.x)*dir
 			if ahead > 0 and ahead < 5.5 and absf(other.position.z-lane)<2.0:
 				return
-		for pedestrian in walkers:
-			if not pedestrian.visible: continue
-			var gap := (pedestrian.position.x-car.position.x)*dir
-			if gap>0 and gap<4.8 and pedestrian.get_meta("crossing",false): return
-			if gap>=3.5 and gap<6.0 and pedestrian.has_meta("cross_target"): return
+		if yield_to_crosswalk(car.position,dir): return
 		if yield_to_side_route(car,dir,lane) or yield_to_bus(car.position,Vector2(dir,0)): return
 		if patrols.blocks_main_traffic(car.position,dir): return
 		car.position.x += dir*delta*6.0
@@ -2361,11 +2377,9 @@ func walk_crossing(p: Node3D, delta: float, i: int) -> bool:
 		for car in traffic:
 			var mode: int = car.get_meta("route_mode",0)
 			if mode != 0: continue
-			var gap := (crossing_x-car.position.x)*float(car.get_meta("dir"))
-			if gap>-2.6 and gap<3.5: return true
+			if crosswalk_occupied(crossing_x,car,float(car.get_meta("dir"))): return true
 		for car in patrols.cars:
-			if absf(car.position.x-crossing_x)<3.0 and absf(car.position.z-4.7)<2.1:
-				return true
+			if crosswalk_occupied(crossing_x,car,patrols.look_ahead(car).x): return true
 		p.set_meta("crossing",true)
 	var target: float = p.get_meta("cross_target")
 	p.rotation.y = 0.0 if target>p.position.z else PI

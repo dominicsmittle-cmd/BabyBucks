@@ -103,6 +103,8 @@ func waiting_for_traffic(car: Node3D, direction: Vector2, crossing: bool) -> boo
 		if ahead<2.7 and car.get_index()>other.get_index(): return true
 	if world.yield_to_bus(car.position,direction): return true
 	if absf(car.position.z-MAIN_Z)>6.0: return false
+	if absf(car.position.z-MAIN_Z)<2.6 and absf(direction.x)>=.65:
+		if world.yield_to_crosswalk(car.position,signf(direction.x)): return true
 	for pedestrian: Node3D in world.walkers:
 		if not pedestrian.visible or not pedestrian.get_meta("crossing",false): continue
 		var gap := Vector2(pedestrian.position.x-car.position.x,pedestrian.position.z-car.position.z)
