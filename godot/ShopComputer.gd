@@ -197,6 +197,12 @@ func transfer(deposit: bool):
 	feedback.text = "%s $%.2f." % ["Deposited" if deposit else "Withdrew",cents/100.0]
 
 func build_store():
+	if not world.starter_home:
+		label(page_content,"House Co",29,Color("#845232"))
+		label(page_content,"Starter tent and computer",22)
+		label(page_content,"House Co will set up both at your lot for free.",17,MUTED)
+		action(page_content,"Claim starter package").pressed.connect(claim_starter_package)
+		return
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation",7)
 	page_content.add_child(head)
@@ -247,6 +253,11 @@ func build_store():
 		button.disabled = installed or not owned and world.cash_cents()<int(entry[1])
 		button.pressed.connect(choose_product.bind(id))
 	feedback = label(page_content,"Buying installs the item. You can reinstall purchases for free.",15,MUTED)
+
+func claim_starter_package():
+	if not world.claim_starter_home(): return
+	rebuild()
+	feedback.text = "Tent and computer set up at your lot."
 
 func section(index: int):
 	selected_structure = index==2

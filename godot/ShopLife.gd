@@ -4,7 +4,7 @@ const Menu := preload("res://MenuCard.gd")
 
 enum Venue {
 	GAS, LAUNDRY, HOSPITAL, WORKSHOP, MOTEL, POLICE, RECYCLER, COMMUNITY,
-	TACKLE, BOG, BAKERY, OUTFITTER, BANK, HOUSE_CO, CONVENIENCE, POST, FLEA, FIRE,
+	TACKLE, BOG, SHOE_STORE, OUTFITTER, BANK, HOUSE_CO, CONVENIENCE, POST, FLEA, FIRE,
 	BACKLOT, NO_REFUNDS, LOST_PROPERTY, RETURN_DEPOT
 }
 enum Visit { ORDINARY, SAD, LAZY, GIFT, ARGUMENT, ROBBERY }
@@ -12,14 +12,15 @@ enum Scene { QUIET, WALK_IN, AT_COUNTER, WAITING_FOR_POLICE, OFFICER_IN, WRAP_UP
 
 const FLOWER_SITES := [Vector3(68,0,142), Vector3(-23,0,138), Vector3(147,0,175), Vector3(-126,0,-98)]
 const BAG_LIMIT := 8
-const RETAIL := [Venue.GAS,Venue.LAUNDRY,Venue.WORKSHOP,Venue.MOTEL,Venue.TACKLE,Venue.BOG,Venue.BAKERY,Venue.OUTFITTER,Venue.BANK,Venue.HOUSE_CO,Venue.CONVENIENCE,Venue.FLEA,Venue.BACKLOT,Venue.NO_REFUNDS,Venue.RETURN_DEPOT]
+const SHOE_TIERS := 4
+const RETAIL := [Venue.GAS,Venue.LAUNDRY,Venue.WORKSHOP,Venue.MOTEL,Venue.TACKLE,Venue.BOG,Venue.SHOE_STORE,Venue.OUTFITTER,Venue.BANK,Venue.HOUSE_CO,Venue.CONVENIENCE,Venue.FLEA,Venue.BACKLOT,Venue.NO_REFUNDS,Venue.RETURN_DEPOT]
 const NAMES := ["Tom","Larry","Reception","Casey","Jo","Desk officer","Mina","Community desk",
 	"Mara","Tilly","Pippin","Outfitter","Bank teller","House Co clerk","Quinn","Parcel clerk","Booth keeper","Duty crew",
 	"Zed","June","Francis","Vera"]
 const COUNTER_TEXT := ["Coffee and roadside supplies","Laundry service and small gifts","First-aid supplies",
 	"Salvaged parts for home and lab projects","Rooms and lobby snacks","Patrol information and shop reports",
 	"Cash in your recycling or buy sorted cardboard","Community notices and flowers","Bait in bulk. Rods and fish sales are at the side counters.",
-	"Bog bait in bulk. Ask at the side counters about fishing rods and the scale.","Fresh rolls and boxed gifts",
+	"Bog bait in bulk. Ask at the side counters about fishing rods and the scale.","Permanent upgrades for dry-ground walking. Your fastest pair is equipped.",
 	"Trail boots improve wading. Hats can be equipped here.","Cash and savings account service","Order upgrades for your lot",
 	"Quick snacks and small gifts","Mail a thank-you parcel or collect a reply","Trade finds or browse a bargain box","Information about local rescues",
 	"Warehouse salvage for home and lab builds","Used gear and resale stock",
@@ -36,7 +37,8 @@ const GOODS := [
 	[["Read community board",0,"bulletin"],["Single wrapped flower",125,"flower"]],
 	[["Tin of 5 bait",210,"bait"]],
 	[["Bog kit · 2 peanut butter balls + 1 bait",185,"bog_bait"]],
-	[["Warm cinnamon roll",175,"snack"],["Boxed pastry gift",220,"gift"]],
+	[["Canvas Walkers · +10%",10000,"shoe_1"],["Street Comets · +20%",25000,"shoe_2"],
+		["Cloudliners · +30%",50000,"shoe_3"],["Pace Pros · +40%",90000,"shoe_4"]],
 	[["Trail boots",625,"boots"],["Straw sunhat",250,"hat_2"],["Green bucket hat",275,"hat_3"]],
 	[["Open bank account screen",0,"bank"]],
 	[["Browse House Co catalog",0,"catalog"]],
@@ -61,6 +63,7 @@ var gifts := 0
 var picked := 0
 var kit := false
 var trail_boots := false
+var speed_shoe_tier := 0
 var snack_expiry := 0.0
 var parcel_due := 0
 var bargain_day := 0
@@ -118,7 +121,8 @@ func action(parent: Control, title: String, dimensions: Vector2) -> Button:
 func build_wildflower(index: int):
 	var node := Node3D.new()
 	world.add_child(node)
-	node.position = FLOWER_SITES[index]
+	var clear: Vector3 = world.clear_item_position(FLOWER_SITES[index])
+	node.position = clear if clear.is_finite() else FLOWER_SITES[index]
 	flower_models.append(node)
 	for i in range(3):
 		var x := (i-1)*.24
@@ -180,6 +184,8 @@ func enter(index: int):
 	leave()
 	refresh_day()
 	active = index
+	if index==Venue.HOUSE_CO and not world.starter_home:
+		daily[index] = Visit.ORDINARY
 	if not daily.has(index): daily[index] = roll_visit(index,world.day)
 	visit = daily[index]
 	if visit in [Visit.ARGUMENT,Visit.ROBBERY]:
@@ -227,7 +233,7 @@ func outdoor_update():
 
 func nearest_flower() -> int:
 	for i in range(flower_models.size()):
-		if not picked&(1<<i) and world.alien.position.distance_to(FLOWER_SITES[i])<1.7:
+		if not picked&(1<<i) and world.alien.position.distance_to(flower_models[i].position)<1.7:
 			return i
 	return -1
 
@@ -431,6 +437,7 @@ func show_catalog(message: String = ""):
 		if effect.begins_with("hat_") and cost==0: button = "Equip "+title
 		if effect=="wash" and not available(effect): button = "Wash and press · No active rumors"
 		if effect=="boots" and trail_boots: button = "Trail boots · Fitted"
+		if effect.begins_with("shoe_") and not available(effect): button = title+(" · Equipped" if int(effect.right(1))==speed_shoe_tier else " · Faster pair equipped")
 		if effect=="pouch" and kit: button = "First-aid pouch · In your bag"
 		if effect=="mail" and gifts==0: button = "Mail a thank-you parcel · Needs a gift"
 		if effect=="reply" and parcel_due>world.day: button = "Reply expected tomorrow"
@@ -438,6 +445,7 @@ func show_catalog(message: String = ""):
 		add_choice(button,buy.bind(effect,price),not available(effect) or world.cash_cents()<cost)
 
 func available(effect: String) -> bool:
+	if effect.begins_with("shoe_"): return int(effect.right(1))>speed_shoe_tier
 	match effect:
 		"gift": return gifts<BAG_LIMIT
 		"flower": return flowers<BAG_LIMIT
@@ -527,7 +535,10 @@ func buy(effect: String, price: int):
 			message = "You found a collectible inside." if world.day%4==0 else "There was a watch in the box."
 		"rescue": message = "Rescue teams cover the river. The Pinewatch ranger handles calls deeper in the forest."
 		_:
-			if effect.begins_with("hat_"):
+			if effect.begins_with("shoe_"):
+				speed_shoe_tier = int(effect.right(1))
+				message = "Equipped. Walk %d%% faster on dry ground." % (speed_shoe_tier*10)
+			elif effect.begins_with("hat_"):
 				var hat := int(effect.right(1))
 				if not world.hat_owned.has(hat): world.hat_owned.append(hat)
 				world.equip_hat(hat)
@@ -551,7 +562,7 @@ func use_first_aid() -> bool:
 
 func snapshot() -> Dictionary:
 	return {"day":day_seen,"daily":daily.duplicate(),"picked":picked,"flowers":flowers,"gifts":gifts,
-		"kit":kit,"boots":trail_boots,"energy":snack_expiry,"parcel":parcel_due,"bargain":bargain_day,"reports":reports.duplicate()}
+		"kit":kit,"boots":trail_boots,"speed_shoes":speed_shoe_tier,"energy":snack_expiry,"parcel":parcel_due,"bargain":bargain_day,"reports":reports.duplicate()}
 
 func valid_snapshot(data: Variant, day: int) -> bool:
 	if not data is Dictionary: return false
@@ -560,6 +571,8 @@ func valid_snapshot(data: Variant, day: int) -> bool:
 		if not data.get(key) is int or data[key]<0: return false
 	if data.day>day or data.picked>=(1<<FLOWER_SITES.size()) or data.flowers>BAG_LIMIT or data.gifts>BAG_LIMIT or data.parcel>day+1 or data.bargain>day: return false
 	if not data.get("kit") is bool or not data.get("boots") is bool: return false
+	var shoes: Variant = data.get("speed_shoes",0)
+	if not shoes is int or shoes<0 or shoes>SHOE_TIERS: return false
 	if not data.get("energy") is float or not is_finite(data.energy) or data.energy<0.0 or data.energy>(float(day)+1.0)*150.0+24.0: return false
 	if not data.get("daily") is Dictionary or data.daily.size()>Venue.size(): return false
 	for shop in data.daily:
@@ -578,6 +591,7 @@ func restore(data: Dictionary):
 	gifts = data.get("gifts",0)
 	kit = data.get("kit",false)
 	trail_boots = data.get("boots",false)
+	speed_shoe_tier = data.get("speed_shoes",0)
 	snack_expiry = data.get("energy",0.0)
 	parcel_due = data.get("parcel",0)
 	bargain_day = data.get("bargain",0)

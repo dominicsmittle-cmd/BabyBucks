@@ -15,7 +15,6 @@ const INK := Color("#263a3a")
 const METAL := Color("#52605b")
 const COPPER := Color("#b08056")
 const LIGHT := Color("#8ce8cb")
-const WRECK := Vector3(-8.7, 0, -16.8)
 const HATCH := Vector3(1.70, 0, 1.17)
 const LAB_ORIGIN := Vector3(0, 0, 310)
 const BENCH := Vector3(0, 0, -2.05)
@@ -28,9 +27,9 @@ const MARNIE := Vector3(-139, 0, -102)
 const BROOCH := Vector3(-242, 0, -186)
 const DROP := South.SWAP_STALL + Vector3(4.5, 0, 2.9)
 const LOCKBOX := Vector3(11.6, 0, 20.2)
-const FOREST_FINAL := Vector3(222, 0, 154)
-const TUNERS := [Vector3(68, 0, 85), Vector3(68, 0, -37), Vector3(226, 0, -82)]
-const STASHES := [Vector3(34, 0, 149), Vector3(169, 0, 113), Vector3(219, 0, -101)]
+const FOREST_FINAL := Areas.SPLIT_ROCK
+const TUNERS := [Vector3(68, 0, 85), Vector3(68, 0, -37), Areas.EASTBANK_TUNER]
+const STASHES := [Vector3(34, 0, 149), Areas.FOREST_STASH, Vector3(219, 0, -101)]
 const INQUIRY := Vector3(-5.5, 0, -10.7)
 const RADIO_START := 97.0
 const RADIO_END := 133.0
@@ -48,9 +47,9 @@ const HINTS := [
 		"Follow the Eastbank trail from the lookout in a storm. Look near the bend for metal that flashes blue.",
 		"The first mark points uphill, away from the public path. Follow the blue flashes to the next scorch mark.",
 		"The second mark leads east along the shelf, just below the drop. Find the fractured rock while the storm lasts."],
-	["An estate resident visits the bakery at Westwood Market during the day. She lost something inside the hedge.",
+	["An estate resident visits Pippin’s shoe store at Westwood Market during the day. She lost something inside the hedge.",
 		"Marnie lost her dragonfly brooch in the northwest garden near the tall hedge. Watch for estate security.",
-		"Take the brooch back to Marnie at Westwood Market after she opens her bakery table the next morning."],
+		"Take the brooch back to Marnie at Westwood Market outside the shoe store the next morning."],
 	["Larry hears things after the laundromat closes. Ask him about the noise coming from Washer Twelve.",
 		"Wait until the next evening. The crew’s delivery is tucked behind the swap stall in Southside.",
 		"Take the ticket back to the washers. Listen for the old service latch under the east window."],
@@ -113,7 +112,6 @@ var observed_day := 0
 func setup(game: Node3D, root: Control):
 	world = game
 	device_rng.randomize()
-	add_site("wreck", WRECK, "Inspect scorched debris", "wreck")
 	add_site("inez", INEZ, "Knock for Inez")
 	add_site("reed", REED, "Knock for Reed")
 	add_site("matter", BOG_CORE, "Look under the wet planks", "coil")
@@ -129,7 +127,7 @@ func setup(game: Node3D, root: Control):
 	add_site("kit", Cliffs.on_ground(Cliffs.HOST), "Ask Kit about the lightning")
 	add_site("ranger", Areas.FOREST_DESK, "Ask Rowan about the fallen rock")
 	add_site("tree_mark", Areas.FOREST_SIGN_SPOTS[0], "Read the marked trail post")
-	add_site("stone_mark", Areas.FOREST_GLADE+Vector3(1.7, 0, -3.6), "Inspect the paired stones", "trace")
+	add_site("stone_mark", Areas.PAIRED_STONES, "Inspect the paired stones", "trace")
 	add_site("gravity", FOREST_FINAL, "Check the split rock", "rock")
 	for i in range(TUNERS.size()):
 		add_site("radio_%d" % i, TUNERS[i], "Tune in the signal", "radio")
@@ -190,15 +188,6 @@ func add_site(id: String, at: Vector3, prompt: String, shape: String = "") -> No
 	holder.position = at
 	points[id] = {"node":holder, "prompt":prompt}
 	match shape:
-		"wreck":
-			var dent: MeshInstance3D = world.ball(Vector3(0,.35,0), Vector3(2.7,.82,1.94), INK, holder)
-			dent.rotation.z = .34
-			var plate: MeshInstance3D = world.ball(Vector3(.4,.64,.07), Vector3(1.70,.31,1.37), METAL, holder)
-			plate.rotation.z = .34
-			glow(holder, Vector3(.17,.83,.13), Vector3(.42,.15,.3), LIGHT)
-			for i in range(5):
-				var flake: MeshInstance3D = world.room_piece(holder, Vector3(-1.65+i*.68,.045,.82+sin(i)*.46), Vector3(.34,.07,.31), COPPER)
-				flake.rotation.y = i
 		"coil":
 			world.room_piece(holder, Vector3(0,.08,0), Vector3(.65,.14,.26), METAL)
 			glow(holder, Vector3(0,.17,0), Vector3(.37,.09,.11), LIGHT)
@@ -306,7 +295,7 @@ func field_safe() -> bool:
 	)
 
 func outdoor_safe() -> bool:
-	return field_safe() and not world.at_home_mode and not world.inside_mode and world.active_business<0
+	return field_safe() and not world.escape_pod.inside and not world.at_home_mode and not world.inside_mode and world.active_business<0
 
 func storm() -> bool:
 	return world.rain_today and (world.day%4==0 or forced_storm_day==world.day)
@@ -315,7 +304,6 @@ func radio_hours() -> bool:
 	return world.day_time>=RADIO_START and world.day_time<RADIO_END
 
 func field_ready(id: String) -> bool:
-	if id=="wreck": return not found
 	if not found: return false
 	match id:
 		"lab": return world.inside_mode and not in_lab
@@ -348,8 +336,6 @@ func refresh_sites():
 			var i := int(id.right(1))
 			site.visible = found
 			lifted_parts[i].position = Vector3(1.25,.11,-.36) if lifted&(1<<i)!=0 else Vector3.ZERO
-		elif id=="wreck":
-			site.show()
 		else:
 			site.visible = field_ready(id)
 	for i in range(lab_lights.size()):
@@ -414,11 +400,17 @@ func activate():
 			if outdoor_safe() and points.has(id) and field_ready(id) and world.alien.position.distance_to(points[id].node.position)<2.2:
 				examine(id)
 
+func read_crash_recorder():
+	if not world.escape_pod.inside or panel.visible or not field_safe(): return
+	if found:
+		show_notes()
+		return
+	found = true
+	refresh_sites()
+	show_story("Crash recorder","The pod is buried beneath the lot. Six systems scattered across town during the crash. House Co at Westwood Market can set up your tent and computer. Inside the tent, look for the concealed hatch near the right wall.")
+
 func examine(id: String):
 	match id:
-		"wreck":
-			found = true
-			show_story("Crash recorder", "The recorder recognizes your hands. Six systems are missing. A sketch on the back shows a hatch you disguised in the floor near the right wall at home. The surviving memory is mostly static, but it gives you a few places to start.")
 		"inez":
 			if world.wet_tires<1:
 				show_story("Inez", "That round thing in the reeds? No, I mean a rubber tire. Bring me one you fish out of this bog and I’ll tell you what I saw.")
@@ -454,10 +446,10 @@ func examine(id: String):
 				advance(Project.NEURAL)
 				show_story("Marnie", "I dropped my dragonfly brooch in the northwest garden, by the tall hedge. The front gate staff won’t even take a message. If you find it, I’ll bring you that odd chip I found in my fountain. Give me until the next morning.")
 			else:
-				recover(Project.NEURAL, "Marnie pins the dragonfly to her coat and slides you the chip under a folded bakery napkin. “It knew what I wanted to order.”")
+				recover(Project.NEURAL, "Marnie pins the dragonfly to her coat and slides you the chip under the flap of a shoe box. “It knew what I wanted to order.”")
 		"brooch":
 			advance(Project.NEURAL)
-			show_story("Dragonfly brooch", "Brass wings stick out of the leaves by the hedge. It’s Marnie’s. Take it to the bakery after she opens her table tomorrow.")
+			show_story("Dragonfly brooch", "Brass wings stick out of the leaves by the hedge. It’s Marnie’s. Meet her outside the shoe store tomorrow.")
 		"larry":
 			advance(Project.QUANTUM)
 			show_story("Larry", "Washer Twelve ate my delivery slip, then spat out two. Come back tomorrow night. I’ll leave a ticket behind the Southside swap stall. Read the wash instructions closely.")
@@ -784,7 +776,7 @@ func scanner_reading() -> String:
 	var best := INF
 	var bearing := Vector3.ZERO
 	for id in points:
-		if id in ["wreck","lab","inez","reed","kit","marnie","larry","ranger","investigator"]: continue
+		if id in ["lab","inez","reed","kit","marnie","larry","ranger","investigator"]: continue
 		var candidate := field_ready(id)
 		if id.begins_with("stash_"):
 			candidate = emptied&(1<<int(id.right(1)))==0

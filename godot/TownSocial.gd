@@ -23,7 +23,7 @@ const LOCAL_LINES := [
 	"I like this town best when the streets are quiet.",
 	"If anybody asks, I never saw that lawn chair.",
 	"The bus driver calls it the scenic route. The bus calls it overtime.",
-	"I waved to the bakery mascot yesterday. It waved with both sleeves.",
+	"Pippin put running shoes on the window mannequin. It still hasn’t moved.",
 	"Someone donated an empty jar to the flea market. The label said invisible jam.",
 	"I told my mailbox we needed boundaries. It ate the letter.",
 ]

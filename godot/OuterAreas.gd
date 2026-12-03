@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Pod := preload("res://EscapePod.gd")
 const TRAIL_COLOR := Color("#aa9675")
 const FOREST_CROSSING := 225.0
 const PARK_BENCHES := [Vector3(-24,0,134),Vector3(24,0,166),Vector3(71,0,139)]
@@ -15,6 +16,12 @@ const FOREST_TRAIL := [
 const FOREST_MARKS := [Vector3(134,0,76),Vector3(121,0,87),Vector3(107,0,103)]
 const FOREST_SIGN_SPOTS := [Vector3(131.4,0,74.7),Vector3(119.8,0,84.4),Vector3(103.9,0,103.2)]
 const FIELD_KIT := Vector3(159,0,101)
+const PAIRED_STONES := Vector3(154.7,0,167.4)
+const SPLIT_ROCK := Vector3(222,0,154)
+const FOREST_STASH := Vector3(169,0,113)
+const EASTBANK_TUNER := Vector3(226,0,-82)
+const FOREST_FLOWERS := Vector3(147,0,175)
+const FIND_CLEARINGS := [FIELD_KIT,PAIRED_STONES,SPLIT_ROCK,FOREST_STASH,EASTBANK_TUNER,FOREST_FLOWERS,FOREST_DESK,FOREST_RECOVERY]
 const FOREST_LOOP := [Vector3(107,0,103),Vector3(106,0,125),Vector3(125,0,155),Vector3(153,0,171),Vector3(190,0,168),Vector3(222,0,147),Vector3(216,0,117),Vector3(191,0,99),Vector3(168,0,106)]
 const EAST_FOOTBRIDGE := 234.0
 const EAST_FOREST := Rect2(92,-19,158,212)
@@ -40,7 +47,7 @@ const BOG_BOARDING_ROUTES := [
 const BOG_SHACKS := [Vector3(76,0,-103),Vector3(130,0,-104),Vector3(187,0,-124),Vector3(81,0,-155),
 	Vector3(133,0,-182),Vector3(145,0,-154),Vector3(248,0,-178)]
 const BOG_POOLS := [Vector4(115,-116,17,11),Vector4(159,-120,21,12),Vector4(180,-108,10,8),Vector4(190,-156,40,24),Vector4(104,-162,15,12),Vector4(244,-149,8,13)]
-const BOG_BOARDWALKS := [Rect2(108,-114,70,2.7),Rect2(137,-132,2.7,42),Rect2(174,-113,2.5,26),Rect2(174,-155,2.7,44),Rect2(174,-155,42,2.9),Rect2(212,-155,3.0,60),Rect2(112,-183,2.65,71),Rect2(112,-173,31,2.68),Rect2(213,-153,32,2.72),Rect2(241,-163,2.80,34)]
+const BOG_BOARDWALKS := [Rect2(108,-114,70,2.7),Rect2(137,-132,2.7,42),Rect2(174,-113,2.5,26),Rect2(174,-155,2.7,44),Rect2(174,-155,42,2.9),Rect2(212,-155,3.0,57.3),Rect2(112,-183,2.65,71),Rect2(112,-173,31,2.68),Rect2(213,-153,32,2.72),Rect2(241,-163,2.80,34)]
 const BOG_DOCKS := [Vector3(175.35,0,-150),Vector3(213.5,0,-150)]
 const BOG_TACKLE_DOOR := Vector3(215,0,-89.6)
 const BOG_BELL := Vector3(168,0,-113)
@@ -111,6 +118,10 @@ static func area_at(point: Vector3) -> int:
 static func is_forest(point: Vector3) -> bool:
 	return area_at(point)==3
 
+static func ground_rim_at(point: Vector3) -> Vector3:
+	var angle := atan2((point.z-Pod.HOLE.z)/Pod.OPENING.y,(point.x-Pod.HOLE.x)/Pod.OPENING.x)
+	return Pod.HOLE+Vector3(cos(angle)*Pod.OPENING.x,-.05,sin(angle)*Pod.OPENING.y)
+
 static func build_land(world: Node3D, half_width: float, half_depth: float):
 	var rim := PackedVector3Array()
 	var slopes := PackedVector3Array()
@@ -136,7 +147,9 @@ static func build_land(world: Node3D, half_width: float, half_depth: float):
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(rim.size()):
 		var next := (i+1)%rim.size()
-		for point in [Vector3(0,-.05,0),rim[i],rim[next],rim[i],slopes[i],slopes[next],rim[i],slopes[next],rim[next]]:
+		var a := ground_rim_at(rim[i])
+		var b := ground_rim_at(rim[next])
+		for point in [a,rim[i],rim[next],a,rim[next],b,rim[i],slopes[i],slopes[next],rim[i],slopes[next],rim[next]]:
 			surface.set_normal(Vector3.UP)
 			surface.set_uv(Vector2(point.x/(2.0*half_width)+.5,point.z/(2.0*half_depth)+.5)*24.0)
 			surface.add_vertex(point)
@@ -184,9 +197,11 @@ func build(world: Node3D):
 	NorthsideCliffs.build(world)
 	build_outskirts(world)
 	var positions := [Vector3(-131,10,-112)+Westwood.OFFSET,Vector3(177,7,-148),Vector3(35,7,112),Vector3(162,7,145),NorthsideCliffs.LOOKOUT+Vector3(0,16,0),Vector3(30,8,132)+Southside.OFFSET]
-	for i in range(AREA_NAMES.size()):
+	var names := AREA_NAMES+["Westwood Market • House Co"]
+	positions.append(Vector3(-111,7,-103))
+	for i in range(names.size()):
 		var label := Label3D.new()
-		label.text = AREA_NAMES[i].to_upper()
+		label.text = names[i].to_upper()
 		label.font_size = 48
 		label.outline_size = 10
 		label.pixel_size = .075
@@ -251,9 +266,13 @@ func build_outskirts(world: Node3D):
 			var point: Vector3 = site+Vector3(cos(angle)*(4.0+i*2.35),0,sin(angle)*(2.0+i*2.0))
 			trees.append(point)
 			sizes.append(1.1+.68*absf(sin(point.x+point.z)))
-			var stone := point+Vector3(1.8,.18,.78)
-			world.ball(stone,Vector3(.54+.42*absf(sin(point.x)),.43,.62),Color("#88907b"))
-	plant_grove(world,trees,sizes,false)
+	world.build_tree_grove(trees,sizes)
+	for point in trees:
+		var stone := point+Vector3(2.6,.18,1.6)
+		var scale := .54+.42*absf(sin(point.x))
+		if world.cover_is_clear(stone,scale*.5):
+			world.register_cover(stone,scale*.53,scale*.46)
+			world.ball(stone,Vector3(scale,.43,.62),Color("#88907b"))
 	var west_trail := smooth_walk([Vector3(-225,0,9),Vector3(-235,0,24),Vector3(-235,0,43),Vector3(-220,0,56),Vector3(-195,0,61),Vector3(-178,0,69),Vector3(-165,0,82),Vector3(-154,0,84)])
 	var western_loop := smooth_walk([Vector3(-195,0,61),Vector3(-190,0,80),Vector3(-204,0,96),Vector3(-230,0,103),Vector3(-240,0,129),Vector3(-234,0,156),Vector3(-218,0,170),Vector3(-181,0,174),Vector3(-152,0,172),Vector3(-141,0,143),Vector3(-129,0,114),Vector3(-137,0,101)])
 	world.town_strip(west_trail,1.42,.087,Color("#a28e6b"))
@@ -284,7 +303,7 @@ func woodland(world: Node3D, zone: Rect2, spacing: float, paths: Array, west: bo
 			if not clear: continue
 			sites.append(site)
 			sizes.append(1.15+absf(sin(site.x*site.z))*.97)
-	plant_grove(world,sites,sizes,true)
+	world.build_tree_grove(sites,sizes,true)
 
 func build_forgotten_town(world: Node3D):
 	ground_tint(world,Vector3(149,-.034,-112),Vector2(73,54),Color("#718064a4"))
@@ -295,7 +314,10 @@ func build_forgotten_town(world: Node3D):
 	world.destination_sign("NORTH BOARDWALK",Vector3(111,1.6,-140),31)
 	world.destination_sign("MIST ROAD",Vector3(236,1.6,-106),31)
 	ground_tint(world,Vector3(188,-.031,-155),Vector2(64,44),Color("#657a66bd"))
-	world.town_strip(PackedVector3Array([Vector3(97,0,-87),Vector3(139,0,-88),Vector3(172,0,-87),Vector3(209,0,-86),Vector3(216,0,-90)]),2.12,.08,Color("#aa9675"))
+	world.town_strip(PackedVector3Array([Vector3(97,0,-87),Vector3(139,0,-88),Vector3(172,0,-87),Vector3(209,0,-86),Vector3(216,0,-87)]),2.12,.08,TRAIL_COLOR)
+	var bypass := smooth_walk([Vector3(207,0,-86),Vector3(207.2,0,-94),Vector3(209.6,0,-98.6),Vector3(213.5,0,-99)])
+	world.town_strip(bypass,1.48,.106,TRAIL_COLOR)
+	world.destination_sign("BOARDWALK",Vector3(207.3,1.45,-91.2),31)
 	world.town_strip(PackedVector3Array([Vector3(179,0,-87),Vector3(179,0,-99.35),Vector3(175.35,0,-99.35)]),.78,.073,Color("#aa9675"))
 	world.destination_sign("EASTBANK FORGOTTEN TOWN",Vector3(137,2.8,-79),45)
 	world.destination_sign("ALLIGATORS • STAY ON THE BOARDS",Vector3(177,1.6,-101),34)
@@ -456,7 +478,7 @@ func build_maple_lake(world: Node3D):
 		if ellipse_contains(site,Vector4(LAKE.x,LAKE.y,LAKE.z+8,LAKE.w+8)) or on_path(site,back_loop,4.8): continue
 		trees.append(site)
 		heights.append(1.25+absf(sin(i*1.71))*.8)
-	plant_grove(world,trees,heights,false)
+	world.build_tree_grove(trees,heights)
 
 func build_forest(world: Node3D):
 	var main_trail := smooth_walk(FOREST_TRAIL)
@@ -505,10 +527,14 @@ func build_forest(world: Node3D):
 	world.destination_sign("PINEWATCH LOOP ↗",Vector3(196,1.7,88),37)
 	for site in [Vector3(108,0,143),Vector3(128,0,185),Vector3(192,0,90),Vector3(234,0,70),Vector3(210,0,28),Vector3(205,0,-9)]:
 		ground_tint(world,site+Vector3(0,.023,0),Vector2(13,10),Color("#47695450"))
-	woodland(world,EAST_FOREST,8.2,[main_trail,ridge,forest_loop,east_trail,bridge_walk,access_roads[3].get_baked_points(),smooth_walk(PARK_TO_FOREST),north_walk],false)
 	for den in BEAR_DENS:
-		world.ball(den+Vector3(-1.7,.53,.6),Vector3(2.2,1.1,1.9),Color("#6d7569"))
-		world.ball(den+Vector3(1.35,.23,-1.1),Vector3(1.2,.6,.92),Color("#7b8273"))
+		for i in range(2):
+			var rock: Vector3 = den+[Vector3(-1.7,.53,.6),Vector3(1.35,.23,-1.1)][i]
+			var size: Vector3 = [Vector3(2.2,1.1,1.9),Vector3(1.2,.60,.92)][i]
+			if world.cover_is_clear(rock,size.x*.5) and not on_path(rock,forest_loop,2.7) and not on_path(rock,main_trail,2.7):
+				world.register_cover(rock,size.x*.5,size.x*.47 if size.y>.7 else 0.0)
+				world.ball(rock,size,Color("#6d7569") if i==0 else Color("#7b8273"))
+	woodland(world,EAST_FOREST,8.2,[main_trail,ridge,forest_loop,east_trail,bridge_walk,access_roads[3].get_baked_points(),smooth_walk(PARK_TO_FOREST),north_walk],false)
 
 func path_join(world: Node3D, at: Vector3, radius: float, height: float):
 	var pad := CylinderMesh.new()
@@ -539,28 +565,3 @@ func roof_piece(world: Node3D, p: Vector3, dimensions: Vector3, color: Color):
 	var roof: MeshInstance3D = world.mesh_at(PrismMesh.new(),p,color)
 	roof.scale = dimensions
 
-func plant_grove(world: Node3D, sites: Array[Vector3], sizes: Array[float], conifers: bool):
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = .11
-	trunk.bottom_radius = .19
-	trunk.height = 1.7
-	trunk.radial_segments = 5
-	world.forest_batch(trunk,sites,sizes,false)
-	if conifers:
-		var pine := CylinderMesh.new()
-		pine.top_radius = 0.0
-		pine.bottom_radius = .87
-		pine.height = 2.05
-		pine.radial_segments = 7
-		var top: Array[Vector3] = []
-		var upper_sizes: Array[float] = []
-		for i in range(sites.size()):
-			top.append(sites[i]+Vector3(0,sizes[i]*.66,0))
-			upper_sizes.append(sizes[i]*.71)
-		world.forest_batch(pine,sites,sizes,true)
-		world.forest_batch(pine,top,upper_sizes,true)
-	else:
-		var crown := SphereMesh.new()
-		crown.radial_segments = 8
-		crown.rings = 5
-		world.forest_batch(crown,sites,sizes,true)

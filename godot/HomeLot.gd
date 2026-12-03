@@ -28,7 +28,7 @@ func setup(game: Node3D):
 	rebuild()
 
 func can_upgrade(salvage: bool) -> bool:
-	if level>=3: return false
+	if not world.starter_home or level>=3: return false
 	var price: float = SALVAGE_CASH[level] if salvage else CASH[level]
 	return world.cash_cents()>=roundi(price*100) and (not salvage or world.collected_litter[material_kind()]>=MATERIAL[level])
 
@@ -49,14 +49,14 @@ func upgrade(use_salvage: bool):
 	world.social.notice("Your %s is ready." % NAMES[level].to_lower())
 
 func add_path():
-	if fixtures&PATH: return
+	if not world.starter_home or fixtures&PATH: return
 	var use_material: bool = world.collected_litter[2]>=3
 	if not spend(2,3 if use_material else 0,0.0 if use_material else 2.0): return
 	fixtures |= PATH
 	rebuild()
 
 func add_lamp():
-	if fixtures&LANTERN: return
+	if not world.starter_home or fixtures&LANTERN: return
 	var use_material: bool = world.collected_litter[3]>=2
 	if not spend(3,2 if use_material else 0,0.0 if use_material else 4.0): return
 	fixtures |= LANTERN
@@ -83,7 +83,8 @@ func rebuild():
 	extras.position = center
 	room_trim = Node3D.new()
 	world.interior_room.add_child(room_trim)
-	world.tent.visible = level==0
+	world.tent.visible = world.starter_home and level==0
+	if not world.starter_home: return
 	if level>0: build_home()
 	var front := footprint().end.y-center.z
 	build_front_walk(front)

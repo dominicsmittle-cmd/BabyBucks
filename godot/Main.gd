@@ -21,6 +21,9 @@ const Westwood := preload("res://Westwood.gd")
 const WestwoodMarket := preload("res://WestwoodMarket.gd")
 const ShopLife := preload("res://ShopLife.gd")
 var shop_life := ShopLife.new()
+const EscapePod := preload("res://EscapePod.gd")
+var escape_pod := EscapePod.new()
+var starter_home := false
 const NorthsideCliffs := preload("res://NorthsideCliffs.gd")
 const Southside := preload("res://Southside.gd")
 var bog_town := BogTown.new()
@@ -812,7 +815,7 @@ func _ready():
 	hud.hide()
 	setup_alien()
 	save_defaults = capture_progress()
-	load_progress()
+	if not load_progress(): escape_pod.start_crash()
 	spawn_litter()
 	save_ready = true
 
@@ -942,7 +945,11 @@ func prop_scene(path: String) -> PackedScene:
 	return prop_scenes[path]
 
 func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -> bool:
-	if asset.begins_with("tree") and park_road_clearance(parent.to_global(pos)): return false
+	var tree := asset.begins_with("tree")
+	var site := parent.to_global(pos) if tree else pos
+	if tree and park_road_clearance(site): return false
+	if tree and OuterAreas.EAST_FOREST.grow(7.0).has_point(Vector2(site.x,site.z)) and not cover_is_clear(site,extent*.4):
+		return false
 	var path := "res://visuals/" + asset + ".glb"
 	if asset.begins_with("city/"):
 		path = "res://city_kit/" + asset.trim_prefix("city/") + ".glb"
@@ -980,6 +987,9 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 	var factor := extent / span
 	holder.scale = Vector3.ONE * factor
 	holder.position = pos - Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z) * factor
+	if tree:
+		var radius := maxf(bounds.size.x,bounds.size.z)*factor*.5
+		register_cover(site,radius,maxf(.22,radius*.26))
 	return true
 
 func build_commercial_block():
@@ -2037,19 +2047,10 @@ func build_wild_edges():
 					if x < -57 and x > -89 and z > -24 and z < 10: continue
 					if absf(z-4.7)<8: continue
 					forest.append(Vector3(x,0,z))
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = .12
-	trunk.bottom_radius = .22
-	trunk.height = 1.7
-	trunk.radial_segments = 5
-	var crown := SphereMesh.new()
-	crown.radial_segments = 7
-	crown.rings = 4
 	var sizes: Array[float] = []
 	for p in forest:
 		sizes.append(wild_rng.randf_range(.8,1.5))
-	forest_batch(trunk,forest,sizes,false)
-	forest_batch(crown,forest,sizes,true)
+	build_tree_grove(forest,sizes)
 	var extra_species: Array[String] = []
 	for file in visual_models():
 		if file.begins_with("wild-extra-") and file.ends_with(".glb"):
@@ -2175,7 +2176,38 @@ func play_wild_animation(a: Node3D, clip: String):
 	if player != null and player.has_animation("wild/"+clip) and player.current_animation != "wild/"+clip:
 		player.play("wild/"+clip,.12)
 
-func forest_batch(mesh: Mesh, positions: Array[Vector3], sizes: Array[float], foliage: bool):
+func build_tree_grove(candidates: Array[Vector3], heights: Array[float], pine: bool = false):
+	var positions: Array[Vector3] = []
+	var sizes: Array[float] = []
+	for i in range(candidates.size()):
+		var at := candidates[i]
+		var h := heights[i]
+		var radius := h*(1.34 if pine else 1.25)
+		if not cover_is_clear(at,radius): continue
+		register_cover(at,radius,radius*.91 if pine else h*.23)
+		positions.append(at)
+		sizes.append(h)
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = .11
+	trunk.bottom_radius = .22
+	trunk.height = 1.7
+	trunk.radial_segments = 5
+	forest_batch(trunk,positions,sizes,Vector3.ONE,.85,false)
+	if pine:
+		var canopy := CylinderMesh.new()
+		canopy.top_radius = .05
+		canopy.bottom_radius = .87
+		canopy.height = 2.05
+		canopy.radial_segments = 7
+		forest_batch(canopy,positions,sizes,Vector3(1.53,1.62,1.53),1.92,true)
+	else:
+		var crown := SphereMesh.new()
+		crown.radial_segments = 7
+		crown.rings = 4
+		forest_batch(crown,positions,sizes,Vector3(2.5,3.0,2.5),2.25,true)
+
+func forest_batch(mesh: Mesh, positions: Array[Vector3], sizes: Array[float], dimensions: Vector3, height: float, foliage: bool):
+	if positions.is_empty(): return
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -2183,10 +2215,8 @@ func forest_batch(mesh: Mesh, positions: Array[Vector3], sizes: Array[float], fo
 	mm.instance_count = positions.size()
 	for i in range(positions.size()):
 		var h := sizes[i]
-		var scale_vec := Vector3(h,h,h)
-		if foliage:
-			scale_vec = Vector3(2.5,3.0,2.5)*h
-		var offset := Vector3(0,(2.25 if foliage else .85)*h,0)
+		var scale_vec := dimensions*h
+		var offset := Vector3(0,height*h,0)
 		mm.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(scale_vec),positions[i]+offset))
 		mm.set_instance_color(i,Color("#77a84d").lerp(Color("#477d3d"),wild_rng.randf()) if foliage else Color("#876343"))
 	var mat := StandardMaterial3D.new()
@@ -3009,16 +3039,7 @@ func build_district_grove(side: float):
 			if (x>=152.0 and z>=16.0 and z<=48.0) or (x==114.0 and z==48.0): continue
 			sites.append(Vector3(side*(x+sin(z)*1.8),0,z))
 			heights.append(1.25+absf(sin(z+x))*.67)
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = .12
-	trunk.bottom_radius = .22
-	trunk.height = 1.7
-	trunk.radial_segments = 5
-	var canopy := SphereMesh.new()
-	canopy.radial_segments = 7
-	canopy.rings = 4
-	forest_batch(trunk,sites,heights,false)
-	forest_batch(canopy,sites,heights,true)
+	build_tree_grove(sites,heights)
 
 func build_nature_polish():
 	var rng := RandomNumberGenerator.new()
@@ -3061,29 +3082,10 @@ func build_nature_polish():
 				var candidate := Vector3(x+rng.randf_range(-.7,.7),0,z+rng.randf_range(-.7,.7))
 				if bike_route.get_closest_point(candidate).distance_to(candidate)>7.0 and not fishing_clearance(candidate) and not park_road_clearance(candidate):
 					grove.append(candidate)
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = .12
-	trunk.bottom_radius = .24
-	trunk.height = 1.7
-	trunk.radial_segments = 5
-	var canopy := SphereMesh.new()
-	canopy.radial_segments = 7
-	canopy.rings = 4
 	var sizes: Array[float] = []
 	for p in grove:
 		sizes.append(rng.randf_range(1.05,1.75))
-	forest_batch(trunk,grove,sizes,false)
-	forest_batch(canopy,grove,sizes,true)
-	var pine := CylinderMesh.new()
-	pine.top_radius = .04
-	pine.bottom_radius = .85
-	pine.height = 2.8
-	pine.radial_segments = 6
-	var pine_sites: Array[Vector3] = []
-	for p in grove:
-		if rng.randf()<.35:
-			pine_sites.append(p+Vector3(1.5,0,1.2))
-	nature_batch(pine,pine_sites,Vector3(1.0,1.4,1.0),Color("#315b43"),Color("#537d4b"),rng)
+	build_tree_grove(grove,sizes)
 	var grass := CylinderMesh.new()
 	grass.top_radius = 0.0
 	grass.bottom_radius = .18
@@ -3307,7 +3309,7 @@ func setup_alien():
 	stand.hide()
 	shed.hide()
 	shack.hide()
-	tent.show()
+	tent.hide()
 	alien = Node3D.new()
 	add_child(alien)
 	alien.position = alien_home
@@ -3352,22 +3354,11 @@ func setup_alien():
 	var home := Button.new()
 	root.add_child(home)
 	home.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	home.position += Vector2(-220,16)
-	home.size = Vector2(140,48)
-	home.text = "Home view"
-	home.pressed.connect(func():
-		if water.wet() or emergency_active or police_escort or jailed or is_instance_valid(active_officer) or bus_state in [BusState.BOARDING,BusState.RIDING]: return
-		if active_business>=0: leave_business_room()
-		if wall_map_open:
-			close_wall_map()
-			return
-		if inside_mode:
-			leave_home_mode()
-			return
-		if at_home_mode:
-			reset_camera()
-		else:
-			teleport_player(alien_home))
+	home.position += Vector2(-284,16)
+	home.size = Vector2(208,48)
+	home.add_theme_font_size_override("font_size",17)
+	home.text = "Return to Escape Pod"
+	home.pressed.connect(return_to_escape_pod)
 	var gear := Button.new()
 	root.add_child(gear)
 	gear.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -3441,9 +3432,20 @@ func setup_alien():
 	setup_sleep_overlay(root)
 	water.setup(self,root)
 	technology.setup(self,root)
+	escape_pod.setup(self,root)
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
+
+func return_to_escape_pod():
+	if escape_pod.crash_time>=0.0 or sleeping_transition: return
+	if wall_map_open: close_wall_map()
+	if escape_pod.inside or not technology.field_safe() or technology.panel.visible or shop_life.panel.visible: return
+	if active_business>=0: leave_business_room()
+	if inside_mode: close_interior()
+	at_home_mode = false
+	apply_home_actions(["","",""])
+	escape_pod.enter()
 
 func alien_touch(event: InputEvent):
 	if event is InputEventScreenTouch and not event.pressed and event.index==stick_id:
@@ -3476,6 +3478,10 @@ func show_sprint_feedback():
 
 func update_alien(delta: float):
 	shop_life.flower_button.hide()
+	escape_pod.hide_actions()
+	if escape_pod.crash_time>=0.0:
+		escape_pod.advance_crash(delta)
+		return
 	technology.tick(delta)
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible: return
 	if social.stage!=TownSocial.Stage.NONE:
@@ -3494,6 +3500,10 @@ func update_alien(delta: float):
 	update_hat_controls()
 	if sleeping_transition:
 		update_sleep_transition(delta)
+		return
+	if escape_pod.inside:
+		recycle_notice_time = maxf(0.0,recycle_notice_time-delta)
+		escape_pod.update_room(delta)
 		return
 	if inside_mode:
 		if technology.in_lab: technology.update_lab(delta)
@@ -3550,7 +3560,7 @@ func update_alien(delta: float):
 		alien_running = sprinting
 		show_sprint_feedback()
 	var boost := .60 if alien_running and shop_life.has_energy() else 0.0
-	var speed := water.walk_speed(1.9 if sneaking else (5.5+boost if alien_running else 2.8))
+	var speed := water.walk_speed(1.9 if sneaking else (5.5+boost if alien_running else walking_pace(2.8,not water.wet())))
 	if shop_life.trail_boots and water.phase in [WaterHazards.Phase.BOG,WaterHazards.Phase.LAKE_SHALLOWS]:
 		speed += .28
 	var previous_player_position := alien.position
@@ -3613,8 +3623,9 @@ func update_alien(delta: float):
 	var district := OuterAreas.area_at(alien.position)
 	alien_status.text = OuterAreas.AREA_NAMES[district] if district>=0 else "Explore town • Find work"
 	if WestwoodMarket.AREA.has_point(Vector2(alien.position.x,alien.position.z)): alien_status.text = "Westwood Market"
-	if alien.position.distance_to(alien_home)<5: alien_status.text = "Home • "+lot.home_name()
-	if not technology.found and technology.near_action=="wreck": alien_status.text = "Home • A faint ticking in the debris"
+	if alien.position.distance_to(alien_home)<5:
+		alien_status.text = "Home • "+lot.home_name() if starter_home else "Crash site • Collect your tent at House Co"
+	escape_pod.update_outside(delta)
 	if at_home_mode: alien_status.text = "Town management"
 	if emergency_active:
 		if forest.rescue_phase==ForestRanger.Rescue.NONE:
@@ -3635,7 +3646,7 @@ func update_alien(delta: float):
 	check_business_door(delta,direction_3d)
 
 func update_rain(delta: float):
-	var outdoors := not inside_mode and active_business<0 and not jailed and not wall_map_open
+	var outdoors := not escape_pod.inside and not inside_mode and active_business<0 and not jailed and not wall_map_open
 	rain_mesh.visible = rain_today and outdoors
 	if not rain_mesh.visible: return
 	rain_time = fposmod(rain_time + delta*8.0,14.0)
@@ -4085,6 +4096,8 @@ func spawn_litter():
 			1: p = Vector3(randf_range(-80,80),0,randf_range(7.5,8.2))
 			2: p = Vector3(randf_range(-35,40),0,-46.3)
 			3: p = Vector3(randf_range(-35,40),0,57.4)
+		p = clear_item_position(p)
+		if not p.is_finite(): continue
 		var kind := randi_range(0,3)
 		var item_node := Node3D.new()
 		add_child(item_node)
@@ -4184,6 +4197,17 @@ var enter_home_button: Button
 const ShopComputer := preload("res://ShopComputer.gd")
 const HouseCatalog := preload("res://HouseCatalog.gd")
 var bank_cents := 0
+
+func walking_pace(base: float, dry: bool = true) -> float:
+	return base*(1.0+shop_life.speed_shoe_tier*.10) if dry else base
+
+func claim_starter_home() -> bool:
+	if starter_home or not home_computer_open: return false
+	if active_business!=ShopLife.Venue.HOUSE_CO and alien.position.distance_to(WestwoodMarket.KIOSKS[1])>=3.3: return false
+	starter_home = true
+	lot.rebuild()
+	social.notice("Tent and computer set up at your lot.")
+	return true
 var house_owned := {}
 var house_installed := {}
 
@@ -4201,7 +4225,7 @@ func transfer_bank(cents: int, deposit: bool) -> bool:
 	return true
 
 func buy_house_product(id: int) -> bool:
-	if not home_computer_open or id<0 or id>=HouseCatalog.PRODUCTS.size(): return false
+	if not starter_home or not home_computer_open or id<0 or id>=HouseCatalog.PRODUCTS.size(): return false
 	var slot := HouseCatalog.slot(id)
 	if house_installed.get(slot,-1)==id: return false
 	if not house_owned.has(id):
@@ -4352,8 +4376,8 @@ func leave_home_mode():
 	reset_camera()
 
 func rest_at_home():
-	if not at_home_mode or sleeping_transition or emergency_active or jailed: return
-	if not inside_mode: open_interior()
+	if (not at_home_mode and not escape_pod.inside) or sleeping_transition or emergency_active or jailed: return
+	if not inside_mode and not escape_pod.inside: open_interior()
 	sleeping_transition = true
 	home_computer_open = false
 	apply_home_actions(["","",""])
@@ -4362,7 +4386,8 @@ func rest_at_home():
 	interior_controls.hide()
 	home_controls.hide()
 	alien.show()
-	alien.position = interior_origin+Vector3(.25,0,1.4)
+	var origin := EscapePod.ORIGIN if escape_pod.inside else interior_origin
+	alien.position = origin+Vector3(.25,0,1.4)
 	stop_player_input()
 	sleep_overlay.show()
 	sleep_overlay.color.a = 0
@@ -4537,9 +4562,11 @@ func setup_rare_market(root: Control):
 				ball(Vector3(x,.25,z),Vector3(.34,.5,.35),Color("#60432e"),bear_guard)
 
 func spawn_rare_find(kind: int):
+	var location := clear_item_position(Vector3(8,0,20) if kind==4 else bear_den+Vector3(-5,0,1))
+	if not location.is_finite(): return
 	var n := Node3D.new()
 	add_child(n)
-	n.position = Vector3(8,0,20) if kind==4 else bear_den+Vector3(-5,0,1)
+	n.position = location
 	n.set_meta("kind",kind)
 	var shape := BoxMesh.new()
 	shape.size = Vector3(.35,.22,.35)
@@ -4758,7 +4785,7 @@ func paint_interior():
 func open_interior():
 	social.hide_actions()
 
-	if emergency_active or police_escort or jailed or bus_state in [BusState.BOARDING,BusState.RIDING]: return
+	if not starter_home or escape_pod.inside or emergency_active or police_escort or jailed or bus_state in [BusState.BOARDING,BusState.RIDING]: return
 	cancel_bus_trip()
 	end_police_contact(5.0)
 	at_home_mode = true
@@ -4920,7 +4947,7 @@ func update_night_police(delta: float, player_step: Vector3 = Vector3.ZERO):
 		else:
 			alien.position = escort_vehicle.position
 		return
-	if not on_duty or at_home_mode or emergency_active or recovery_time>0 or alien.position.distance_to(alien_home)<4.0:
+	if not on_duty or at_home_mode or emergency_active or recovery_time>0 or alien.position.distance_to(alien_home)<4.0 or alien.position.distance_to(EscapePod.EXIT)<2.2:
 		if is_instance_valid(active_officer): end_police_contact()
 		return
 	if not is_instance_valid(active_officer):
@@ -5079,7 +5106,7 @@ func release_jail(destination: Vector3 = alien_home):
 	teleport_player(destination)
 	view_camera.size = 17
 	follow_player(0.0)
-	alien_status.text = "Home • Tent" if destination==alien_home else "Behind the police station"
+	alien_status.text = ("Home • "+lot.home_name() if starter_home else "Crash site") if destination==alien_home else "Behind the police station"
 
 const AppearanceMenu := preload("res://AppearanceMenu.gd")
 const MIRROR_STAND := Vector3(2.22,0,-1.87)
@@ -5090,15 +5117,15 @@ var shoe_collars: Array[MeshInstance3D] = []
 var disguise_indices := [0,0,0]
 var eye_color_index := 0
 var shoe_color_index := 0
-const WESTWOOD_BAKERY := 10
+const WESTWOOD_SHOES := 10
 const WESTWOOD_OUTFITTERS := 11
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
-	"Bait & tackle","Crooked Hook Tackle","Pippin’s Bakery","Trail Outfitters","Westwood Bank","House Co",
+	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","Westwood Bank","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
 	"Backlot Storage","No Refunds","Lost Property","Return to Sender"]
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(4,0,69.38),Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
-	WestwoodMarket.BAKERY_DOOR,WestwoodMarket.OUTFITTER_DOOR,WestwoodMarket.BANK_DOOR,WestwoodMarket.HOUSE_CO_DOOR,
+	WestwoodMarket.SHOE_DOOR,WestwoodMarket.OUTFITTER_DOOR,WestwoodMarket.BANK_DOOR,WestwoodMarket.HOUSE_CO_DOOR,
 	Vector3(76,0,13.98),Vector3(48,0,25.58),Vector3(-76,0,13.74),Vector3(-68,0,-59.5),
 	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR]
 const NORTH_FACING_SHOPS := [ShopLife.Venue.COMMUNITY,ShopLife.Venue.CONVENIENCE,ShopLife.Venue.POST,ShopLife.Venue.FLEA,
@@ -5154,8 +5181,8 @@ func setup_business_rooms():
 			decorate_fishing_shop(room,i)
 		elif i==2:
 			decorate_hospital(room)
-		elif i in [WESTWOOD_BAKERY,WESTWOOD_OUTFITTERS]:
-			WestwoodMarket.decorate_room(self,room,i==WESTWOOD_BAKERY)
+		elif i in [WESTWOOD_SHOES,WESTWOOD_OUTFITTERS]:
+			WestwoodMarket.decorate_room(self,room,i==WESTWOOD_SHOES)
 		elif i>=ShopLife.Venue.BANK:
 			shop_life.decorate_new_room(i,room)
 		else:
@@ -5256,7 +5283,7 @@ func update_business_room(delta: float):
 	forward.y = 0
 	var motion := (stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")).limit_length()
 	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
-	alien.position += direction*delta*2.8
+	alien.position += direction*delta*walking_pace(2.8)
 	alien.position.x = clampf(alien.position.x,room.position.x-4.5,room.position.x+4.5)
 	alien.position.z = clampf(alien.position.z,room.position.z-3.5,room.position.z+3.9)
 	if motion.length()>.08:
@@ -5421,9 +5448,11 @@ func setup_sleep_overlay(root: Control):
 
 func update_sleep_transition(delta: float):
 	sleep_elapsed += delta
-	update_interior_view()
+	var origin := EscapePod.ORIGIN if escape_pod.inside else interior_origin
+	if escape_pod.inside: escape_pod.update_view()
+	else: update_interior_view()
 	if sleep_elapsed<1.1:
-		var target := interior_origin+Vector3(-1.85,0,.65)
+		var target := origin+Vector3(-1.85,0,.65)
 		var direction := target-alien.position
 		alien.position = alien.position.move_toward(target,delta*1.8)
 		if direction.length()>.03: alien.rotation.y = atan2(direction.x,direction.z)
@@ -5433,7 +5462,7 @@ func update_sleep_transition(delta: float):
 		alien.get_node("LeftLeg").rotation.x = 0
 		alien.get_node("RightLeg").rotation.x = 0
 		alien.rotation = Vector3(-PI/2,0,0)
-		alien.position = interior_origin+Vector3(-.85,.46,.65)
+		alien.position = origin+Vector3(-.85,.46,.65)
 		sleep_overlay.color.a = clampf(sleep_elapsed-1.1,0,1)
 		sleep_caption.text = "Good night..."
 	elif sleep_elapsed<3.4:
@@ -5445,7 +5474,7 @@ func update_sleep_transition(delta: float):
 		update_daylight()
 	else:
 		alien.rotation = Vector3.ZERO
-		alien.position = interior_origin+Vector3(.25,0,.7)
+		alien.position = origin+Vector3(.25,0,.7)
 		sleep_overlay.color.a = clampf(1-(sleep_elapsed-3.4)/1.2,0,1)
 		sleep_caption.text = "Good morning!"
 		update_daylight()
@@ -6185,7 +6214,7 @@ func update_walkable_home(delta: float):
 	var forward := -view_camera.global_transform.basis.z
 	forward.y = 0
 	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
-	alien.position += direction*delta*2.2
+	alien.position += direction*delta*walking_pace(2.2)
 	alien.position.x = clampf(alien.position.x,-2.7,2.7)
 	alien.position.z = clampf(alien.position.z,interior_origin.z-2.2,interior_origin.z+2.3)
 	alien.position.y = 0
@@ -6312,21 +6341,67 @@ func apply_home_actions(words: Array):
 			if not b.visible: b.show()
 
 const SOLID_CELL_SIZE := 8.0
+var cover_cells: Dictionary = {}
 var world_solids: Array[Rect2] = []
+
+func register_cover(at: Vector3, crown: float, collision: float):
+	var point := Vector2(at.x,at.z)
+	var area := Rect2(point-Vector2.ONE*crown,Vector2.ONE*crown*2.0).grow(.26)
+	var start := solid_cell(area.position)
+	var finish := solid_cell(area.end)
+	var cover := Vector4(at.x,at.z,crown,collision)
+	for x in range(start.x,finish.x+1):
+		for z in range(start.y,finish.y+1):
+			var cell := Vector2i(x,z)
+			if not cover_cells.has(cell): cover_cells[cell] = []
+			cover_cells[cell].append(cover)
+
+func cover_is_clear(at: Vector3, radius: float) -> bool:
+	var point := Vector2(at.x,at.z)
+	if at.distance_to(EscapePod.HOLE)<radius+2.1: return false
+	for spot: Vector3 in OuterAreas.FIND_CLEARINGS:
+		if point.distance_to(Vector2(spot.x,spot.z))<radius+1.85: return false
+	for spot: Vector3 in OuterAreas.FOREST_SIGN_SPOTS:
+		if point.distance_to(Vector2(spot.x,spot.z))<radius+1.2: return false
+	var extent := Vector2.ONE*(radius+.25)
+	var start := solid_cell(point-extent)
+	var finish := solid_cell(point+extent)
+	for x in range(start.x,finish.x+1):
+		for z in range(start.y,finish.y+1):
+			for cover: Vector4 in cover_cells.get(Vector2i(x,z),[]):
+				if point.distance_to(Vector2(cover.x,cover.y))<radius+cover.z+.25: return false
+	return true
+
+func clear_item_position(at: Vector3) -> Vector3:
+	if item_ground_is_clear(at): return at
+	for radius in [.75,1.5,2.4,3.3]:
+		for i in range(12):
+			var angle := float(i)*TAU/12.0
+			var spot := at+Vector3(cos(angle)*radius,0,sin(angle)*radius)
+			if item_ground_is_clear(spot): return spot
+	return Vector3.INF
+
+func item_ground_is_clear(at: Vector3) -> bool:
+	if absf(at.x)>MAP_HALF_WIDTH or absf(at.z)>MAP_HALF_DEPTH: return false
+	if at.distance_to(EscapePod.HOLE)<2.0 or OuterAreas.in_district_water(at) or absf(at.z-river_z(at.x))<3.5: return false
+	if world_blocked(at,Vector3.INF): return false
+	var point := Vector2(at.x,at.z)
+	for cover: Vector4 in cover_cells.get(solid_cell(point),[]):
+		if point.distance_to(Vector2(cover.x,cover.y))<cover.z+.23: return false
+	return true
 var solid_cells: Dictionary = {}
 var sight_solids: Array[Rect2] = []
 var tent_footprint: Rect2
 
 func near_tent_entrance() -> bool:
+	if not starter_home: return false
 	var footprint := lot.footprint()
 	var doorway := footprint.get_center().x
 	var front := footprint.end.y
 	return absf(alien.position.x-doorway)<.95 and alien.position.z>=front and alien.position.z<front+1.5
 
 func collect_world_solids(node: Node):
-	if node==tent:
-		register_world_solid(tent_footprint,true)
-		return
+	if node==tent: return
 	if node==shed or node==shack or node==crate or node==stand: return
 	if node is Node3D and node.has_meta("solid_house"):
 		var bounds := AABB()
@@ -6369,11 +6444,17 @@ func register_world_solid(rect: Rect2, blocks_sight: bool):
 func world_blocked(p: Vector3, previous: Vector3) -> bool:
 	var point := Vector2(p.x,p.z)
 	var old := Vector2(previous.x,previous.z)
-	if is_instance_valid(lot) and lot.level>0:
+	if starter_home and is_instance_valid(lot):
 		var footprint := lot.footprint().grow(.23)
 		if footprint.has_point(point) and not footprint.has_point(old): return true
-	for rect in solid_cells.get(solid_cell(point),[]):
+	var cell := solid_cell(point)
+	for rect in solid_cells.get(cell,[]):
 		if rect.has_point(point) and not rect.has_point(old): return true
+	for cover: Vector4 in cover_cells.get(cell,[]):
+		if cover.w<=0.0: continue
+		var center := Vector2(cover.x,cover.y)
+		var distance := point.distance_to(center)
+		if distance<cover.w+.23 and distance<old.distance_to(center): return true
 	return false
 
 func police_has_sight(from: Vector3, to: Vector3) -> bool:
@@ -6392,10 +6473,13 @@ func police_has_sight(from: Vector3, to: Vector3) -> bool:
 	return true
 
 func solid_walk(p: Vector3, step: Vector3, allow_water: bool = false) -> Vector3:
-	var next := p+Vector3(step.x,0,0)
-	if can_step_on_land(p,next,allow_water): p = next
-	next = p+Vector3(0,0,step.z)
-	if can_step_on_land(p,next,allow_water): p = next
+	var count := maxi(1,ceili(step.length()/.42))
+	var stride := step/float(count)
+	for i in range(count):
+		var next := p+Vector3(stride.x,0,0)
+		if can_step_on_land(p,next,allow_water): p = next
+		next = p+Vector3(0,0,stride.z)
+		if can_step_on_land(p,next,allow_water): p = next
 	return p
 
 func can_step_on_land(from: Vector3, to: Vector3, allow_water: bool = false) -> bool:
@@ -6887,7 +6971,9 @@ func open_wall_map():
 	stick_base.hide()
 	inside_button.hide()
 	interior_room.hide()
-	if inside_mode: alien.hide()
+	if escape_pod.inside: escape_pod.room.hide()
+	escape_pod.hide_actions()
+	if inside_mode or escape_pod.inside: alien.hide()
 	hat_wear.hide()
 	home_controls.hide()
 	apply_home_actions(["","",""])
@@ -6922,7 +7008,11 @@ func close_wall_map():
 	outer_areas.show_map_names(false)
 	wall_map_close.hide()
 	stick_base.show()
-	if inside_mode:
+	if escape_pod.inside:
+		escape_pod.room.show()
+		alien.show()
+		escape_pod.update_view()
+	elif inside_mode:
 		interior_room.show()
 		alien.show()
 		update_interior_view()
@@ -6947,10 +7037,12 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crat
 func capture_progress() -> Dictionary:
 	var progress := {"town_social":social.snapshot(),"alien_technology":technology.snapshot(),"shop_life":shop_life.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
 		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
-		"southside_job_day":southside.job_day,"southside_job_stage":southside.job_stage}
+		"southside_job_day":southside.job_day,"southside_job_stage":southside.job_stage,
+		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0}
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
+	if progress.inside_escape_pod: progress.position = EscapePod.EXIT
 	if active_business==ShopLife.Venue.MOTEL:
 		progress.position = business_doors[active_business]+Vector3(0,0,1.8)
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
@@ -7028,6 +7120,9 @@ func valid_saved_progress(progress: Variant) -> bool:
 					return false
 				if field == "fish_catch" and not FishingCatch.valid_fish(entry):
 					return false
+	if not progress.get("starter_home",true) is bool or not progress.get("inside_escape_pod",false) is bool: return false
+	if not progress.get("starter_home",true):
+		if progress.get("lot_level",0)!=0 or progress.get("lot_fixtures",0)!=0: return false
 	if not social.valid_snapshot(progress.get("town_social",{}),progress.day) or not valid_house_account(progress): return false
 	if not technology.valid_snapshot(progress.get("alien_technology",{}),progress.day): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
@@ -7140,16 +7235,18 @@ func apply_save_menu_choice(progress: Dictionary):
 
 func start_new_game():
 	apply_save_menu_choice(save_defaults)
-	recycle_notice = "New game started"
-	recycle_notice_time = 5.0
+	recycle_notice_time = 0.0
+	escape_pod.start_crash()
 
-func load_progress():
+func load_progress() -> bool:
 	var history := read_save_history()
-	if not history.is_empty():
-		restore_progress(history[0].progress)
+	if history.is_empty(): return false
+	restore_progress(history[0].progress)
+	return true
 
 # Leave active gameplay modes without replacing the neighborhood scene.
 func reset_for_load():
+	escape_pod.reset()
 	technology.close_panel()
 	close_shop_computer()
 	for button in market_kiosks: button.hide()
@@ -7203,6 +7300,7 @@ func restore_progress(progress: Dictionary):
 			hat_owned.assign(values[field])
 		else:
 			set(field, values[field])
+	starter_home = progress.get("starter_home",true)
 	social.restore(progress.get("town_social",{}))
 	technology.restore(progress.get("alien_technology",{}))
 	shop_life.restore(progress.get("shop_life",{}))
@@ -7247,7 +7345,7 @@ func restore_progress(progress: Dictionary):
 	if not progress.has("westwood_cache_day") and Westwood.inside(position):
 		position = Westwood.FRONT_GATE+Vector3(0,0,3.4)
 	var home_bounds := lot.footprint()
-	if home_bounds.grow(.15).has_point(Vector2(position.x,position.z)):
+	if starter_home and home_bounds.grow(.15).has_point(Vector2(position.x,position.z)):
 		position = Vector3(home_bounds.get_center().x,0,home_bounds.end.y+1.25)
 	if OuterAreas.in_district_water(position):
 		position = OuterAreas.PARK_DESK if OuterAreas.ellipse_contains(position,OuterAreas.LAKE) else Vector3(138,0,-90)
@@ -7257,6 +7355,9 @@ func restore_progress(progress: Dictionary):
 		position = nearest_clear_bog_position(position)
 	if NorthsideCliffs.AREA.has_point(Vector2(position.x,position.z)):
 		position = NorthsideCliffs.on_ground(position)
+	if OuterAreas.is_forest(position) and world_blocked(position,Vector3.INF):
+		var clearing := clear_item_position(position)
+		position = clearing if clearing.is_finite() else OuterAreas.FOREST_RECOVERY
 	teleport_player(position)
 	reset_civilian_routes()
 	social.seed_offers()
@@ -7265,6 +7366,8 @@ func restore_progress(progress: Dictionary):
 		book_into_jail()
 	elif jail_release_day>day:
 		enter_jail_room()
+	elif progress.get("inside_escape_pod",false):
+		escape_pod.enter()
 	else:
 		follow_player(0.0)
 	collision_cooldown = 10

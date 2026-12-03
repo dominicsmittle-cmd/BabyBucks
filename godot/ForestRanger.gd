@@ -150,6 +150,10 @@ func build_rescue_grid():
 	rescue_grid.cell_size = Vector2.ONE*GRID_STEP
 	rescue_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	rescue_grid.update()
+	for x in range(RESCUE_REGION.position.x,RESCUE_REGION.end.x):
+		for z in range(RESCUE_REGION.position.y,RESCUE_REGION.end.y):
+			if world.world_blocked(Vector3(x*GRID_STEP,0,z*GRID_STEP),Vector3.INF):
+				rescue_grid.set_point_solid(Vector2i(x,z))
 	var forest_bounds := Rect2(Vector2(RESCUE_REGION.position)*GRID_STEP,Vector2(RESCUE_REGION.size)*GRID_STEP).grow(1.0)
 	for rect in world.world_solids:
 		if not forest_bounds.intersects(rect): continue
