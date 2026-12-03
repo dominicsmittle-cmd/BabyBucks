@@ -23,5 +23,5 @@ void fragment() {
 	float shore = smoothstep(0.52,0.99,rim+sin(world_xz.x*.45+world_xz.y*.61)*0.07);
 	vec3 water = mix(deep.rgb,shallows.rgb,shore);
 	float foam = smoothstep(.92,.97,rim+sin(world_xz.x*.76+world_xz.y*.88+TIME*.52)*.026);
-	ALBEDO = water*mix(0.28,1.0,day_light) + vec3(.52,.77,.74)*(glints*.12+foam*.06)*day_light;
+	ALBEDO = water*mix(0.68,1.0,day_light) + vec3(.52,.77,.74)*(glints*.12+foam*.06)*day_light;
 }

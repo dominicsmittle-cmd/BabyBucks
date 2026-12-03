@@ -19,8 +19,8 @@ The terms above document the game content sources and the licenses included with
 
 ## Gobkit character cast
 
-The active roster in `godot/gobkit_roster.json` uses 58 rigged humanoids from 16 numbered
+The active roster in `godot/gobkit_roster.json` uses rigged humanoids from 16 numbered
 [Gobkit Character Packs](https://gobkit.com/freebies). The archive digests and publisher
 URLs are pinned in `scripts/gobkit_sources.json`. The build checks the CC0 1.0 license in
-each archive and retains a copy beside the imported models. The Student is adapted with
-removable held props and a recolorable wardrobe. The original character packs are CC0.
+each archive and retains a copy beside the imported models. The six player models are adapted with
+held props removed and recolorable wardrobe regions. The original character packs are CC0.

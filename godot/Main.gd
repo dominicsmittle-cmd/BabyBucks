@@ -2354,6 +2354,13 @@ var shop_owners: Array[Node3D] = []
 var shop_buttons: Array[Button] = []
 var shop_chase: Array[Node3D] = [null,null]
 var shop_home := [Vector3(-8,0,18.3),Vector3(7,0,18.3)]
+const TOM_FORECOURT := [
+	TownSocial.DISTRACTION_SPOT, Vector3(-11.35,0,22.3), Vector3(-11.15,0,21.2),
+	Vector3(-8.0,0,21.25), Vector3(-8.0,0,18.55), Vector3(-8.0,0,20.4),
+	Vector3(-5.65,0,20.4), Vector3(-5.55,0,22.3),
+]
+var tom_waypoint := 1
+var tom_pause := .6
 var shop_labels: Array[Label3D] = []
 
 func build_shop_owners():
@@ -2388,14 +2395,12 @@ func update_shop_owners(delta: float):
 	for i in range(shop_owners.size()):
 		var p := shop_owners[i]
 		if not is_instance_valid(p): continue
+		shop_labels[i].text = ["Tom","Larry"][i]
 		if i==0 and not shop_owned[i]:
-			if day_time>=CIVILIAN_EVENING:
-				if p.visible and walk_crate_customer(p,shop_home[i]+Vector3(0,0,-.9),delta,2.8): p.hide()
-				continue
-			if not p.visible: p.show()
+			update_tom(p,delta)
+			continue
 		if social.pose_held(p): continue
 		var target: Vector3 = shop_home[i]
-		shop_labels[i].text = ["Tom","Larry"][i]
 		if shop_owned[i]:
 			target = Vector3(89,0,8)
 		elif is_instance_valid(shop_chase[i]):
@@ -2404,9 +2409,6 @@ func update_shop_owners(delta: float):
 				target = visitor.position
 			else:
 				shop_chase[i] = null
-		if i==0 and not shop_owned[i] and not is_instance_valid(shop_chase[i]):
-			target = TownSocial.DISTRACTION_SPOT+Vector3(sin(clock*.35)*2.1,0,sin(clock*.35)*.16)
-		if i==0 and social.waiting_for_distraction(p): target = TownSocial.DISTRACTION_SPOT
 		var movement := target-p.position
 		if movement.length()>.035:
 			p.rotation.y = lerp_angle(p.rotation.y,atan2(movement.x,movement.z),minf(delta*5.0,1.0))
@@ -2423,6 +2425,29 @@ func update_shop_owners(delta: float):
 			p.get_node("RightLeg").rotation.x = lerpf(p.get_node("RightLeg").rotation.x,0.0,minf(delta*10.0,1.0))
 			sync_cozy_arms(p)
 			if shop_owned[i]: p.hide()
+
+func update_tom(person: Node3D, delta: float):
+	if social.pose_held(person): return
+	if day_time >= CIVILIAN_EVENING:
+		if not person.visible: return
+		var door: Vector3 = shop_home[0]
+		var target := door if absf(person.position.x-door.x)<.22 else Vector3(door.x,0,person.position.z)
+		if walk_crate_customer(person,target,delta,2.5) and target==door:
+			person.hide()
+			tom_waypoint = 0
+			tom_pause = 0.0
+		return
+	if not person.visible:
+		person.show()
+	if social.waiting_for_distraction(person):
+		walk_crate_customer(person,TownSocial.DISTRACTION_SPOT,delta,2.3)
+		return
+	if tom_pause>0.0:
+		tom_pause -= delta
+		return
+	if walk_crate_customer(person,TOM_FORECOURT[tom_waypoint],delta,2.15):
+		tom_waypoint = (tom_waypoint+1)%TOM_FORECOURT.size()
+		tom_pause = 1.65 if tom_waypoint in [1,5] else .45
 
 var laundry_crew: Array[Node3D] = []
 
@@ -3301,7 +3326,7 @@ func setup_alien():
 	alien = Node3D.new()
 	add_child(alien)
 	alien.position = alien_home
-	player_character = gobkit_cast.dress(alien,"player")
+	player_character = gobkit_cast.dress(alien,"player",appearance_preset)
 	if not player_character:
 		var design := player_art.build(alien,character_art)
 		appearance_parts = design.parts
@@ -3787,10 +3812,7 @@ const BUS_STOPS := [
 	{"name":"Forgotten Town","shelter":Vector3(158,0,-89.96),"bay":Vector3(158,0,-88.42),"road_z":-85.0,"branch":BusBranch.FORGOTTEN_TOWN},
 	{"name":"Southside","shelter":Vector3(-164,0,101.04),"bay":Vector3(-164,0,102.58),"road_z":106.0,"branch":BusBranch.SOUTHSIDE},
 	{"name":"Westwood Market","shelter":Vector3(-108,0,-94.30),"bay":Vector3(-108,0,-96.0),"road_z":-99.0,"branch":BusBranch.MARKET,"color":Color("#886749")},
-	{"name":"Recycling Center","shelter":Vector3(-5,0,-54.96),"bay":Vector3(-5,0,-53.42),"road_z":-50.0,"color":Color("#4e795b")},
-	{"name":"Auto & Tow","shelter":Vector3(18.2,0,-54.96),"bay":Vector3(18.2,0,-53.42),"road_z":-50.0},
-	{"name":"Post Office","shelter":Vector3(43,0,9.28),"bay":Vector3(43,0,7.64),"road_z":4.7},
-	{"name":"Bait & Tackle","shelter":Vector3(-69,0,-38.05),"bay":Vector3(-69,0,-36.48),"road_z":-33.4,"branch":BusBranch.TACKLE},
+	{"name":"Bait & Tackle","shelter":Vector3(-73.6,0,-38.05),"bay":Vector3(-73.6,0,-36.48),"road_z":-33.4,"branch":BusBranch.TACKLE},
 	{"name":"Historic Old Town","shelter":Vector3(-174,0,-74.34),"bay":Vector3(-174,0,-75.84),"road_z":-79.0,"branch":BusBranch.OLD_TOWN,"color":Color("#976951")},
 	{"name":"Cemetery","shelter":Vector3(-213,0,9.30),"bay":Vector3(-213,0,7.65),"road_z":4.7,"color":Color("#647568")},
 	{"name":"Quarry Gate","shelter":Vector3(-77,0,89.78),"bay":Vector3(-77,0,88.13),"road_z":85.0,"branch":BusBranch.QUARRY,"color":Color("#8f754f")},
@@ -4646,6 +4668,7 @@ func setup_interior(root: Control):
 	root.add_child(appearance_menu)
 	appearance_menu.build()
 	appearance_menu.color_selected.connect(set_appearance_color)
+	appearance_menu.preset_selected.connect(set_appearance_preset)
 	outfit_button = Button.new()
 	root.add_child(outfit_button)
 	outfit_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -5074,9 +5097,10 @@ const SHOE_SILHOUETTES := [Vector3(.232,.22,.318),Vector3(.239,.25,.326),Vector3
 var appearance_menu: AppearanceMenu
 var appearance_parts := [[],[],[],[],[]]
 var shoe_collars: Array[MeshInstance3D] = []
-var disguise_indices := [0,0,0]
-var eye_color_index := 0
-var shoe_color_index := 0
+var appearance_preset := 0
+var disguise_indices: Array = AppearanceMenu.PRESET_COLORS[0].slice(0,3)
+var eye_color_index: int = AppearanceMenu.PRESET_COLORS[0][3]
+var shoe_color_index: int = AppearanceMenu.PRESET_COLORS[0][4]
 const WESTWOOD_SHOES := 10
 const WESTWOOD_OUTFITTERS := 11
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
@@ -5122,13 +5146,38 @@ func set_appearance_color(category: int, index: int):
 		4: shoe_color_index = index
 		_: disguise_indices[category] = index
 	paint_player_appearance()
+	if appearance_menu.visible:
+		appearance_menu.show_look(gobkit_cast,appearance_preset,appearance_colors())
+
+func replace_player_character(preset: int) -> bool:
+	var replacement := gobkit_cast.dress(alien,"player",preset)
+	if not replacement:
+		return false
+	if player_character:
+		player_character.hide()
+		if is_instance_valid(worn_hat):
+			worn_hat.reparent(replacement.hat_mount,false)
+		player_character.queue_free()
+	player_character = replacement
+	return true
+
+func set_appearance_preset(index: int):
+	if index==appearance_preset or index not in range(AppearanceMenu.PRESETS.size()): return
+	if not replace_player_character(index): return
+	appearance_preset = index
+	var colors: Array = AppearanceMenu.PRESET_COLORS[index]
+	disguise_indices = colors.slice(0,3)
+	eye_color_index = colors[3]
+	shoe_color_index = colors[4]
+	paint_player_appearance()
+	appearance_menu.show_look(gobkit_cast,index,appearance_colors())
 
 func open_appearance_menu():
 	if not inside_mode or sleeping_transition or wall_map_open or home_computer_open: return
 	if alien.position.distance_to(interior_origin+MIRROR_STAND)>=1.2: return
 	stop_player_input()
 	alien.rotation.y = 0.16
-	appearance_menu.open(appearance_colors())
+	appearance_menu.open(gobkit_cast,appearance_preset,appearance_colors())
 
 func room_piece(parent: Node3D,pos: Vector3,dimensions: Vector3,tint: Color) -> MeshInstance3D:
 	var shape := BoxMesh.new()
@@ -5299,13 +5348,15 @@ func update_daylight():
 	var hour := fposmod(6.0+day_time/150.0*24.0,24.0)
 	var daylight := smoothstep(6.0,8.0,hour)*(1.0-smoothstep(21.0,23.5,hour))
 	var twilight := clampf(1.0-absf(hour-21.75)/.75,0,1)
-	var sky_color := Color("#172638").lerp(Color("#b6cfcc"),daylight)
-	sky_color = sky_color.lerp(Color("#dc8b65"),twilight*.65)
+	var sky_color := Color("#273749").lerp(Color("#b6cfcc"),daylight)
+	sky_color = sky_color.lerp(Color("#ca957d"),twilight*.48)
 	day_environment.environment.background_color = sky_color
-	day_environment.environment.ambient_light_color = Color("#7285b2").lerp(Color("#ffe9cf"),daylight)
-	day_environment.environment.ambient_light_energy = lerpf(.14,.43,daylight)
-	sunlight.light_energy = lerpf(.045,.59,daylight)+technology.weather_flash()
-	sunlight.rotation_degrees.x = -15-daylight*50
+	day_environment.environment.ambient_light_color = Color("#e2e8ed").lerp(Color("#fff1df"),daylight)
+	day_environment.environment.ambient_light_energy = lerpf(.42,.49,daylight)
+	sunlight.light_color = Color("#e0e8f1").lerp(Color.WHITE,daylight)
+	sunlight.light_energy = lerpf(.16,.59,daylight)+technology.weather_flash()
+	sunlight.shadow_opacity = lerpf(.20,.35,daylight)
+	sunlight.rotation_degrees.x = lerpf(-36.0,-65.0,daylight)
 	landscape.light_water(daylight)
 
 func setup_second_bear():
@@ -7097,7 +7148,7 @@ const LEGACY_SAVE_PATHS := ["user://baby_bucks_save.cfg", "user://baby_bucks_sav
 var autosave_enabled := true
 var save_ready := false
 var save_defaults := {}
-const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","disguise_indices","eye_color_index","shoe_color_index","bed_index","rug_index","canvas_index","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
+const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crate_goods","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","appearance_preset","disguise_indices","eye_color_index","shoe_color_index","bed_index","rug_index","canvas_index","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
 	"crate_stock_cost_cents",
 
 	"eastbank_trade_day",
@@ -7203,6 +7254,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 	for field in ["lot_level","lot_fixtures"]:
 		var value: Variant = progress.get(field,0)
 		if not value is int or value<0 or value>3: return false
+	if progress.get("appearance_preset",0) not in range(AppearanceMenu.PRESETS.size()): return false
 	var old_colors: Array = progress.get("disguise_indices",save_defaults.disguise_indices)
 	for i in range(old_colors.size()):
 		if old_colors[i]>=AppearanceMenu.COLORS[i].size(): return false
@@ -7395,6 +7447,8 @@ func restore_progress(progress: Dictionary):
 			for count in range(progress.fish_counts[kind]):
 				fish_catch.append(FishingCatch.from_legacy(kind))
 	paint_interior()
+	if player_character and player_character.get_meta("preset_index",-1)!=appearance_preset:
+		replace_player_character(appearance_preset)
 	paint_player_appearance()
 	if is_instance_valid(worn_hat): worn_hat.queue_free()
 	worn_hat = null

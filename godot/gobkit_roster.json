@@ -1,8 +1,28 @@
 {
   "player": [
     {
+      "pack": 8,
+      "model": "AirTraveller"
+    },
+    {
+      "pack": 19,
+      "model": "Schoolboy"
+    },
+    {
       "pack": 15,
-      "model": "Student"
+      "model": "OfficeWorker"
+    },
+    {
+      "pack": 2,
+      "model": "Accountant"
+    },
+    {
+      "pack": 1,
+      "model": "OfficeLady"
+    },
+    {
+      "pack": 28,
+      "model": "ToteBagSaleswoman"
     }
   ],
   "resident": [
@@ -89,6 +109,10 @@
     {
       "pack": 28,
       "model": "ToteBagSaleswoman"
+    },
+    {
+      "pack": 15,
+      "model": "Student"
     }
   ],
   "office": [

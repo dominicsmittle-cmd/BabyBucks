@@ -2,7 +2,9 @@ extends RefCounted
 
 const Character := preload("res://GobkitCharacter.gd")
 const YOUNG := ["Schoolkid", "Schoolboy", "Schoolgirl", "BallKid", "BugNetGirl", "DinoHoodKid", "PinwheelGirl", "TeddyGirl"]
-const FRAMES := [Vector2(1.75, .93), Vector2(1.87, .95), Vector2(1.64, 1.05), Vector2(1.76, 1.12)]
+const FRAMES := [Vector2(1.75,.93), Vector2(1.87,.95), Vector2(1.64,1.05), Vector2(1.76,1.12)]
+const PLAYER_FRAMES := [Vector2(1.78,.93), Vector2(1.72,.93), Vector2(1.85,1.0),
+	Vector2(1.72,1.0), Vector2(1.81,.95), Vector2(1.77,1.0)]
 var roster: Dictionary = read_roster()
 var scene_cache: Dictionary = {}
 var assigned: Dictionary = {}
@@ -21,21 +23,25 @@ func dress(actor: Node3D, group: String, fixed_index: int = -1) -> Character:
 		counters[group] = index + 1
 	var entry: Dictionary = choices[posmod(index, choices.size())]
 	var model: String = entry.model
-	if not scene_cache.has(model):
-		var path := "res://characters/%s.glb" % model
-		scene_cache[model] = load(path) as PackedScene if ResourceLoader.exists(path) else null
-	var scene: PackedScene = scene_cache[model]
+	var asset := "Player" + model if group == "player" else model
+	if not scene_cache.has(asset):
+		var path := "res://characters/%s.glb" % asset
+		scene_cache[asset] = load(path) as PackedScene if ResourceLoader.exists(path) else null
+	var scene: PackedScene = scene_cache[asset]
 	if not scene:
 		return null
 
 	var character := Character.new()
-	var frame: Vector2 = FRAMES[posmod(index, FRAMES.size())] if group != "player" else Vector2(1.78, .93)
-	if model in YOUNG:
+	var frames := PLAYER_FRAMES if group == "player" else FRAMES
+	var frame: Vector2 = frames[posmod(index,frames.size())]
+	if group != "player" and model in YOUNG:
 		frame.x *= .87
 	if not character.build(actor, scene, frame.x, frame.y, group == "player"):
 		character.free()
 		return null
 	character.set_temperament(index if group != "player" else 0)
+	if group == "player":
+		character.set_meta("preset_index", index)
 	actor.set_meta("gobkit_character", character)
 	actor.set_meta("gobkit_model", model)
 	assigned[model] = entry.pack

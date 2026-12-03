@@ -15,7 +15,7 @@ const INTRO_SPOT := Vector3(-4.9,0,-1.75)
 const TALK_RANGE := 3.5
 const WAVE_RANGE := 11.0
 const DISTRACTION_SECONDS := 11.0
-const DISTRACTION_SPOT := Vector3(-8,0,12.42)
+const DISTRACTION_SPOT := Vector3(-8,0,22.7)
 
 const MOODS := ["Friendly","Restless","Quiet","Grumpy"]
 const FRIEND_LINES := [

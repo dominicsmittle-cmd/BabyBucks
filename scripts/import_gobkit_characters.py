@@ -20,16 +20,41 @@ BONE_NAMES = (
     "Chest", "RightUpperArm", "RightForearm", "LeftUpperArm", "LeftForearm",
     "Neck", "Head",
 )
-LOCOMOTION = {"Idle", "Walk", "Run"}
-STUDENT_PROPS = {28, 29}
-STUDENT_COLORS = (
-    {34, 35, 36, 37},          # Shirt
-    {25},                      # Hair
-    set(range(3, 14)) | {17, 18}, # Skin (including the blink geometry)
-    {15, 16},                  # Eyes
-    set(range(19, 25)),        # Shoes
-)
-# Group 14 is the waistband. Groups 0–2 and 26–27 are the backpack.
+# Preview and player variants remove held props and mark the mesh islands used
+# by the wardrobe shader. The numbered islands are pinned to the source archives.
+BASE_SKIN = set(range(11))
+PLAYER_MESHES = {
+    "AirTraveller": (
+        70, set(range(52, 64)),
+        ({64, 65, 66}, {34, 35, 36, 37}, set(range(10, 21)) | {26, 27},
+         {24, 25}, set(range(28, 34))),
+    ),
+    "Schoolboy": (
+        49, set(range(25, 29)),
+        ({41, 42, 43, 44, 45}, {22, 23}, BASE_SKIN | {16, 17},
+         {14, 15}, set(range(18, 22))),
+    ),
+    "OfficeWorker": (
+        43, {23, 24, 25, 26, 30, 31, 32, 33, 34},
+        ({35, 36, 37, 38, 39}, {22}, BASE_SKIN | {16, 17},
+         {14, 15}, set(range(18, 22))),
+    ),
+    "Accountant": (
+        55, set(range(37, 51)),
+        ({51}, {33}, set(range(2, 13)) | {18, 19},
+         {16, 17}, set(range(29, 33))),
+    ),
+    "OfficeLady": (
+        45, {25, 26, 27, 28, 34, 35},
+        ({11, 36, 37, 38, 39, 40}, {22, 23, 24}, BASE_SKIN | {14, 15},
+         {12, 13}, set(range(16, 22))),
+    ),
+    "ToteBagSaleswoman": (
+        38, set(range(27, 32)),
+        ({13, 32, 33, 34}, {22, 23, 24, 25}, set(range(2, 13)) | {16, 17},
+         {14, 15}, set(range(18, 22))),
+    ),
+}
 
 
 def accessor(document, binary, index, layout):
@@ -52,7 +77,8 @@ def append_view(document, binary, data, component, shape, count, target):
     return len(accesses) - 1
 
 
-def prepare_student(document, binary):
+def prepare_player(document, binary, player):
+    island_count, props, wardrobe = PLAYER_MESHES[player]
     mesh = document["meshes"][0]["primitives"][0]
     position = accessor(document, binary, mesh["attributes"]["POSITION"], "<fff")
     index_accessor = document["accessors"][mesh["indices"]]
@@ -76,15 +102,15 @@ def prepare_student(document, binary):
     groups = {}
     for triangle in triangles:
         groups.setdefault(root(welded[triangle[0]]), []).append(triangle)
-    if len(groups) != 38:
-        raise ValueError("Student mesh changed. Check the prop and wardrobe selections.")
+    if len(groups) != island_count:
+        raise ValueError(f"Player mesh changed: {player}")
 
     colors = bytearray(b"\x00\x00\x00\xff" * len(position))
     retained = []
     for group_number, group in enumerate(groups.values()):
-        if group_number in STUDENT_PROPS:
+        if group_number in props:
             continue
-        color = next((i + 1 for i, parts in enumerate(STUDENT_COLORS) if group_number in parts), 0)
+        color = next((i + 1 for i, parts in enumerate(wardrobe) if group_number in parts), 0)
         for triangle in group:
             for index in triangle:
                 colors[index * 4] = color * 40
@@ -120,11 +146,10 @@ def prepare_model(data, player):
         raise ValueError("Unexpected Gobkit humanoid skeleton")
     for index, name in zip(joints, BONE_NAMES):
         document["nodes"][index]["name"] = name
-    document["animations"] = [clip for clip in document["animations"] if clip["name"] in LOCOMOTION]
-    if {clip["name"] for clip in document["animations"]} != LOCOMOTION:
-        raise ValueError("Missing Gobkit locomotion clips")
+    # The character controller drives the shared skeleton from gameplay movement.
+    document.pop("animations", None)
     if player:
-        prepare_student(document, binary)
+        prepare_player(document, binary, player)
     share_atlases(document, binary)
     document["buffers"][0]["byteLength"] = len(binary)
     binary.extend(b"\x00" * (-len(binary) % 4))
@@ -153,10 +178,11 @@ def import_pack(source, selections, archive_dir):
         if b"CC0 1.0" not in license_text:
             raise ValueError(f"Missing CC0 declaration: {file_name}")
         (OUTPUT / (Path(file_name).stem + "-LICENSE.txt")).write_bytes(license_text)
-        for model, player in selections.items():
+        for model, player in selections:
             entry = next(name for name in archive.namelist() if Path(name).name == model + ".glb")
-            prepared = prepare_model(archive.read(entry), player)
-            (OUTPUT / (model + ".glb")).write_bytes(prepared)
+            prepared = prepare_model(archive.read(entry), model if player else None)
+            asset = "Player" + model if player else model
+            (OUTPUT / (asset + ".glb")).write_bytes(prepared)
 
 
 def main():
@@ -165,10 +191,10 @@ def main():
     arguments = parser.parse_args()
     sources = json.loads((REPO / "scripts/gobkit_sources.json").read_text())
     roster = json.loads((REPO / "godot/gobkit_roster.json").read_text())
-    selections = {volume: {} for volume in sources}
+    selections = {volume: set() for volume in sources}
     for role, entries in roster.items():
         for entry in entries:
-            selections[str(entry["pack"])][entry["model"]] = role == "player"
+            selections[str(entry["pack"])].add((entry["model"], role == "player"))
     OUTPUT.mkdir(exist_ok=True)
     with ThreadPoolExecutor(max_workers=6) as pool:
         results = [pool.submit(import_pack, source, selections[volume], arguments.archive_dir)
