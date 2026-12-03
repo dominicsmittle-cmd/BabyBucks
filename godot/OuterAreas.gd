@@ -87,6 +87,7 @@ static func in_bog_water(p: Vector3) -> bool:
 		if ellipse_contains(p,pool): return true
 	return false
 
+var map_labels: Array[Label3D] = []
 var access_roads: Array[Curve3D] = []
 var park_road: Curve3D
 
@@ -194,6 +195,25 @@ func build(world: Node3D):
 	build_forest(world)
 	NorthsideCliffs.build(world)
 	build_outskirts(world)
+	var positions := [Vector3(-131,10,-112)+Westwood.OFFSET,Vector3(177,7,-148),Vector3(35,7,112),Vector3(162,7,145),NorthsideCliffs.LOOKOUT+Vector3(0,16,0),Vector3(30,8,132)+Southside.OFFSET]
+	var names := AREA_NAMES+["Westwood Market • House Co"]
+	positions.append(Vector3(-111,7,-103))
+	for i in range(names.size()):
+		var label := Label3D.new()
+		label.text = names[i].to_upper()
+		label.font_size = 48
+		label.outline_size = 10
+		label.pixel_size = .075
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.no_depth_test = true
+		label.position = positions[i]
+		world.add_child(label)
+		label.hide()
+		map_labels.append(label)
+
+func show_map_names(enabled: bool):
+	for label in map_labels: label.visible = enabled
+
 func ellipse_surface(world: Node3D, shape: Vector4, height: float, tint: Color) -> MeshInstance3D:
 	var cylinder := CylinderMesh.new()
 	cylinder.top_radius = 1.0

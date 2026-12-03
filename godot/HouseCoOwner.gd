@@ -109,8 +109,10 @@ func show_market_map():
 	close_greeting()
 	world.open_wall_map()
 	if not world.wall_map_open: return
-	world.focus_map_point(Market.KIOSKS[1],86.0)
-	world.town_map.guide.text = "House Co • Next to the bank in Westwood Market"
+	world.camera_focus = Market.KIOSKS[1]
+	world.view_camera.position = world.camera_focus+world.map_offset()
+	world.view_camera.look_at(world.camera_focus)
+	world.view_camera.size = 86.0
 
 func return_to_shop():
 	leaving = false

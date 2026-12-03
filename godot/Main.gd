@@ -1179,7 +1179,7 @@ func reset_camera():
 func pan_camera(relative: Vector2):
 	var units := view_camera.size / maxf(1.0,get_viewport().get_visible_rect().size.y)
 	var right := view_camera.global_transform.basis.x
-	var forward := Vector3.FORWARD if wall_map_open else -view_camera.global_transform.basis.z
+	var forward := -view_camera.global_transform.basis.z
 	right.y = 0
 	forward.y = 0
 	camera_focus += (-right.normalized()*relative.x + forward.normalized()*relative.y)*units
@@ -1188,7 +1188,7 @@ func pan_camera(relative: Vector2):
 	view_camera.position = camera_focus + map_offset()
 
 func map_offset() -> Vector3:
-	return Vector3(0,540,0) if wall_map_open else Vector3(36,90,132)
+	return Vector3(36,90,132)*(3.7 if wall_map_open else 1.0)
 
 func _input(event: InputEvent):
 	if not wall_map_open and is_instance_valid(alien) and (not at_home_mode or inside_mode):
@@ -1222,7 +1222,7 @@ func _unhandled_input(event: InputEvent):
 			fingers[event.index] = event.position
 			var new_distance: float = fingers[ids[0]].distance_to(fingers[ids[1]])
 			if old_distance > 4 and new_distance > 4:
-				view_camera.size = clampf(view_camera.size * old_distance / new_distance,7,740)
+				view_camera.size = clampf(view_camera.size * old_distance / new_distance,7,440)
 		elif fingers.size() == 1:
 			fingers[event.index] = event.position
 			pan_camera(event.relative)
@@ -1230,9 +1230,9 @@ func _unhandled_input(event: InputEvent):
 		pan_camera(event.relative)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			view_camera.size = clampf(view_camera.size*.9,7,740)
+			view_camera.size = clampf(view_camera.size*.9,7,440)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			view_camera.size = clampf(view_camera.size*1.1,7,740)
+			view_camera.size = clampf(view_camera.size*1.1,7,440)
 
 func yield_to_side_route(car: Node3D, dir: float, lane: float) -> bool:
 	for other in traffic:
@@ -6925,9 +6925,8 @@ func equip_hat(style: int):
 		worn_hat.position = Vector3(0,1.69,0)
 		make_hat(worn_hat,hat_equipped)
 
-const TownMap := preload("res://TownMap.gd")
-var town_map := TownMap.new()
 var wall_map_open := false
+var wall_map_close: Button
 
 func setup_wall_map(root: Control):
 	room_piece(interior_room,Vector3(0,1.35,-2.39),Vector3(1.55,.95,.07),Color("#79563c"))
@@ -6937,11 +6936,18 @@ func setup_wall_map(root: Control):
 		room_piece(interior_room,Vector3(x,1.35,-2.29),Vector3(.065,.8,.025),Color("#a39b8a"))
 	for y in [1.12,1.65]:
 		room_piece(interior_room,Vector3(0,y,-2.29),Vector3(1.4,.055,.025),Color("#a39b8a"))
-	town_map.build(self,root)
+	wall_map_close = Button.new()
+	root.add_child(wall_map_close)
+	wall_map_close.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	wall_map_close.position += Vector2(-230,-110)
+	wall_map_close.size = Vector2(206,70)
+	wall_map_close.text = "Close map"
+	wall_map_close.pressed.connect(close_wall_map)
+	wall_map_close.hide()
 
 func open_wall_map():
 	if wall_map_open or jailed or emergency_active or police_escort or active_business>=0 or escape_pod.crash_time>=0.0: return
-	for control in [bus_control,enter_home_button,recycle_button,pickup_button,flea_button,yard_buy,hat_buy,recall_button]: control.hide()
+	for control in [bus_control,enter_home_button,recycle_button,pickup_button,flea_button,yard_buy,hat_buy]: control.hide()
 	for button in market_kiosks: button.hide()
 	social.hide_actions()
 	wall_map_open = true
@@ -6958,37 +6964,37 @@ func open_wall_map():
 	hat_wear.hide()
 	home_controls.hide()
 	apply_home_actions(["","",""])
-	town_map.open_button.hide()
-	town_hud.hide()
-	town_map.show_map()
+	reset_camera()
+	fit_town_map()
+	outer_areas.show_map_names(true)
 	bog_town.hide_actions()
 	westwood.reset_controls()
 	northside.hide_action()
 	southside.hide_action()
-	alien_status.text = "Town map"
-
-func focus_map_point(target: Vector3, zoom: float):
-	fingers.clear()
-	camera_focus = target
-	view_camera.size = zoom
-	view_camera.position = camera_focus+map_offset()
-	view_camera.look_at(camera_focus,Vector3.FORWARD)
+	alien_status.text = "Town map • Drag or pinch"
+	wall_map_close.show()
 
 func fit_town_map():
+	camera_focus = Vector3.ZERO
+	view_camera.position = map_offset()
+	view_camera.look_at(camera_focus)
+	view_camera.size = 168.0
+	var corners := PackedVector2Array()
+	for x in [-TRAFFIC_EDGE-3.0,TRAFFIC_EDGE+3.0]:
+		for z in [-GROUND_HALF_DEPTH-13.0,GROUND_HALF_DEPTH+13.0]:
+			corners.append(view_camera.unproject_position(Vector3(x,0,z)))
+	var bounds := Rect2(corners[0],Vector2.ZERO)
+	for corner in corners: bounds = bounds.expand(corner)
 	var screen := get_viewport().get_visible_rect().size
-	var aspect := screen.x/maxf(1.0,screen.y)
-	var panel_height := town_map.panel.get_combined_minimum_size().y+21.0
-	var usable := maxf(.60,1.0-panel_height/screen.y)
-	var zoom := maxf(451.0/usable,594.0/aspect)
-	focus_map_point(Vector3(0,0,zoom*panel_height/(2.0*screen.y)),zoom)
+	var scale_to_fit := maxf(bounds.size.x/(screen.x*.89),bounds.size.y/(screen.y*.85))
+	view_camera.size *= maxf(1.0,scale_to_fit)
 
 func close_wall_map():
 	if not wall_map_open: return
 	wall_map_open = false
 	fingers.clear()
-	town_map.hide()
-	town_hud.show()
-	recall_button.show()
+	outer_areas.show_map_names(false)
+	wall_map_close.hide()
 	stick_base.show()
 	if escape_pod.inside:
 		escape_pod.room.show()
