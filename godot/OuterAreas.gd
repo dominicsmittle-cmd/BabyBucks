@@ -1,5 +1,8 @@
 extends RefCounted
 
+const WestDistricts := preload("res://WestDistricts.gd")
+var expansion := WestDistricts.new()
+
 const Pod := preload("res://EscapePod.gd")
 const TRAIL_COLOR := Color("#aa9675")
 const FOREST_CROSSING := 225.0
@@ -34,7 +37,8 @@ const BEAR_DENS := [
 const Westwood := preload("res://Westwood.gd")
 const NorthsideCliffs := preload("res://NorthsideCliffs.gd")
 const Southside := preload("res://Southside.gd")
-const AREA_NAMES := ["Westwood","Eastbank Forgotten Town","Maple Lake & Park","Pinewatch Forest","Northside Cliffs","Southside"]
+const BASE_AREA_NAMES := ["Westwood","Eastbank Forgotten Town","Maple Lake & Park","Pinewatch Forest","Northside Cliffs","Southside"]
+const AREA_NAMES := BASE_AREA_NAMES+WestDistricts.NAMES
 const BOG_HOMES := [
 	Vector3(105,0,-97),Vector3(123,0,-96),Vector3(150,0,-97),Vector3(168,0,-97),
 	Vector3(82,0,-133),Vector3(132,0,-149),Vector3(250,0,-120),Vector3(225,0,-191),
@@ -106,6 +110,8 @@ static func relocate_previous_layout(p: Vector3) -> Vector3:
 	return p
 
 static func area_at(point: Vector3) -> int:
+	var district := WestDistricts.area_index(point)
+	if district>=0: return BASE_AREA_NAMES.size()+district
 	var p := Vector2(point.x,point.z)
 	if NorthsideCliffs.AREA.has_point(p): return 4
 	if Southside.AREA.has_point(p): return 5
@@ -150,15 +156,44 @@ static func build_land(world: Node3D, half_width: float, half_depth: float):
 		var next := (i+1)%rim.size()
 		var a := ground_rim_at(rim[i])
 		var b := ground_rim_at(rim[next])
-		for point in [a,rim[i],rim[next],a,rim[next],b,rim[i],slopes[i],slopes[next],rim[i],slopes[next],rim[next]]:
-			surface.set_normal(Vector3.UP)
-			surface.set_uv(Vector2(point.x/(2.0*half_width)+.5,point.z/(2.0*half_depth)+.5))
-			surface.add_vertex(point)
+		land_triangle(surface,[a,rim[i],rim[next]],half_width,half_depth)
+		land_triangle(surface,[a,rim[next],b],half_width,half_depth)
+		land_face(surface,[rim[i],slopes[i],slopes[next],rim[i],slopes[next],rim[next]],half_width,half_depth)
 	var terrain: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
 	var material := terrain.material_override as StandardMaterial3D
 	material.albedo_texture = world.landscape.terrain_texture(half_width,half_depth)
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+static func land_face(surface: SurfaceTool, points: Array, half_width: float, half_depth: float):
+	for point: Vector3 in points:
+		surface.set_normal(Vector3.UP)
+		surface.set_uv(Vector2(point.x/(2.0*half_width)+.5,point.z/(2.0*half_depth)+.5))
+		surface.add_vertex(point)
+
+static func land_triangle(surface: SurfaceTool, points: Array, half_width: float, half_depth: float):
+	var outline := PackedVector2Array()
+	for point: Vector3 in points: outline.append(Vector2(point.x,point.z))
+	var rect := Rect2(outline[0],Vector2.ZERO).expand(outline[1]).expand(outline[2])
+	var pit := WestDistricts.QUARRY
+	if not rect.intersects(pit):
+		land_face(surface,points,half_width,half_depth)
+		return
+	# Four disjoint regions retain the original ground around the new terrain patch.
+	var partitions := [
+		Rect2(-half_width,-half_depth,half_width+pit.position.x,2.0*half_depth),
+		Rect2(pit.end.x,-half_depth,half_width-pit.end.x,2.0*half_depth),
+		Rect2(pit.position.x,-half_depth,pit.size.x,half_depth+pit.position.y),
+		Rect2(pit.position.x,pit.end.y,pit.size.x,half_depth-pit.end.y),
+	]
+	for region: Rect2 in partitions:
+		if not rect.intersects(region): continue
+		var clip := PackedVector2Array([region.position,Vector2(region.end.x,region.position.y),region.end,Vector2(region.position.x,region.end.y)])
+		for fragment in Geometry2D.intersect_polygons(outline,clip):
+			var vertices := Geometry2D.triangulate_polygon(fragment)
+			for index in vertices:
+				var point: Vector2 = fragment[index]
+				land_face(surface,[Vector3(point.x,-.05,point.y)],half_width,half_depth)
 
 func build(world: Node3D):
 	var routes := [
@@ -195,8 +230,10 @@ func build(world: Node3D):
 	build_maple_lake(world)
 	build_forest(world)
 	NorthsideCliffs.build(world)
+	expansion.build(world,access_roads[0],market_road,access_roads[2])
 	build_outskirts(world)
 	var positions := [Vector3(-131,10,-112)+Westwood.OFFSET,Vector3(177,7,-148),Vector3(35,7,112),Vector3(162,7,145),NorthsideCliffs.LOOKOUT+Vector3(0,16,0),Vector3(30,8,132)+Southside.OFFSET]
+	positions.append_array(WestDistricts.MAP_POSITIONS)
 	var names := AREA_NAMES+["Westwood Market • House Co"]
 	positions.append(Vector3(-111,7,-103))
 	for i in range(names.size()):
@@ -265,13 +302,14 @@ func build_outskirts(world: Node3D):
 		for i in range(4):
 			var angle: float = i*2.4+site.x*.13
 			var point: Vector3 = site+Vector3(cos(angle)*(4.0+i*2.35),0,sin(angle)*(2.0+i*2.0))
+			if expansion.reserves_ground(point): continue
 			trees.append(point)
 			sizes.append(1.1+.68*absf(sin(point.x+point.z)))
 	world.build_tree_grove(trees,sizes)
 	for point in trees:
 		var stone := point+Vector3(2.6,.18,1.6)
 		var scale := .54+.42*absf(sin(point.x))
-		if world.cover_is_clear(stone,scale*.5):
+		if not expansion.reserves_ground(stone) and world.cover_is_clear(stone,scale*.5):
 			world.register_cover(stone,scale*.53,scale*.46)
 			world.ball(stone,Vector3(scale,.43,.62),Color("#88907b"))
 	var west_trail := smooth_walk([Vector3(-225,0,9),Vector3(-235,0,24),Vector3(-235,0,43),Vector3(-220,0,56),Vector3(-195,0,61),Vector3(-178,0,69),Vector3(-165,0,82),Vector3(-154,0,84)])
@@ -291,6 +329,7 @@ func woodland(world: Node3D, zone: Rect2, spacing: float, paths: Array, west: bo
 			if (column*17+row*13)%9<3: continue
 			var site := Vector3(zone.position.x+column*spacing+sin(column+row)*2.4,0,zone.position.y+row*spacing+cos(column*3+row)*2.1)
 			if west:
+				if expansion.reserves_ground(site): continue
 				if site.x> -142 and site.z<80 or site.x> -228 and site.x< -142 and site.z>91 and site.z<166: continue
 			else:
 				if site.x<175.0 and site.z<70.0 or site.x<99.0 and site.z<138.0: continue

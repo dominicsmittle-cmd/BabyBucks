@@ -13,6 +13,6 @@ Policy: accept only assets free of charge and royalty-free for commercial games,
 
 ## Original Baby Bucks work
 
-`godot/DistrictArt.gd` builds the storefronts, neighborhood house variants, starter-lot details, and tile textures procedurally. `godot/TownCharacters.gd` builds the player, resident, uniform, and clothing meshes. `godot/TownLandscape.gd` and `godot/TownWater.gdshader` generate the revised ground, trails, and water. The map, district exteriors, and escape-pod refit introduce no external models, textures, logos, or fonts. `godot/ResidentDialogue.gd` contains original character dialogue.
+`godot/DistrictArt.gd` builds the storefronts, neighborhood house variants, starter-lot details, and tile textures procedurally. `godot/TownCharacters.gd` builds resident, uniform, and clothing meshes. `godot/PlayerCharacter.gd` builds the courier and its painted faces and materials. `godot/WestDistricts.gd` and `godot/QuarryGround.gdshader` generate the western landmarks and quarry terrain. `godot/TownLandscape.gd` and `godot/TownWater.gdshader` generate the revised ground, trails, and water. The map, district exteriors, and escape-pod refit introduce no external models, textures, logos, or fonts. `godot/ResidentDialogue.gd` contains original character dialogue.
 
 The terms above document the game content sources and the licenses included with the repository's packs.

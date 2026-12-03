@@ -12,8 +12,12 @@ const BANK_TRAIL_HALF_WIDTH := .73
 
 var water_surfaces: Array[ShaderMaterial] = []
 var last_light := 1.0
+var land_texture: ImageTexture
+var land_texture_extent := Vector2.ZERO
 
 func terrain_texture(width: float, depth: float) -> ImageTexture:
+	var extent := Vector2(width,depth)
+	if land_texture_extent==extent and land_texture!=null: return land_texture
 	var clouds := FastNoiseLite.new()
 	clouds.seed = 8921
 	clouds.frequency = .039
@@ -36,7 +40,9 @@ func terrain_texture(width: float, depth: float) -> ImageTexture:
 			var light := wind*.065+grain*.037
 			tile.set_pixel(x,y,Color(grass.r+light,grass.g+light,grass.b+light))
 	tile.generate_mipmaps()
-	return ImageTexture.create_from_image(tile)
+	land_texture = ImageTexture.create_from_image(tile)
+	land_texture_extent = extent
+	return land_texture
 
 func paint_water(mesh: MeshInstance3D, shape: Vector4, marsh: bool = false, river: bool = false):
 	var material := ShaderMaterial.new()
@@ -86,10 +92,10 @@ func stitch_town(world: Node3D):
 		roadside_walk(world,world.outer_areas.access_roads[i],4.5 if i==0 or i==2 else -4.5)
 	for bank in [-1.0,1.0]:
 		var path := PackedVector3Array()
-		for x in range(-161,162):
+		for x in range(-203,162):
 			path.append(bank_trail_point(world,x,bank))
 		walk(world,path,BANK_TRAIL_HALF_WIDTH,.069)
-		for bridge in [-145.0,-53.0,60.0,145.0]:
+		for bridge in [-197.0,-145.0,-53.0,60.0,145.0]:
 			var landing := bank_trail_point(world,bridge,bank)
 			var stripes := PackedVector3Array()
 			for i in range(7):

@@ -55,7 +55,8 @@ const CROSSWALK_STOP_LINE := 3.8
 const CROSSWALK_BRAKE_RANGE := 6.0
 const CROSSWALK_TAIL_CLEARANCE := 2.0
 var traffic_spawn_timer := 9.0
-const BRIDGES := [-145.0,-53.0,60.0,145.0,OuterAreas.EAST_FOOTBRIDGE]
+const WestDistricts := preload("res://WestDistricts.gd")
+const BRIDGES := [WestDistricts.OLD_BRIDGE_X,-145.0,-53.0,60.0,145.0,OuterAreas.EAST_FOOTBRIDGE]
 var office_door_user: Node3D
 var customer: Node3D
 var phase := 0
@@ -3547,7 +3548,7 @@ func update_alien(delta: float):
 		if NorthsideCliffs.crossed_ledge(previous_player_position,alien.position):
 			start_cliff_fall()
 			return
-		alien.position.y = NorthsideCliffs.height(alien.position)
+		alien.position.y = ground_height(alien.position)
 		alien.rotation.y = lerp_angle(alien.rotation.y,atan2(direction_3d.x,direction_3d.z),minf(delta*14,1))
 		var cadence := 5.2 if water.wet() else (7.5 if sneaking else (15.0 if alien_running else 9.0))
 		alien_stride += delta*cadence*motion.length()
@@ -3754,7 +3755,7 @@ enum BusState { IDLE, COMING, WAITING, BOARDING, RIDING, LEAVING }
 const BusMenu := preload("res://BusMenu.gd")
 const BUS_DETOUR_CHANCE := .10
 
-enum BusBranch { WESTWOOD, FORGOTTEN_TOWN, SOUTHSIDE, PINEWATCH, MAPLE_LAKE, MARKET, CLIFFS, TACKLE }
+enum BusBranch { WESTWOOD, FORGOTTEN_TOWN, SOUTHSIDE, PINEWATCH, MAPLE_LAKE, MARKET, CLIFFS, TACKLE, OLD_TOWN, QUARRY }
 const BUS_STOPS := [
 	{"name":"Neighborhood","shelter":Vector3(19,0,.27),"bay":Vector3(19,0,1.76),"road_z":4.7},
 	{"name":"Hospital","shelter":Vector3(-29,0,-55),"bay":Vector3(-29,0,-53.42),"road_z":-50.0},
@@ -3772,6 +3773,9 @@ const BUS_STOPS := [
 	{"name":"Auto & Tow","shelter":Vector3(18.2,0,-54.96),"bay":Vector3(18.2,0,-53.42),"road_z":-50.0},
 	{"name":"Post Office","shelter":Vector3(43,0,9.28),"bay":Vector3(43,0,7.64),"road_z":4.7},
 	{"name":"Bait & Tackle","shelter":Vector3(-69,0,-38.05),"bay":Vector3(-69,0,-36.48),"road_z":-33.4,"branch":BusBranch.TACKLE},
+	{"name":"Historic Old Town","shelter":Vector3(-174,0,-74.34),"bay":Vector3(-174,0,-75.84),"road_z":-79.0,"branch":BusBranch.OLD_TOWN,"color":Color("#976951")},
+	{"name":"Cemetery","shelter":Vector3(-213,0,9.30),"bay":Vector3(-213,0,7.65),"road_z":4.7,"color":Color("#647568")},
+	{"name":"Quarry Gate","shelter":Vector3(-77,0,89.78),"bay":Vector3(-77,0,88.13),"road_z":85.0,"branch":BusBranch.QUARRY,"color":Color("#8f754f")},
 ]
 var bus_state := BusState.IDLE
 var bus_vehicle: Node3D
@@ -4931,6 +4935,8 @@ func update_police_contact(delta: float, player_step: Vector3):
 	var speed := 4.4 if chasing_police else 2.85
 	var previous := active_officer.position
 	active_officer.position = solid_walk(previous,step.limit_length(delta*speed))
+	if WestDistricts.in_quarry_cut(previous) or WestDistricts.in_quarry_cut(active_officer.position):
+		active_officer.position.y = ground_height(active_officer.position)
 	if step.length_squared()>.02: active_officer.rotation.y = atan2(step.x,step.z)
 	var moved := active_officer.position.distance_to(previous)>.001
 	blocked_officer_time = 0.0 if moved else blocked_officer_time+delta
@@ -5042,7 +5048,7 @@ func release_jail(destination: Vector3 = alien_home):
 
 const AppearanceMenu := preload("res://AppearanceMenu.gd")
 const MIRROR_STAND := Vector3(2.22,0,-1.87)
-const SHOE_SILHOUETTES := [Vector3(.28,.23,.36),Vector3(.29,.27,.37),Vector3(.27,.22,.39),Vector3(.28,.19,.35)]
+const SHOE_SILHOUETTES := [Vector3(.232,.22,.318),Vector3(.239,.25,.326),Vector3(.228,.21,.34),Vector3(.233,.19,.31)]
 var appearance_menu: AppearanceMenu
 var appearance_parts := [[],[],[],[],[]]
 var shoe_collars: Array[MeshInstance3D] = []
@@ -6420,12 +6426,41 @@ func solid_walk(p: Vector3, step: Vector3, allow_water: bool = false) -> Vector3
 func can_step_on_land(from: Vector3, to: Vector3, allow_water: bool = false) -> bool:
 	if world_blocked(to,from) or bridge_edge_blocked(from,to): return false
 	if not NorthsideCliffs.walkable(from,to): return false
+	if WestDistricts.in_quarry_cut(from) or WestDistricts.in_quarry_cut(to):
+		if absf(ground_height(from)-ground_height(to))>Vector2(to.x-from.x,to.z-from.z).length()*.94: return false
 	return allow_water or not OuterAreas.in_district_water(to) or OuterAreas.in_district_water(from)
+
+func ground_height(at: Vector3) -> float:
+	return WestDistricts.quarry_height(at) if WestDistricts.in_quarry_cut(at) else NorthsideCliffs.height(at)
 
 var road_graph := AStar3D.new()
 var road_branches: Array[Curve3D] = []
+var civic_spur_roads: Array[Curve3D] = []
+
+func prepare_civic_spurs():
+	var anchors := [
+		[bike_route.get_closest_point(Vector3(-51,0,-45)),Vector3(-51.8,0,-51.4),Vector3(-53.3,0,-62),
+			Vector3(-53.8,0,-73),Vector3(-49.6,0,-84),Vector3(-42,0,-88),Vector3(-18.4,0,-88)],
+		[Vector3(-53,0,-35.6),Vector3(-59.6,0,-34.2),Vector3(-64.2,0,-33.4),Vector3(-84,0,-33.4)],
+	]
+	for points: Array in anchors:
+		var spur := WestDistricts.craft_street(points)
+		town_strip(spur.get_baked_points(),2.80,.085,Color("#b5aa94"))
+		town_strip(spur.get_baked_points(),2.21,.169,Color("#515462"))
+		civic_spur_roads.append(spur)
+
+func expansion_roads() -> Array:
+	var roads: Dictionary = outer_areas.expansion.streets
+	return [
+		[roads.old_town,WestDistricts.OLD_BRIDGE_X,outer_areas.access_roads[0]],
+		[roads.ruins,outer_areas.access_roads[0],roads.market_link],
+		[roads.market_link,outer_areas.market_road,roads.ruins],
+		[roads.hill_link,roads.market_link,civic_spur_roads[0]],
+		[roads.quarry,outer_areas.access_roads[2],null],
+	]
 
 func build_road_network():
+	prepare_civic_spurs()
 	var main := Curve3D.new()
 	main.add_point(Vector3(-ROAD_END,0,4.7))
 	main.add_point(Vector3(ROAD_END,0,4.7))
@@ -6452,6 +6487,7 @@ func build_road_network():
 	for branch in road_branches:
 		var nodes := add_road(branch)
 		connect_roads(outer_nodes,nodes,branch.get_point_position(0))
+	var road_nodes := {}
 	for i in range(district_spines.size()):
 		var spine := add_road(district_spines[i])
 		var link := add_road(district_links[i])
@@ -6462,9 +6498,30 @@ func build_road_network():
 		connect_roads(spine,link,Vector3(x,0,52))
 		for k in [i,i+2]:
 			var access := outer_areas.access_roads[k]
-			connect_roads(spine,add_road(access),access.get_point_position(0))
+			var nodes := add_road(access)
+			connect_roads(spine,nodes,access.get_point_position(0))
+			road_nodes[access] = nodes
 
 	connect_roads(outer_nodes,add_road(outer_areas.park_road),outer_areas.park_road.get_point_position(0))
+
+	var market := outer_areas.market_road
+	var market_nodes := add_road(market)
+	connect_roads(road_nodes[outer_areas.access_roads[0]],market_nodes,market.get_point_position(0))
+	road_nodes[market] = market_nodes
+	for spur: Curve3D in civic_spur_roads:
+		var nodes := add_road(spur)
+		connect_roads(outer_nodes,nodes,spur.get_point_position(0))
+		road_nodes[spur] = nodes
+	var links := expansion_roads()
+	for link: Array in links: road_nodes[link[0]] = add_road(link[0])
+	for link: Array in links:
+		var road: Curve3D = link[0]
+		var from: PackedInt32Array = main_nodes if link[1] is float else road_nodes[link[1]]
+		connect_roads(from,road_nodes[road],road.get_point_position(0))
+		# The two ruins-approach roads share one terminal junction.
+		if link[2]==outer_areas.expansion.streets.ruins or link[2]==null: continue
+		connect_roads(road_nodes[road],road_nodes[link[2]],road.get_point_position(road.point_count-1))
+
 
 func build_bus_routes():
 	var main := Curve3D.new()
@@ -6484,6 +6541,7 @@ func build_bus_routes():
 
 	var branches: Array[Array] = []
 	branches.resize(BusBranch.size())
+	var road_lanes := {}
 	for side in range(district_spines.size()):
 		var spine := district_spines[side]
 		var spine_lanes := bus_lane_pair(spine,1.1)
@@ -6502,6 +6560,7 @@ func build_bus_routes():
 			if i>=2: join_bus_lanes(link_lanes,lane,access.get_point_position(0))
 			add_bus_turnaround(access,lane,1)
 			branches[i] = lane
+			road_lanes[access] = lane
 
 	var park := outer_areas.park_road
 	var park_lanes := bus_lane_pair(park,.91)
@@ -6512,26 +6571,29 @@ func build_bus_routes():
 	var market := outer_areas.market_road
 	var market_lanes := bus_lane_pair(market,.90)
 	join_bus_lanes(branches[BusBranch.WESTWOOD],market_lanes,market.get_point_position(0))
-	add_bus_turnaround(market,market_lanes,1)
 	branches[BusBranch.MARKET] = market_lanes
-	var civic_spurs := [
-		[bike_route.get_closest_point(Vector3(-51,0,-45)),Vector3(-51.8,0,-51.4),Vector3(-53.3,0,-62),
-			Vector3(-53.8,0,-73),Vector3(-49.6,0,-84),Vector3(-42,0,-88),Vector3(-18.4,0,-88)],
-		[Vector3(-53,0,-35.6),Vector3(-59.6,0,-34.2),Vector3(-64.2,0,-33.4),Vector3(-84,0,-33.4)],
-	]
-	for i in range(civic_spurs.size()):
-		var road := Curve3D.new()
-		var anchors: Array = civic_spurs[i]
-		for j in range(anchors.size()):
-			var bend: Vector3 = (anchors[mini(j+1,anchors.size()-1)]-anchors[maxi(j-1,0)])*.17
-			road.add_point(anchors[j],-bend,bend)
-		var points := road.get_baked_points()
-		town_strip(points,2.80,.085,Color("#b5aa94"))
-		town_strip(points,2.21,.169,Color("#515462"))
+	road_lanes[market] = market_lanes
+	for i in range(civic_spur_roads.size()):
+		var road := civic_spur_roads[i]
 		var lanes := bus_lane_pair(road,.96)
 		join_bus_lanes(circuit,lanes,road.get_point_position(0))
 		add_bus_turnaround(road,lanes,1)
 		branches[BusBranch.CLIFFS+i] = lanes
+		road_lanes[road] = lanes
+	var links := expansion_roads()
+	for link: Array in links: road_lanes[link[0]] = bus_lane_pair(link[0],1.07)
+	for link: Array in links:
+		var road: Curve3D = link[0]
+		var from: Array = highway if link[1] is float else road_lanes[link[1]]
+		join_bus_lanes(from,road_lanes[road],road.get_point_position(0))
+		if link[2]==outer_areas.expansion.streets.ruins: continue
+		if link[2]==null:
+			add_bus_turnaround(road,road_lanes[road],1)
+		else:
+			join_bus_lanes(road_lanes[road],road_lanes[link[2]],road.get_point_position(road.point_count-1))
+	add_bus_intersection_turns(highway,WestDistricts.OLD_BRIDGE_X)
+	branches[BusBranch.OLD_TOWN] = road_lanes[outer_areas.expansion.streets.old_town]
+	branches[BusBranch.QUARRY] = road_lanes[outer_areas.expansion.streets.quarry]
 	for offset in [-1.0,-.5,0.0,.5,1.0]:
 		box(Vector3(-77.3+offset,.175,-33.4),Vector3(.28,.013,3.97),Color("#e7dec9"))
 	for stop in BUS_STOPS:
@@ -6540,7 +6602,7 @@ func build_bus_routes():
 		var lanes: Array = branches[branch] if branch>=0 else (highway if on_main else circuit)
 		var width := 2.2 if on_main else 2.45
 		if branch in [BusBranch.MAPLE_LAKE,BusBranch.MARKET]: width = 1.90
-		if branch in [BusBranch.CLIFFS,BusBranch.TACKLE]: width = 2.2
+		if branch in [BusBranch.CLIFFS,BusBranch.TACKLE,BusBranch.OLD_TOWN,BusBranch.QUARRY]: width = 2.25
 		add_bus_stop_route(stop,lanes,width)
 
 func add_bus_intersection_turns(lanes: Array, x: float):
@@ -6899,7 +6961,7 @@ func equip_hat(style: int):
 	if hat_equipped>=0:
 		worn_hat = Node3D.new()
 		player_art.head.add_child(worn_hat)
-		worn_hat.position = Vector3(0,.347,-.02)
+		worn_hat.position = Vector3(-.006,.257,-.018)
 		make_hat(worn_hat,hat_equipped)
 
 var wall_map_open := false
@@ -7012,7 +7074,7 @@ func capture_progress() -> Dictionary:
 	if active_business==ShopLife.Venue.MOTEL:
 		progress.position = business_doors[active_business]+Vector3(0,0,1.8)
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
-	progress.land_layout = 3
+	progress.land_layout = 4
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:
 		progress.position = BUS_STOPS[bus_departure].shelter
 	return progress.duplicate(true)
@@ -7296,7 +7358,7 @@ func restore_progress(progress: Dictionary):
 	if hat_equipped>=0 and hat_equipped<hat_names.size() and hat_owned.has(hat_equipped):
 		worn_hat = Node3D.new()
 		player_art.head.add_child(worn_hat)
-		worn_hat.position = Vector3(0,.347,-.02)
+		worn_hat.position = Vector3(-.006,.257,-.018)
 		make_hat(worn_hat,hat_equipped)
 	if hat_site>=0 and hat_site<hat_sites.size():
 		hat_cart.position = hat_sites[hat_site]
@@ -7330,6 +7392,11 @@ func restore_progress(progress: Dictionary):
 		position = nearest_clear_bog_position(position)
 	if NorthsideCliffs.AREA.has_point(Vector2(position.x,position.z)):
 		position = NorthsideCliffs.on_ground(position)
+	var expansion_area := WestDistricts.area_index(position)
+	if expansion_area>=0 and land_layout<4:
+		if world_blocked(position,Vector3.INF) or WestDistricts.in_quarry_cut(position):
+			position = [Vector3(-197,0,-60),Vector3(-116,0,-140),WestDistricts.GRAVE_GATE,WestDistricts.QUARRY_GATE][expansion_area]
+	if WestDistricts.in_quarry_cut(position): position.y = ground_height(position)
 	if OuterAreas.is_forest(position) and world_blocked(position,Vector3.INF):
 		var clearing := clear_item_position(position)
 		position = clearing if clearing.is_finite() else OuterAreas.FOREST_RECOVERY
