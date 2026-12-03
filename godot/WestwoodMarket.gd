@@ -15,6 +15,7 @@ const STOPS := [
 
 static func build(world: Node3D, access: Curve3D):
 	var plaza := world.box(Vector3(-115,.029,-101.2),Vector3(76,.13,12.8),Color("#b3ad91")) as MeshInstance3D
+	plaza.material_override = world.district_art.surface("concrete",Color("#b8ac96"))
 	plaza.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var road_entry := access.get_closest_point(Vector3(-149,0,-99))
 	var driveway := Curve3D.new()
@@ -37,7 +38,15 @@ static func build(world: Node3D, access: Curve3D):
 	for i in range(20):
 		bays.append(Vector3(-139+i*2.65,.13,-94.4))
 	world.repeated_road_boxes(bays,Vector3(.068,.023,2.62),Color("#f5e8cf"))
-	for shop in STOPS: storefront(world,shop)
+	for i in range(STOPS.size()): storefront(world,STOPS[i],i)
+	world.landscape.walk(world,PackedVector3Array([Vector3(-150,0,-103.48),Vector3(-79,0,-103.48)]),1.36,.11)
+	world.landscape.walk(world,PackedVector3Array([Vector3(-139,0,-92.96),Vector3(-89,0,-92.96),Vector3(-80,0,-91.58)]),1.03,.106)
+	var tiles := PackedVector3Array()
+	for x in range(-147,-80,3): tiles.append(Vector3(x,.119,-103.55))
+	world.repeated_road_boxes(tiles,Vector3(.035,.016,2.72),Color("#9e907b"))
+	for x in [-131.0,-111.0,-94.0]:
+		world.box(Vector3(x,.097,-94.99),Vector3(2.38,.18,1.96),Color("#85876d"))
+		world.imported_prop("tree-oak-dark",Vector3(x,0,-94.99),2.85,world)
 	for x in [-134.3,-116.5,-97.4]:
 		world.community_lamp(Vector3(x,0,-104.5))
 		world.box(Vector3(x,.26,-102.3),Vector3(1.33,.52,1.24),Color("#a77f5e"))
@@ -46,16 +55,36 @@ static func build(world: Node3D, access: Curve3D):
 		world.box(Vector3(x,.33,-96.7),Vector3(1.50,.11,.41),Color("#9c704c"))
 		for u in [-.60,.60]: world.box(Vector3(x+u,.20,-96.7),Vector3(.086,.38,.39),Color("#667366"))
 
-static func storefront(world: Node3D, shop: Array):
+static func storefront(world: Node3D, shop: Array, index: int):
 	var p: Vector3 = shop[1]
 	var wall: Color = shop[2]
 	var trim: Color = shop[3]
-	world.box(p+Vector3(0,1.75,-.85),Vector3(12,3.5,5.80),wall)
+	var kind := "brick" if index in [1,2] else "siding"
+	var finish: StandardMaterial3D = world.district_art.surface(kind,wall)
+	world.box(p+Vector3(0,1.75,-.85),Vector3(12,3.5,5.80),wall).material_override = finish
 	for side in [-1.0,1.0]:
-		world.box(p+Vector3(side*3.48,1.75,2.90),Vector3(5.04,3.5,1.70),wall)
+		world.box(p+Vector3(side*3.48,1.75,2.90),Vector3(5.04,3.5,1.70),wall).material_override = finish
 	world.box(p+Vector3(0,2.95,2.90),Vector3(1.94,1.10,1.70),wall)
-	var roof: MeshInstance3D = world.mesh_at(PrismMesh.new(),p+Vector3(0,3.77,0),trim)
-	roof.scale = Vector3(12.6,1.27,8.17)
+	var art: RefCounted = world.district_art
+	var roof_tint := trim.darkened(.13)
+	match index:
+		0:
+			var cap: MeshInstance3D = world.box(p+Vector3(0,3.64,0),Vector3(12.64,.30,8.17),roof_tint)
+			cap.material_override = art.surface("roof",roof_tint)
+			world.box(p+Vector3(0,3.80,3.82),Vector3(12.55,.47,.23),trim)
+		1:
+			world.box(p+Vector3(0,3.73,0),Vector3(12.53,.41,8.22),trim)
+			world.box(p+Vector3(0,4.03,1.21),Vector3(5.53,.39,5.10),wall)
+			world.box(p+Vector3(0,4.20,1.21),Vector3(5.84,.16,5.43),trim)
+			for x in [-4.9,4.9]:
+				world.box(p+Vector3(x,1.69,3.78),Vector3(.27,3.38,.30),wall.lightened(.21))
+		2:
+			art.gable(world,world,p+Vector3(0,3.67,0),Vector3(12.65,1.38,8.17),roof_tint)
+			art.gable(world,world,p+Vector3(0,3.94,2.27),Vector3(5.34,1.33,4.25),roof_tint.darkened(.08)).rotation.y = PI*.5
+		3:
+			art.gable(world,world,p+Vector3(0,3.68,0),Vector3(12.72,2.05,8.34),roof_tint)
+			art.gable(world,world,p+Vector3(-2.95,3.77,2.08),Vector3(3.4,1.24,3.86),trim).rotation.y = PI*.5
+			art.gable(world,world,p+Vector3(2.95,3.77,2.08),Vector3(3.4,1.24,3.86),trim).rotation.y = PI*.5
 	world.box(p+Vector3(0,.12,4.22),Vector3(12,.23,.94),Color("#d9c8a5"))
 	world.box(p+Vector3(0,1.16,3.65),Vector3(1.91,2.32,.13),trim.darkened(.47))
 	world.box(p+Vector3(0,.135,3.84),Vector3(1.86,.24,.52),Color("#cab08c"))

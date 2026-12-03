@@ -337,6 +337,8 @@ func haggle():
 
 const DistrictArt := preload("res://DistrictArt.gd")
 var district_art := DistrictArt.new()
+const TownLandscape := preload("res://TownLandscape.gd")
+var landscape := TownLandscape.new()
 
 var surface_textures: Dictionary = {}
 
@@ -626,6 +628,7 @@ func _ready():
 	build_outer_loop()
 	build_outer_districts()
 	outer_areas.build(self)
+	landscape.stitch_town(self)
 	build_road_network()
 	build_bus_routes()
 	patrols.setup(self,bus_graph)
@@ -983,7 +986,7 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 					var key := original.get_instance_id()
 					if not vegetation_materials.has(key):
 						var mat := original.duplicate() as StandardMaterial3D
-						mat.albedo_color = Color("#795238") if original.albedo_color.r > original.albedo_color.g * 1.1 else Color("#63934b")
+						mat.albedo_color = Color("#795238") if original.albedo_color.r > original.albedo_color.g * 1.1 else Color("#688954")
 						vegetation_materials[key] = mat
 					mesh_node.set_surface_override_material(surface,vegetation_materials[key])
 		var local_transform := holder.global_transform.affine_inverse() * mesh_node.global_transform
@@ -1176,7 +1179,7 @@ func reset_camera():
 func pan_camera(relative: Vector2):
 	var units := view_camera.size / maxf(1.0,get_viewport().get_visible_rect().size.y)
 	var right := view_camera.global_transform.basis.x
-	var forward := -view_camera.global_transform.basis.z
+	var forward := Vector3.FORWARD if wall_map_open else -view_camera.global_transform.basis.z
 	right.y = 0
 	forward.y = 0
 	camera_focus += (-right.normalized()*relative.x + forward.normalized()*relative.y)*units
@@ -1185,7 +1188,7 @@ func pan_camera(relative: Vector2):
 	view_camera.position = camera_focus + map_offset()
 
 func map_offset() -> Vector3:
-	return Vector3(36,90,132)*(3.7 if wall_map_open else 1.0)
+	return Vector3(0,540,0) if wall_map_open else Vector3(36,90,132)
 
 func _input(event: InputEvent):
 	if not wall_map_open and is_instance_valid(alien) and (not at_home_mode or inside_mode):
@@ -1201,7 +1204,7 @@ func _unhandled_input(event: InputEvent):
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible or house_co_owner.panel.visible or escape_pod.storage.visible: return
 	if social.stage!=TownSocial.Stage.NONE: return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
-		if event.pressed and (tap_bus_door(event.position) or tap_shop_monitor(event.position) or social.tap_person(event.position)):
+		if event.pressed and not wall_map_open and (tap_bus_door(event.position) or tap_shop_monitor(event.position) or social.tap_person(event.position)):
 			get_viewport().set_input_as_handled()
 			return
 	if not wall_map_open and (inside_mode or (is_instance_valid(alien) and not at_home_mode)): return
@@ -1219,15 +1222,17 @@ func _unhandled_input(event: InputEvent):
 			fingers[event.index] = event.position
 			var new_distance: float = fingers[ids[0]].distance_to(fingers[ids[1]])
 			if old_distance > 4 and new_distance > 4:
-				view_camera.size = clampf(view_camera.size * old_distance / new_distance,7,440)
+				view_camera.size = clampf(view_camera.size * old_distance / new_distance,7,740)
 		elif fingers.size() == 1:
 			fingers[event.index] = event.position
 			pan_camera(event.relative)
+	elif event is InputEventMouseMotion and wall_map_open and event.button_mask&MOUSE_BUTTON_MASK_LEFT:
+		pan_camera(event.relative)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			view_camera.size = clampf(view_camera.size*.9,7,440)
+			view_camera.size = clampf(view_camera.size*.9,7,740)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			view_camera.size = clampf(view_camera.size*1.1,7,440)
+			view_camera.size = clampf(view_camera.size*1.1,7,740)
 
 func yield_to_side_route(car: Node3D, dir: float, lane: float) -> bool:
 	for other in traffic:
@@ -1684,9 +1689,9 @@ func build_neighborhood_part_one():
 	var river := PackedVector3Array()
 	for x in range(-int(GROUND_HALF_WIDTH),int(GROUND_HALF_WIDTH)+1):
 		river.append(Vector3(x,0,river_z(x)))
-	town_strip(river,4.8,.025,Color("#91aa73"))
-	town_strip(river,3.4,.04,Color("#5899b1"))
-	town_strip(river,2.4,.045,Color("#69aec4"))
+	town_strip(river,4.38,.024,Color("#929269"))
+	var river_surface := town_strip(river,3.4,.042,Color("#5899b1"))
+	landscape.paint_water(river_surface,Vector4(0,-27,1,1),false,true)
 	for i in range(0,181,6):
 		var p := river[i+int(GROUND_HALF_WIDTH)-90]
 		if absf(p.x-60)<5 or absf(p.x+53)<5: continue
@@ -1807,55 +1812,16 @@ func sync_cozy_arms(p: Node3D):
 		p.get_node("LeftArm").rotation.x = p.get_node("RightLeg").rotation.x*.7
 		p.get_node("RightArm").rotation.x = p.get_node("LeftLeg").rotation.x*.7
 
-func build_cozy_person(p: Node3D, tint: Color, random_source: RandomNumberGenerator = null):
-	var customizable := p==alien
-	p.set_meta("no_character_shadow",true)
-	var skin_index := (randi() if random_source==null else random_source.randi())%4
-	var hair_index := (randi() if random_source==null else random_source.randi())%4
-	var skin: Color = [Color("#f0c8a3"),Color("#b87d58"),Color("#875137"),Color("#dfab89")][skin_index]
-	var hair: Color = [Color("#46332e"),Color("#b47b42"),Color("#282b30"),Color("#9b9690")][hair_index]
-	var face := ball(Vector3(0,1.32,0),Vector3(.71,.72,.67),skin,p)
-	p.set_meta("head",face)
-	p.set_meta("skin",skin)
-	var haircut := ball(Vector3(0,1.54,-.06),Vector3(.72,.38,.66),hair,p)
-	var shirt := ball(Vector3(0,.81,0),Vector3(.59,.63,.43),tint,p)
-	if customizable:
-		appearance_parts[0].append(shirt)
-		appearance_parts[1].append(haircut)
-		appearance_parts[2].append(face)
-	for x in [-.25,.25]:
-		var ear := ball(Vector3(x,1.31,0),Vector3(.19,.22,.19),skin,p)
-		if customizable: appearance_parts[2].append(ear)
-	for x in [-.14,.14]:
-		if customizable:
-			ball(Vector3(x,1.36,.318),Vector3(.109,.125,.05),Color("#e4ded5"),p)
-			var iris := ball(Vector3(x,1.36,.344),Vector3(.080,.096,.037),Color("#50352d"),p)
-			ball(Vector3(x,1.355,.362),Vector3(.029,.037,.012),Color("#25232b"),p)
-			ball(Vector3(x-.017,1.382,.363),Vector3(.019,.019,.012),Color("#f4eee3"),p)
-			appearance_parts[3].append(iris)
-		else:
-			ball(Vector3(x,1.36,.305),Vector3(.075,.1,.045),Color("#302b32"),p)
-		var leg := Node3D.new()
-		p.add_child(leg)
-		leg.position = Vector3(x,.55,0)
-		leg.name = "LeftLeg" if x < 0 else "RightLeg"
-		ball(Vector3(0,-.2,0),Vector3(.22,.44,.23),Color("#384450"),leg)
-		var shoe := ball(Vector3(0,-.44,.055),Vector3(.25,.19,.34),Color("#373137"),leg)
-		if customizable:
-			appearance_parts[4].append(shoe)
-			var collar := ball(Vector3(0,-.36,.015),Vector3(.237,.22,.24),Color("#bc5152"),leg)
-			shoe_collars.append(collar)
-	for side in [-1,1]:
-		var arm := Node3D.new()
-		p.add_child(arm)
-		arm.position = Vector3(side*.29,1.0,0)
-		arm.name = "LeftArm" if side < 0 else "RightArm"
-		var sleeve := ball(Vector3(side*.035,-.13,0),Vector3(.22,.34,.23),tint,arm)
-		var hand := ball(Vector3(side*.065,-.31,0),Vector3(.17,.24,.18),skin,arm)
-		if customizable:
-			appearance_parts[0].append(sleeve)
-			appearance_parts[2].append(hand)
-	ball(Vector3(0,1.19,.30),Vector3(.13,.035,.04),Color("#a46252"),p)
+const TownCharacters := preload("res://TownCharacters.gd")
+var character_art := TownCharacters.new()
+
+func build_cozy_person(p: Node3D, tint: Color, random_source: RandomNumberGenerator = null, style: String = ""):
+	var skin := randi() if random_source==null else random_source.randi()
+	var hair := randi() if random_source==null else random_source.randi()
+	var result := character_art.build(p,tint,skin,hair,style,p==alien)
+	if p==alien:
+		appearance_parts = result.parts
+		shoe_collars.assign(result.collars)
 
 var household_count := 0
 var household_names := ["Miller","Parker","Garcia","Bennett","Wilson","Brooks","Reed","Hayes","Kim","Patel","Rivera","Morgan","Clark","Young"]
@@ -2180,12 +2146,11 @@ func build_tree_grove(candidates: Array[Vector3], heights: Array[float], pine: b
 	trunk.radial_segments = 5
 	forest_batch(trunk,positions,sizes,Vector3.ONE,.85,false)
 	if pine:
-		var canopy := CylinderMesh.new()
-		canopy.top_radius = .05
-		canopy.bottom_radius = .87
-		canopy.height = 2.05
-		canopy.radial_segments = 7
-		forest_batch(canopy,positions,sizes,Vector3(1.53,1.62,1.53),1.92,true)
+		var canopy := character_art.profile("conifer",[
+			Vector4(-1.25,.12,.12,0),Vector4(-.91,.90,.86,0),Vector4(-.72,1.14,1.05,0),
+			Vector4(-.20,.64,.63,0),Vector4(-.07,.82,.82,0),Vector4(.48,.38,.40,0),
+			Vector4(.55,.54,.52,0),Vector4(1.13,.15,.14,0),Vector4(1.49,.015,.015,0)])
+		forest_batch(canopy,positions,sizes,Vector3(1.13,1.34,1.13),2.0,true)
 	else:
 		var crown := SphereMesh.new()
 		crown.radial_segments = 7
@@ -2204,7 +2169,7 @@ func forest_batch(mesh: Mesh, positions: Array[Vector3], sizes: Array[float], di
 		var scale_vec := dimensions*h
 		var offset := Vector3(0,height*h,0)
 		mm.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(scale_vec),positions[i]+offset))
-		mm.set_instance_color(i,Color("#77a84d").lerp(Color("#477d3d"),wild_rng.randf()) if foliage else Color("#876343"))
+		mm.set_instance_color(i,Color("#77945b").lerp(Color("#3e6350"),wild_rng.randf()) if foliage else Color("#876343"))
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 1.0
@@ -2375,7 +2340,7 @@ func build_shop_owners():
 		var p := Node3D.new()
 		add_child(p)
 		p.position = TownSocial.DISTRACTION_SPOT if i==0 else shop_home[i]
-		build_cozy_person(p,Color("#784d42"))
+		build_cozy_person(p,Color("#55767b") if i==0 else Color("#765044"),null,"tom" if i==0 else "larry")
 		var label := Label3D.new()
 		label.position = Vector3(0,1.95,0)
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -2856,16 +2821,29 @@ func build_civic_expansions():
 	box(Vector3(27,.09,-55),Vector3(5,.12,4),Color("#8e9397"))
 
 func build_roadside_motel(x: float,z: float):
-	box(Vector3(x,1.55,z),Vector3(16,3.1,5.5),Color("#f0dfbf"))
-	box(Vector3(x,3.25,z),Vector3(16.5,.3,6),Color("#bd7952"))
-	box(Vector3(x,2.6,z+3.2),Vector3(16,.18,1.5),Color("#bd7952"))
-	for j in range(4):
-		var dx := -6.0+j*4.0
-		box(Vector3(x+dx,1.05,z+2.8),Vector3(1.15,2.1,.15),Color("#795c48"))
-		box(Vector3(x+dx+1.4,1.6,z+2.8),Vector3(1.25,1.2,.15),Color("#85b3c3"))
-		box(Vector3(x+dx-1.4,1.3,z+3.65),Vector3(.16,2.6,.16),Color("#f0dfbf"))
-		box(Vector3(x+dx,.14,z+5),Vector3(3.5,.1,3),Color("#777b80"))
-		box(Vector3(x+dx-1.7,.20,z+5),Vector3(.08,.02,3),Color("#f6efdc"))
+	var motel := Node3D.new()
+	add_child(motel)
+	motel.position = Vector3(x,0,z)
+	var mortar := Color("#bca489")
+	var trim := Color("#d4a478")
+	var roof := Color("#735b53")
+	var art := district_art
+	art.piece(self,motel,Vector3(0,1.58,0),Vector3(16,3.16,5.5),mortar,"brick")
+	art.gable(self,motel,Vector3(0,3.39,0),Vector3(16.5,1.18,6.04),roof)
+	art.piece(self,motel,Vector3(0,2.60,3.43),Vector3(16.28,.18,1.72),Color("#96664c"),"roof")
+	art.piece(self,motel,Vector3(0,2.70,4.31),Vector3(16.22,.24,.16),roof)
+	art.piece(self,motel,Vector3(0,.067,3.51),Vector3(16.4,.12,1.68),Color("#b9af9e"),"concrete")
+	art.paint_sign(motel,"RIVERBEND MOTEL",Vector3(0,2.71,4.42),47,Color("#f4e3b8"))
+	for dx in [-6.0,-3.05,3.05,6.0]:
+		art.door(self,motel,Vector3(dx,1.05,2.811),roof.darkened(.16))
+		art.window(self,motel,Vector3(dx+.99,1.47,2.805),Vector2(.71,.78),trim)
+		art.piece(self,motel,Vector3(dx-1.03,1.29,4.18),Vector3(.18,2.54,.18),trim)
+		art.piece(self,motel,Vector3(dx,.125,5.11),Vector3(2.74,.12,2.50),DistrictArt.ASPHALT,"asphalt")
+	art.door(self,motel,Vector3(0,1.09,2.84),Color("#505950"))
+	art.paint_sign(motel,"OFFICE",Vector3(0,2.42,2.91),24,Color("#4b4542"))
+	for dx in [-1.34,1.34]:
+		art.planter(self,motel,Vector3(dx,0,3.64),roof)
+		art.window(self,motel,Vector3(dx,1.59,2.80),Vector2(.96,1.03),trim)
 
 func build_river_homes():
 	box(Vector3(3,.095,-46.3),Vector3(82,.08,1.4),Color("#c9c1b0"))
@@ -4868,7 +4846,7 @@ func refresh_day_hud():
 func make_patrol_officer(at: Vector3, random_source: RandomNumberGenerator = null) -> Node3D:
 	var officer := Node3D.new()
 	add_child(officer)
-	build_cozy_person(officer,Color("#263a63"),random_source)
+	build_cozy_person(officer,Color("#2c405e"),random_source,"police")
 	officer.position = at
 	var cap := CylinderMesh.new()
 	cap.top_radius = .30
@@ -5233,7 +5211,7 @@ func decorate_hospital(room: Node3D):
 	var nurse := Node3D.new()
 	room.add_child(nurse)
 	nurse.position = Vector3(2.6,0,-3.2)
-	build_cozy_person(nurse,Color("#517a86"))
+	build_cozy_person(nurse,Color("#5f9a91"),null,"nurse")
 	shop_life.add_clerk(ShopLife.Venue.HOSPITAL,nurse)
 	fishing_shop_sign(room,"RECOVERY WARD",Vector3(0,2.28,-3.80))
 
@@ -5331,13 +5309,14 @@ func update_daylight():
 	var hour := fposmod(6.0+day_time/150.0*24.0,24.0)
 	var daylight := smoothstep(6.0,8.0,hour)*(1.0-smoothstep(21.0,23.5,hour))
 	var twilight := clampf(1.0-absf(hour-21.75)/.75,0,1)
-	var sky_color := Color("#111b36").lerp(Color("#b9def5"),daylight)
+	var sky_color := Color("#172638").lerp(Color("#b6cfcc"),daylight)
 	sky_color = sky_color.lerp(Color("#dc8b65"),twilight*.65)
 	day_environment.environment.background_color = sky_color
 	day_environment.environment.ambient_light_color = Color("#7285b2").lerp(Color("#ffe9cf"),daylight)
 	day_environment.environment.ambient_light_energy = lerpf(.14,.43,daylight)
 	sunlight.light_energy = lerpf(.045,.59,daylight)+technology.weather_flash()
 	sunlight.rotation_degrees.x = -15-daylight*50
+	landscape.light_water(daylight)
 
 func setup_second_bear():
 	second_bear = Node3D.new()
@@ -6943,11 +6922,12 @@ func equip_hat(style: int):
 	if hat_equipped>=0:
 		worn_hat = Node3D.new()
 		alien.add_child(worn_hat)
-		worn_hat.position = Vector3(0,1.65,0)
+		worn_hat.position = Vector3(0,1.69,0)
 		make_hat(worn_hat,hat_equipped)
 
+const TownMap := preload("res://TownMap.gd")
+var town_map := TownMap.new()
 var wall_map_open := false
-var wall_map_close: Button
 
 func setup_wall_map(root: Control):
 	room_piece(interior_room,Vector3(0,1.35,-2.39),Vector3(1.55,.95,.07),Color("#79563c"))
@@ -6957,62 +6937,58 @@ func setup_wall_map(root: Control):
 		room_piece(interior_room,Vector3(x,1.35,-2.29),Vector3(.065,.8,.025),Color("#a39b8a"))
 	for y in [1.12,1.65]:
 		room_piece(interior_room,Vector3(0,y,-2.29),Vector3(1.4,.055,.025),Color("#a39b8a"))
-	wall_map_close = Button.new()
-	root.add_child(wall_map_close)
-	wall_map_close.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	wall_map_close.position += Vector2(-230,-110)
-	wall_map_close.size = Vector2(206,70)
-	wall_map_close.text = "Close map"
-	wall_map_close.pressed.connect(close_wall_map)
-	wall_map_close.hide()
+	town_map.build(self,root)
 
 func open_wall_map():
+	if wall_map_open or jailed or emergency_active or police_escort or active_business>=0 or escape_pod.crash_time>=0.0: return
+	for control in [bus_control,enter_home_button,recycle_button,pickup_button,flea_button,yard_buy,hat_buy,recall_button]: control.hide()
 	for button in market_kiosks: button.hide()
-
 	social.hide_actions()
-	if jailed: return
 	wall_map_open = true
 	northside.end_date()
 	stop_player_input()
 	stick_base.hide()
 	inside_button.hide()
 	interior_room.hide()
-	if escape_pod.inside: escape_pod.room.hide()
+	if escape_pod.inside:
+		escape_pod.room.hide()
+		view_camera.environment = null
 	escape_pod.hide_actions()
 	if inside_mode or escape_pod.inside: alien.hide()
 	hat_wear.hide()
 	home_controls.hide()
 	apply_home_actions(["","",""])
-	reset_camera()
-	fit_town_map()
-	outer_areas.show_map_names(true)
+	town_map.open_button.hide()
+	town_hud.hide()
+	town_map.show_map()
 	bog_town.hide_actions()
 	westwood.reset_controls()
 	northside.hide_action()
 	southside.hide_action()
-	alien_status.text = "Town map • Drag or pinch"
-	wall_map_close.show()
+	alien_status.text = "Town map"
+
+func focus_map_point(target: Vector3, zoom: float):
+	fingers.clear()
+	camera_focus = target
+	view_camera.size = zoom
+	view_camera.position = camera_focus+map_offset()
+	view_camera.look_at(camera_focus,Vector3.FORWARD)
 
 func fit_town_map():
-	camera_focus = Vector3.ZERO
-	view_camera.position = map_offset()
-	view_camera.look_at(camera_focus)
-	view_camera.size = 168.0
-	var corners := PackedVector2Array()
-	for x in [-TRAFFIC_EDGE-3.0,TRAFFIC_EDGE+3.0]:
-		for z in [-GROUND_HALF_DEPTH-13.0,GROUND_HALF_DEPTH+13.0]:
-			corners.append(view_camera.unproject_position(Vector3(x,0,z)))
-	var bounds := Rect2(corners[0],Vector2.ZERO)
-	for corner in corners: bounds = bounds.expand(corner)
 	var screen := get_viewport().get_visible_rect().size
-	var scale_to_fit := maxf(bounds.size.x/(screen.x*.89),bounds.size.y/(screen.y*.85))
-	view_camera.size *= maxf(1.0,scale_to_fit)
+	var aspect := screen.x/maxf(1.0,screen.y)
+	var panel_height := town_map.panel.get_combined_minimum_size().y+21.0
+	var usable := maxf(.60,1.0-panel_height/screen.y)
+	var zoom := maxf(451.0/usable,594.0/aspect)
+	focus_map_point(Vector3(0,0,zoom*panel_height/(2.0*screen.y)),zoom)
 
 func close_wall_map():
+	if not wall_map_open: return
 	wall_map_open = false
 	fingers.clear()
-	outer_areas.show_map_names(false)
-	wall_map_close.hide()
+	town_map.hide()
+	town_hud.show()
+	recall_button.show()
 	stick_base.show()
 	if escape_pod.inside:
 		escape_pod.room.show()
@@ -7337,7 +7313,7 @@ func restore_progress(progress: Dictionary):
 	if hat_equipped>=0 and hat_equipped<hat_names.size() and hat_owned.has(hat_equipped):
 		worn_hat = Node3D.new()
 		alien.add_child(worn_hat)
-		worn_hat.position = Vector3(0,1.65,0)
+		worn_hat.position = Vector3(0,1.69,0)
 		make_hat(worn_hat,hat_equipped)
 	if hat_site>=0 and hat_site<hat_sites.size():
 		hat_cart.position = hat_sites[hat_site]

@@ -20,7 +20,7 @@ func setup(game: Node3D):
 	ranger = Node3D.new()
 	world.add_child(ranger)
 	ranger.position = Areas.FOREST_DESK
-	world.build_cozy_person(ranger,Color("#56816a"))
+	world.build_cozy_person(ranger,Color("#56816a"),null,"ranger")
 	world.ball(Vector3(0,1.64,.035),Vector3(.96,.095,.84),Color("#a7814b"),ranger)
 	world.ball(Vector3(0,1.78,-.03),Vector3(.67,.29,.58),Color("#b69461"),ranger)
 	var label := marker("Ranger Rowan",Color("#e8ead2"),30,.010)

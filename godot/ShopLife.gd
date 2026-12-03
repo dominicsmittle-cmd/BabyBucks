@@ -157,7 +157,7 @@ func decorate_new_room(index: int, room: Node3D):
 	who.position = Vector3(.75,0,-3.23)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6718+index*391
-	world.build_cozy_person(who,tint,rng)
+	world.build_cozy_person(who,tint,rng,"ellis" if index==Venue.HOUSE_CO else "worker")
 	if index==Venue.HOUSE_CO:
 		world.ball(Vector3(0,1.59,0),Vector3(.75,.12,.71),Color("#504545"),who)
 		world.ball(Vector3(0,1.68,-.03),Vector3(.59,.25,.58),Color("#74625c"),who)

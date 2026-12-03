@@ -58,7 +58,7 @@ static func build_estate(game: Node3D):
 	for i in range(4):
 		var x: float = [-169.0,-147.0,-124.0,-103.5][i]
 		build_mansion(game,Vector3(x,0,-122.3),i)
-		game.box(Vector3(x,.058,-111.5),Vector3(3.1,.10,10),Color("#d9d1b8"))
+		town_garden(game,x,i)
 	for x in [-179.0,-159.0,-135.0,-112.0,-96.0]:
 		game.box(Vector3(x,.92,-101),Vector3(5.0,1.84,2.0),Color("#4e7352"))
 		game.box(Vector3(x,1.85,-101),Vector3(4.8,.12,1.95),Color("#668957"))
@@ -140,39 +140,60 @@ static func fence_line(game: Node3D, start: Vector2, end: Vector2, tint: Color):
 		pickets.append(Vector3(site.x,1.11,site.y))
 	game.repeated_road_boxes(pickets,Vector3(.083,2.2,.083),tint)
 
-static func build_mansion(game: Node3D, site: Vector3, index: int):
-	var stone: Color = [Color("#e2d6bd"),Color("#eae6d6"),Color("#c0c7b8"),Color("#deded2")][index]
-	var slate: Color = [Color("#556766"),Color("#73706a"),Color("#4c636e"),Color("#766c65")][index]
-	var limestone := Color("#e3dac7")
-	var glass := Color("#6d8a92")
-	game.box(site+Vector3(0,2.95,0),Vector3(12.5,5.9,8.5),stone)
-	game.box(site+Vector3(0,3.26,3.7),Vector3(7.0,6.52,2.6),stone)
-	game.box(site+Vector3(0,5.77,0),Vector3(12.75,.27,8.75),limestone)
-	var roof: MeshInstance3D = game.mesh_at(PrismMesh.new(),site+Vector3(0,6.14,-.12),slate)
-	roof.scale = Vector3(13.3,1.9,9.15)
-	var pediment: MeshInstance3D = game.mesh_at(PrismMesh.new(),site+Vector3(0,6.51,4.18),slate)
-	pediment.scale = Vector3(7.35,1.58,3.25)
+static func town_garden(game: Node3D, x: float, index: int):
+	var tint := Color("#a99c86").lerp(Color("#c1a388"),float(index)/3.0)
+	game.landscape.walk(game,PackedVector3Array([Vector3(x,0,-117),Vector3(x,0,-104),Vector3(x-1.6,0,-99),Vector3(x-1.6,0,-94.5)]),1.18,.107)
 	for side in [-1.0,1.0]:
-		var wing := site+Vector3(side*7.4,0,-1.28)
-		game.box(wing+Vector3(0,1.76,0),Vector3(3.65,3.52,6.35),stone)
-		var wing_roof: MeshInstance3D = game.mesh_at(PrismMesh.new(),wing+Vector3(0,3.68,0),slate)
-		wing_roof.scale = Vector3(3.98,1.22,6.77)
-		game.box(wing+Vector3(0,1.93,3.19),Vector3(1.03,1.54,.11),glass)
-		game.box(site+Vector3(side*2.86,1.66,6.03),Vector3(.37,2.75,.38),limestone)
-		game.box(site+Vector3(side*2.86,.42,6.03),Vector3(.63,.26,.62),limestone)
-	game.box(site+Vector3(4.7,6.46,-1.3),Vector3(.85,1.8,.96),stone.darkened(.17))
-	game.box(site+Vector3(4.7,7.39,-1.3),Vector3(1.08,.18,1.16),slate)
+		var bed := Vector3(x+side*(5.3+index*.2),0,-113.1)
+		game.box(bed+Vector3.UP*.06,Vector3(3.75,.135,5.7),tint).material_override = game.district_art.surface("brick",tint)
+		for z in [-1.72,-.26,1.32]:
+			game.ball(bed+Vector3(side*.31,.46,z),Vector3(1.38,.80,1.0),Color("#637953").lightened(.07*index))
+		if index==1 or index==3:
+			game.community_lamp(Vector3(x+side*2.35,0,-107.4))
+
+static func build_mansion(game: Node3D, site: Vector3, index: int):
+	var home := Node3D.new()
+	game.add_child(home)
+	home.position = site
+	var art: RefCounted = game.district_art
+	var stone: Color = [Color("#b78165"),Color("#a3a795"),Color("#657b76"),Color("#b8a58b")][index]
+	var slate: Color = [Color("#4c5b63"),Color("#756158"),Color("#435864"),Color("#6b624f")][index]
+	var trim := Color("#d6c6ad")
+	var height: float = [5.42,5.9,4.38,5.54][index]
+	var texture := "siding" if index==2 else "brick"
+	art.piece(game,home,Vector3(0,height*.5,0),Vector3(12.5,height,8.4),stone,texture)
+	art.piece(game,home,Vector3(0,.2,0),Vector3(12.8,.4,8.65),trim.darkened(.27),"brick")
+	art.piece(game,home,Vector3(0,2.88,4.24),Vector3(12.47,.17,.21),trim.darkened(.12))
+	match index:
+		0:
+			art.gable(game,home,Vector3(0,height+.37,0),Vector3(13.4,1.71,9.22),slate)
+			art.gable(game,home,Vector3(0,height+.56,3.35),Vector3(5.53,1.81,4.71),slate).rotation.y = PI*.5
+			art.piece(game,home,Vector3(4.43,6.58,-1.18),Vector3(.93,1.68,.99),stone.darkened(.17),"brick")
+		1:
+			art.gable(game,home,Vector3(0,height+.15,0),Vector3(13.32,2.17,9.15),slate)
+			art.piece(game,home,Vector3(-3.99,6.10,3.09),Vector3(2.12,.99,2.05),stone,"brick")
+			art.gable(game,home,Vector3(-3.99,6.75,3.06),Vector3(2.31,.71,2.18),slate)
+			art.piece(game,home,Vector3(0,3.19,5.13),Vector3(7.93,.28,1.73),trim)
+			for x in [-3.35,-1.78,1.78,3.35]:
+				art.piece(game,home,Vector3(x,1.56,5.65),Vector3(.30,3.03,.31),trim)
+		2:
+			art.piece(game,home,Vector3(0,height+.20,0),Vector3(13.12,.44,9.26),slate,"roof")
+			art.piece(game,home,Vector3(-2.75,height+.80,-.47),Vector3(5.85,1.15,6.5),stone.lightened(.12),"siding")
+			art.piece(game,home,Vector3(-2.75,height+1.43,-.47),Vector3(6.36,.23,7.03),slate,"roof")
+			for x in [-4.2,-2.3]:
+				art.window(game,home,Vector3(x,5.25,2.85),Vector2(1.2,.63),trim)
+			art.piece(game,home,Vector3(2.55,2.92,4.86),Vector3(7.88,.27,1.57),slate)
+		3:
+			art.gable(game,home,Vector3(-1.7,height+.24,0),Vector3(9.7,1.62,9.1),slate)
+			art.piece(game,home,Vector3(4.32,3.41,.91),Vector3(3.88,6.82,6.38),stone.darkened(.14),"brick")
+			art.gable(game,home,Vector3(4.32,6.95,.91),Vector3(4.39,1.75,7.10),slate).rotation.y = PI*.5
+			art.window(game,home,Vector3(4.32,5.80,4.20),Vector2(.83,1.05),trim)
+	for x in [-4.6,-2.35,2.35,4.6]:
+		art.window(game,home,Vector3(x,1.73,4.27),Vector2(1.32,1.34 if index<2 else 1.12),trim)
+		art.window(game,home,Vector3(x,3.79,4.26),Vector2(1.18,.95),trim)
+	art.door(game,home,Vector3(0,1.08,4.3),slate.darkened(.24))
 	for step in range(3):
-		game.box(site+Vector3(0,.08+step*.065,6.25-step*.37),Vector3(6.6-step*.23,.16+step*.13,1.55),limestone.darkened(.12))
-	game.box(site+Vector3(0,1.48,5.025),Vector3(2.14,2.49,.12),Color("#415253"))
-	game.box(site+Vector3(0,3.15,5.82),Vector3(6.75,.28,1.63),limestone)
-	for x in [-4.95,-2.36,0.0,2.36,4.95]:
-		for y in [1.70,4.52]:
-			if y<2.0 and absf(x)<.01: continue
-			var face := 5.035 if absf(x)<3.0 else 4.28
-			game.box(site+Vector3(x,y,face),Vector3(1.28,1.61,.13),limestone)
-			game.box(site+Vector3(x,y,face+.08),Vector3(1.06,1.38,.06),glass)
-			game.box(site+Vector3(x,y,face+.13),Vector3(.075,1.39,.06),limestone)
+		art.piece(game,home,Vector3(0,.063+step*.06,5.18-step*.28),Vector3(3.18-step*.22,.126+step*.12,1.23),trim.darkened(.12))
 
 func setup(game: Node3D, root: Control):
 	world = game

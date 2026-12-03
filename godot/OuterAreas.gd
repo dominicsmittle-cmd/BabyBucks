@@ -87,7 +87,6 @@ static func in_bog_water(p: Vector3) -> bool:
 		if ellipse_contains(p,pool): return true
 	return false
 
-var map_labels: Array[Label3D] = []
 var access_roads: Array[Curve3D] = []
 var park_road: Curve3D
 
@@ -151,12 +150,11 @@ static func build_land(world: Node3D, half_width: float, half_depth: float):
 		var b := ground_rim_at(rim[next])
 		for point in [a,rim[i],rim[next],a,rim[next],b,rim[i],slopes[i],slopes[next],rim[i],slopes[next],rim[next]]:
 			surface.set_normal(Vector3.UP)
-			surface.set_uv(Vector2(point.x/(2.0*half_width)+.5,point.z/(2.0*half_depth)+.5)*24.0)
+			surface.set_uv(Vector2(point.x/(2.0*half_width)+.5,point.z/(2.0*half_depth)+.5))
 			surface.add_vertex(point)
-	var grass := Color("#668c59")
-	var terrain: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,grass)
+	var terrain: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
 	var material := terrain.material_override as StandardMaterial3D
-	material.albedo_texture = world.surface_texture(grass)
+	material.albedo_texture = world.landscape.terrain_texture(half_width,half_depth)
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -196,26 +194,7 @@ func build(world: Node3D):
 	build_forest(world)
 	NorthsideCliffs.build(world)
 	build_outskirts(world)
-	var positions := [Vector3(-131,10,-112)+Westwood.OFFSET,Vector3(177,7,-148),Vector3(35,7,112),Vector3(162,7,145),NorthsideCliffs.LOOKOUT+Vector3(0,16,0),Vector3(30,8,132)+Southside.OFFSET]
-	var names := AREA_NAMES+["Westwood Market • House Co"]
-	positions.append(Vector3(-111,7,-103))
-	for i in range(names.size()):
-		var label := Label3D.new()
-		label.text = names[i].to_upper()
-		label.font_size = 48
-		label.outline_size = 10
-		label.pixel_size = .075
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.no_depth_test = true
-		label.position = positions[i]
-		world.add_child(label)
-		label.hide()
-		map_labels.append(label)
-
-func show_map_names(enabled: bool):
-	for label in map_labels: label.visible = enabled
-
-func ellipse_surface(world: Node3D, shape: Vector4, height: float, tint: Color):
+func ellipse_surface(world: Node3D, shape: Vector4, height: float, tint: Color) -> MeshInstance3D:
 	var cylinder := CylinderMesh.new()
 	cylinder.top_radius = 1.0
 	cylinder.bottom_radius = 1.0
@@ -224,6 +203,7 @@ func ellipse_surface(world: Node3D, shape: Vector4, height: float, tint: Color):
 	var mesh: MeshInstance3D = world.mesh_at(cylinder,Vector3(shape.x,height-.04,shape.y),tint)
 	mesh.scale = Vector3(shape.z,1.0,shape.w)
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mesh
 
 static func smooth_walk(points: Array) -> PackedVector3Array:
 	var curve := Curve3D.new()
@@ -323,9 +303,10 @@ func build_forgotten_town(world: Node3D):
 	world.destination_sign("ALLIGATORS • STAY ON THE BOARDS",Vector3(177,1.6,-101),34)
 	build_bog_tackle(world)
 	for pool in BOG_POOLS:
-		ellipse_surface(world,Vector4(pool.x,pool.y,pool.z+2.0,pool.w+1.4),.067,Color("#616d53"))
-		ellipse_surface(world,pool,.088,Color("#526865"))
-		ellipse_surface(world,Vector4(pool.x-.6,pool.y+.6,pool.z*.73,pool.w*.71),.09,Color("#5d7771"))
+		ground_tint(world,Vector3(pool.x,.027,pool.y),Vector2(pool.z+7.8,pool.w+6.0),Color("#465a49db"))
+		ellipse_surface(world,Vector4(pool.x,pool.y,pool.z+.7,pool.w+.63),.064,Color("#6f7660"))
+		var pool_surface := ellipse_surface(world,pool,.088,Color("#526865"))
+		world.landscape.paint_water(pool_surface,pool,true)
 	for path in BOG_BOARDWALKS:
 		world.box(Vector3(path.get_center().x,.16,path.get_center().y),Vector3(path.size.x,.19,path.size.y),Color("#94836b"))
 		var planks := PackedVector3Array()
@@ -337,8 +318,8 @@ func build_forgotten_town(world: Node3D):
 			else: planks.append(Vector3(path.get_center().x,.264,path.position.y+off))
 		world.repeated_road_boxes(planks,Vector3(.055,.035,2.55) if east_west else Vector3(2.55,.035,.055),Color("#776a55"))
 	for i in range(BOG_HOMES.size()):
-		bog_house(world,BOG_HOMES[i],i==1)
-	for cottage in BOG_SHACKS: bog_house(world,cottage,true)
+		bog_house(world,BOG_HOMES[i],i==1,i)
+	for i in range(BOG_SHACKS.size()): bog_house(world,BOG_SHACKS[i],true,i+1)
 	for p in [Vector3(103,0,-90.1),Vector3(141,0,-103),Vector3(175,0,-91.3),Vector3(141.2,0,-128)]:
 		world.box(p+Vector3(0,1.15,0),Vector3(.12,2.3,.12),Color("#655d51"))
 		world.ball(p+Vector3(0,2.28,0),Vector3(.32,.34,.32),Color("#e6c17c"))
@@ -349,7 +330,9 @@ func build_forgotten_town(world: Node3D):
 		var point := Vector3(pool.x+cos(angle)*pool.z,0,pool.y+sin(angle)*pool.w)
 		if not BOG_BOARDWALKS.any(func(path): return path.grow(.75).has_point(Vector2(point.x,point.z))):
 			reeds.append(point+Vector3(0,.59,0))
-	world.repeated_road_boxes(reeds,Vector3(.12,1.18,.13),Color("#9da275"))
+	var shore_reeds: Array[Vector3] = []
+	for p in reeds: shore_reeds.append(p-Vector3.UP*.59)
+	world.landscape.add_rushes(world,shore_reeds)
 	for site in [Vector3(148,0,-140),Vector3(164,0,-177),Vector3(204,0,-185),Vector3(232,0,-165),Vector3(248,0,-138),Vector3(235,0,-89),Vector3(97,0,-144)]:
 		world.imported_prop("tree-oak-dark",site,4.0,world)
 	for i in range(BOG_DOCKS.size()):
@@ -358,7 +341,7 @@ func build_forgotten_town(world: Node3D):
 		world.destination_sign("BOG FISHING %d" % (i+1),p+Vector3(0,1.0,1.8),27)
 	var weather := ShaderMaterial.new()
 	weather.shader = preload("res://BogMist.gdshader")
-	weather.set_shader_parameter("density",.32)
+	weather.set_shader_parameter("density",.21)
 	weather.set_shader_parameter("mist_color",Color("#b0c8cb"))
 	for layer in range(3):
 		var sheet := PlaneMesh.new()
@@ -381,25 +364,42 @@ func build_bog_tackle(world: Node3D):
 	world.destination_sign("CROOKED HOOK TACKLE",p+Vector3(0,2.85,2.64),44)
 	world.destination_sign("PEANUT BUTTER BALLS",p+Vector3(-3.9,1.15,4.91),26)
 
-func bog_house(world: Node3D, p: Vector3, closed: bool):
-	var siding := Color("#778079") if closed else Color("#939887")
-	world.box(p+Vector3(0,1.38,0),Vector3(6.7,2.77,4.8),siding)
-	roof_piece(world,p+Vector3(0,3.09,0),Vector3(7.3,1.05,5.45),Color("#505d59"))
-	world.box(p+Vector3(0,.088,2.89),Vector3(6.4,.17,1.05),Color("#a2957d"))
-	world.box(p+Vector3(0,.92,2.44),Vector3(.99,1.82,.085),Color("#514e45"))
-	for x in [-2.15,2.15]:
-		world.box(p+Vector3(x,1.53,2.45),Vector3(1.2,.96,.095),Color("#384f50") if closed else Color("#d2bd8e"))
+func bog_house(world: Node3D, p: Vector3, closed: bool, index: int):
+	var siding: Color = [Color("#81906f"),Color("#805f4c"),Color("#587b79"),Color("#8e8175"),Color("#6f7480")][index%5]
+	var roof: Color = [Color("#475a53"),Color("#575750"),Color("#625b51"),Color("#555363")][index%4]
+	var cabin := Node3D.new()
+	world.add_child(cabin)
+	cabin.position = p
+	var art: RefCounted = world.district_art
+	art.piece(world,cabin,Vector3(0,1.57,0),Vector3(6.63,2.98,4.78),siding,"siding")
+	art.piece(world,cabin,Vector3(0,.13,0),Vector3(6.77,.25,4.87),Color("#5f614f"),"brick")
+	if index%3==2:
+		var shed: MeshInstance3D = art.piece(world,cabin,Vector3(0,3.21,0),Vector3(7.41,.20,5.51),roof,"roof")
+		shed.rotation.x = .13
+	else:
+		art.gable(world,cabin,Vector3(0,3.19,0),Vector3(7.37,1.24 if index%3==1 else 1.60,5.62),roof)
+	if index%2==0:
+		art.piece(world,cabin,Vector3(-2.14,3.44,-.87),Vector3(.45,1.36,.52),siding.darkened(.21),"brick")
+	art.piece(world,cabin,Vector3(0,.14,2.92),Vector3(6.37,.24,1.11),Color("#aa8765"),"siding")
+	art.door(world,cabin,Vector3(0,1.16,2.49),roof.darkened(.17))
+	art.piece(world,cabin,Vector3(0,.074,3.60),Vector3(1.70,.135,.61),Color("#9b7e5e"))
+	for x in [-2.14,2.14]:
+		art.window(world,cabin,Vector3(x,1.55,2.42),Vector2(1.11,.91),Color("#b8ad8e"))
 		if closed:
-			for row in range(2):
-				var board: MeshInstance3D = world.box(p+Vector3(x,1.34+row*.34,2.53),Vector3(1.32,.17,.12),Color("#a28b6b"))
-				board.rotation.z = -.21 if row==0 else .15
+			var board: MeshInstance3D = art.piece(world,cabin,Vector3(x,1.54,2.60),Vector3(1.33,.16,.087),Color("#8e795e"))
+			board.rotation.z = -.21
+		else:
+			art.planter(world,cabin,Vector3(x,0,3.22),siding.darkened(.20),2)
+		art.piece(world,cabin,Vector3(x,1.35,3.23),Vector3(.11,2.31,.11),roof)
+	art.piece(world,cabin,Vector3(0,2.56,2.92),Vector3(6.08,.14,1.26),roof,"roof")
 
 func build_maple_lake(world: Node3D):
 	world.destination_sign("MAPLE LAKE & PARK",Vector3(62,2.5,77.5),44)
 	world.destination_sign("DROP-OFF PAST SHALLOWS",Vector3(63,1.45,98),30)
-	ellipse_surface(world,Vector4(LAKE.x,LAKE.y,LAKE.z+3.1,LAKE.w+2.7),.069,Color("#b4ad7d"))
-	ellipse_surface(world,LAKE,.098,Color("#5f929b"))
-	ellipse_surface(world,Vector4(LAKE.x+.25,LAKE.y+.2,LAKE.z*.85,LAKE.w*.82),.1,Color("#4f828d"))
+	ground_tint(world,Vector3(LAKE.x,.043,LAKE.y),Vector2(LAKE.z+11.0,LAKE.w+8.0),Color("#b0a277cc"))
+	ellipse_surface(world,Vector4(LAKE.x,LAKE.y,LAKE.z+.95,LAKE.w+.8),.078,Color("#a29972"))
+	var lake_surface := ellipse_surface(world,LAKE,.098,Color("#5f929b"))
+	world.landscape.paint_water(lake_surface,LAKE)
 	var footpath := PackedVector3Array()
 	for i in range(65):
 		var angle := i*TAU/64.0

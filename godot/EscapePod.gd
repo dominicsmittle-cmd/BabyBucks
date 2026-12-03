@@ -21,6 +21,7 @@ const STORAGE_NAMES := ["Mystery DVDs","Watches","Rare finds","Fishing bait"]
 
 var world: Node3D
 var room: Node3D
+var room_light := Environment.new()
 var crater: Node3D
 var hull: Node3D
 var exhaust: Node3D
@@ -136,41 +137,80 @@ func build_tube(at: Vector3, tint: Color, words: String):
 	glow(room,at+Vector3(0,.18,.58),Vector3(.55,.105,.12),tint)
 	for x in [-.50,.50]:
 		world.room_piece(room,at+Vector3(x,1.14,-.25),Vector3(.075,2,.10),METAL)
-	world.fishing_shop_sign(room,words,at+Vector3(0,2.45,0))
+	var badge := Label3D.new()
+	room.add_child(badge)
+	badge.text = words
+	badge.modulate = tint
+	badge.font_size = 48
+	badge.pixel_size = .007
+	badge.outline_size = 1
+	badge.position = at+Vector3(0,.16,.665)
+	for j in range(3):
+		glow(room,at+Vector3(-.18+j*.18,2.22,.50),Vector3(.10,.072,.105),tint)
 
 func build_room():
 	room = Node3D.new()
 	world.add_child(room)
 	room.position = ORIGIN
-	var backdrop: MeshInstance3D = world.room_piece(room,Vector3(0,-.41,0),Vector3(54,.17,53),Color("#333831"))
-	backdrop.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	world.room_piece(room,Vector3(0,-.16,0),Vector3(6.45,.30,5.5),DARK)
-	world.room_piece(room,Vector3(0,.005,0),Vector3(5.98,.09,5.15),Color("#a3b1a6"))
-	world.room_piece(room,Vector3(0,1.1,-2.50),Vector3(6.02,2.20,.18),METAL)
-	world.room_piece(room,Vector3(-3,1.05,0),Vector3(.20,2.10,5.15),METAL.darkened(.14))
-	for x in [-2.72,-1.18,1.18,2.72]:
-		world.room_piece(room,Vector3(x,1.05,-2.37),Vector3(.14,2.1,.14),DARK)
-	for z in [-2.24,-1.40,-.56,.28,1.12,1.96]:
-		world.room_piece(room,Vector3(0,.057,z),Vector3(5.70,.015,.026),Color("#7d9b8a"))
-	build_tube(RESPAWN_TUBE,LIGHT,"RESPAWN TUBE")
-	build_tube(TELEPORT_TUBE,VIOLET,"TELEPORT TUBE")
+	room_light.background_mode = Environment.BG_COLOR
+	room_light.background_color = Color("#25313b")
+	room_light.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	room_light.ambient_light_color = Color("#c9ddd9")
+	room_light.ambient_light_energy = .49
+	var framing := Color("#56676d")
+	var work_deck := Color("#414e55")
+	var hull_tint := Color("#30464f")
+	world.room_piece(room,Vector3(0,-.22,0),Vector3(6.70,.43,5.63),hull_tint)
+	world.room_piece(room,Vector3(0,-.09,0),Vector3(6.78,.14,5.70),framing)
+	world.room_piece(room,Vector3(0,.004,0),Vector3(6.10,.07,5.15),work_deck)
+	world.room_piece(room,Vector3(0,1.22,-2.61),Vector3(6.15,2.44,.22),hull_tint)
+	world.room_piece(room,Vector3(-3.08,.81,-.14),Vector3(.24,1.62,4.97),hull_tint.darkened(.14))
+	world.room_piece(room,Vector3(3.11,.28,.01),Vector3(.18,.52,5.20),framing)
+	world.room_piece(room,Vector3(0,2.49,-2.56),Vector3(6.41,.16,.37),framing)
+	for x in [-2.82,-1.29,1.29,2.82]:
+		var brace: MeshInstance3D = world.room_piece(room,Vector3(x,1.21,-2.43),Vector3(.19,2.43,.27),framing)
+		brace.rotation.z = -.085*signf(x)
+	for x in [-2.03,0.0,2.03]:
+		world.room_piece(room,Vector3(x,1.29,-2.45),Vector3(1.48,2.16,.086),hull_tint.lightened(.09))
+		world.room_piece(room,Vector3(x,.63,-2.395),Vector3(1.11,.80,.061),hull_tint.darkened(.18))
+		glow(room,Vector3(x,2.38,-2.36),Vector3(1.12,.036,.035),Color("#7ab5b1"))
+	for side in [-1.0,1.0]:
+		var edge: float = side*2.56
+		glow(room,Vector3(edge,.049,.98),Vector3(.045,.016,2.75),Color("#70a8a1"))
+		for row in range(5):
+			world.room_piece(room,Vector3(side*1.26,.042,-1.66+row*.87),Vector3(2.39,.019,.78),work_deck.lightened(.07+.028*(row%2)))
+		for row in range(4):
+			world.room_piece(room,Vector3(side*.57,.062,1.55-row*.28),Vector3(.17,.016,.076),Color("#c3ac78"))
+	for x in [-.20,0.0,.20]:
+		glow(room,Vector3(x,.057,1.68),Vector3(.072,.021,.29),LIGHT)
+	build_tube(RESPAWN_TUBE,LIGHT,"RECOVERY")
+	build_tube(TELEPORT_TUBE,VIOLET,"RELAY")
 	world.room_piece(room,Vector3(0,.50,-2.11),Vector3(1.79,1,.74),DARK)
 	world.room_piece(room,Vector3(0,1.02,-2.06),Vector3(1.94,.12,.84),METAL)
 	world.room_piece(room,Vector3(0,1.37,-2.26),Vector3(1.42,.60,.16),DARK)
 	glow(room,Vector3(0,1.39,-2.16),Vector3(1.14,.34,.045),Color("#58aeb9"))
 	world.technology.attach_workbench(room,Vector3(0,1.10,-1.88))
-	world.fishing_shop_sign(room,"ALIEN WORKSTATION",Vector3(0,1.92,-2.15))
+	for row in range(3):
+		glow(room,Vector3(-.31,1.32+row*.075,-2.125),Vector3(.31+row*.055,.028,.027),Color("#a7eef2"))
+	var workstation_label := Label3D.new()
+	room.add_child(workstation_label)
+	workstation_label.text = "WORKSTATION"
+	workstation_label.font_size = 44
+	workstation_label.pixel_size = .0068
+	workstation_label.outline_size = 1
+	workstation_label.modulate = Color("#b7dce0")
+	workstation_label.position = Vector3(0,1.81,-1.95)
 	world.room_piece(room,LOCKBOX+Vector3(0,.35,0),Vector3(1.25,.65,.79),DARK)
 	world.room_piece(room,LOCKBOX+Vector3(0,.70,0),Vector3(1.26,.12,.81),METAL)
 	glow(room,LOCKBOX+Vector3(0,.52,.405),Vector3(.25,.12,.037),LIGHT)
-	world.fishing_shop_sign(room,"LOCKBOX",LOCKBOX+Vector3(0,.98,0))
+	for side in [-1.0,1.0]:
+		world.room_piece(room,LOCKBOX+Vector3(side*.47,.46,.41),Vector3(.13,.50,.071),framing)
 	build_hatch(room,HATCH,.11)
-	world.fishing_shop_sign(room,"HATCH",HATCH+Vector3(0,.55,.05))
 	var lamp := OmniLight3D.new()
 	room.add_child(lamp)
 	lamp.position = Vector3(1.0,3.0,.5)
 	lamp.light_color = Color("#c8e7d9")
-	lamp.light_energy = 1.5
+	lamp.light_energy = .86
 	lamp.omni_range = 9
 	room.hide()
 
@@ -288,7 +328,7 @@ func enter(spawn: Vector3 = HATCH):
 	world.alien.rotation = Vector3.ZERO
 	world.teleport_player(ORIGIN+spawn)
 	world.stick_base.show()
-	world.recall_button.text = "Climb upstairs" if world.starter_home else "Climb to the lot"
+	world.recall_button.hide()
 	update_view()
 
 func use_door():
@@ -332,6 +372,8 @@ func hide_actions():
 	station.hide()
 
 func close():
+	if inside: world.recall_button.show()
+	if world.view_camera.environment==room_light: world.view_camera.environment = null
 	inside = false
 	room.hide()
 	hide_actions()
@@ -344,6 +386,10 @@ func reset():
 	stop_crash_visuals()
 
 func update_view():
+	world.view_camera.environment = room_light
+	world.recall_button.hide()
+	door.text = "Climb upstairs" if world.starter_home else "Climb to the lot"
+	if not storage.visible and not world.technology.panel.visible: door.show()
 	world.view_camera.size = 8.9
 	world.view_camera.position = ORIGIN+Vector3(4,9,12)
 	world.view_camera.look_at(ORIGIN+Vector3(0,.4,0))
@@ -370,8 +416,6 @@ func update_room(delta: float):
 	if hatch_armed and local.z>2.12 and absf(local.x)<.68 and direction.z>.12:
 		use_door()
 		return
-	door.text = "Climb upstairs" if world.starter_home else "Climb to the lot"
-	door.show()
 	var near_work := local.distance_to(WORKSTATION)<1.15
 	station.visible = near_work or local.distance_to(LOCKBOX)<1.05
 	station.text = "Use alien workstation" if near_work else "Open lockbox"

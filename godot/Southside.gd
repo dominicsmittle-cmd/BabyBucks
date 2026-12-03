@@ -61,10 +61,16 @@ static func build(world: Node3D) -> Curve3D:
 	route.add_point(Vector3(-150,0,BAY.z),Vector3(8,0,0),Vector3(-4,0,0))
 	route.add_point(Vector3(-183,0,BAY.z))
 	world.town_strip(route.get_baked_points(),3.5,.116,Color("#8d8480"))
-	world.town_strip(route.get_baked_points(),2.65,.183,Color("#51505b"))
+	world.town_strip(route.get_baked_points(),2.65,.183,Color("#515462"))
 	world.town_strip(PackedVector3Array([Vector3(45,0,94)+OFFSET,Vector3(25,0,101)+OFFSET,Vector3(6,0,109)+OFFSET,Vector3(-13,0,109)+OFFSET]),6.8,.085,Color("#8d8070"))
 	world.town_strip(PackedVector3Array([Vector3(34,0,98)+OFFSET,Vector3(32,0,117)+OFFSET,Vector3(35,0,131)+OFFSET,Vector3(38,0,154)+OFFSET,Vector3(49,0,167)+OFFSET]),3.0,.07,Color("#968673"))
-	world.box(Vector3(42,.10,94.6)+OFFSET,Vector3(9,.13,6),Color("#5e5960"))
+	var yard := world.box(Vector3(42,.089,94.6)+OFFSET,Vector3(9,.14,6),Color("#7c8278")) as MeshInstance3D
+	yard.material_override = world.district_art.surface("concrete",Color("#77796f"))
+	for i in range(SHOP_DOORS.size()):
+		var threshold: Vector3 = SHOP_DOORS[i]
+		var plaza: Vector3 = [Vector3(15,0,105)+OFFSET,Vector3(38,0,98)+OFFSET,Vector3(-12,0,106)+OFFSET,Vector3(32,0,142)+OFFSET][i]
+		world.landscape.walk(world,PackedVector3Array([threshold,threshold+Vector3(0,0,-2.45),plaza]),1.31,.105)
+	world.landscape.walk(world,PackedVector3Array([SWAP_STALL+Vector3(-9,0,1.4),SWAP_STALL+Vector3(10,0,1.4)]),1.4,.111)
 	world.destination_sign("SOUTHSIDE",Vector3(30,3.55,89.3)+OFFSET,57)
 	warehouse(world,Vector3(13,0,118)+OFFSET,Vector3(26,6.0,8.5),Color("#766768"),"BACKLOT STORAGE")
 	warehouse(world,Vector3(49,0,108)+OFFSET,Vector3(11,4.1,9.8),Color("#70666e"),"NO REFUNDS")
@@ -110,26 +116,48 @@ static func build(world: Node3D) -> Curve3D:
 	return route
 
 static func warehouse(world: Node3D, center: Vector3, size: Vector3, tint: Color, title: String):
-	world.box(center+Vector3(0,size.y*.5,0),size,tint)
-	world.box(center+Vector3(0,size.y+.09,0),size*Vector3(1.04,0,1.07)+Vector3(0,.19,0),Color("#464c50"))
-	var front := center+Vector3(0,0,-size.z*.5)
-	var threshold := front+Vector3(0,0,-1.04)
-	world.box(threshold+Vector3(0,.068,0),Vector3(3.15,.13,2.05),Color("#a3937d"))
-	world.box(front+Vector3(0,1.24,-.095),Vector3(1.70,2.48,.19),Color("#443c41"))
-	world.box(front+Vector3(0,1.24,-.205),Vector3(1.42,2.25,.10),Color("#78847d"))
-	world.box(front+Vector3(0,1.65,-.27),Vector3(.95,.73,.055),Color("#c5ae75"))
-	world.box(front+Vector3(.49,.89,-.29),Vector3(.094,.12,.045),Color("#443c41"))
-	world.box(front+Vector3(0,2.62,-.57),Vector3(3.16,.16,1.23),tint.lightened(.22))
-	if size.x>10:
-		for x in [-.35,.35]:
-			world.box(front+Vector3(x*size.x,size.y*.66,-.08),Vector3(1.6,.77,.12),Color("#c9a66e"))
-	var label := Label3D.new()
-	world.add_child(label)
-	label.text = title
-	label.font_size = 48
-	label.pixel_size = .012
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position = front+Vector3(0,size.y+.65,-.12)
+	var building := Node3D.new()
+	world.add_child(building)
+	building.position = center
+	building.rotation.y = PI
+	var art: RefCounted = world.district_art
+	var index := ["BACKLOT STORAGE","NO REFUNDS","LOST PROPERTY","RETURN TO SENDER"].find(title)
+	var shell: Color = [Color("#8b6b60"),Color("#987861"),Color("#8f9080"),Color("#78908b")][maxi(0,index)]
+	var roof: Color = [Color("#586264"),Color("#665351"),Color("#5b6a68"),Color("#4d676c")][maxi(0,index)]
+	art.piece(world,building,Vector3(0,size.y*.5,0),size,shell.lerp(tint,.25),"brick" if index!=3 else "siding")
+	art.piece(world,building,Vector3(0,.23,0),Vector3(size.x+.24,.43,size.z+.24),Color("#77756e"),"concrete")
+	if index==0:
+		for i in range(3):
+			var crown: MeshInstance3D = art.gable(world,building,Vector3((i-1)*size.x/3.0,size.y+.48,0),Vector3(size.x/3.0+.4,1.40,size.z+.35),roof)
+			crown.rotation.y = PI
+			art.piece(world,building,Vector3((i-1)*size.x/3.0,size.y+.57,size.z*.19),Vector3(size.x*.21,.25,1.60),Color("#8ca3a2"),"siding")
+	elif index==1:
+		art.gable(world,building,Vector3(0,size.y+.37,0),Vector3(size.x+.62,1.76,size.z+.81),roof)
+	else:
+		art.piece(world,building,Vector3(0,size.y+.11,0),Vector3(size.x+.42,.29,size.z+.37),roof,"roof")
+		var upper := Vector3(size.x*.16,size.y+.25,-size.z*.14)
+		art.piece(world,building,upper+Vector3.UP*.40,Vector3(size.x*.34,1.0,3.35),roof.lightened(.19),"siding")
+		art.piece(world,building,upper+Vector3.UP*.93,Vector3(size.x*.36,.15,3.52),roof)
+	var front := size.z*.5
+	art.door(world,building,Vector3(0,1.11,front+.06),roof.darkened(.24))
+	art.piece(world,building,Vector3(0,.085,front+.79),Vector3(3.16,.15,1.51),Color("#a3937d"))
+	art.piece(world,building,Vector3(0,2.65,front+.51),Vector3(3.24,.19,1.35),roof)
+	art.piece(world,building,Vector3(0,3.07,front+.067),Vector3(minf(7.9,size.x-.6),.56,.15),roof)
+	art.paint_sign(building,title,Vector3(0,3.08,front+.15),39,Color("#efe0bf"))
+	var rear := Node3D.new()
+	building.add_child(rear)
+	rear.rotation.y = PI
+	for sign_x in [-1.0,1.0]:
+		var x: float = sign_x*size.x*.31
+		art.window(world,building,Vector3(x,size.y*.60,front+.07),Vector2(1.42,.85))
+		art.window(world,rear,Vector3(x,size.y*.62,front+.09),Vector2(1.62,.82))
+		if index==0 or index==3:
+			art.piece(world,rear,Vector3(x,1.17,front+.09),Vector3(2.23,2.24,.14),roof,"siding")
+			art.piece(world,rear,Vector3(x,.17,front+.94),Vector3(2.43,.31,1.77),Color("#999487"),"concrete")
+		else:
+			art.planter(world,rear,Vector3(x,0,front+.5),shell.darkened(.23))
+	art.piece(world,rear,Vector3(0,size.y*.74,front+.08),Vector3(minf(8.4,size.x-.8),.52,.14),roof)
+	art.paint_sign(rear,title,Vector3(0,size.y*.74,front+.17),36,Color("#e3d6b1"))
 
 func setup(game: Node3D, root: Control):
 	world = game
@@ -137,7 +165,7 @@ func setup(game: Node3D, root: Control):
 	vendor = Node3D.new()
 	world.add_child(vendor)
 	vendor.position = SWAP_STALL+Vector3(0,0,2.05)
-	world.build_cozy_person(vendor,Color("#6c667e"))
+	world.build_cozy_person(vendor,Color("#755d88"),null,"market")
 	vendor.rotation.y = PI
 	for i in range(MEMBER_SPOTS.size()):
 		var person := Node3D.new()
