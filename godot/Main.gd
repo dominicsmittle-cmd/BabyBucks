@@ -835,6 +835,9 @@ func _ready():
 func _process(delta):
 	update_alien(delta)
 	update_rain(delta)
+	if alien.visible:
+		var moving: bool = absf(alien.get_node("LeftLeg").rotation.x)>.025
+		player_art.animate(delta,alien_stride,moving)
 
 func legacy_business_process(delta):
 	clock += delta
@@ -1204,7 +1207,7 @@ func _unhandled_input(event: InputEvent):
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible or house_co_owner.panel.visible or escape_pod.storage.visible: return
 	if social.stage!=TownSocial.Stage.NONE: return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
-		if event.pressed and not wall_map_open and (tap_bus_door(event.position) or tap_shop_monitor(event.position) or social.tap_person(event.position)):
+		if event.pressed and not wall_map_open and (tap_shop_monitor(event.position) or social.tap_person(event.position)):
 			get_viewport().set_input_as_handled()
 			return
 	if not wall_map_open and (inside_mode or (is_instance_valid(alien) and not at_home_mode)): return
@@ -1696,8 +1699,8 @@ func build_neighborhood_part_one():
 		var p := river[i+int(GROUND_HALF_WIDTH)-90]
 		if absf(p.x-60)<5 or absf(p.x+53)<5: continue
 		var side := -1.0 if i%12 == 0 else 1.0
-		if not fishing_clearance(p+Vector3(0,0,side*5.5)):
-			imported_prop("tree-oak-dark",p+Vector3(0,0,side*5.5),3.5+float(i%5)*.3,self)
+		if not fishing_clearance(p+Vector3(0,0,side*4.02)):
+			imported_prop("tree-oak-dark",p+Vector3(0,0,side*4.02),3.5+float(i%5)*.3,self)
 		if not fishing_clearance(p+Vector3(1,0,side*3.9)):
 			ball(p+Vector3(1,.2,side*3.9),Vector3(.8,.5,.6),Color("#8c9387"))
 
@@ -1814,14 +1817,13 @@ func sync_cozy_arms(p: Node3D):
 
 const TownCharacters := preload("res://TownCharacters.gd")
 var character_art := TownCharacters.new()
+const PlayerCharacter := preload("res://PlayerCharacter.gd")
+var player_art := PlayerCharacter.new()
 
 func build_cozy_person(p: Node3D, tint: Color, random_source: RandomNumberGenerator = null, style: String = ""):
 	var skin := randi() if random_source==null else random_source.randi()
 	var hair := randi() if random_source==null else random_source.randi()
-	var result := character_art.build(p,tint,skin,hair,style,p==alien)
-	if p==alien:
-		appearance_parts = result.parts
-		shoe_collars.assign(result.collars)
+	character_art.build(p,tint,skin,hair,style)
 
 var household_count := 0
 var household_names := ["Miller","Parker","Garcia","Bennett","Wilson","Brooks","Reed","Hayes","Kim","Patel","Rivera","Morgan","Clark","Young"]
@@ -2964,9 +2966,15 @@ func build_outer_districts():
 				box(Vector3(bridge_x+rail*2.7,.57,river_z(bridge_x)+z),Vector3(.29,1.14,.28),Color("#cfcec0"))
 		box(Vector3(side*133,.02,8.0),Vector3(86,.12,1.75),Color("#c5bba8"))
 		destination_sign(nameplate,Vector3(side*97,2.4,-1.3),54)
-		destination_sign(nameplate+" TRAIL",Vector3(side*156,1.8,24),39)
-		box(Vector3(side*159,.018,27),Vector3(3.0,.10,32),Color("#bca881"))
-		box(Vector3(side*159,.024,-12.5),Vector3(3.0,.11,21),Color("#bca881"))
+		var trail_x: float = side*160.6
+		destination_sign(nameplate+" TRAIL",Vector3(trail_x+side*2.1,1.62,24),39)
+		var river_landing := landscape.bank_trail_point(self,trail_x,1.0)
+		landscape.walk(self,PackedVector3Array([river_landing,Vector3(trail_x,0,2.52)]),.79,.086)
+		landscape.walk(self,PackedVector3Array([Vector3(trail_x,0,7.18),Vector3(trail_x,0,42)]),.79,.084)
+		var crosswalk := PackedVector3Array()
+		for i in range(6):
+			crosswalk.append(Vector3(trail_x,.198,2.98+i*.67))
+		repeated_road_boxes(crosswalk,Vector3(1.73,.017,.28),Color("#e5dcbe"),true)
 		box(Vector3(side*162,.02,42),Vector3(17,.10,9.5),Color("#b5aa8b"))
 		for offset in [-5.0,0.0,5.0]:
 			box(Vector3(side*(162+offset),.46,42),Vector3(2.7,.17,.83),Color("#8e6748"))
@@ -3013,7 +3021,7 @@ func build_nature_polish():
 		if absf(x+53)<7 or absf(x-60)<7: continue
 		var river_z := -27+sin(x*.065)*2
 		for side in [-1.0,1.0]:
-			patches.append(Vector3(x+rng.randf_range(-.8,.8),0,river_z+side*4.6))
+			patches.append(Vector3(x+rng.randf_range(-.8,.8),0,river_z+side*3.96))
 	for x in [-84.0,-63.0,64.0,85.0]:
 		for z in [-20.0,-15.0,28.0,33.0]:
 			patches.append(Vector3(x,0,z))
@@ -3253,7 +3261,6 @@ var stick_id := -1
 var stick_vector := Vector2.ZERO
 var stick_size_index := 1
 var alien_running := false
-var bus_control: Button
 var settings_panel: PanelContainer
 const OptionsMenu := preload("res://OptionsMenu.gd")
 var options_menu: OptionsMenu
@@ -3275,7 +3282,9 @@ func setup_alien():
 	alien = Node3D.new()
 	add_child(alien)
 	alien.position = alien_home
-	build_cozy_person(alien,Color("#637d99"))
+	var design := player_art.build(alien,character_art)
+	appearance_parts = design.parts
+	shoe_collars.assign(design.collars)
 	paint_player_appearance()
 	alien.scale = Vector3.ONE*.95
 	view_camera.size = 17.0
@@ -3426,13 +3435,6 @@ func alien_touch(event: InputEvent):
 			move_alien_stick(event.position)
 	elif event is InputEventScreenDrag and event.index == stick_id:
 		move_alien_stick(event.position)
-
-func tap_bus_door(point: Vector2) -> bool:
-	if not is_instance_valid(bus_picker) or wall_map_open or not can_board_bus(): return false
-	var doorstep := bus_door.global_position
-	if view_camera.is_position_behind(doorstep) or view_camera.unproject_position(doorstep).distance_to(point)>58.0: return false
-	start_bus_boarding()
-	return true
 
 func move_alien_stick(point: Vector2):
 	var offset := point-stick_base.get_global_rect().get_center()
@@ -3640,7 +3642,7 @@ func enter_water():
 	northside.hide_action()
 	southside.hide_action()
 	westwood.reset_controls()
-	for control in [pickup_button,recycle_button,flea_button,bus_control,enter_home_button,inside_button,yard_buy]:
+	for control in [pickup_button,recycle_button,flea_button,enter_home_button,inside_button,yard_buy]:
 		control.hide()
 	if alien_running:
 		alien_running = false
@@ -3750,18 +3752,24 @@ enum BusState { IDLE, COMING, WAITING, BOARDING, RIDING, LEAVING }
 const BusMenu := preload("res://BusMenu.gd")
 const BUS_DETOUR_CHANCE := .10
 
+enum BusBranch { WESTWOOD, FORGOTTEN_TOWN, SOUTHSIDE, PINEWATCH, MAPLE_LAKE, MARKET, CLIFFS, TACKLE }
 const BUS_STOPS := [
 	{"name":"Neighborhood","shelter":Vector3(19,0,.27),"bay":Vector3(19,0,1.76),"road_z":4.7},
 	{"name":"Hospital","shelter":Vector3(-29,0,-55),"bay":Vector3(-29,0,-53.42),"road_z":-50.0},
 	{"name":"Flea Market","shelter":Vector3(-81,0,9.28),"bay":Vector3(-81,0,7.64),"road_z":4.7},
-	{"name":"Town Plaza","shelter":Vector3(3,0,57.97),"bay":Vector3(3,0,56.42),"road_z":53.0},
-	{"name":"Westwood Estates","shelter":Vector3(-206,0,-138.11),"bay":Vector3(-206,0,-139.60),"road_z":-143.0,"branch":0},
+	{"name":"Community Center","shelter":Vector3(3,0,57.97),"bay":Vector3(3,0,56.42),"road_z":53.0},
+	{"name":"Westwood Estates","shelter":Vector3(-206,0,-138.11),"bay":Vector3(-206,0,-139.60),"road_z":-143.0,"branch":BusBranch.WESTWOOD},
 	{"name":"Eastbank Junction","shelter":Vector3(124,0,.27),"bay":Vector3(124,0,1.76),"road_z":4.7},
-	{"name":"Maple Lake","shelter":Vector3(61,0,79.48),"bay":Vector3(61,0,77.9),"road_z":75.0,"branch":4},
-	{"name":"Pinewatch Forest","shelter":Vector3(158,0,72.64),"bay":Vector3(158,0,71.14),"road_z":68.0,"branch":3},
-	{"name":"Northside Cliffs","shelter":Vector3(-14,0,-54.96),"bay":Vector3(-14,0,-53.42),"road_z":-50.0},
-	{"name":"Forgotten Town","shelter":Vector3(158,0,-89.96),"bay":Vector3(158,0,-88.42),"road_z":-85.0,"branch":1},
-	{"name":"Southside","shelter":Vector3(-164,0,101.04),"bay":Vector3(-164,0,102.58),"road_z":106.0,"branch":2},
+	{"name":"Maple Lake","shelter":Vector3(61,0,79.48),"bay":Vector3(61,0,77.9),"road_z":75.0,"branch":BusBranch.MAPLE_LAKE},
+	{"name":"Pinewatch Forest","shelter":Vector3(158,0,72.64),"bay":Vector3(158,0,71.14),"road_z":68.0,"branch":BusBranch.PINEWATCH},
+	{"name":"Northside Cliffs","shelter":NorthsideCliffs.BUS_PLATFORM,"bay":Vector3(-30,0,-91.14),"road_z":-88.0,"branch":BusBranch.CLIFFS,"color":Color("#846752")},
+	{"name":"Forgotten Town","shelter":Vector3(158,0,-89.96),"bay":Vector3(158,0,-88.42),"road_z":-85.0,"branch":BusBranch.FORGOTTEN_TOWN},
+	{"name":"Southside","shelter":Vector3(-164,0,101.04),"bay":Vector3(-164,0,102.58),"road_z":106.0,"branch":BusBranch.SOUTHSIDE},
+	{"name":"Westwood Market","shelter":Vector3(-108,0,-94.30),"bay":Vector3(-108,0,-96.0),"road_z":-99.0,"branch":BusBranch.MARKET,"color":Color("#886749")},
+	{"name":"Recycling Center","shelter":Vector3(-5,0,-54.96),"bay":Vector3(-5,0,-53.42),"road_z":-50.0,"color":Color("#4e795b")},
+	{"name":"Auto & Tow","shelter":Vector3(18.2,0,-54.96),"bay":Vector3(18.2,0,-53.42),"road_z":-50.0},
+	{"name":"Post Office","shelter":Vector3(43,0,9.28),"bay":Vector3(43,0,7.64),"road_z":4.7},
+	{"name":"Bait & Tackle","shelter":Vector3(-69,0,-38.05),"bay":Vector3(-69,0,-36.48),"road_z":-33.4,"branch":BusBranch.TACKLE},
 ]
 var bus_state := BusState.IDLE
 var bus_vehicle: Node3D
@@ -3769,8 +3777,9 @@ var bus_picker: BusMenu
 var bus_circuit := PackedInt32Array()
 var bus_circuit_entries := PackedInt32Array()
 var bus_detour := false
-var bus_door: MeshInstance3D
-var bus_door_sign: Label3D
+const TransitArt := preload("res://TransitArt.gd")
+var bus_door: Node3D
+var bus_platform_stop := -1
 var bus_board_time := 0.0
 var bus_board_origin := Vector3.ZERO
 var bus_departure := -1
@@ -3783,80 +3792,30 @@ var bus_exit_nodes: Array[int] = []
 var bus_stop_markers: Array[Label3D] = []
 
 func setup_bus_controls(root: Control):
-	bus_control = Button.new()
-	root.add_child(bus_control)
-	bus_control.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	bus_control.position += Vector2(24,-252)
-	bus_control.size = Vector2(304,58)
-	bus_control.add_theme_font_size_override("font_size",19)
-	bus_control.hide()
-	bus_control.pressed.connect(use_bus_stop)
 	bus_picker = BusMenu.new()
 	root.add_child(bus_picker)
 	bus_picker.build(BUS_STOPS)
 	bus_picker.destination_selected.connect(request_bus)
 
-func build_bus_shelter(stop: Dictionary):
-	var p: Vector3 = stop.shelter
-	var side := signf(p.z-float(stop.road_z))
-	var shelter := p+Vector3(0,0,side*.95)
-	var hospital: bool = stop.name=="Hospital"
-	var shelter_tint := Color("#547e8b") if hospital else Color("#315b73")
-	box(p+Vector3(0,.115,side*.43),Vector3(7.0,.19,2.65),Color("#ded6c4") if hospital else Color("#dfd2b7"))
-	for x in [-1.95,1.95]:
-		box(shelter+Vector3(x,1.34,.72*side),Vector3(.13,2.6,.13),Color("#264c60"))
-	box(shelter+Vector3(0,2.7,0),Vector3(4.35,.23,1.95),shelter_tint)
-	box(shelter+Vector3(0,1.35,.73*side),Vector3(3.82,1.63,.045),Color("#66909d80"))
-	box(shelter+Vector3(0,.58,.39*side),Vector3(3.1,.17,.49),Color("#bc8d58"))
-	box(p+Vector3(2.8,1.13,side*.15),Vector3(.09,2.15,.09),Color("#264c60"))
-	box(p+Vector3(2.8,2.19,side*.15),Vector3(.79,.56,.14),shelter_tint)
-	destination_sign("BUS",p+Vector3(2.8,2.19,side*.15+.09),38)
-	var marker := Label3D.new()
-	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	marker.position = shelter+Vector3(0,3.12,0)
-	marker.pixel_size = .014
-	marker.font_size = 39
-	marker.text = stop.name
-	add_child(marker)
-	bus_stop_markers.append(marker)
-	for x in [-2.1,2.1]:
-		box(p+Vector3(x,.215,-side*.64),Vector3(.19,.025,.55),Color("#d4ac66"))
-
 func nearest_bus_stop() -> int:
 	for i in range(BUS_STOPS.size()):
 		var stop: Dictionary = BUS_STOPS[i]
-		var p: Vector3 = stop.shelter
-		var side := signf(p.z-float(stop.road_z))
-		var curb_distance := (alien.position.z-p.z)*side
-		if absf(alien.position.x-p.x)<4.6 and curb_distance> -1.0 and curb_distance<3.4: return i
+		var platform: Vector3 = stop.shelter
+		var side := signf(platform.z-float(stop.road_z))
+		var distance_to_curb := (platform.z-alien.position.z)*side
+		if absf(alien.position.x-platform.x)<2.15 and distance_to_curb>-.40 and distance_to_curb<1.08:
+			return i
 	return -1
 
-func use_bus_stop():
-	if at_home_mode or emergency_active or police_escort or jailed or active_business>=0 or water.wet(): return
-	var here := nearest_bus_stop()
-	match bus_state:
-		BusState.IDLE, BusState.LEAVING:
-			if here<0: return
-			stop_player_input()
-			bus_picker.open(here,BUS_STOPS[here].name)
-		BusState.COMING:
-			if here==bus_departure: cancel_bus_trip()
-		BusState.WAITING:
-			start_bus_boarding()
-
-func can_board_bus() -> bool:
-	if bus_state!=BusState.WAITING or water.wet() or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed:
-		return false
-	var stop: Dictionary = BUS_STOPS[bus_departure]
-	var side := signf(stop.bay.z-stop.road_z)
-	return nearest_bus_stop()==bus_departure or (alien.position.z-stop.bay.z)*side>.70 and alien.position.distance_to(bus_board_point())<5.0
-
 func bus_board_point() -> Vector3:
-	var doorstep := bus_vehicle.to_global(Vector3(-1.33,0,1.38))
-	return Vector3(doorstep.x,0,doorstep.z)
+	var step := bus_vehicle.to_global(Vector3(-1.32,0,1.43))
+	return NorthsideCliffs.on_ground(step)
+
+func at_bus_door() -> bool:
+	var position_at_bus := bus_vehicle.to_local(alien.position)
+	return position_at_bus.x> -1.78 and position_at_bus.x<-.88 and absf(position_at_bus.z-1.43)<.57
 
 func start_bus_boarding():
-	if not can_board_bus(): return
 	escape_pod.hide_actions()
 	bus_state = BusState.BOARDING
 	bus_board_origin = alien.position
@@ -3864,14 +3823,13 @@ func start_bus_boarding():
 	stop_player_input()
 	end_police_contact(5.0)
 	clear_bus_stop_marker(bus_departure)
-	for control in [bus_control,stick_base,flea_button,pickup_button,recycle_button,yard_buy]:
+	for control in [stick_base,flea_button,pickup_button,recycle_button,yard_buy]:
 		control.hide()
 	close_fishing()
 
 func finish_bus_boarding():
 	bus_state = BusState.RIDING
-	bus_door.hide()
-	bus_door_sign.hide()
+	bus_door.position.z = 0.0
 	teleport_player(bus_vehicle.position)
 	alien.hide()
 	var from := bus_docks[bus_departure]
@@ -3916,35 +3874,14 @@ func request_bus(destination: int):
 	bus_destination = destination
 	bus_detour = bus_driver_detours(randf())
 	bus_state = BusState.COMING
-	bus_stop_markers[here].text = BUS_STOPS[here].name+"\nBus coming"
+	bus_stop_markers[here].text = BUS_STOPS[here].name+"\nArriving"
 	bus_stop_markers[here].modulate = Color("#ffe2a9")
 	bus_vehicle = Node3D.new()
 	add_child(bus_vehicle)
 	var start := bus_pickup_nodes[here]
 	bus_vehicle.position = bus_graph.get_point_position(start)
 	bus_vehicle.rotation.y = signf(BUS_STOPS[here].bay.z-BUS_STOPS[here].road_z)*PI/2.0
-	if imported_prop("city/veiculos/onibus",Vector3.ZERO,5.0,bus_vehicle):
-		var model := bus_vehicle.get_child(-1) as Node3D
-		# The imported bus faces negative Z, while vehicle headings use positive Z.
-		model.rotate_y(PI)
-	else:
-		room_piece(bus_vehicle,Vector3(0,1.0,0),Vector3(1.65,1.5,5),Color("#327c8c"))
-		room_piece(bus_vehicle,Vector3(0,1.52,0),Vector3(1.7,.48,4.8),Color("#284d5b"))
-		for x in [-.8,.8]:
-			for z in [-1.6,1.6]:
-				ball(Vector3(x,.35,z),Vector3(.22,.65,.65),Color("#282c32"),bus_vehicle)
-	bus_door = mesh_at(BoxMesh.new(),Vector3(-1.02,.92,1.38),Color("#243339"),bus_vehicle)
-	bus_door.scale = Vector3(.10,1.54,.78)
-	bus_door.hide()
-	bus_door_sign = Label3D.new()
-	bus_vehicle.add_child(bus_door_sign)
-	bus_door_sign.position = Vector3(-1.35,2.52,1.38)
-	bus_door_sign.text = "BOARD HERE ↓"
-	bus_door_sign.modulate = Color("#bcf5dc")
-	bus_door_sign.font_size = 44
-	bus_door_sign.pixel_size = .015
-	bus_door_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	bus_door_sign.hide()
+	bus_door = TransitArt.bus(self,bus_vehicle)
 	set_bus_route(start,bus_docks[here])
 
 func bus_driver_detours(roll: float) -> bool:
@@ -3958,27 +3895,30 @@ func set_bus_points(points: PackedVector3Array):
 	bus_vehicle.set_meta("road_index",0)
 
 func update_bus(delta: float) -> bool:
-	var here := nearest_bus_stop()
 	if at_home_mode or emergency_active or police_escort or jailed or water.wet():
 		if bus_state!=BusState.IDLE: cancel_bus_trip()
-		bus_control.hide()
+		bus_platform_stop = -1
 		return false
-	bus_control.visible = can_board_bus() or here>=0 and (bus_state in [BusState.IDLE,BusState.LEAVING] or bus_state==BusState.COMING and here==bus_departure)
+	var here := nearest_bus_stop()
+	var entered_platform := here>=0 and here!=bus_platform_stop
+	bus_platform_stop = here
+	if entered_platform and bus_state in [BusState.IDLE,BusState.LEAVING] and not settings_panel.visible:
+		stop_player_input()
+		bus_picker.open(here,BUS_STOPS[here].name)
 	match bus_state:
-		BusState.IDLE:
-			if here>=0: bus_control.text = "Ride the Town Bus"
 		BusState.COMING:
-			bus_control.text = "Bus coming • Tap to cancel"
 			if advance_vehicle_route(bus_vehicle,delta,9.0):
-				bus_vehicle.rotation.y = signf(BUS_STOPS[bus_departure].bay.z-BUS_STOPS[bus_departure].road_z)*PI/2.0
+				var stop: Dictionary = BUS_STOPS[bus_departure]
+				bus_vehicle.rotation.y = signf(stop.bay.z-stop.road_z)*PI/2.0
 				bus_state = BusState.WAITING
-				bus_door.show()
-				bus_door_sign.show()
 				bus_wait = 55.0
-				bus_stop_markers[bus_departure].text = BUS_STOPS[bus_departure].name+"\nBus ready"
+				bus_stop_markers[bus_departure].text = stop.name+"\nDoors open"
 				bus_stop_markers[bus_departure].modulate = Color("#bdf2d5")
-				bus_control.text = "Board → "+BUS_STOPS[bus_destination].name
 		BusState.WAITING:
+			bus_door.position.z = move_toward(bus_door.position.z,-1.12,4.5*delta)
+			if bus_door.position.z<-.87 and at_bus_door():
+				start_bus_boarding()
+				return true
 			bus_wait -= delta
 			if bus_wait<=0: leave_bus_stop(bus_departure)
 		BusState.BOARDING:
@@ -3995,8 +3935,9 @@ func update_bus(delta: float) -> bool:
 			var stop: Dictionary = BUS_STOPS[bus_destination]
 			alien_status.text = "Scenic detour → "+stop.name if bus_detour else "Town bus → "+stop.name
 			if advance_vehicle_route(bus_vehicle,delta,18.5 if bus_detour else 15.5):
+				bus_platform_stop = bus_destination
 				leave_bus_stop(bus_destination)
-				teleport_player(stop.shelter)
+				teleport_player(NorthsideCliffs.on_ground(stop.shelter))
 				alien.show()
 				stick_base.show()
 				collision_cooldown = maxf(collision_cooldown,2.5)
@@ -4004,7 +3945,6 @@ func update_bus(delta: float) -> bool:
 				alien.position = bus_vehicle.position
 			return true
 		BusState.LEAVING:
-			if here>=0: bus_control.text = "Ride the Town Bus"
 			if advance_vehicle_route(bus_vehicle,delta,9.0):
 				# The run is already closed to riders once it leaves the shelter.
 				bus_vehicle.queue_free()
@@ -4013,8 +3953,7 @@ func update_bus(delta: float) -> bool:
 	return false
 
 func leave_bus_stop(stop_index: int):
-	bus_door.hide()
-	bus_door_sign.hide()
+	bus_door.position.z = 0.0
 	clear_bus_stop_marker(stop_index)
 	set_bus_route(bus_docks[stop_index],bus_exit_nodes[stop_index])
 	bus_departure = -1
@@ -4024,16 +3963,16 @@ func leave_bus_stop(stop_index: int):
 func clear_bus_stop_marker(stop_index: int):
 	if stop_index<0: return
 	bus_stop_markers[stop_index].text = BUS_STOPS[stop_index].name
-	bus_stop_markers[stop_index].modulate = Color.WHITE
+	bus_stop_markers[stop_index].modulate = TransitArt.CREAM
 
 func cancel_bus_trip():
+	bus_platform_stop = -1
 	clear_bus_stop_marker(bus_departure)
 	if is_instance_valid(bus_vehicle): bus_vehicle.queue_free()
 	bus_vehicle = null
 	bus_state = BusState.IDLE
 	bus_departure = -1
 	bus_destination = -1
-	bus_control.hide()
 	bus_picker.hide()
 
 var litter: Array[Node3D] = []
@@ -5014,7 +4953,7 @@ func begin_police_escort(pos: Vector3):
 	stop_player_input()
 	close_fishing()
 	cancel_bus_trip()
-	for control in [stick_base,pickup_button,recycle_button,flea_button,bus_control]:
+	for control in [stick_base,pickup_button,recycle_button,flea_button]:
 		control.hide()
 	alien.hide()
 	escort_vehicle = Node3D.new()
@@ -5050,7 +4989,7 @@ func enter_jail_room():
 	teleport_player(JailRoom.ORIGIN+JailRoom.ENTRY)
 	alien.show()
 	stick_base.show()
-	for control in [pickup_button,recycle_button,flea_button,bus_control,inside_button,yard_buy,recall_button,enter_home_button]:
+	for control in [pickup_button,recycle_button,flea_button,inside_button,yard_buy,recall_button,enter_home_button]:
 		control.hide()
 	police_status.hide()
 	northside.end_date()
@@ -5092,7 +5031,7 @@ func release_jail(destination: Vector3 = alien_home):
 
 const AppearanceMenu := preload("res://AppearanceMenu.gd")
 const MIRROR_STAND := Vector3(2.22,0,-1.87)
-const SHOE_SILHOUETTES := [Vector3(.25,.19,.34),Vector3(.27,.21,.36),Vector3(.233,.175,.38),Vector3(.26,.16,.32)]
+const SHOE_SILHOUETTES := [Vector3(.28,.23,.36),Vector3(.29,.27,.37),Vector3(.27,.22,.39),Vector3(.28,.19,.35)]
 var appearance_menu: AppearanceMenu
 var appearance_parts := [[],[],[],[],[]]
 var shoe_collars: Array[MeshInstance3D] = []
@@ -5255,7 +5194,7 @@ func enter_business_room(index: int):
 	teleport_player(room.position+Vector3(0,0,2.5))
 	view_camera.size = 10
 	door_delay = 1
-	for control in [pickup_button,recycle_button,flea_button,bus_control,enter_home_button,inside_button,yard_buy]:
+	for control in [pickup_button,recycle_button,flea_button,enter_home_button,inside_button,yard_buy]:
 		control.hide()
 
 func update_business_room(delta: float):
@@ -6533,7 +6472,7 @@ func build_bus_routes():
 		add_bus_intersection_turns(highway,x)
 
 	var branches: Array[Array] = []
-	branches.resize(outer_areas.access_roads.size()+1)
+	branches.resize(BusBranch.size())
 	for side in range(district_spines.size()):
 		var spine := district_spines[side]
 		var spine_lanes := bus_lane_pair(spine,1.1)
@@ -6557,11 +6496,41 @@ func build_bus_routes():
 	var park_lanes := bus_lane_pair(park,.91)
 	join_bus_lanes(circuit,park_lanes,park.get_point_position(0))
 	add_bus_turnaround(park,park_lanes,1)
-	branches[4] = park_lanes
+	branches[BusBranch.MAPLE_LAKE] = park_lanes
+
+	var market := outer_areas.market_road
+	var market_lanes := bus_lane_pair(market,.90)
+	join_bus_lanes(branches[BusBranch.WESTWOOD],market_lanes,market.get_point_position(0))
+	add_bus_turnaround(market,market_lanes,1)
+	branches[BusBranch.MARKET] = market_lanes
+	var civic_spurs := [
+		[bike_route.get_closest_point(Vector3(-51,0,-45)),Vector3(-51.8,0,-51.4),Vector3(-53.3,0,-62),
+			Vector3(-53.8,0,-73),Vector3(-49.6,0,-84),Vector3(-42,0,-88),Vector3(-18.4,0,-88)],
+		[Vector3(-53,0,-35.6),Vector3(-59.6,0,-34.2),Vector3(-64.2,0,-33.4),Vector3(-84,0,-33.4)],
+	]
+	for i in range(civic_spurs.size()):
+		var road := Curve3D.new()
+		var anchors: Array = civic_spurs[i]
+		for j in range(anchors.size()):
+			var bend: Vector3 = (anchors[mini(j+1,anchors.size()-1)]-anchors[maxi(j-1,0)])*.17
+			road.add_point(anchors[j],-bend,bend)
+		var points := road.get_baked_points()
+		town_strip(points,2.80,.085,Color("#b5aa94"))
+		town_strip(points,2.21,.169,Color("#515462"))
+		var lanes := bus_lane_pair(road,.96)
+		join_bus_lanes(circuit,lanes,road.get_point_position(0))
+		add_bus_turnaround(road,lanes,1)
+		branches[BusBranch.CLIFFS+i] = lanes
+	for offset in [-1.0,-.5,0.0,.5,1.0]:
+		box(Vector3(-77.3+offset,.175,-33.4),Vector3(.28,.013,3.97),Color("#e7dec9"))
 	for stop in BUS_STOPS:
 		var on_main: bool = is_equal_approx(stop.road_z,4.7)
-		var lanes: Array = branches[stop.branch] if stop.has("branch") else (highway if on_main else circuit)
-		add_bus_stop_route(stop,lanes,1.90 if stop.get("branch")==4 else (2.2 if on_main else 2.45))
+		var branch: int = stop.get("branch",-1)
+		var lanes: Array = branches[branch] if branch>=0 else (highway if on_main else circuit)
+		var width := 2.2 if on_main else 2.45
+		if branch in [BusBranch.MAPLE_LAKE,BusBranch.MARKET]: width = 1.90
+		if branch in [BusBranch.CLIFFS,BusBranch.TACKLE]: width = 2.2
+		add_bus_stop_route(stop,lanes,width)
 
 func add_bus_intersection_turns(lanes: Array, x: float):
 	# Turn through the paved intersection, with the bus staying within the road.
@@ -6618,7 +6587,7 @@ func add_bus_stop_route(stop: Dictionary, lanes: Array, half_width: float):
 	bus_pickup_nodes.append(lane[maxi(lane.find(arrival)-14,0)])
 	bus_exit_nodes.append(lane[mini(lane.find(departure)+10,lane.size()-1)])
 	build_bus_bay(bay,road_z,half_width)
-	build_bus_shelter(stop)
+	bus_stop_markers.append(TransitArt.shelter(self,stop))
 
 func add_bus_turnaround(curve: Curve3D, lanes: Array, end: int):
 	var length := curve.get_baked_length()
@@ -6921,8 +6890,8 @@ func equip_hat(style: int):
 	if is_instance_valid(worn_hat): worn_hat.queue_free()
 	if hat_equipped>=0:
 		worn_hat = Node3D.new()
-		alien.add_child(worn_hat)
-		worn_hat.position = Vector3(0,1.69,0)
+		player_art.head.add_child(worn_hat)
+		worn_hat.position = Vector3(0,.347,-.02)
 		make_hat(worn_hat,hat_equipped)
 
 var wall_map_open := false
@@ -6947,7 +6916,7 @@ func setup_wall_map(root: Control):
 
 func open_wall_map():
 	if wall_map_open or jailed or emergency_active or police_escort or active_business>=0 or escape_pod.crash_time>=0.0: return
-	for control in [bus_control,enter_home_button,recycle_button,pickup_button,flea_button,yard_buy,hat_buy]: control.hide()
+	for control in [enter_home_button,recycle_button,pickup_button,flea_button,yard_buy,hat_buy]: control.hide()
 	for button in market_kiosks: button.hide()
 	social.hide_actions()
 	wall_map_open = true
@@ -7318,8 +7287,8 @@ func restore_progress(progress: Dictionary):
 	worn_hat = null
 	if hat_equipped>=0 and hat_equipped<hat_names.size() and hat_owned.has(hat_equipped):
 		worn_hat = Node3D.new()
-		alien.add_child(worn_hat)
-		worn_hat.position = Vector3(0,1.69,0)
+		player_art.head.add_child(worn_hat)
+		worn_hat.position = Vector3(0,.347,-.02)
 		make_hat(worn_hat,hat_equipped)
 	if hat_site>=0 and hat_site<hat_sites.size():
 		hat_cart.position = hat_sites[hat_site]

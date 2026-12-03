@@ -321,7 +321,7 @@ func enter(spawn: Vector3 = HATCH):
 	world.social.hide_actions()
 	world.close_fishing()
 	world.settings_panel.hide()
-	for control in [world.inside_button,world.bus_control,world.pickup_button,world.recycle_button,world.yard_buy,world.hat_buy,world.flea_button]:
+	for control in [world.inside_button,world.pickup_button,world.recycle_button,world.yard_buy,world.hat_buy,world.flea_button]:
 		control.hide()
 	room.show()
 	world.alien.show()

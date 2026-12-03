@@ -13,7 +13,7 @@ const STOPS := [
 	["Trail Outfitters",Vector3(-88,0,-110),Color("#aec1ae"),Color("#667d86")],
 ]
 
-static func build(world: Node3D, access: Curve3D):
+static func build(world: Node3D, access: Curve3D) -> Curve3D:
 	var plaza := world.box(Vector3(-115,.029,-101.2),Vector3(76,.13,12.8),Color("#b3ad91")) as MeshInstance3D
 	plaza.material_override = world.district_art.surface("concrete",Color("#b8ac96"))
 	plaza.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -36,7 +36,8 @@ static func build(world: Node3D, access: Curve3D):
 	world.destination_sign("WESTWOOD MARKET",Vector3(-140,2.5,-94),47)
 	var bays := PackedVector3Array()
 	for i in range(20):
-		bays.append(Vector3(-139+i*2.65,.13,-94.4))
+		var x := -139+i*2.65
+		if absf(x+108.0)>6.5: bays.append(Vector3(x,.13,-94.4))
 	world.repeated_road_boxes(bays,Vector3(.068,.023,2.62),Color("#f5e8cf"))
 	for i in range(STOPS.size()): storefront(world,STOPS[i],i)
 	world.landscape.walk(world,PackedVector3Array([Vector3(-150,0,-103.48),Vector3(-79,0,-103.48)]),1.36,.11)
@@ -44,16 +45,17 @@ static func build(world: Node3D, access: Curve3D):
 	var tiles := PackedVector3Array()
 	for x in range(-147,-80,3): tiles.append(Vector3(x,.119,-103.55))
 	world.repeated_road_boxes(tiles,Vector3(.035,.016,2.72),Color("#9e907b"))
-	for x in [-131.0,-111.0,-94.0]:
+	for x in [-131.0,-118.0,-94.0]:
 		world.box(Vector3(x,.097,-94.99),Vector3(2.38,.18,1.96),Color("#85876d"))
 		world.imported_prop("tree-oak-dark",Vector3(x,0,-94.99),2.85,world)
-	for x in [-134.3,-116.5,-97.4]:
+	for x in [-134.3,-120.0,-97.4]:
 		world.community_lamp(Vector3(x,0,-104.5))
 		world.box(Vector3(x,.26,-102.3),Vector3(1.33,.52,1.24),Color("#a77f5e"))
 		for u in [-.4,0.0,.4]:
 			world.ball(Vector3(x+u,.65,-102.3),Vector3(.52,.40,.65),Color("#729368"))
 		world.box(Vector3(x,.33,-96.7),Vector3(1.50,.11,.41),Color("#9c704c"))
 		for u in [-.60,.60]: world.box(Vector3(x+u,.20,-96.7),Vector3(.086,.38,.39),Color("#667366"))
+	return driveway
 
 static func storefront(world: Node3D, shop: Array, index: int):
 	var p: Vector3 = shop[1]

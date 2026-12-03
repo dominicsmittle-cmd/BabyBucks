@@ -7,6 +7,7 @@ const RAIL := Rect2(-14.25,DROP_LINE+4.03,28.5,.64)
 const LOOKOUT := Vector3(0,0,-181)
 const HOST := Vector3(-7,0,-177)
 const TRAIL := [Vector3(-17,0,-75),Vector3(-17,0,-92),Vector3(-21,0,-106),Vector3(-15,0,-121),Vector3(4,0,-137),Vector3(11,0,-152),Vector3(-3,0,-167),LOOKOUT]
+const BUS_PLATFORM := Vector3(-30,0,-92.76)
 const STOP_WALK := [Vector3(-14,0,-54.96),Vector3(-18.5,0,-55.05),Vector3(-20,0,-60),Vector3(-19.5,0,-69),TRAIL[0]]
 const EAST_TRAIL := [LOOKOUT,Vector3(25,0,-177),Vector3(39,0,-162),Vector3(29,0,-147),Vector3(40,0,-134),Vector3(48,0,-121),Vector3(64,0,-115),Vector3(75,0,-96),Vector3(89,0,-88),Vector3(101,0,-89),Vector3(117,0,-88.7),Vector3(138,0,-90)]
 const LEAVE_TIME := 100.5
@@ -101,11 +102,13 @@ static func build(world: Node3D):
 	frame_terrain(world)
 	build_face(world)
 	trace_trail(world,STOP_WALK,1.12,Color("#b39b77"))
+	trace_trail(world,[BUS_PLATFORM+Vector3(0,0,-1.25),Vector3(-25.4,0,-95.2),TRAIL[1]],1.02,Color("#b39b77"))
 	trace_trail(world,TRAIL,1.84,Color("#b39b77"))
 	trace_trail(world,EAST_TRAIL,1.42,Color("#b39b77"))
 	world.box(on_ground(LOOKOUT)+Vector3(0,.035,-1),Vector3(29,.11,15),Color("#bcac8c"))
 	world.destination_sign("NORTHSIDE CLIFFS",Vector3(-17,2.75,-78),51)
 	world.destination_sign("CLIFFS FOOTPATH",Vector3(-18.6,1.78,-60.5),33)
+	world.destination_sign("LOOKOUT TRAIL →",on_ground(BUS_PLATFORM+Vector3(4.9,0,-2.3))+Vector3(0,1.32,0),32)
 	world.destination_sign("EASTBANK TRAIL →",on_ground(Vector3(18,0,-178))+Vector3(0,1.72,0),34)
 	world.destination_sign("← CLIFFS FOOTPATH",Vector3(115,1.52,-88.7),34)
 	var rim := Color("#536264")

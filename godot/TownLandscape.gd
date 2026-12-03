@@ -8,6 +8,7 @@ const WOOD := Color("#536c53")
 const MARSH := Color("#596f59")
 const VERGE := Color("#9e936c")
 const TRACK := Color("#b5a27c")
+const BANK_TRAIL_HALF_WIDTH := .73
 
 var water_surfaces: Array[ShaderMaterial] = []
 var last_light := 1.0
@@ -73,24 +74,37 @@ func roadside_walk(world: Node3D, road: Curve3D, offset: float):
 		path.append(p+Vector3(-heading.z,0,heading.x)*offset)
 	walk(world,path,.83,.069)
 
+func bank_trail_point(world: Node3D, x: float, bank: float) -> Vector3:
+	# Swing onto the bridge approach beyond the ends of its guardrails.
+	var bridge_gap: float = world.bridge_distance(x)
+	var bridge_apron := 1.91*(1.0-smoothstep(3.6,9.5,bridge_gap))
+	var distance := 5.0+.13*sin(x*.097)+bridge_apron
+	return Vector3(x,0,world.river_z(x)+bank*distance)
+
 func stitch_town(world: Node3D):
 	for i in [0,1,2,3]:
 		roadside_walk(world,world.outer_areas.access_roads[i],4.5 if i==0 or i==2 else -4.5)
 	for bank in [-1.0,1.0]:
 		var path := PackedVector3Array()
-		for x in range(-90,91,2):
-			path.append(Vector3(x,0,world.river_z(x)+bank*(5.45+.56*sin(x*.097))))
-		walk(world,path,1.05,.069)
-	walk(world,OuterAreas.smooth_walk([Vector3(-84,0,-12),Vector3(-87,0,-16),Vector3(-88,0,-20.3)]),.85)
-	walk(world,OuterAreas.smooth_walk([Vector3(83,0,-24),Vector3(86,0,-15),Vector3(84,0,-9),Vector3(89,0,1.6)]),.92)
+		for x in range(-161,162):
+			path.append(bank_trail_point(world,x,bank))
+		walk(world,path,BANK_TRAIL_HALF_WIDTH,.069)
+		for bridge in [-145.0,-53.0,60.0,145.0]:
+			var landing := bank_trail_point(world,bridge,bank)
+			var stripes := PackedVector3Array()
+			for i in range(7):
+				stripes.append(landing+Vector3(-2.07+i*.69,.201,0))
+			world.repeated_road_boxes(stripes,Vector3(.27,.016,1.35),Color("#e5dcbe"),true)
+	walk(world,OuterAreas.smooth_walk([Vector3(-88,0,1.8),Vector3(-89,0,-12),bank_trail_point(world,-89.0,1.0)]),.68)
+	walk(world,OuterAreas.smooth_walk([bank_trail_point(world,88.0,1.0),Vector3(91,0,-13),Vector3(91,0,-8),Vector3(92,0,1.6)]),.72)
 	walk(world,OuterAreas.smooth_walk([Vector3(-88,0,7.9),Vector3(-89,0,17),Vector3(-83,0,23),Vector3(-77,0,28)]),.87)
 	walk(world,OuterAreas.smooth_walk([Vector3(76,0,49),Vector3(80,0,64),Vector3(77,0,74),Vector3(72,0,76)]),.9)
-	for p in [Vector3(-68,0,-21),Vector3(-28,0,-21),Vector3(29,0,-33),Vector3(72,0,-21),Vector3(-120,0,-62),Vector3(133,0,-78),Vector3(74,0,70),Vector3(-149,0,74)]:
+	for p in [bank_trail_point(world,-68.0,1.0)+Vector3(0,0,1.15),bank_trail_point(world,29.0,-1.0)+Vector3(0,0,-1.15),Vector3(-120,0,-62),Vector3(133,0,-78),Vector3(74,0,70),Vector3(-149,0,74)]:
 		path_marker(world,p)
 	var patches: Array[Vector3] = []
 	for bank in [-1.0,1.0]:
-		for x in range(-90,91,3):
-			if absf(x+53)<6 or absf(x-60)<6 or absf(x+76)<5: continue
+		for x in range(-159,160,3):
+			if world.bridge_distance(x)<6 or world.fishing_clearance(Vector3(x,0,world.river_z(x))): continue
 			patches.append(Vector3(x,0,world.river_z(x)+bank*3.92))
 	add_rushes(world,patches)
 

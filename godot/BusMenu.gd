@@ -20,7 +20,7 @@ func build(destinations: Array):
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation",8)
-	grid.add_theme_constant_override("v_separation",8)
+	grid.add_theme_constant_override("v_separation",7)
 	body.add_child(grid)
 	var current := surface(Color("#e0d5bc"),9)
 	current.border_color = Color("#9b835f")
@@ -28,7 +28,7 @@ func build(destinations: Array):
 	for i in range(destinations.size()):
 		var stop: Dictionary = destinations[i]
 		var tile := button(grid,stop.name)
-		tile.custom_minimum_size = Vector2(195,63)
+		tile.custom_minimum_size = Vector2(195,49)
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tile.add_theme_stylebox_override("disabled",current)
 		tile.add_theme_color_override("font_disabled_color",ACCENT)

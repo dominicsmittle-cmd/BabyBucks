@@ -57,7 +57,7 @@ func part(parent: Node3D, shape: Mesh, at: Vector3, scale: Vector3, color: Color
 func trim(parent: Node3D, at: Vector3, scale: Vector3, color: Color) -> MeshInstance3D:
 	return part(parent,box,at,scale,color)
 
-func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: String, player: bool) -> Dictionary:
+func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: String):
 	var variant := posmod(hair_roll/4,12)
 	var skin: Color = SKIN[skin_roll%SKIN.size()]
 	var hair: Color = HAIR[hair_roll%HAIR.size()]
@@ -66,15 +66,12 @@ func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: 
 	if flavor=="ranger": trousers = Color("#605742")
 	var accent: Color = [Color("#e4b96e"),Color("#9ec7bb"),Color("#d7a58b"),Color("#e0d4b9")][variant%4]
 	var wardrobe := variant%6
-	if player: wardrobe = 0
 	if flavor=="larry": wardrobe = 4
 	if flavor=="police": wardrobe = 0
 	if flavor=="ranger": wardrobe = 2
 	if flavor=="tom" or flavor=="worker": wardrobe = 1
 	var coat := tint.darkened(.12)
-	var broad: float = 1.0 if player else [.93,1.01,1.12,1.04][variant%4]
-	var editable := [[],[],[],[],[]]
-	var collars: Array[MeshInstance3D] = []
+	var broad: float = [.93,1.01,1.12,1.04][variant%4]
 	person.set_meta("no_character_shadow",true)
 	person.set_meta("skin",skin)
 	person.set_meta("wardrobe_style",flavor if not flavor.is_empty() else "resident_%d" % variant)
@@ -83,8 +80,7 @@ func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: 
 	var hem := .263 if wardrobe==3 else (.229 if wardrobe==4 else .204)
 	var chest := profile("jacket%d" % wardrobe,[Vector4(length-.02,.04,.06,0),Vector4(length,hem,.13,0),Vector4(-.12,.183,.142,0),
 		Vector4(.13,.248,.137,0),Vector4(.242,.217,.115,0),Vector4(.291,.091,.083,0),Vector4(.297,.015,.021,0)])
-	var shirt := part(person,chest,Vector3(0,.865,0),Vector3(broad,1,1),tint,player)
-	editable[0].append(shirt)
+	part(person,chest,Vector3(0,.865,0),Vector3(broad,1,1),tint)
 	trim(person,Vector3(0,.865+length+.027,.137),Vector3(hem*2.0*broad,.033,.038),coat)
 	if wardrobe==5:
 		for y in [.75,.84,.93]:
@@ -120,33 +116,29 @@ func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: 
 
 	var jaw := profile("head",[Vector4(-.24,.018,.031,.022),Vector4(-.209,.132,.128,.024),Vector4(-.105,.212,.181,.012),
 		Vector4(.031,.235,.199,0),Vector4(.135,.218,.178,-.013),Vector4(.206,.155,.137,-.018),Vector4(.232,.025,.028,-.021)])
-	var head_width: float = [.94,1.05,1.12,1.0][variant%4] if not player else 1.0
+	var head_width: float = [.94,1.05,1.12,1.0][variant%4]
 	var face := part(person,jaw,Vector3(0,1.385,0),Vector3(head_width,1,1),skin,true)
 	person.set_meta("head",face)
-	editable[2].append(face)
 	var ear_shape := profile("ear",[Vector4(-.058,.013,.017,0),Vector4(-.035,.037,.040,0),
 		Vector4(.034,.039,.038,0),Vector4(.060,.011,.014,0)])
 	for side in [-1.0,1.0]:
-		var ear := part(person,ear_shape,Vector3(side*.217*head_width,1.367,-.002),Vector3.ONE,skin,player)
-		editable[2].append(ear)
+		part(person,ear_shape,Vector3(side*.217*head_width,1.367,-.002),Vector3.ONE,skin)
 		var eye_x: float = side*.079*head_width
 		trim(person,Vector3(eye_x,1.431,.182),Vector3(.069,.054,.022),Color("#f6e9dc"))
-		var iris := part(person,box,Vector3(eye_x+side*.003,1.429,.196),Vector3(.037,.046,.022),Color("#493534"),player)
-		editable[3].append(iris)
+		part(person,box,Vector3(eye_x+side*.003,1.429,.196),Vector3(.037,.046,.022),Color("#493534"))
 		trim(person,Vector3(eye_x-.010,1.441,.210),Vector3(.012,.012,.013),Color("#fbf1dd"))
 		var brow := trim(person,Vector3(eye_x,1.488,.178),Vector3(.078,.025,.021),hair.darkened(.27))
 		brow.rotation.z = side*(.09 if variant%3==0 else -.16)
 	var nose := profile("nose",[Vector4(-.040,.018,.028,0),Vector4(-.023,.035,.043,.003),Vector4(.029,.024,.019,0),Vector4(.056,.008,.009,0)])
-	editable[2].append(part(person,nose,Vector3(0,1.370,.183),Vector3.ONE,skin,player))
+	part(person,nose,Vector3(0,1.370,.183),Vector3.ONE,skin)
 	var mouth := trim(person,Vector3(0,1.300,.183),Vector3(.072 if variant%3==0 else .091,.016,.019),Color("#804c4b"))
 	mouth.rotation.z = .12 if variant%3==0 else -.08
-	if flavor=="larry" or not player and variant==3:
+	if flavor=="larry" or variant==3:
 		trim(person,Vector3(0,1.330,.211),Vector3(.123,.020,.025),hair)
-	if flavor=="ellis" or not player and variant in [2,8]:
+	if flavor=="ellis" or variant in [2,8]:
 		glasses(person,head_width)
 
 	var cut := variant%5
-	if player: cut = 2
 	if flavor in ["police","ranger"]: cut = 0
 	if flavor=="larry": cut = 1
 	if flavor=="ellis": cut = 2
@@ -154,13 +146,12 @@ func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: 
 	var hairline := -.175 if cut==3 else (-.116 if cut==1 else -.015)
 	var crown := profile("hair%d" % cut,[Vector4(hairline,.193,.171,-.055),Vector4(.049,.226,.193,-.040),
 		Vector4(.145,.186 if cut==1 else .21,.174,-.025),Vector4(.165 if cut==0 else .266,.098 if cut!=1 else .141,.122,-.017),Vector4(.191 if cut==0 else .276,.013,.018,-.009)])
-	editable[1].append(part(person,crown,Vector3(0,1.425,0),Vector3(head_width,1,1),hair,player))
+	part(person,crown,Vector3(0,1.425,0),Vector3(head_width,1,1),hair)
 	if cut in [2,4]:
 		var fringe := profile("fringe",[Vector4(-.065,.014,.015,.003),Vector4(-.034,.061,.040,.012),
 			Vector4(.025,.101,.056,0),Vector4(.075,.083,.047,-.016),Vector4(.107,.014,.009,-.04)])
-		var lock: MeshInstance3D = part(person,fringe,Vector3(-.053,1.55,.116),Vector3(1.27,1,.92),hair.lightened(.15),player)
+		var lock: MeshInstance3D = part(person,fringe,Vector3(-.053,1.55,.116),Vector3(1.27,1,.92),hair.lightened(.15))
 		lock.rotation.z = -.53 if cut==2 else .41
-		editable[1].append(lock)
 	elif cut==3:
 		var bundle := profile("bun",[Vector4(-.085,.012,.023,0),Vector4(-.065,.095,.076,0),
 			Vector4(.051,.087,.084,0),Vector4(.088,.019,.020,0)])
@@ -178,16 +169,13 @@ func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: 
 		var leg := joint(person,"LeftLeg" if side<0 else "RightLeg",Vector3(side*.125,.583,0))
 		part(leg,leg_mesh,Vector3.ZERO,Vector3.ONE,trousers)
 		trim(leg,Vector3(0,-.408,.021),Vector3(.164,.061,.167),trousers.lightened(.16))
-		editable[4].append(part(leg,shoe_mesh,Vector3(0,-.484,.059),Vector3(.25,.19,.34),Color("#453d40"),player))
+		part(leg,shoe_mesh,Vector3(0,-.484,.059),Vector3(.25,.19,.34),Color("#453d40"))
 		trim(leg,Vector3(0,-.550,.079),Vector3(.206,.037,.280),Color("#817064"))
-		if player:
-			collars.append(trim(leg,Vector3(0,-.417,.018),Vector3(.21,.085,.19),Color("#ac5350")))
 		var arm := joint(person,"LeftArm" if side<0 else "RightArm",Vector3(side*.235*broad,1.025,0))
-		var sleeve := part(arm,sleeve_mesh,Vector3(side*.057,-.05,0),Vector3.ONE,tint,player)
+		var sleeve := part(arm,sleeve_mesh,Vector3(side*.057,-.05,0),Vector3.ONE,tint)
 		sleeve.rotation.z = side*.217
-		editable[0].append(sleeve)
 		trim(arm,Vector3(side*.102,-.289,.005),Vector3(.151,.056,.146),coat)
-		editable[2].append(part(arm,palm,Vector3(side*.105,-.372,.016),Vector3.ONE,skin,player))
+		part(arm,palm,Vector3(side*.105,-.372,.016),Vector3.ONE,skin)
 	if flavor=="tom":
 		var cap := profile("work cap",[Vector4(-.006,.223,.17,0),Vector4(.069,.222,.172,0),Vector4(.128,.125,.10,-.024),Vector4(.141,.010,.014,0)])
 		part(person,cap,Vector3(0,1.611,-.013),Vector3.ONE,Color("#356069"))
@@ -197,12 +185,9 @@ func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: 
 		trim(person,Vector3(0,.94,-.173),Vector3(.325,.355,.202),Color("#8b7655"))
 		for x in [-.119,.119]:
 			trim(person,Vector3(x,.94,.151),Vector3(.047,.34,.027),Color("#af9068"))
-	if not player:
-		bake_costume(person,face)
-		for limb in ["LeftLeg","RightLeg","LeftArm","RightArm"]:
-			bake_costume(person.get_node(limb))
-		return {}
-	return {"parts":editable,"collars":collars}
+	bake_costume(person,face)
+	for limb in ["LeftLeg","RightLeg","LeftArm","RightArm"]:
+		bake_costume(person.get_node(limb))
 
 func glasses(person: Node3D,width: float):
 	for side in [-1.0,1.0]:

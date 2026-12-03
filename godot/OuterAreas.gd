@@ -90,6 +90,7 @@ static func in_bog_water(p: Vector3) -> bool:
 var map_labels: Array[Label3D] = []
 var access_roads: Array[Curve3D] = []
 var park_road: Curve3D
+var market_road: Curve3D
 
 static func relocate_old_position(p: Vector3) -> Vector3:
 	var point := Vector2(p.x,p.z)
@@ -178,7 +179,7 @@ func build(world: Node3D):
 		world.town_strip(curve.get_baked_points(),3.35,.084,Color("#c3b49e"))
 		world.town_strip(curve.get_baked_points(),2.45,.17,Color("#515462"))
 	Westwood.build_estate(world)
-	preload("res://WestwoodMarket.gd").build(world,access_roads[0])
+	market_road = preload("res://WestwoodMarket.gd").build(world,access_roads[0])
 	world.town_strip(PackedVector3Array([Westwood.FRONT_GATE+Vector3(0,0,4),Westwood.FRONT_GATE]),2.35,.182,Color("#515462"))
 	for x in [-230.0,-218.0,-207.0,-193.0,-182.0]:
 		world.imported_prop("tree-oak-dark",Vector3(x,0,-134.5+sin(x)*2.2),4.4,world)
