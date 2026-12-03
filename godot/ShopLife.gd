@@ -157,8 +157,14 @@ func decorate_new_room(index: int, room: Node3D):
 	who.position = Vector3(.75,0,-3.23)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6718+index*391
-	world.build_cozy_person(who,tint,rng,"ellis" if index==Venue.HOUSE_CO else "worker")
-	if index==Venue.HOUSE_CO:
+	var staff: String = {Venue.HOUSE_CO:"ellis",Venue.FIRE:"fire",Venue.FLEA:"market",Venue.POST:"postal"}.get(index,"worker")
+	world.build_cozy_person(who,tint,rng,staff,0 if index==Venue.FIRE else -1)
+	if index==Venue.FIRE:
+		var firefighter := Node3D.new()
+		room.add_child(firefighter)
+		firefighter.position = Vector3(-2.65,0,-2.35)
+		world.build_cozy_person(firefighter,tint,rng,"fire",1)
+	if index==Venue.HOUSE_CO and not who.has_meta("gobkit_model"):
 		world.ball(Vector3(0,1.59,0),Vector3(.75,.12,.71),Color("#504545"),who)
 		world.ball(Vector3(0,1.68,-.03),Vector3(.59,.25,.58),Color("#74625c"),who)
 		world.room_piece(who,Vector3(.22,1.01,.30),Vector3(.16,.13,.04),Color("#e1c48b"))

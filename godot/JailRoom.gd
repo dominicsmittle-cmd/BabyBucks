@@ -150,7 +150,7 @@ func show_room():
 	cellmate.position = TABLE_SEAT
 	cellmate.rotation.y = -.9
 	var inmate: int = world.jail_cellmate
-	world.build_cozy_person(cellmate,OUTFITS[inmate])
+	world.build_cozy_person(cellmate,OUTFITS[inmate],null,"inmate",inmate)
 	nameplate = label_3d(cellmate,Vector3(0,1.95,0),.010)
 	nameplate.text = CELL_NAMES[inmate]
 	guide_step = 0

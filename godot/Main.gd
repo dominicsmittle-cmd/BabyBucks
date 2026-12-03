@@ -292,7 +292,8 @@ func finish_sale(accepted: bool):
 		daily_profit += offer-costs[item]
 		reputation = mini(100,reputation+1)
 	refresh_status()
-	customer.get_meta("head").material_override.albedo_color = customer.get_meta("skin")
+	if customer.has_meta("head"):
+		customer.get_meta("head").material_override.albedo_color = customer.get_meta("skin")
 	phase = 3
 	sale_back.hide()
 
@@ -648,6 +649,8 @@ func _ready():
 		person.set_meta("walk_dir",1.0 if i%2==0 else -1.0)
 		person.set_meta("day_spawn",person.position)
 		build_cozy_person(person,[Color("#769db9"),Color("#bd7759"),Color("#55865b"),Color("#ad83b4")].pick_random())
+		walkers.append(person)
+		if person.has_meta("gobkit_model"): continue
 		var hat_color: Color = [Color("#b84e48"),Color("#386b9b"),Color("#d5a449"),Color("#78518c"),Color("#466e50")].pick_random()
 		match i % 5:
 			0:
@@ -664,7 +667,6 @@ func _ready():
 				ball(Vector3(0,1.58,-.34),Vector3(.55,.075,.55),hat_color,person)
 		if i%3==0:
 			ball(Vector3(0,.86,-.28),Vector3(.48,.58,.28),hat_color,person)
-		walkers.append(person)
 	var hud := CanvasLayer.new()
 	add_child(hud)
 	var hud_back := Panel.new()
@@ -836,7 +838,7 @@ func _ready():
 func _process(delta):
 	update_alien(delta)
 	update_rain(delta)
-	if alien.visible:
+	if alien.visible and not player_character:
 		var moving: bool = absf(alien.get_node("LeftLeg").rotation.x)>.025
 		player_art.animate(delta,alien_stride,moving)
 
@@ -906,7 +908,8 @@ func legacy_business_process(delta):
 					sale_back.show()
 			elif phase == 2:
 				patience -= delta
-				p.get_meta("head").material_override.albedo_color = Color("#e76b55") if patience < 3 else Color(["#e76b55","#79a9e8","#b58ae8","#b6b6b6","#e6c65b","#f0ad49","#81d28a"][personality])
+				if p.has_meta("head"):
+					p.get_meta("head").material_override.albedo_color = Color("#e76b55") if patience < 3 else Color(["#e76b55","#79a9e8","#b58ae8","#b6b6b6","#e6c65b","#f0ad49","#81d28a"][personality])
 				if patience < 3 and mood != "About to leave":
 					mood = "About to leave"
 					refresh_offer()
@@ -1465,7 +1468,7 @@ func build_office():
 		add_child(worker)
 		worker.position = Vector3(ox,0,-6)
 		worker.hide()
-		build_cozy_person(worker,[Color("#394d62"),Color("#677e70"),Color("#986f59"),Color("#75668c"),Color("#527c91"),Color("#a17d45")][j])
+		build_cozy_person(worker,[Color("#394d62"),Color("#677e70"),Color("#986f59"),Color("#75668c"),Color("#527c91"),Color("#a17d45")][j],null,"office",j)
 		office_workers.append(worker)
 		var door := Vector3(ox+float(j%2)*.65-.325,0,-6.15)
 		var turn_x: float = [-49.0,-27.8,-43.0,-17.0,-47.0,-4.5][j]
@@ -1810,7 +1813,7 @@ func build_neighborhood_part_one():
 	for px in [45.0,51.0]:
 		box(Vector3(px,1.7,32.18),Vector3(.10,1.6,.10),Color("#e7e2d4"))
 	box(Vector3(53,.65,34.8),Vector3(.65,1.3,.65),Color("#315e83"))
-	add_local_resident(PackedVector3Array([Vector3(48,0,25),Vector3(59,0,20),Vector3(59,0,11),Vector3(54,0,8),Vector3(30,0,8),Vector3(0,0,8),Vector3(-20,0,8),Vector3(0,0,8),Vector3(54,0,8),Vector3(59,0,20),Vector3(48,0,25)]),Color("#315e83"))
+	add_local_resident(PackedVector3Array([Vector3(48,0,25),Vector3(59,0,20),Vector3(59,0,11),Vector3(54,0,8),Vector3(30,0,8),Vector3(0,0,8),Vector3(-20,0,8),Vector3(0,0,8),Vector3(54,0,8),Vector3(59,0,20),Vector3(48,0,25)]),Color("#315e83"),"postal")
 
 func sync_cozy_arms(p: Node3D):
 	if p.has_node("LeftArm") and p.has_node("RightArm"):
@@ -1822,11 +1825,24 @@ const TownCharacters := preload("res://TownCharacters.gd")
 var character_art := TownCharacters.new()
 const PlayerCharacter := preload("res://PlayerCharacter.gd")
 var player_art := PlayerCharacter.new()
+const GobkitCast := preload("res://GobkitCast.gd")
+var gobkit_cast := GobkitCast.new()
+var player_character: GobkitCast.Character
 
-func build_cozy_person(p: Node3D, tint: Color, random_source: RandomNumberGenerator = null, style: String = ""):
+func build_cozy_person(p: Node3D, tint: Color, random_source: RandomNumberGenerator = null, style: String = "", fixed_index: int = -1):
 	var skin := randi() if random_source==null else random_source.randi()
 	var hair := randi() if random_source==null else random_source.randi()
-	character_art.build(p,tint,skin,hair,style)
+	var group := style if gobkit_cast.roster.has(style) else "resident"
+	var variant := skin if random_source and group == "resident" and fixed_index < 0 else fixed_index
+	if not gobkit_cast.dress(p,group,variant):
+		character_art.build(p,tint,skin,hair,style)
+
+func set_character_temperament(person: Node3D, temperament: int):
+	if person.has_meta("gobkit_character"):
+		var costume := person.get_meta("gobkit_character") as GobkitCast.Character
+		costume.set_temperament(temperament)
+	else:
+		character_art.set_personality(person,temperament)
 
 var household_count := 0
 var household_names := ["Miller","Parker","Garcia","Bennett","Wilson","Brooks","Reed","Hayes","Kim","Patel","Rivera","Morgan","Clark","Young"]
@@ -1854,11 +1870,11 @@ func add_household(route: PackedVector3Array, tint: Color):
 		label.position.y = 2.0
 		p.add_child(label)
 
-func add_local_resident(route: PackedVector3Array, tint: Color):
+func add_local_resident(route: PackedVector3Array, tint: Color, style: String = ""):
 	var p := Node3D.new()
 	add_child(p)
 	p.position = route[0]
-	build_cozy_person(p,tint)
+	build_cozy_person(p,tint,null,style)
 	p.set_meta("waypoint",1)
 	p.set_meta("wait",randf_range(0,3))
 	local_residents.append(p)
@@ -1873,7 +1889,7 @@ func update_travelers(delta: float):
 		traveler_next = randf_range(20,40)
 		var p := Node3D.new()
 		add_child(p)
-		build_cozy_person(p,Color("#b48b68"))
+		build_cozy_person(p,Color("#b48b68"),null,"traveler")
 		p.position = Vector3(72,0,-58)
 		p.set_meta("step",0)
 		p.set_meta("pause",0.0)
@@ -3285,9 +3301,11 @@ func setup_alien():
 	alien = Node3D.new()
 	add_child(alien)
 	alien.position = alien_home
-	var design := player_art.build(alien,character_art)
-	appearance_parts = design.parts
-	shoe_collars.assign(design.collars)
+	player_character = gobkit_cast.dress(alien,"player")
+	if not player_character:
+		var design := player_art.build(alien,character_art)
+		appearance_parts = design.parts
+		shoe_collars.assign(design.collars)
 	paint_player_appearance()
 	alien.scale = Vector3.ONE*.95
 	view_camera.size = 17.0
@@ -4802,6 +4820,10 @@ func make_patrol_officer(at: Vector3, random_source: RandomNumberGenerator = nul
 	add_child(officer)
 	build_cozy_person(officer,Color("#2c405e"),random_source,"police")
 	officer.position = at
+	if officer.has_meta("gobkit_model"):
+		var badge := ball(Vector3(.18,.88,.37),Vector3(.12,.115,.045),Color("#e5b660"),officer)
+		officer.set_meta("hat_beacon",badge.material_override)
+		return officer
 	var cap := CylinderMesh.new()
 	cap.top_radius = .30
 	cap.bottom_radius = .34
@@ -5077,6 +5099,13 @@ func appearance_colors() -> Array:
 
 func paint_player_appearance():
 	var indices := appearance_colors()
+	if player_character:
+		var colors: Array[Color] = []
+		for category in range(indices.size()):
+			colors.append(AppearanceMenu.COLORS[category][indices[category]])
+		player_character.set_wardrobe(colors)
+		alien.set_meta("skin",colors[2])
+		return
 	for category in range(indices.size()):
 		var tint: Color = AppearanceMenu.COLORS[category][indices[category]]
 		for part: MeshInstance3D in appearance_parts[category]:
@@ -5168,6 +5197,11 @@ func decorate_hospital(room: Node3D):
 	room.add_child(nurse)
 	nurse.position = Vector3(2.6,0,-3.2)
 	build_cozy_person(nurse,Color("#5f9a91"),null,"nurse")
+	for staff in [["doctor",Vector3(-1.6,0,-2.5)],["paramedic",Vector3(3.05,0,.1)]]:
+		var person := Node3D.new()
+		room.add_child(person)
+		person.position = staff[1]
+		build_cozy_person(person,Color("#86aba7"),null,staff[0])
 	shop_life.add_clerk(ShopLife.Venue.HOSPITAL,nurse)
 	fishing_shop_sign(room,"RECOVERY WARD",Vector3(0,2.28,-3.80))
 
@@ -5543,7 +5577,8 @@ func decorate_community_shop(room: Node3D,index: int):
 	var worker := Node3D.new()
 	room.add_child(worker)
 	worker.position = Vector3(0,0,-3.2)
-	build_cozy_person(worker,tint)
+	var staff: String = ["tom","larry","nurse","mechanic","motel","police_desk","worker"][index]
+	build_cozy_person(worker,tint,null,staff)
 	shop_life.add_clerk(index,worker)
 	if index==ShopLife.Venue.MOTEL:
 		room_piece(room,Vector3(3.24,.33,1.92),Vector3(1.43,.50,2.28),Color("#8d6d51"))
@@ -6199,7 +6234,7 @@ func decorate_community_center(room: Node3D):
 	var worker := Node3D.new()
 	room.add_child(worker)
 	worker.position = Vector3(0,0,-3.3)
-	build_cozy_person(worker,tint)
+	build_cozy_person(worker,tint,null,"community")
 	indoor_contacts.append({"person":worker,"title":"Community desk"})
 	fishing_shop_sign(room,"COMMUNITY CENTER",Vector3(0,2.4,-3.7))
 	room_piece(room,Vector3(4.7,1.6,0),Vector3(.1,1.2,2),Color("#b99b70"))
@@ -6214,7 +6249,7 @@ func decorate_fishing_shop(room: Node3D, index: int):
 		var keeper := Node3D.new()
 		room.add_child(keeper)
 		keeper.position = Vector3(x-.58,0,-2.85)
-		build_cozy_person(keeper,tint)
+		build_cozy_person(keeper,tint,null,"fishing",i)
 		if i==1: scale_seller_arm = keeper.get_node("RightArm")
 		var words := "MARA • BAIT & RODS" if i==0 else "GUS • FISH SCALE"
 		if index==BOG_TACKLE_SHOP:
@@ -6958,11 +6993,19 @@ func equip_hat(style: int):
 	if style>=0 and not hat_owned.has(style): return
 	hat_equipped = style
 	if is_instance_valid(worn_hat): worn_hat.queue_free()
+	worn_hat = null
 	if hat_equipped>=0:
-		worn_hat = Node3D.new()
+		attach_worn_hat()
+
+func attach_worn_hat():
+	worn_hat = Node3D.new()
+	if player_character:
+		player_character.hat_mount.add_child(worn_hat)
+		worn_hat.scale = Vector3.ONE * 1.1
+	else:
 		player_art.head.add_child(worn_hat)
 		worn_hat.position = Vector3(-.006,.257,-.018)
-		make_hat(worn_hat,hat_equipped)
+	make_hat(worn_hat,hat_equipped)
 
 var wall_map_open := false
 var wall_map_close: Button
@@ -7356,10 +7399,7 @@ func restore_progress(progress: Dictionary):
 	if is_instance_valid(worn_hat): worn_hat.queue_free()
 	worn_hat = null
 	if hat_equipped>=0 and hat_equipped<hat_names.size() and hat_owned.has(hat_equipped):
-		worn_hat = Node3D.new()
-		player_art.head.add_child(worn_hat)
-		worn_hat.position = Vector3(-.006,.257,-.018)
-		make_hat(worn_hat,hat_equipped)
+		attach_worn_hat()
 	if hat_site>=0 and hat_site<hat_sites.size():
 		hat_cart.position = hat_sites[hat_site]
 		hat_cart.show()

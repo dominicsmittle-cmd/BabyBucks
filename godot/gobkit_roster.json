@@ -1,0 +1,280 @@
+{
+  "player": [
+    {
+      "pack": 15,
+      "model": "Student"
+    }
+  ],
+  "resident": [
+    {
+      "pack": 1,
+      "model": "GrandmaShopper"
+    },
+    {
+      "pack": 1,
+      "model": "OfficeLady"
+    },
+    {
+      "pack": 1,
+      "model": "FoodCourier"
+    },
+    {
+      "pack": 1,
+      "model": "Shoplifter"
+    },
+    {
+      "pack": 1,
+      "model": "Schoolkid"
+    },
+    {
+      "pack": 2,
+      "model": "SalesRep"
+    },
+    {
+      "pack": 15,
+      "model": "OfficeWorker"
+    },
+    {
+      "pack": 15,
+      "model": "StreetMime"
+    },
+    {
+      "pack": 15,
+      "model": "HotDogVendor"
+    },
+    {
+      "pack": 17,
+      "model": "FarmHand"
+    },
+    {
+      "pack": 17,
+      "model": "SunflowerGrower"
+    },
+    {
+      "pack": 19,
+      "model": "Schoolboy"
+    },
+    {
+      "pack": 19,
+      "model": "Schoolgirl"
+    },
+    {
+      "pack": 21,
+      "model": "RestaurantGuest"
+    },
+    {
+      "pack": 21,
+      "model": "Waitress"
+    },
+    {
+      "pack": 24,
+      "model": "BallKid"
+    },
+    {
+      "pack": 24,
+      "model": "BugNetGirl"
+    },
+    {
+      "pack": 24,
+      "model": "DinoHoodKid"
+    },
+    {
+      "pack": 24,
+      "model": "PinwheelGirl"
+    },
+    {
+      "pack": 24,
+      "model": "TeddyGirl"
+    },
+    {
+      "pack": 28,
+      "model": "ToteBagSaleswoman"
+    }
+  ],
+  "office": [
+    {
+      "pack": 2,
+      "model": "Accountant"
+    },
+    {
+      "pack": 2,
+      "model": "OfficeIntern"
+    },
+    {
+      "pack": 2,
+      "model": "ItEngineer"
+    },
+    {
+      "pack": 2,
+      "model": "OfficeManager"
+    },
+    {
+      "pack": 28,
+      "model": "ProjectManager"
+    },
+    {
+      "pack": 28,
+      "model": "HrDirector"
+    }
+  ],
+  "traveler": [
+    {
+      "pack": 8,
+      "model": "AirTraveller"
+    },
+    {
+      "pack": 27,
+      "model": "HotelGuest"
+    },
+    {
+      "pack": 27,
+      "model": "Bellhop"
+    }
+  ],
+  "postal": [
+    {
+      "pack": 15,
+      "model": "DeliveryRider"
+    }
+  ],
+  "tom": [
+    {
+      "pack": 1,
+      "model": "StockClerk"
+    }
+  ],
+  "larry": [
+    {
+      "pack": 23,
+      "model": "GangKingpin"
+    }
+  ],
+  "ellis": [
+    {
+      "pack": 2,
+      "model": "CompanyCeo"
+    }
+  ],
+  "worker": [
+    {
+      "pack": 1,
+      "model": "Cashier"
+    },
+    {
+      "pack": 1,
+      "model": "StoreManager"
+    }
+  ],
+  "market": [
+    {
+      "pack": 17,
+      "model": "MarketVendor"
+    },
+    {
+      "pack": 26,
+      "model": "FlowerSeller"
+    }
+  ],
+  "nurse": [
+    {
+      "pack": 5,
+      "model": "WardNurse"
+    }
+  ],
+  "doctor": [
+    {
+      "pack": 5,
+      "model": "WhiteCoatDoctor"
+    }
+  ],
+  "paramedic": [
+    {
+      "pack": 5,
+      "model": "Paramedic"
+    }
+  ],
+  "police": [
+    {
+      "pack": 12,
+      "model": "PatrolConstable"
+    },
+    {
+      "pack": 12,
+      "model": "HighwayPatrol"
+    },
+    {
+      "pack": 12,
+      "model": "StationDetective"
+    }
+  ],
+  "police_desk": [
+    {
+      "pack": 12,
+      "model": "PoliceChief"
+    }
+  ],
+  "inmate": [
+    {
+      "pack": 12,
+      "model": "BookedSuspect"
+    },
+    {
+      "pack": 12,
+      "model": "ToughInmate"
+    },
+    {
+      "pack": 12,
+      "model": "EscapedConvict"
+    }
+  ],
+  "fire": [
+    {
+      "pack": 7,
+      "model": "FireChief"
+    },
+    {
+      "pack": 15,
+      "model": "Firefighter"
+    }
+  ],
+  "ranger": [
+    {
+      "pack": 7,
+      "model": "WaterRescuer"
+    }
+  ],
+  "guard": [
+    {
+      "pack": 2,
+      "model": "SecurityGuard"
+    }
+  ],
+  "mechanic": [
+    {
+      "pack": 20,
+      "model": "SiteWelder"
+    }
+  ],
+  "motel": [
+    {
+      "pack": 27,
+      "model": "FrontDeskClerk"
+    }
+  ],
+  "community": [
+    {
+      "pack": 2,
+      "model": "Receptionist"
+    }
+  ],
+  "fishing": [
+    {
+      "pack": 17,
+      "model": "FarmOwner"
+    },
+    {
+      "pack": 17,
+      "model": "PumpkinGrower"
+    }
+  ]
+}

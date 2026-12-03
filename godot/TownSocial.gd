@@ -167,7 +167,7 @@ func setup(game: Node3D, root: Control):
 
 func register(id: String, person: Node3D, title: String, home: Vector3 = Vector3.INF, resident_index: int = -1):
 	var temperament := posmod(id.hash(),MOODS.size())
-	world.character_art.set_personality(person,temperament)
+	world.set_character_temperament(person,temperament)
 	profiles[id] = {"person":person,"name":title,"home":home,"resident":resident_index,"temperament":temperament,
 		"voice":ResidentDialogue.voice(id,title,person.has_meta("resident_name"))}
 	by_node[person] = id
@@ -769,7 +769,7 @@ func update_guard(delta: float):
 		guard = Node3D.new()
 		world.add_child(guard)
 		guard.position = guard_post(choice)
-		world.build_cozy_person(guard,Color("#2c3e55"))
+		world.build_cozy_person(guard,Color("#2c3e55"),null,"guard")
 		world.ball(Vector3(0,1.42,.307),Vector3(.45,.095,.060),Color("#172532"),guard)
 		world.room_piece(guard,Vector3(-.14,.91,.22),Vector3(.08,.09,.018),Color("#dfb872"))
 	var post := guard_post(guard_id)

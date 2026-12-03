@@ -201,7 +201,7 @@ func setup(game: Node3D, root: Control):
 	for route in PATROLS:
 		var guard := Node3D.new()
 		world.add_child(guard)
-		world.build_cozy_person(guard,Color("#435757"))
+		world.build_cozy_person(guard,Color("#435757"),null,"guard")
 		world.room_piece(guard,Vector3(.19,1.04,.25),Vector3(.13,.14,.035),Color("#d3b570"))
 		guard.position = route[0]
 		var heading: Vector3 = route[1]-route[0]
