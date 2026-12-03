@@ -109,7 +109,8 @@ jobs:
           if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/baby-launch.log; then exit 1; fi
           godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_gobkit_motion.gd"
           godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_resident_relationships.gd"
-          godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_quests.gd" 2>&1 | tee /tmp/baby-quests.log
+          godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_quests.gd" > /tmp/baby-quests.log 2>&1 || { cat /tmp/baby-quests.log; exit 1; }
+          cat /tmp/baby-quests.log
           if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/baby-quests.log; then exit 1; fi
           godot --headless --verbose --path godot --export-debug Android "$GITHUB_WORKSPACE/build/BabyBucks-3D-preview.apk"
           test -s build/BabyBucks-3D-preview.apk

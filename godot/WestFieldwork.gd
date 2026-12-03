@@ -5,6 +5,7 @@ const QUARRY_DESK := Vector3(-74.4,0,94.4)
 const RUINS_DESK := Vector3(-116.2,0,-139.3)
 const CISTERN := Vector3(-91,0,-164)
 const SAMPLE_NAMES := ["Copper seam", "Fossil shelf", "Quartz pocket"]
+const SAMPLES := ["copper sample", "fossil sample", "quartz sample"]
 const RELIC_SPOTS := [Vector3(-108,0,-149), Vector3(-119,0,-155), Vector3(-101,0,-164)]
 const RELIC_NAMES := ["Water wheel", "Bell post", "Canal gate"]
 const INSCRIPTIONS := [
@@ -34,7 +35,7 @@ func setup(game: Node3D):
 	for i in range(Districts.QUARRY_SAMPLE_STEPS.size()):
 		var at := ramp[Districts.QUARRY_SAMPLE_STEPS[i]]
 		at.y = Districts.quarry_height(at)
-		notes.add_site("quarry_sample_%d" % i, at, "Collect "+SAMPLE_NAMES[i].to_lower(), "sample")
+		notes.add_site("quarry_sample_%d" % i, at, "Collect "+SAMPLES[i], "sample")
 	for i in range(RELIC_SPOTS.size()):
 		notes.add_site("ruins_relic_%d" % i, RELIC_SPOTS[i], "Read "+RELIC_NAMES[i].to_lower(), "relic")
 	var cistern: Node3D = notes.add_site("ruins_cistern", CISTERN, "", "cistern")

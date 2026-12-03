@@ -158,6 +158,13 @@ func check_southside():
 	check(town.valid_saved_progress(delivery_save),"Night delivery could not be saved")
 	town.restore_progress(delivery_save)
 	check(truck.visible and notes.ticket_ready(),"Reloading the night lost the truck or ticket")
+	use_site("ticket")
+	close()
+	check(truck.visible and not notes.ticket_ready(),"Collecting the ticket instantly removed the parked truck")
+	var pickup_save: Dictionary = town.capture_progress()
+	town.restore_progress(pickup_save)
+	check(truck.visible,"Reloading after pickup removed the parked truck")
+	town.restore_progress(delivery_save)
 	town.day_time = South.DELIVERY_LEAVES+South.DELIVERY_TRAVEL
 	notes.tick(0.0)
 	check(not truck.visible and notes.ticket_ready(),"Truck departure removed the unclaimed ticket")
@@ -227,5 +234,6 @@ func check_pod():
 	town.object_buttons[0].pressed.emit()
 	check(town.escape_pod.inside and not town.inside_mode,"The home hatch did not open the pod")
 	town.escape_pod.update_room(0.0)
-	town.escape_pod.door.pressed.emit()
+	var hatch := town.view_camera.unproject_position(Pod.ORIGIN+Pod.HATCH) as Vector2
+	check(town.escape_pod.tap_hatch(hatch),"The pod hatch did not respond to a tap")
 	check(not town.escape_pod.inside and town.inside_mode,"Pod hatch did not return to the home")
