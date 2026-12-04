@@ -843,6 +843,8 @@ func _ready():
 	save_ready = true
 
 func _process(delta):
+	lan_coop.tick(delta)
+	if lan_coop.controls_game(): return
 	update_alien(delta)
 	update_rain(delta)
 	if alien.visible and not player_character:
@@ -1205,6 +1207,9 @@ func map_offset() -> Vector3:
 	return Vector3(36,90,132)*(3.7 if wall_map_open else 1.0)
 
 func _input(event: InputEvent):
+	if lan_coop.controls_game():
+		if lan_coop.accepts_movement(): alien_touch(event)
+		return
 	if not wall_map_open and is_instance_valid(alien) and (not at_home_mode or inside_mode):
 		alien_touch(event)
 		return
@@ -1212,6 +1217,7 @@ func _input(event: InputEvent):
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
+	if lan_coop.controls_game(): return
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
@@ -3324,6 +3330,8 @@ var stick_vector := Vector2.ZERO
 var stick_size_index := 1
 var alien_running := false
 var settings_panel: PanelContainer
+const LanCoop := preload("res://LanCoop.gd")
+var lan_coop := LanCoop.new()
 const OptionsMenu := preload("res://OptionsMenu.gd")
 var options_menu: OptionsMenu
 var options_file := ConfigFile.new()
@@ -3424,6 +3432,12 @@ func setup_alien():
 	options_button.text = "Options"
 	save_menu.add_child(options_button)
 	options_button.pressed.connect(show_options)
+	var coop_button := Button.new()
+	coop_button.text = "Local Co-op"
+	save_menu.add_child(coop_button)
+	coop_button.pressed.connect(func():
+		settings_panel.hide()
+		lan_coop.open(can_start_coop()))
 	var quit_button := Button.new()
 	quit_button.text = "Quit"
 	save_menu.add_child(quit_button)
@@ -3469,10 +3483,32 @@ func setup_alien():
 	water.setup(self,root)
 	technology.setup(self,root)
 	escape_pod.setup(self,root)
+	lan_coop.setup(self,root)
 	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
 	camera_focus = alien.position
 	view_camera.position = camera_focus+Vector3(36,90,132)
 	view_camera.look_at(camera_focus)
+
+func can_start_coop() -> bool:
+	return not (escape_pod.crash_time>=0.0 or escape_pod.inside or house_co_owner.panel.visible
+		or inside_mode or active_business>=0 or at_home_mode or jailed or wall_map_open
+		or sleeping_transition or cliff_fall_elapsed>=0.0 or emergency_active or police_escort
+		or water.wet() or water.in_recovery() or bus_state in [BusState.BOARDING,BusState.RIDING]
+		or social.stage!=TownSocial.Stage.NONE or social.stun_left>0 or shop_life.panel.visible
+		or technology.panel.visible or load_menu.visible or options_menu.visible or appearance_menu.visible
+		or bus_picker.visible or not alien.visible)
+
+func walk_direction(motion: Vector2) -> Vector3:
+	var right := view_camera.global_transform.basis.x
+	right.y = 0
+	var forward := -view_camera.global_transform.basis.z
+	forward.y = 0
+	return right.normalized()*motion.x-forward.normalized()*motion.y
+
+func animate_walking_pose(actor: Node3D, swing: float):
+	actor.get_node("LeftLeg").rotation.x = swing
+	actor.get_node("RightLeg").rotation.x = -swing
+	sync_cozy_arms(actor)
 
 func return_to_escape_pod():
 	if escape_pod.crash_time>=0.0 or sleeping_transition or house_co_owner.panel.visible: return
@@ -3582,11 +3618,7 @@ func update_alien(delta: float):
 	if not at_home_mode and not emergency_active and not police_escort and not jailed and not bus_picker.visible:
 		motion = stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	motion = motion.limit_length()
-	var right := view_camera.global_transform.basis.x
-	right.y = 0
-	var forward := -view_camera.global_transform.basis.z
-	forward.y = 0
-	var direction_3d := right.normalized()*motion.x-forward.normalized()*motion.y
+	var direction_3d := walk_direction(motion)
 	if water.in_current():
 		water.step_current(delta,direction_3d)
 		update_water_view(delta)
@@ -3613,12 +3645,9 @@ func update_alien(delta: float):
 		alien.rotation.y = lerp_angle(alien.rotation.y,atan2(direction_3d.x,direction_3d.z),minf(delta*14,1))
 		var cadence := 5.2 if water.wet() else (7.5 if sneaking else (15.0 if alien_running else 9.0))
 		alien_stride += delta*cadence*motion.length()
-		alien.get_node("LeftLeg").rotation.x = sin(alien_stride)*.65
-		alien.get_node("RightLeg").rotation.x = -sin(alien_stride)*.65
+		animate_walking_pose(alien,sin(alien_stride)*.65)
 	else:
-		alien.get_node("LeftLeg").rotation.x = 0
-		alien.get_node("RightLeg").rotation.x = 0
-	sync_cozy_arms(alien)
+		animate_walking_pose(alien,0.0)
 	recovery_time = maxf(0,recovery_time-delta)
 	if not at_home_mode and not emergency_active and not police_escort:
 		var already_wet := water.wet()
@@ -5375,8 +5404,9 @@ var ambulance_loaded := false
 var second_bear: Node3D
 var second_den := Vector3(-77,0,38)
 
-func update_daylight():
-	var hour := fposmod(6.0+day_time/150.0*24.0,24.0)
+func update_daylight(at_time: float = -1.0):
+	var time := day_time if at_time<0.0 else at_time
+	var hour := fposmod(6.0+time/150.0*24.0,24.0)
 	var daylight := smoothstep(6.0,8.0,hour)*(1.0-smoothstep(21.0,23.5,hour))
 	var twilight := clampf(1.0-absf(hour-21.75)/.75,0,1)
 	var sky_color := Color("#273749").lerp(Color("#b6cfcc"),daylight)
@@ -7195,7 +7225,7 @@ func capture_progress() -> Dictionary:
 	return progress.duplicate(true)
 
 func save_progress(autosave: bool = false) -> bool:
-	if not save_ready: return false
+	if not save_ready or lan_coop.controls_game(): return false
 	var history := read_save_history()
 	history.push_front({
 		"progress": capture_progress(),
