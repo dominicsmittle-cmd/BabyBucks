@@ -16,6 +16,8 @@ const STOCK_REQUESTS := [[1,2],[0,1],[2,0],[1,0]]
 const CUSTOMERS := ["Nell", "Jonah", "Mina"]
 const ORDER_PAY := [260,425,625]
 const BOOTH_PAY := [175,300,450]
+const RENTAL_FEE := 225
+const STORE_FEE := 9500
 const SHOPPER_START := [Vector3(17,0,62.8),Vector3(18,0,64.6),Vector3(19.4,0,66.1)]
 const SHOPPER_EXIT := Vector3(20.2,0,62.6)
 const SALE_SPOT := BOOTH+Vector3(0,0,-1.42)
@@ -26,11 +28,15 @@ var world: Node3D
 var stalls: Node3D
 var order_stall: Node3D
 var board_status: Label3D
+var vendor_sign: Label3D
 var shoppers: Array[Node3D] = []
 var market_day := 0
 var order_mask := 0
 var sales := 0
 var sales_day := 0
+var rental_day := 0
+var owns_store := false
+var crowd_round := 0
 var crowd_day := 0
 var coop_display := false
 
@@ -46,7 +52,8 @@ func setup(game: Node3D):
 	stalls = Node3D.new()
 	stalls.name = "CommunityMarket"
 	world.add_child(stalls)
-	make_stall(BOOTH,Color("#347671"),"YOUR VENDOR BOOTH")
+	var vendor := make_stall(BOOTH,Color("#347671"),"YOUR VENDOR BOOTH")
+	vendor_sign = vendor.get_node("StallSign")
 	order_stall = make_stall(ORDER_STALL,Color("#b46748"),"MARKET ORDERS")
 	for i in range(CUSTOMERS.size()):
 		var person := Node3D.new()
@@ -74,6 +81,7 @@ func make_stall(at: Vector3, fabric: Color, words: String) -> Node3D:
 	for x in [-.85,.79]:
 		world.room_piece(booth,Vector3(x,1.05,.04),Vector3(.49,.25,.37),wood.lightened(.16))
 	var label := Label3D.new()
+	label.name = "StallSign"
 	booth.add_child(label)
 	label.position.y = 2.79
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -237,41 +245,94 @@ func deliver(slot: int, from_journal: bool):
 func sold_today() -> int:
 	return sales if sales_day==world.day else 0
 
+func sale_limit() -> int:
+	return CUSTOMERS.size()*(2 if owns_store or rental_day==world.day else 1)
+
 func buyer_ready() -> bool:
-	var next := sold_today()
-	return crowd_day==world.day and next<shoppers.size() and shoppers[next].position.distance_to(SALE_SPOT)<.22
+	var sold := sold_today()
+	return crowd_day==world.day and sold<sale_limit() and crowd_round==sold/CUSTOMERS.size() \
+		and shoppers[sold%CUSTOMERS.size()].position.distance_to(SALE_SPOT)<.22
 
 func show_booth():
 	if not near(BOOTH): return
 	var journal = world.technology
 	if not booth_open():
-		journal.show_story("Your vendor booth","The booth opens daily from 9 AM to 6 PM. Bring DVDs, watches or collectibles to sell.")
+		journal.show_story("Your vendor booth","The booth opens daily from 9 AM to 6 PM. Bring your resale stock to Community Plaza.")
 		return
-	var next := sold_today()
-	if next>=CUSTOMERS.size():
-		journal.show_story("Your market booth","All three shoppers bought something. New shoppers arrive tomorrow.")
-		return
-	if not buyer_ready():
-		journal.show_story("Your market booth","%s is walking over. Try the booth again when they reach the counter." % CUSTOMERS[next])
-		return
-	journal.open_panel("Your market booth","%s is shopping" % CUSTOMERS[next],
-		"Sell one item from your resale stock. Walk-up sales %d/%d." % [next,CUSTOMERS.size()])
-	for item in range(BOOTH_PAY.size()):
-		journal.add_choice("%s (%d) • $%.2f" % [world.crate_names[item],world.crate_goods[item],BOOTH_PAY[item]/100.0],
-			sell.bind(item),world.crate_goods[item]<1)
+	var sold := sold_today()
+	var words := "Sell one item from your resale stock. Walk-up sales %d/%d." % [sold,sale_limit()]
+	var ready := buyer_ready()
+	if not ready:
+		words = "A shopper is on the way. Try again when they reach the counter."
+		if sold>=sale_limit():
+			words = "All scheduled shoppers have visited. A guest stall brings three more." if rental_day!=world.day and not owns_store else "All scheduled shoppers have visited. The next shoppers arrive tomorrow."
+	var subtitle := "%s is shopping" % CUSTOMERS[sold%CUSTOMERS.size()] if ready else "Walk-up sales"
+	journal.open_panel("Your market shop" if owns_store else "Your market booth",subtitle,words)
+	if ready:
+		for item in range(BOOTH_PAY.size()):
+			journal.add_choice("%s (%d) • $%.2f" % [world.crate_names[item],world.crate_goods[item],BOOTH_PAY[item]/100.0],
+				sell.bind(item),world.crate_goods[item]<1)
+		journal.add_choice("Sell harvest and finds",show_field_goods)
+	if not owns_store:
+		journal.add_choice("Stall upgrades",show_rental)
 	journal.add_choice("Close",journal.close_panel)
 
+func show_rental():
+	if not near(BOOTH) or not booth_open(): return
+	var journal = world.technology
+	journal.open_panel("Stall upgrades","Outside the Community Center","The free booth gets three shoppers a day. Rent extra space for today or buy the permanent market shop to serve six shoppers every day at this location.")
+	journal.add_choice("Day rental • $2.25",rent,rental_day==world.day or owns_store or world.cash_cents()<RENTAL_FEE)
+	journal.add_choice("Buy market shop • $95",buy_store,owns_store or world.cash_cents()<STORE_FEE)
+	journal.add_choice("Back to booth",show_booth)
+
+func rent():
+	if not near(BOOTH) or not booth_open() or rental_day==world.day or owns_store or world.cash_cents()<RENTAL_FEE: return
+	world.recycling_cash = (world.cash_cents()-RENTAL_FEE)/100.0
+	rental_day = world.day
+	world.refresh_recycling_hud()
+	show_booth()
+
+func buy_store():
+	if not near(BOOTH) or not booth_open() or owns_store or world.cash_cents()<STORE_FEE: return
+	world.recycling_cash = (world.cash_cents()-STORE_FEE)/100.0
+	owns_store = true
+	refresh_vendor_sign()
+	world.refresh_recycling_hud()
+	show_booth()
+
+func show_field_goods():
+	if not near(BOOTH) or not booth_open() or not buyer_ready(): return
+	var journal = world.technology
+	var economy = world.town_economy
+	journal.open_panel("Your market booth","Harvest and finds","Offer one item to the next shopper.")
+	for item in range(economy.GOODS.size()):
+		journal.add_choice("%s (%d) • $%.2f" % [economy.GOODS[item],economy.stock[item],economy.PRICES[item]/100.0],
+			sell_field_good.bind(item),economy.stock[item]<1)
+	journal.add_choice("Back to booth",show_booth)
+
+func sell_field_good(item: int):
+	var economy = world.town_economy
+	if not near(BOOTH) or not booth_open() or not buyer_ready() or item not in range(economy.GOODS.size()) or economy.stock[item]<1: return
+	economy.stock[item] -= 1
+	var payment: int = economy.PRICES[item]
+	world.recycling_cash = (world.cash_cents()+payment)/100.0
+	finish_sale(economy.GOODS[item],payment)
+
 func sell(item: int):
-	if not booth_open() or not near(BOOTH) or not buyer_ready() or world.crate_goods[item]<1: return
-	if sales_day!=world.day:
-		sales_day = world.day
-		sales = 0
-	var customer: String = CUSTOMERS[sales]
+	if not booth_open() or not near(BOOTH) or not buyer_ready() or item not in range(BOOTH_PAY.size()) or world.crate_goods[item]<1: return
 	world.record_crate_sale(item,1,BOOTH_PAY[item])
-	sales += 1
+	finish_sale(world.crate_names[item],BOOTH_PAY[item])
+
+func finish_sale(item: String, payment: int):
+	var sold := sold_today()
+	sales_day = world.day
+	sales = sold+1
 	world.pda.record_trade(false)
 	world.refresh_recycling_hud()
-	world.technology.show_story("Booth sale","%s bought a %s for $%.2f." % [customer,world.crate_names[item].to_lower(),BOOTH_PAY[item]/100.0])
+	world.technology.show_story("Booth sale","%s bought %s for $%.2f." % [CUSTOMERS[sold%CUSTOMERS.size()],item.to_lower(),payment/100.0])
+
+func refresh_vendor_sign():
+	vendor_sign.text = "YOUR MARKET SHOP" if owns_store and not coop_display else "YOUR VENDOR BOOTH"
 
 func update(delta: float):
 	if not is_instance_valid(stalls): return
@@ -281,19 +342,22 @@ func update(delta: float):
 	order_stall.visible = is_open()
 	if not stalls.visible: return
 	var sold := sold_today()
-	if crowd_day!=world.day:
+	var next_round := mini(sold/CUSTOMERS.size(),(sale_limit()-1)/CUSTOMERS.size())
+	var round_sales := sold-next_round*CUSTOMERS.size()
+	if crowd_day!=world.day or crowd_round!=next_round:
 		crowd_day = world.day
+		crowd_round = next_round
 		for i in range(shoppers.size()):
 			shoppers[i].position = SHOPPER_START[i]
-			shoppers[i].visible = i>=sold
+			shoppers[i].visible = i>=round_sales
 	for i in range(shoppers.size()):
 		var person := shoppers[i]
 		if not person.visible: continue
-		var target := SHOPPER_EXIT if i<sold else SALE_SPOT+Vector3(float(i-sold)*1.27,0,-float(i-sold)*.57)
-		if world.walk_crate_customer(person,target,delta,2.27) and i<sold: person.hide()
+		var target := SHOPPER_EXIT if i<round_sales else SALE_SPOT+Vector3(float(i-round_sales)*1.27,0,-float(i-round_sales)*.57)
+		if world.walk_crate_customer(person,target,delta,2.27) and i<round_sales: person.hide()
 
 func snapshot() -> Dictionary:
-	return {"date":market_day,"orders":order_mask,"sales":sales,"sales_day":sales_day}
+	return {"date":market_day,"orders":order_mask,"sales":sales,"sales_day":sales_day,"rental_day":rental_day,"owns_store":owns_store}
 
 func valid_snapshot(data: Variant, day: int) -> bool:
 	if not data is Dictionary: return false
@@ -303,8 +367,12 @@ func valid_snapshot(data: Variant, day: int) -> bool:
 	var count: Variant = data.get("sales")
 	var last_sale: Variant = data.get("sales_day",date)
 	if not date is int or not delivered is int or not count is int or not last_sale is int: return false
-	if date<0 or date>day or delivered<0 or delivered>ORDER_MASK or count<0 or count>CUSTOMERS.size(): return false
+	if date<0 or date>day or delivered<0 or delivered>ORDER_MASK or count<0 or count>CUSTOMERS.size()*2: return false
 	if last_sale<0 or last_sale>day or (last_sale==0 and count!=0): return false
+	var rented: Variant = data.get("rental_day",0)
+	var store: Variant = data.get("owns_store",false)
+	if not store is bool or not rented is int or rented<0 or rented>day: return false
+	if count>CUSTOMERS.size() and rented!=last_sale and not store: return false
 	return market_date(date) if date>0 else delivered==0
 
 func restore(data: Dictionary):
@@ -312,5 +380,8 @@ func restore(data: Dictionary):
 	order_mask = data.get("orders",0)
 	sales = data.get("sales",0)
 	sales_day = data.get("sales_day",market_day)
+	rental_day = data.get("rental_day",0)
+	owns_store = data.get("owns_store",false)
+	refresh_vendor_sign()
 	crowd_day = 0
 	update(0.0)

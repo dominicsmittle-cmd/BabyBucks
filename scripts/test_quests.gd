@@ -12,6 +12,8 @@ const Fish := preload("res://FishingCatch.gd")
 const Mirror := preload("res://AppearanceMenu.gd")
 const Plaza := preload("res://CommunityPlaza.gd")
 const Merchant := preload("res://PlazaMerchant.gd")
+const Economy := preload("res://TownEconomy.gd")
+const Shop := preload("res://ShopLife.gd")
 
 var failures := 0
 var town: Node3D
@@ -78,7 +80,8 @@ func run():
 	check_mirror()
 	check_slots_and_bus()
 	check_cemetery_and_impacts()
-	if failures==0: print("Quest and save tests passed, including district routes, fixed save slots, bus discovery, traffic impacts and the cemetery.")
+	check_town_economy()
+	if failures==0: print("Quest and save tests passed, including the town economy, district routes, fixed save slots, bus discovery, traffic impacts and the cemetery.")
 	quit(0 if failures==0 else 1)
 
 func check_west():
@@ -711,3 +714,217 @@ func check_cemetery_and_impacts():
 	for i in range(14):
 		if town.traffic_impact.active(): town.traffic_impact.step(.22)
 	check(town.emergency_active and town.emergency_vehicle==town.parked_ambulance,"The other car crash outcome did not dispatch the ambulance")
+
+
+func choose_counter(label: String):
+	for button in town.shop_life.choices.get_children():
+		if button.text==label and not button.disabled:
+			button.pressed.emit()
+			return
+	check(false,"Missing or disabled counter option: "+label)
+
+func open_counter(venue: int):
+	town.enter_business_room(venue)
+	var shop: Shop = town.shop_life
+	shop.settle_mood("Counter regression test")
+	shop.stage = Shop.Scene.QUIET
+	town.teleport_player(town.business_rooms[venue].global_position+Vector3(0,0,-.5))
+	town.update_business_room(0.0)
+	shop.counter_button.pressed.emit()
+
+func check_town_economy():
+	town.reset_for_load()
+	town.restore_progress(town.save_defaults)
+	town.escape_pod.reset()
+	town.alien.show()
+	town.starter_home = true
+	town.lot.rebuild()
+	town.day = 38
+	town.day_time = 40.0
+	town.rain_today = false
+	town.recycling_cash = 400
+	var economy: Economy = town.town_economy
+	for id in economy.sites:
+		if id=="economy_ghost": continue
+		var at: Vector3 = economy.sites[id].position
+		check(not town.world_blocked(at,Vector3.INF) and not town.OuterAreas.in_district_water(at),
+			"Unreachable economy site %s at %s" % [id,at])
+
+	open_counter(Shop.Venue.POST)
+	choose_counter("Postal route")
+	choose_counter("Accept • $4.50")
+	check(economy.step(Economy.Job.POST)==1,"Post Office counter failed to start the route")
+	town.leave_business_room()
+	for index in range(Economy.POST_STOPS.size()): use_site("economy_post_%d" % index)
+	var cash: int = town.cash_cents()
+	open_counter(Shop.Venue.POST)
+	choose_counter("Postal route")
+	choose_counter("Collect $4.50")
+	check(town.cash_cents()==cash+450 and economy.step(Economy.Job.POST)==5,"Postal payout failed")
+	town.leave_business_room()
+
+	open_counter(Shop.Venue.WORKSHOP)
+	choose_counter("Tow calls and tools")
+	choose_counter("Accept • $5.75")
+	choose_counter("Steel pickaxe • $8.50")
+	choose_counter("Buy • $8.50")
+	check(economy.has_gear(Economy.Upgrade.PICKAXE),"Auto Shop did not install pickaxe")
+	town.leave_business_room()
+	var cart_at := economy.cart.position
+	use_site("economy_tow",Vector3(-1.25,0,0))
+	for frame in range(1000):
+		if economy.step(Economy.Job.TOW)==2: break
+		var target := Economy.TOW_YARD+Vector3(-1.0,0,0)
+		var pace: Vector3 = town.alien.position.move_toward(target,.12)-town.alien.position
+		town.alien.position = town.solid_walk(town.alien.position,pace)
+		economy.update_tow(1.0/30.0)
+	check(economy.step(Economy.Job.TOW)==2, "Cart could not be towed from %s to Auto Shop. Cart %s, player %s" %
+		[cart_at,economy.cart.position,town.alien.position])
+	cash = town.cash_cents()
+	open_counter(Shop.Venue.WORKSHOP)
+	choose_counter("Tow calls and tools")
+	choose_counter("Collect $5.75")
+	town.leave_business_room()
+	check(town.cash_cents()==cash+575,"Tow wages failed")
+
+	use_site("economy_estate")
+	choose("Accept • $4.25")
+	close()
+	for index in range(Economy.ESTATE_POTS.size()): use_site("economy_estate_%d" % index)
+	cash = town.cash_cents()
+	use_site("economy_estate")
+	choose("Collect $4.25")
+	close()
+	check(town.cash_cents()==cash+425,"Estate wages failed")
+
+	use_site("economy_forage_0")
+	use_site("economy_salvage_0")
+	use_site("economy_bog_0")
+	check(economy.stock[Economy.Goods.FORAGE]==1 and economy.stock[Economy.Goods.SALVAGE]==1
+		and economy.stock[Economy.Goods.BOG_ARTIFACT]==1,"Field goods were not routed to resale stock")
+	town.collected_litter[3] = 1
+	use_site("economy_antiques")
+	choose("Restore with one scrap metal")
+	close()
+	check(economy.stock[Economy.Goods.ANTIQUE]==1 and town.collected_litter[3]==0,"Old Town restoration failed")
+
+	economy.seeds = 1
+	use_site("economy_garden")
+	choose("Plant seeds (1)")
+	choose("Water the garden")
+	close()
+	var saved: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(saved),"Economy checkpoint rejected")
+	town.restore_progress(saved)
+	cash = town.cash_cents()
+	economy.start_or_finish(Economy.Job.POST)
+	check(town.cash_cents()==cash and economy.step(Economy.Job.POST)==5,"An already paid shift paid again after loading")
+	town.day += 1
+	use_site("economy_garden")
+	choose("Harvest three produce")
+	close()
+	check(economy.stock[Economy.Goods.PRODUCE]==3 and economy.planted==0,"Garden did not grow across save and reload")
+
+	town.day_time = 98.0
+	use_site("economy_larry")
+	choose("Accept • $6.50")
+	close()
+	use_site("economy_larry_%d" % economy.larry_stop())
+	use_site("economy_larry")
+	choose("Collect $6.50")
+	close()
+	check(economy.step(Economy.Job.LARRY)==3,"Larry’s evening job did not pay")
+
+	open_counter(Shop.Venue.OUTFITTER)
+	choose_counter("Outfits and field supplies")
+	choose_counter("Spirit lantern • $4.00")
+	choose_counter("Buy • $4.00")
+	choose_counter("Back")
+	choose_counter("Outfits")
+	choose_counter("Dockworker blues • $4.25")
+	check(economy.has_gear(Economy.Upgrade.GHOST_KIT) and economy.outfit==0 and town.appearance_colors()[0]==6,
+		"The outfitters could not sell a lantern and equip a purchased outfit")
+	town.leave_business_room()
+	var ghost: Node3D = town.cemetery.ghost
+	ghost.position = Districts.GRAVE_GATE+Vector3(0,.25,2)
+	ghost.show()
+	town.cemetery.haunted = true
+	notes.tick(0.0)
+	use_site("economy_ghost",Vector3(0,0,1.1))
+	check(economy.stock[Economy.Goods.ECTOPLASM]==1 and not ghost.visible,"The lantern did not collect paranormal evidence")
+
+	open_counter(Shop.Venue.TACKLE)
+	town.shop_life.close_menu()
+	town.teleport_player(town.business_rooms[Shop.Venue.TACKLE].position+town.BAIT_COUNTER)
+	town.update_fishing_shop(0.0)
+	town.fishing_buttons[town.FishingAction.BUY_ROD].pressed.emit()
+	town.update_fishing_shop(0.0)
+	town.fishing_buttons[town.FishingAction.BUY_REINFORCED_ROD].pressed.emit()
+	check(town.fishing_pole and economy.has_gear(Economy.Upgrade.ROD),"Tackle shop did not sell the upgraded rod")
+	town.leave_business_room()
+
+	notes.found = true
+	notes.stage[Technology.Project.SIGNAL] = Technology.FINISH[Technology.Project.SIGNAL]
+	notes.unlocked = 1<<Technology.Project.SIGNAL
+	town.escape_pod.enter()
+	notes.show_workbench()
+	choose("Workstation upgrades")
+	choose("Pulse regulator • $12.50")
+	choose("Install • $12.50")
+	close()
+	town.escape_pod.close()
+	town.teleport_player(town.alien_home)
+	notes.use_device(Technology.Project.SIGNAL)
+	check(notes.cooldown==Technology.FIELD_TIME*.5,"The workstation upgrade did not shorten gadget recharge")
+	close()
+
+	town.day_time = 45.0
+	var market: Market = town.weekly_market
+	market.update(4.0)
+	use_site("market_booth",Vector3(0,0,-1.4))
+	choose("Sell harvest and finds")
+	cash = town.cash_cents()
+	choose("Garden produce (3) • $1.75")
+	close()
+	check(town.cash_cents()==cash+175 and economy.stock[Economy.Goods.PRODUCE]==2,"The stall did not sell carried produce")
+	use_site("market_booth",Vector3(0,0,-1.4))
+	choose("Stall upgrades")
+	choose("Day rental • $2.25")
+	close()
+	for sold in range(1,6):
+		market.update(4.0)
+		check(market.buyer_ready(),"Rental did not seat shopper %d" % (sold+1))
+		town.add_crate_stock(0,1,0)
+		market.sell(0)
+		close()
+	check(market.sold_today()==6 and not market.buyer_ready(),"Day rental did not cap at six buyers")
+	use_site("market_booth",Vector3(0,0,-1.4))
+	choose("Stall upgrades")
+	choose("Buy market shop • $95")
+	close()
+	check(market.owns_store,"Permanent storefront purchase did not register")
+
+	open_counter(Shop.Venue.BANK)
+	choose_counter("Rental property desk")
+	choose_counter("Riverbend Motel suite")
+	choose_counter("Buy • $185.00")
+	check(economy.rent_dates[0]==town.day and economy.rent_due(0)==0,"Rental property paid before the first night")
+	town.day += 2
+	town.shop_life.show_property(0)
+	choose_counter("Collect rent • $9.00")
+	check(town.bank_cents==900 and economy.rent_due(0)==0,"Property rent did not deposit once into savings")
+	town.leave_business_room()
+
+	saved = town.capture_progress()
+	check(town.valid_saved_progress(saved),"Property and booth upgrades produced an invalid save")
+	town.restore_progress(saved)
+	check(market.owns_store and market.sale_limit()==6 and town.bank_cents==900 and economy.rent_due(0)==0,
+		"Property, bank or storefront progress did not survive loading")
+	var legacy: Dictionary = town.save_defaults.duplicate(true)
+	legacy.erase("town_economy")
+	legacy.collected_litter[4] = 3
+	legacy.collected_litter[5] = 2
+	check(town.valid_saved_progress(legacy),"Legacy stock save failed validation")
+	town.restore_progress(legacy)
+	check(town.collected_litter[4]==0 and town.collected_litter[5]==0 and town.crate_goods[1]==3 and town.crate_goods[2]==2,
+		"Legacy watches and collectibles were not carried over to booth stock")

@@ -5,6 +5,7 @@ const KEEPER_WARNING := 1.5
 const KEEPER_CHASE := 3.8
 const GHOST_WAIT := 12.0
 const POSSESSION_TIME := 5.0
+const LANTERN_REPRIEVE := 7.0
 const GRID_STEP := 1.2
 
 var world: Node3D
@@ -192,6 +193,11 @@ func can_step_direct(from: Vector3, move: Vector3) -> bool:
 	var to := from+offset
 	var reached: Vector3 = world.solid_walk(from,offset)
 	return reached.distance_squared_to(to)<.06
+
+func banish_ghost():
+	haunted = false
+	ghost.hide()
+	exposure = GHOST_WAIT-LANTERN_REPRIEVE
 
 func step_ghost(delta: float):
 	if exposure<GHOST_WAIT: return

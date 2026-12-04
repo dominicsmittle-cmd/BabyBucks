@@ -147,6 +147,7 @@ func setup(game: Node3D, root: Control):
 	world.weekly_market.setup(world)
 	world.plaza_merchant.setup(world)
 	world.pda.setup(world)
+	world.town_economy.setup(world)
 
 	use_button = Button.new()
 	root.add_child(use_button)
@@ -342,6 +343,7 @@ func field_ready(id: String) -> bool:
 	if id=="market_board": return true
 	if id=="market_booth": return true
 	if id=="plaza_merchant": return world.plaza_merchant.is_open()
+	if world.town_economy.owns(id): return world.town_economy.ready(id)
 	if west.owns(id): return west.ready(id)
 	if not found: return false
 	match id:
@@ -370,6 +372,7 @@ func refresh_sites():
 	world.southside.update_delivery(delivery_scheduled() or pickup_truck_day==world.day)
 	points.larry.node.position = world.shop_owners[1].position
 	west.refresh()
+	world.town_economy.refresh()
 	marnie.visible = found and world.day_time>=7.0 and world.day_time<72.0
 	for id in points:
 		var site: Node3D = points[id].node
@@ -466,7 +469,7 @@ func activate():
 
 func tap_site(screen: Vector2) -> bool:
 	if not use_button.visible or near_action.is_empty() or panel.visible or not outdoor_safe(): return false
-	if near_action not in ["washer","ticket","market_board","market_booth","plaza_merchant"] and not near_action.begins_with("stash_") and not near_action.begins_with("storm_") and not west.owns(near_action): return false
+	if near_action not in ["washer","ticket","market_board","market_booth","plaza_merchant"] and not near_action.begins_with("stash_") and not near_action.begins_with("storm_") and not west.owns(near_action) and not world.town_economy.owns(near_action): return false
 	var site: Node3D = points[near_action].node
 	if world.view_camera.unproject_position(site.global_position+Vector3.UP*.5).distance_to(screen)>43.0: return false
 	activate()
@@ -484,6 +487,9 @@ func use_pod_workstation():
 	add_choice("Open workstation",show_workbench)
 
 func examine(id: String):
+	if world.town_economy.owns(id):
+		world.town_economy.examine(id)
+		return
 	if west.owns(id):
 		west.examine(id)
 		refresh_sites()
@@ -754,6 +760,7 @@ func show_workbench():
 	if not world.escape_pod.inside: return
 	open_panel("Alien workstation", "Rebuild your ship’s gadgets", "Recovered components fit into the sockets on the workbench.")
 	add_choice("Field notes",show_notes)
+	add_choice("Workstation upgrades",world.town_economy.show_addons)
 	for i in range(DEVICES.size()):
 		var done := unlocked&(1<<i)!=0
 		add_choice(("✓  " if done else "")+DEVICES[i], show_recipe.bind(i))
@@ -866,11 +873,13 @@ func use_device(i: int):
 			message = "The lid floats up and slides aside. You can reach inside now."
 		Project.SIGNAL:
 			message = scanner_reading()
-	cooldown = FIELD_TIME
+	cooldown = FIELD_TIME*.5 if world.town_economy.has_gear(world.TownEconomy.Upgrade.PROCESSOR) else FIELD_TIME
 	var observer := nearest_witness(10.0 if i in [Project.WEATHER,Project.GRAVITY] else 6.5)
 	if not observer.is_empty():
 		witness = observer
-		suspicion = mini(100,suspicion+(18 if i in [Project.WEATHER,Project.GRAVITY] else 11))
+		var concern := 18 if i in [Project.WEATHER,Project.GRAVITY] else 11
+		if world.town_economy.has_gear(world.TownEconomy.Upgrade.SHIELD): concern = ceili(concern*.5)
+		suspicion = mini(100,suspicion+concern)
 		observed_day = world.day
 		contact_next = true
 		message += "\n\n%s noticed." % world.social.profiles[observer].name
@@ -916,7 +925,7 @@ func scanner_reading() -> String:
 	var best := INF
 	var bearing := Vector3.ZERO
 	for id in points:
-		if west.owns(id) or id in ["market_board","market_booth","plaza_merchant","inez","reed","kit","marnie","larry","ranger","investigator"]: continue
+		if west.owns(id) or world.town_economy.owns(id) or id in ["market_board","market_booth","plaza_merchant","inez","reed","kit","marnie","larry","ranger","investigator"]: continue
 		var candidate := field_ready(id)
 		if id.begins_with("stash_"):
 			candidate = emptied&(1<<int(id.right(1)))==0

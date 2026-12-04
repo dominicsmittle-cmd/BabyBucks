@@ -67,6 +67,7 @@ func enter(data: PackedByteArray):
 		actor.rotation.y = data.decode_float(offset+8)
 	market.board_status.text = Market.schedule_at(data.decode_u32(0),data.decode_float(4))
 	market.coop_display = true
+	market.refresh_vendor_sign()
 	world.rain_mesh.visible = (data[8] & RAIN_FLAG) != 0
 	world.update_daylight(data.decode_float(4))
 	var plaza_and_sidewalk := Plaza.AREA.grow(2.0)
@@ -79,6 +80,7 @@ func enter(data: PackedByteArray):
 func leave():
 	var market: Market = world.weekly_market
 	market.coop_display = false
+	market.refresh_vendor_sign()
 	market.board_status.text = solo_board_text
 	for i in range(displays.size()):
 		displays[i].visible = solo_displays[i]

@@ -135,9 +135,10 @@ func collect_vein():
 	if index<0: return
 	ore_mask = mined()|(1<<index)
 	mine_day = world.day
-	world.add_crate_stock(2,1,0.0)
+	var pieces := 2 if world.town_economy.has_gear(world.TownEconomy.Upgrade.PICKAXE) else 1
+	world.add_crate_stock(2,pieces,0.0)
 	world.recycling_cash = (world.cash_cents()+VALUES[index])/100.0
-	world.recycle_notice = "%s sample • +$%.2f and a collectible" % [NAMES[index],VALUES[index]/100.0]
+	world.recycle_notice = "%s sample • +$%.2f and %d collectible%s" % [NAMES[index],VALUES[index]/100.0,pieces,"s" if pieces>1 else ""]
 	world.recycle_notice_time = 4.5
 	update_controls()
 	world.refresh_recycling_hud()

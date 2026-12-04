@@ -3334,6 +3334,8 @@ const LanCoop := preload("res://LanCoop.gd")
 var lan_coop := LanCoop.new()
 var traffic_impact := preload("res://TrafficImpact.gd").new()
 var cemetery := preload("res://Cemetery.gd").new()
+const TownEconomy := preload("res://TownEconomy.gd")
+var town_economy := TownEconomy.new()
 const OptionsMenu := preload("res://OptionsMenu.gd")
 var options_menu: OptionsMenu
 var options_file := ConfigFile.new()
@@ -3465,7 +3467,7 @@ func setup_alien():
 	setup_hat_cart(root)
 	setup_yard_sale(root)
 	setup_fishing_controls(root)
-	setup_rare_market(root)
+	setup_bear_guard()
 	setup_interior(root)
 	setup_police(root)
 	shop_life.world = self
@@ -3519,7 +3521,7 @@ func lock_player_controls():
 	escape_pod.hide_actions()
 	settings_panel.hide()
 	stick_base.hide()
-	for control in [technology.field_button,technology.use_button,enter_home_button,inside_button,pickup_button,recycle_button,flea_button,yard_buy,hat_buy,hat_wear]:
+	for control in [technology.field_button,technology.use_button,enter_home_button,inside_button,pickup_button,recycle_button,yard_buy,hat_buy,hat_wear]:
 		control.hide()
 
 func animate_walking_pose(actor: Node3D, swing: float):
@@ -3692,6 +3694,7 @@ func update_alien(delta: float):
 	if traffic_impact.active(): return
 	cemetery.tick(delta)
 	if cemetery.player_locked(): return
+	town_economy.update_tow(delta)
 	update_danger(delta)
 	if social.stun_left>0: return
 	forest.updates(delta)
@@ -3772,7 +3775,7 @@ func enter_water():
 	northside.hide_action()
 	southside.hide_action()
 	westwood.reset_controls()
-	for control in [pickup_button,recycle_button,flea_button,enter_home_button,inside_button,yard_buy]:
+	for control in [pickup_button,recycle_button,enter_home_button,inside_button,yard_buy]:
 		control.hide()
 	if alien_running:
 		alien_running = false
@@ -3978,7 +3981,7 @@ func start_bus_boarding():
 	sync_cozy_arms(alien)
 	end_police_contact(5.0)
 	clear_bus_stop_marker(bus_departure)
-	for control in [stick_base,flea_button,pickup_button,recycle_button,yard_buy]:
+	for control in [stick_base,pickup_button,recycle_button,yard_buy]:
 		control.hide()
 	close_fishing()
 
@@ -4569,18 +4572,9 @@ var mafia_chasing := false
 var mafia_loiter := 0.0
 var bear_guard: Node3D
 var bear_den := Vector3(77,0,39)
-var flea_location := Vector3(-76,0,13)
-var flea_button: Button
 var danger_cooldown := 0.0
 
-func setup_rare_market(root: Control):
-	flea_button = Button.new()
-	root.add_child(flea_button)
-	flea_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	flea_button.position += Vector2(-230,-205)
-	flea_button.size = Vector2(206,68)
-	flea_button.hide()
-	flea_button.pressed.connect(sell_rare_finds)
+func setup_bear_guard():
 	bear_guard = Node3D.new()
 	add_child(bear_guard)
 	bear_guard.position = bear_den
@@ -4613,32 +4607,10 @@ func spawn_rare_find(kind: int):
 	n.add_child(marker)
 	litter.append(n)
 
-func rare_value() -> float:
-	return collected_litter[4]*2.5+collected_litter[5]*4.0
-
-func sell_rare_finds():
-	if at_home_mode or emergency_active or alien.position.distance_to(flea_location)>4: return
-	cash_out_rare_finds()
-
-func cash_out_rare_finds():
-	var amount: float = rare_value()+float(crate_goods[1])*2.5+float(crate_goods[2])*4.0
-	if amount<=0: return
-	for i in range(1, crate_goods.size()):
-		add_crate_stock(i, collected_litter[i+3], 0.0)
-		collected_litter[i+3] = 0
-		if crate_goods[i] > 0:
-			record_crate_sale(i, crate_goods[i], 250 if i == 1 else 400)
-	recycle_notice = "Flea market • +$%.2f" % amount
-	recycle_notice_time = 4
-
 func update_danger(delta: float):
-	flea_button.visible = not at_home_mode and not emergency_active and alien.position.distance_to(flea_location)<4
-	var flea_total: float = rare_value()+float(crate_goods[1])*2.5+float(crate_goods[2])*4.0
-	flea_button.disabled = flea_total<=0
-	flea_button.text = "Sell rare finds • $%.2f" % flea_total
 	danger_cooldown = maxf(0,danger_cooldown-delta)
 	var distance := alien.position.distance_to(Vector3(7,0,19.5))
-	if at_home_mode or emergency_active or shop_owned[1] or distance>15 or social.carries_larrys_errand() or technology.quiet_laundry():
+	if at_home_mode or emergency_active or shop_owned[1] or distance>15 or social.carries_larrys_errand() or technology.quiet_laundry() or town_economy.larry_work_safe():
 		mafia_chasing = false
 		mafia_loiter = 0
 	elif distance<7:
@@ -5073,7 +5045,7 @@ func begin_police_escort(pos: Vector3):
 	stop_player_input()
 	close_fishing()
 	cancel_bus_trip()
-	for control in [stick_base,pickup_button,recycle_button,flea_button]:
+	for control in [stick_base,pickup_button,recycle_button]:
 		control.hide()
 	alien.hide()
 	escort_vehicle = Node3D.new()
@@ -5109,7 +5081,7 @@ func enter_jail_room():
 	teleport_player(JailRoom.ORIGIN+JailRoom.ENTRY)
 	alien.show()
 	stick_base.show()
-	for control in [pickup_button,recycle_button,flea_button,inside_button,yard_buy,recall_button,enter_home_button]:
+	for control in [pickup_button,recycle_button,inside_button,yard_buy,recall_button,enter_home_button]:
 		control.hide()
 	police_status.hide()
 	northside.end_date()
@@ -5181,7 +5153,7 @@ var active_business := -1
 var door_delay := 0.0
 
 func appearance_colors() -> Array:
-	return disguise_indices+[eye_color_index,shoe_color_index]
+	return town_economy.outfit_colors(disguise_indices+[eye_color_index,shoe_color_index])
 
 func paint_player_appearance():
 	var indices := appearance_colors()
@@ -5197,13 +5169,14 @@ func paint_player_appearance():
 		for part: MeshInstance3D in appearance_parts[category]:
 			part.material_override.albedo_color = tint
 	for shoe: MeshInstance3D in appearance_parts[4]:
-		shoe.scale = SHOE_SILHOUETTES[shoe_color_index%SHOE_SILHOUETTES.size()]
+		shoe.scale = SHOE_SILHOUETTES[indices[4]%SHOE_SILHOUETTES.size()]
 	for collar in shoe_collars:
-		collar.visible = shoe_color_index==1
+		collar.visible = indices[4]==1
 	alien.set_meta("skin",AppearanceMenu.COLORS[2][disguise_indices[2]])
 
 func set_appearance_color(category: int, index: int):
 	if category not in range(AppearanceMenu.COLORS.size()) or index not in range(AppearanceMenu.COLORS[category].size()): return
+	if category in [0,4]: town_economy.outfit = -1
 	match category:
 		3: eye_color_index = index
 		4: shoe_color_index = index
@@ -5228,6 +5201,7 @@ func set_appearance_preset(index: int):
 	if index==appearance_preset or index not in range(AppearanceMenu.PRESETS.size()): return
 	if not replace_player_character(index): return
 	appearance_preset = index
+	town_economy.outfit = -1
 	var colors: Array = AppearanceMenu.PRESET_COLORS[index]
 	disguise_indices = colors.slice(0,3)
 	eye_color_index = colors[3]
@@ -5381,7 +5355,7 @@ func enter_business_room(index: int):
 	view_camera.size = 16.5 if at_mall or index==QUARRY_MINE else (14.2 if index==ShopLife.Venue.COMMUNITY else 10.0)
 	if index==QUARRY_MINE: quarry_mine.enter()
 	door_delay = 1
-	for control in [pickup_button,recycle_button,flea_button,enter_home_button,inside_button,yard_buy]:
+	for control in [pickup_button,recycle_button,enter_home_button,inside_button,yard_buy]:
 		control.hide()
 
 func update_business_room(delta: float):
@@ -5569,8 +5543,10 @@ func wake_in_respawn_tube(message: String):
 func advance_alien_day():
 	social.cancel_job("The job ended at dawn.")
 	var interrupted_day := day_time<CIVILIAN_EVENING
+	town_economy.end_day()
 	day_time = 0
 	day += 1
+	town_economy.prepare_day()
 	social.update_gathering()
 	westwood.refresh_cache()
 	if interrupted_day: reset_civilian_routes()
@@ -5825,7 +5801,7 @@ const PEANUT_PRICE := .85
 const WEIGH_DURATION := 1.45
 
 enum CastPhase { IDLE, CASTING, WAITING, BITE, REELING }
-enum FishingAction { ENTER_SHOP, BUY_ROD, BUY_BAIT, WEIGH, NEXT_FISH, CAST, BUY_PEANUT, CAST_PEANUT }
+enum FishingAction { ENTER_SHOP, BUY_ROD, BUY_BAIT, WEIGH, NEXT_FISH, CAST, BUY_PEANUT, CAST_PEANUT, BUY_REINFORCED_ROD }
 enum ScalePhase { IDLE, WEIGHING, REVEALED }
 
 var fishing_shop_pos := Vector3(-76,0,-39)
@@ -5990,6 +5966,9 @@ func fishing_action(action: FishingAction):
 			if at_fishing_counter(BAIT_COUNTER) and not fishing_pole and recycling_cash>=ROD_PRICE:
 				recycling_cash -= ROD_PRICE
 				fishing_pole = true
+		FishingAction.BUY_REINFORCED_ROD:
+			if at_fishing_counter(BAIT_COUNTER) and fishing_pole and town_economy.buy_gear(TownEconomy.Upgrade.ROD):
+				show_fishing_notice("Reinforced rod equipped • Double bite reaction time")
 		FishingAction.BUY_BAIT:
 			if at_fishing_counter(BAIT_COUNTER) and recycling_cash>=BAIT_PRICE:
 				recycling_cash -= BAIT_PRICE
@@ -6095,7 +6074,9 @@ func update_cast_phase(delta: float):
 					cast_result = "The peanut butter ball melted!"
 					set_cast_phase(CastPhase.REELING,.52)
 				else:
-					set_cast_phase(CastPhase.BITE,randf_range(1.0,3.0))
+					var reaction_time := randf_range(1.0,3.0)
+					if town_economy.has_gear(TownEconomy.Upgrade.ROD): reaction_time *= 2.0
+					set_cast_phase(CastPhase.BITE,reaction_time)
 			CastPhase.BITE:
 				cast_result = "The fish got away!"
 				set_cast_phase(CastPhase.REELING,.52)
@@ -6235,12 +6216,17 @@ func update_fishing_shop(delta: float):
 	refresh_recycling_hud()
 	if at_fishing_counter(BAIT_COUNTER):
 		reset_fish_scale()
-		var actions := [FishingAction.BUY_ROD,FishingAction.BUY_BAIT]
+		var rod_action := FishingAction.BUY_REINFORCED_ROD if fishing_pole else FishingAction.BUY_ROD
+		var actions := [rod_action,FishingAction.BUY_BAIT]
 		if active_business==BOG_TACKLE_SHOP:
 			actions.append(FishingAction.BUY_PEANUT)
 			fishing_button(FishingAction.BUY_PEANUT,"Peanut butter ball • $%.2f (%d)" % [PEANUT_PRICE,peanut_butter_bait],recycling_cash<PEANUT_PRICE)
 		fishing_controls("Mara • Rods & bait" if active_business==FISHING_SHOP else "Tilly • Bait mixed by hand",actions)
-		fishing_button(FishingAction.BUY_ROD,"Fishing rod owned" if fishing_pole else "Buy fishing rod • $5",fishing_pole or recycling_cash<ROD_PRICE)
+		var reinforced := town_economy.has_gear(TownEconomy.Upgrade.ROD)
+		var cost: int = TownEconomy.UPGRADE_PRICES[TownEconomy.Upgrade.ROD]
+		fishing_button(FishingAction.BUY_ROD,"Buy fishing rod • $5",fishing_pole or recycling_cash<ROD_PRICE)
+		fishing_button(FishingAction.BUY_REINFORCED_ROD,"Reinforced rod equipped" if reinforced else "Reinforced rod • $%.2f" % (cost/100.0),
+			reinforced or cash_cents()<cost)
 		fishing_button(FishingAction.BUY_BAIT,"Buy bait • $0.50 (%d left)" % fishing_bait,recycling_cash<BAIT_PRICE)
 	elif at_fishing_counter(SCALE_COUNTER):
 		if scale_phase==ScalePhase.WEIGHING: animate_fish_scale(delta)
@@ -7208,7 +7194,7 @@ func setup_wall_map(root: Control):
 
 func open_wall_map():
 	if wall_map_open or jailed or emergency_active or police_escort or active_business>=0 or escape_pod.crash_time>=0.0: return
-	for control in [enter_home_button,recycle_button,pickup_button,flea_button,yard_buy,hat_buy]: control.hide()
+	for control in [enter_home_button,recycle_button,pickup_button,yard_buy,hat_buy]: control.hide()
 	social.hide_actions()
 	wall_map_open = true
 	northside.end_date()
@@ -7286,6 +7272,7 @@ func capture_progress() -> Dictionary:
 	var progress := {"town_social":social.snapshot(),"alien_technology":technology.snapshot(),"shop_life":shop_life.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
 		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"weekly_market":weekly_market.snapshot(),"plaza_merchant":plaza_merchant.snapshot(),"pda":pda.snapshot(),
+		"town_economy":town_economy.snapshot(),
 		"southside_job_day":southside.job_day,"southside_job_stage":southside.job_stage,
 		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
 		"house_co_intro":house_co_owner.introduction,"pod_storage":escape_pod.snapshot(),
@@ -7346,6 +7333,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if not technology.valid_snapshot(progress.get("alien_technology",{}),progress.day): return false
 	var mine_progress: Variant = progress.get("quarry_mine",{})
 	if not mine_progress is Dictionary or not quarry_mine.valid_snapshot(mine_progress,progress.day): return false
+	if not town_economy.valid_snapshot(progress.get("town_economy",{}),progress.day): return false
 	if not weekly_market.valid_snapshot(progress.get("weekly_market",{}),progress.day): return false
 	if not plaza_merchant.valid_snapshot(progress.get("plaza_merchant",{}),progress.day): return false
 	if not pda.valid_snapshot(progress.get("pda",{})): return false
@@ -7554,6 +7542,10 @@ func restore_progress(progress: Dictionary):
 	var mine_progress: Dictionary = progress.get("quarry_mine",{})
 	quarry_mine.mine_day = mine_progress.get("mine_day",0)
 	quarry_mine.ore_mask = mine_progress.get("ore_mask",0)
+	for i in range(4,6):
+		add_crate_stock(i-3,collected_litter[i],0.0)
+		collected_litter[i] = 0
+	town_economy.restore(progress.get("town_economy",{}))
 	weekly_market.restore(progress.get("weekly_market",{}))
 	plaza_merchant.restore(progress.get("plaza_merchant",{}))
 	technology.restore(progress.get("alien_technology",{}))

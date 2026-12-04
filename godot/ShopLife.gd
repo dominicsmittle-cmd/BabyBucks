@@ -23,9 +23,9 @@ const COUNTER_TEXT := ["Coffee and roadside supplies","Laundry service and small
 	"Cash in your recycling or buy sorted cardboard","Community notices and flowers","Bait in bulk. Rods and fish sales are at the side counters.",
 	"Bog bait in bulk. Ask at the side counters about fishing rods and the scale.","Permanent upgrades for dry-ground walking. Your fastest pair is equipped.",
 	"Trail boots improve wading. Hats can be equipped here.","Cash and savings account service","Order upgrades for your lot",
-	"Quick snacks and small gifts","Mail a thank-you parcel or collect a reply","Trade finds or browse a bargain box","Information about local rescues",
+	"Quick snacks and small gifts","Mail a thank-you parcel or collect a reply","Browse secondhand items to resell at Community Plaza","Information about local rescues",
 	"Warehouse salvage for home and lab builds","Used gear and resale stock",
-	"Exchange recovered valuables for cash or buy a replacement first-aid pouch",
+	"Get a replacement first-aid pouch or directions to the Community Plaza booth",
 	"Send thank-you gifts with the evening dispatch or pick up a reply"]
 const GOODS := [
 	[["Travel coffee",120,"snack"],["Gift box",240,"gift"]],
@@ -45,11 +45,11 @@ const GOODS := [
 	[["Browse House Co catalog",0,"catalog"]],
 	[["Trail mix",100,"snack"],["Small wrapped gift",180,"gift"]],
 	[["Mail a thank-you parcel",125,"mail"],["Check for reply",0,"reply"]],
-	[["Sell watches and rare finds",0,"flea"],["Today’s sealed bargain box",160,"bargain"]],
+	[["Today’s sealed bargain box",160,"bargain"]],
 	[["Read rescue board",0,"rescue"]],
 	[["Salvaged metal · 3 pieces",100,"scrap"],["Flattened boxes · 3 pieces",40,"cardboard"]],
 	[["Secondhand gift",135,"gift"],["Refurbished watch",280,"used_watch"]],
-	[["Turn in watches and rare finds",0,"flea"],["Replacement first-aid pouch",275,"pouch"]],
+	[["Replacement first-aid pouch",275,"pouch"]],
 	[["Dispatch a thank-you parcel",100,"mail"],["Collect dispatch reply",0,"reply"],["Leftover dispatch coffee",95,"snack"]],
 ]
 
@@ -463,8 +463,139 @@ func show_catalog(message: String = ""):
 		if effect=="reply" and parcel_due>world.day: button = "Reply expected tomorrow"
 		if effect=="bargain" and bargain_day==world.day: button = "Bargain box · Sold today"
 		add_choice(button,buy.bind(effect,price),not available(effect) or world.cash_cents()<cost)
+	var services := economy_services(active)
+	if not services.is_empty(): add_choice(services,show_economy_counter)
 	if active==Venue.HOUSE_CO and world.house_co_owner.introduction==Owner.Introduction.INVITED:
 		add_choice("Speak privately with Ellis",talk_to_ellis_privately)
+
+func economy_services(venue: int) -> String:
+	return {
+		Venue.POST:"Postal route",Venue.WORKSHOP:"Tow calls and tools",Venue.OUTFITTER:"Outfits and field supplies",
+		Venue.FLEA:"Antiques for resale",Venue.LOST_PROPERTY:"Community Plaza sales",Venue.BANK:"Rental property desk",
+	}.get(venue,"")
+
+func economy_counter_open() -> bool:
+	return active>=0 and world.active_business==active and panel.visible and not blocks_shop() and not economy_services(active).is_empty()
+
+func show_economy_counter():
+	if not economy_counter_open(): return
+	var ledger = world.town_economy
+	var heading := "Cash $%.2f" % (world.cash_cents()/100.0)
+	match active:
+		Venue.POST,Venue.WORKSHOP:
+			var job: int = ledger.Job.POST if active==Venue.POST else ledger.Job.TOW
+			activate_menu(ledger.job_words(job)+"\n"+heading)
+			add_choice(ledger.job_action(job),counter_job.bind(job),not ledger.job_available(job))
+			if active==Venue.WORKSHOP: offer_gear(ledger.Upgrade.PICKAXE)
+		Venue.OUTFITTER:
+			activate_menu(heading+"\nPack supplies for the cemetery or your garden.")
+			offer_gear(ledger.Upgrade.GHOST_KIT)
+			add_choice("Garden seeds ×3 • $1.50",buy_seeds,ledger.seeds>9 or world.cash_cents()<150)
+			add_choice("Outfits",show_outfits)
+		Venue.BANK:
+			activate_menu(heading+"\nBuy one of the town’s guest suites. The bank credits collected rent to your savings.")
+			for property in range(ledger.PROPERTIES.size()):
+				var listing: Array = ledger.PROPERTIES[property]
+				add_choice(listing[0],show_property.bind(property))
+		Venue.FLEA:
+			activate_menu(heading+"\nBring this locally restored piece to your booth at Community Plaza.")
+			add_choice("Antique • $2.90",buy_antique,ledger.antique_day==world.day or world.cash_cents()<ledger.RARE_ANTIQUE_PRICE or ledger.stock[ledger.Goods.ANTIQUE]>=ledger.MAX_STOCK)
+		Venue.LOST_PROPERTY:
+			activate_menu("Take watches, collectibles and antiques to your booth outside the Community Center. It opens daily from 9 AM to 6 PM.")
+	add_choice("Back to counter",show_catalog)
+
+func show_property(property: int):
+	if not economy_counter_open() or active!=Venue.BANK: return
+	var ledger = world.town_economy
+	var listing: Array = ledger.PROPERTIES[property]
+	var owned: bool = ledger.rent_dates[property]>0
+	activate_menu("%s\nEarn $%.2f per day to deposit in savings.\nCash $%.2f" % [listing[0],listing[2]/100.0,world.cash_cents()/100.0])
+	if owned:
+		var income: int = ledger.rent_due(property)
+		add_choice("Collect rent • $%.2f" % (income/100.0),property_action.bind(property,true),income==0)
+	else:
+		add_choice("Buy • $%.2f" % (listing[1]/100.0),property_action.bind(property,false),world.cash_cents()<listing[1])
+	add_choice("Back to property desk",show_economy_counter)
+
+func property_action(property: int, collecting: bool):
+	if not economy_counter_open() or active!=Venue.BANK: return
+	var ledger = world.town_economy
+	if property not in range(ledger.PROPERTIES.size()): return
+	if collecting:
+		if ledger.collect_rent(property): notify("Rent deposited into Westwood Bank savings.")
+	elif ledger.buy_property(property):
+		notify("Property purchased. The first rent accrues tomorrow.")
+	show_property(property)
+
+func counter_job(job: int):
+	if not economy_counter_open(): return
+	var ledger = world.town_economy
+	if (job==ledger.Job.POST and active!=Venue.POST) or (job==ledger.Job.TOW and active!=Venue.WORKSHOP): return
+	ledger.start_or_finish(job)
+	show_economy_counter()
+
+func offer_gear(index: int):
+	var ledger = world.town_economy
+	var cost: int = ledger.UPGRADE_PRICES[index]
+	var installed: bool = ledger.has_gear(index)
+	var label: String = ledger.UPGRADES[index]
+	add_choice(label+" • Owned" if installed else "%s • $%.2f" % [label,cost/100.0],show_gear.bind(index))
+
+func show_gear(index: int):
+	if not economy_counter_open(): return
+	var ledger = world.town_economy
+	var cost: int = ledger.UPGRADE_PRICES[index]
+	var installed: bool = ledger.has_gear(index)
+	activate_menu(ledger.UPGRADES[index]+"\n"+ledger.UPGRADE_DETAILS[index]+"\nCash $%.2f" % (world.cash_cents()/100.0))
+	add_choice("Owned" if installed else "Buy • $%.2f" % (cost/100.0),buy_gear.bind(index),installed or world.cash_cents()<cost)
+	add_choice("Back",show_economy_counter)
+
+func buy_gear(index: int):
+	if not economy_counter_open(): return
+	var ledger = world.town_economy
+	var at_right_counter: bool = (index==ledger.Upgrade.PICKAXE and active==Venue.WORKSHOP
+		or index==ledger.Upgrade.GHOST_KIT and active==Venue.OUTFITTER)
+	if not at_right_counter: return
+	ledger.buy_gear(index)
+	show_gear(index)
+
+func buy_seeds():
+	if not economy_counter_open() or active!=Venue.OUTFITTER: return
+	var ledger = world.town_economy
+	if ledger.seeds<=9 and ledger.spend(150):
+		ledger.seeds += 3
+		notify("Three seeds packed. Plant them in the garden beside your home.")
+	show_economy_counter()
+
+func buy_antique():
+	if not economy_counter_open() or active!=Venue.FLEA: return
+	var ledger = world.town_economy
+	if ledger.antique_day!=world.day and ledger.stock[ledger.Goods.ANTIQUE]<ledger.MAX_STOCK and ledger.spend(ledger.RARE_ANTIQUE_PRICE):
+		ledger.add_stock(ledger.Goods.ANTIQUE)
+		ledger.antique_day = world.day
+		notify("Antique added to resale stock.")
+	show_economy_counter()
+
+func show_outfits():
+	if not economy_counter_open() or active!=Venue.OUTFITTER: return
+	var ledger = world.town_economy
+	activate_menu("Cash $%.2f\nPurchased outfits are also available in your PDA wardrobe." % (world.cash_cents()/100.0))
+	for index in range(ledger.OUTFITS.size()):
+		var item: Array = ledger.OUTFITS[index]
+		var owned: bool = ledger.outfits&(1<<index)!=0
+		var label := "Equip "+str(item[0]) if owned else "%s • $%.2f" % [item[0],item[1]/100.0]
+		add_choice(label,buy_outfit.bind(index),ledger.outfit==index or (not owned and world.cash_cents()<item[1]))
+	add_choice("Back",show_economy_counter)
+
+func buy_outfit(index: int):
+	if not economy_counter_open() or active!=Venue.OUTFITTER: return
+	var ledger = world.town_economy
+	if index not in range(ledger.OUTFITS.size()): return
+	if ledger.outfits&(1<<index)==0:
+		if not ledger.spend(ledger.OUTFITS[index][1]): return
+		ledger.outfits |= 1<<index
+	ledger.equip(index)
+	show_outfits()
 
 func talk_to_ellis_privately():
 	if active!=Venue.HOUSE_CO or blocks_shop(): return
@@ -481,7 +612,6 @@ func available(effect: String) -> bool:
 		"boots": return not trail_boots
 		"scrap","cardboard": return world.litter_count()<=27
 		"recycle": return world.litter_count()>0
-		"flea": return world.rare_value()>0 or world.crate_goods[1]+world.crate_goods[2]>0
 		"mail": return gifts>0 and parcel_due==0
 		"reply": return parcel_due!=0 and world.day>=parcel_due
 		"bargain": return bargain_day!=world.day
@@ -537,9 +667,6 @@ func buy(effect: String, price: int):
 		"recycle":
 			world.cash_out_recycling()
 			message = "The recycler bought everything in your recycling bag."
-		"flea":
-			world.cash_out_rare_finds()
-			message = "The booth bought your watches and rare finds."
 		"bulletin":
 			message = "Wildflowers grow beside Maple Lake, in Fern Glade and by the Westwood shops. Vendors restock each morning."
 		"bait":
@@ -564,7 +691,7 @@ func buy(effect: String, price: int):
 			message = "The reply contains $3.00 and three pieces of bait."
 		"bargain":
 			bargain_day = world.day
-			world.add_crate_stock(2 if world.day%4==0 else 1,1,0.0)
+			world.add_crate_stock(2 if world.day%4==0 else 1,1,price/100.0)
 			message = "You found a collectible inside." if world.day%4==0 else "There was a watch in the box."
 		"rescue": message = "Rescue teams cover the river. The Pinewatch ranger handles calls deeper in the forest."
 		_:

@@ -38,6 +38,7 @@ func show_home():
 	notes.open_panel("PDA","Personal Digital Assistant",line)
 	notes.add_choice("Active quests",show_active)
 	notes.add_choice("Goals",show_goals)
+	notes.add_choice("Work and trade",world.town_economy.show_ledger)
 	notes.add_choice("Community reputation",show_reputation)
 	notes.add_choice("Alien field notes",notes.show_notes if notes.found else notes.show_crash_lead)
 	notes.add_choice("Traveling merchant",world.plaza_merchant.show_calendar)
@@ -56,6 +57,10 @@ func show_active():
 		world_jobs.append({"name":"Neighbor job","open":notes.show_neighbor_jobs})
 	if world.weekly_market.is_open() or notes.tracked_quest=="market":
 		world_jobs.append({"name":"Community Market","open":world.weekly_market.show_orders.bind(true)})
+	var ledger = world.town_economy
+	for job in range(ledger.JOB_NAMES.size()):
+		if ledger.step(job) in range(1,ledger.offer_end(job)+1):
+			world_jobs.append({"name":ledger.JOB_NAMES[job],"open":ledger.show_routes})
 	var leads := 0
 	for i in range(notes.FINISH.size()):
 		if notes.stage[i]>0 and notes.stage[i]<notes.FINISH[i]: leads += 1
