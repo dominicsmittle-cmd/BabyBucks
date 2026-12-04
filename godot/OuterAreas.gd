@@ -312,11 +312,11 @@ func build_outskirts(world: Node3D):
 		if not expansion.reserves_ground(stone) and world.cover_is_clear(stone,scale*.5):
 			world.register_cover(stone,scale*.53,scale*.46)
 			world.ball(stone,Vector3(scale,.43,.62),Color("#88907b"))
-	var west_trail := smooth_walk([Vector3(-225,0,9),Vector3(-235,0,24),Vector3(-235,0,43),Vector3(-220,0,56),Vector3(-195,0,61),Vector3(-178,0,69),Vector3(-165,0,82),Vector3(-154,0,84)])
-	var western_loop := smooth_walk([Vector3(-195,0,61),Vector3(-190,0,80),Vector3(-204,0,96),Vector3(-230,0,103),Vector3(-240,0,129),Vector3(-234,0,156),Vector3(-218,0,170),Vector3(-181,0,174),Vector3(-152,0,172),Vector3(-141,0,143),Vector3(-129,0,114),Vector3(-137,0,101)])
+	var west_trail := smooth_walk([Vector3(-225,0,9),Vector3(-249,0,13),Vector3(-251,0,31),Vector3(-251,0,58),Vector3(-244,0,72),Vector3(-220,0,74),Vector3(-195,0,74),Vector3(-178,0,73),Vector3(-165,0,82),Vector3(-154,0,84)])
+	var western_loop := smooth_walk([Vector3(-195,0,74),Vector3(-190,0,80),Vector3(-204,0,96),Vector3(-230,0,103),Vector3(-240,0,129),Vector3(-234,0,156),Vector3(-218,0,170),Vector3(-181,0,174),Vector3(-152,0,172),Vector3(-141,0,143),Vector3(-129,0,114),Vector3(-137,0,101)])
 	world.town_strip(west_trail,1.42,.087,Color("#a28e6b"))
 	world.town_strip(western_loop,1.32,.085,Color("#a28e6b"))
-	world.destination_sign("WEST WOODS • SOUTHSIDE WALK",Vector3(-226,1.73,25),38)
+	world.destination_sign("WEST WOODS • SOUTHSIDE WALK",Vector3(-244,1.73,72),38)
 	for site in [Vector3(-222,0,39),Vector3(-201,0,69),Vector3(-237,0,109),Vector3(-226,0,164),Vector3(-178,0,176),Vector3(-130,0,137),Vector3(-117,0,104)]:
 		ground_tint(world,site+Vector3(0,.021,0),Vector2(17,9),Color("#4f72564f"))
 	woodland(world,WEST_WOODS,8.0,[west_trail,western_loop,access_roads[2].get_baked_points()],true)

@@ -1,40 +1,59 @@
 extends "res://MenuCard.gd"
 
 signal load_requested(progress: Dictionary)
+signal save_requested(slot: int)
 signal new_game_requested
+
+const Slots := preload("res://SaveSlots.gd")
 
 var entries: VBoxContainer
 var list_view: Control
 var confirm_view: VBoxContainer
+var message: Label
+var confirm_action: Button
+var archive_button: Button
+var new_button: Button
+var feedback: Label
+var data: Dictionary
+var writing := false
+var archived := false
+var pending_slot := -1
 
 func build():
-	var body := build_card("Load game",Vector2(570,420))
-
+	var body := build_card("Load game",Vector2(570,0))
 	list_view = VBoxContainer.new()
-	list_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	list_view.add_theme_constant_override("separation",10)
+	list_view.add_theme_constant_override("separation",8)
 	body.add_child(list_view)
+	feedback = Label.new()
+	feedback.add_theme_color_override("font_color",MUTED)
+	feedback.hide()
+	list_view.add_child(feedback)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0,320)
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0,308)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	list_view.add_child(scroll)
 	entries = VBoxContainer.new()
 	entries.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	entries.add_theme_constant_override("separation",6)
+	entries.add_theme_constant_override("separation",5)
 	scroll.add_child(entries)
-	var new_game := button(list_view,"New game")
-	new_game.add_theme_color_override("font_color",ACCENT)
-	new_game.pressed.connect(show_confirmation)
+	var actions := HBoxContainer.new()
+	list_view.add_child(actions)
+	new_button = button(actions,"New game")
+	new_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	new_button.pressed.connect(show_new_game)
+	archive_button = button(actions,"Older saves")
+	archive_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	archive_button.pressed.connect(func():
+		archived = not archived
+		populate()
+		show_list())
 
 	confirm_view = VBoxContainer.new()
-	confirm_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	confirm_view.add_theme_constant_override("separation",15)
 	body.add_child(confirm_view)
-	var message := Label.new()
-	message.text = "Start over at the tent on Day 1? Your saved games will still be available. Any unsaved progress in this session will be lost."
+	message = Label.new()
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	message.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	message.custom_minimum_size.y = 85
 	message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	confirm_view.add_child(message)
 	var confirm_buttons := HBoxContainer.new()
@@ -43,29 +62,33 @@ func build():
 	var back := button(confirm_buttons,"Back to saves")
 	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	back.pressed.connect(show_list)
-	var start := button(confirm_buttons,"Start new game")
-	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	start.add_theme_color_override("font_color",ACCENT)
-	start.pressed.connect(func(): new_game_requested.emit())
+	confirm_action = button(confirm_buttons,"Confirm")
+	confirm_action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	confirm_action.pressed.connect(confirm)
 	confirm_view.hide()
 	hide()
 
-func show_history(history: Array[Dictionary]):
+func open_saves(saved: Dictionary, save_mode: bool):
+	data = saved
+	writing = save_mode
+	archived = false
+	feedback.hide()
+	populate()
+	show_list()
+	show()
+	get_viewport().gui_release_focus()
+
+func populate():
 	for child in entries.get_children():
 		entries.remove_child(child)
 		child.queue_free()
-	if history.is_empty():
-		var empty := Label.new()
-		empty.text = "No saved games yet."
-		empty.custom_minimum_size.y = 100
-		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		empty.add_theme_color_override("font_color",MUTED)
-		entries.add_child(empty)
-	for entry in history:
+	var list: Array = data.archive if archived else data.slots
+	for index in range(list.size()):
+		var entry: Dictionary = list[index]
 		var row := Button.new()
-		row.custom_minimum_size.y = 59
-		row.pressed.connect(func(): load_requested.emit(entry.progress))
+		row.custom_minimum_size.y = 55
+		row.disabled = (not writing and entry.is_empty()) or (writing and index==Slots.AUTOSAVE)
+		row.pressed.connect(select.bind(index,entry))
 		entries.add_child(row)
 		var inset := MarginContainer.new()
 		row.add_child(inset)
@@ -78,29 +101,64 @@ func show_history(history: Array[Dictionary]):
 		lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inset.add_child(lines)
 		var title := Label.new()
-		title.text = "Day %d, %s" % [entry.progress.day,game_clock(float(entry.progress.get("day_time",0.0)))]
+		title.text = title_for_slot(index) if not archived else str(entry.get("kind","Previous save"))
 		lines.add_child(title)
 		var detail := Label.new()
-		var timestamp: String = str(entry.get("saved_at","")).replace("T"," ")
-		detail.text = str(entry.get("kind","Saved game"))
-		if not timestamp.is_empty(): detail.text += "  •  "+timestamp
+		detail.text = describe(entry)
 		detail.add_theme_font_size_override("font_size",15)
 		detail.add_theme_color_override("font_color",MUTED)
 		lines.add_child(detail)
 		row.tooltip_text = title.text+" • "+detail.text
-	show_list()
-	show()
-	get_viewport().gui_release_focus()
+
+func title_for_slot(index: int) -> String:
+	return "1 • Autosave" if index==Slots.AUTOSAVE else "%d • Manual save" % (index+1)
+
+func describe(entry: Dictionary) -> String:
+	if entry.is_empty(): return "Empty"
+	var result := "Day %d, %s" % [entry.progress.day,game_clock(float(entry.progress.get("day_time",0.0)))]
+	var timestamp := str(entry.get("saved_at","")).replace("T"," ")
+	return result if timestamp.is_empty() else result+"  •  "+timestamp
+
+func select(index: int, entry: Dictionary):
+	if not writing:
+		if not entry.is_empty(): load_requested.emit(entry.progress)
+		return
+	if index==Slots.AUTOSAVE: return
+	if entry.is_empty():
+		save_requested.emit(index)
+		return
+	pending_slot = index
+	message.text = "Replace the manual save in slot %d?\n%s" % [index+1,describe(entry)]
+	confirm_action.text = "Replace save"
+	show_confirmation("Replace save")
 
 func show_list():
-	heading.text = "Load game"
+	heading.text = "Save game" if writing else ("Older saves" if archived else "Load game")
 	confirm_view.hide()
 	list_view.show()
+	new_button.visible = not writing and not archived
+	archive_button.visible = not writing and not data.archive.is_empty()
+	archive_button.text = "Back to slots" if archived else "Older saves"
 
-func show_confirmation():
-	heading.text = "New game"
+func show_new_game():
+	pending_slot = -1
+	message.text = "Start over on Day 1? Your saved games will still be available. Any unsaved progress in this session will be lost."
+	confirm_action.text = "Start new game"
+	show_confirmation("New game")
+
+func show_confirmation(title: String):
+	heading.text = title
 	list_view.hide()
 	confirm_view.show()
+
+func confirm():
+	if pending_slot<0: new_game_requested.emit()
+	else: save_requested.emit(pending_slot)
+
+func save_failed():
+	show_list()
+	feedback.text = "Couldn’t write that save. Try again."
+	feedback.show()
 
 func game_clock(value: float) -> String:
 	var minutes := posmod(360+int(value/150.0*1440.0),1440)

@@ -304,7 +304,7 @@ func attach_workbench(parent: Node3D, at: Vector3):
 
 func field_safe() -> bool:
 	return (
-		not world.wall_map_open and not world.home_computer_open and not world.sleeping_transition
+		not world.wall_map_open and not world.home_computer_open and not world.sleeping_transition and not world.forced_player_motion()
 		and not world.jailed and not world.police_escort and not world.emergency_active
 		and not world.water.wet() and not world.water.in_recovery() and world.cliff_fall_elapsed<0.0
 		and world.social.stun_left<=0.0 and world.social.stage==world.TownSocial.Stage.NONE

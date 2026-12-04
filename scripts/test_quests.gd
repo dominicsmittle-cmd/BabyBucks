@@ -76,7 +76,9 @@ func run():
 	check_weekly_market()
 	check_plaza_and_pda()
 	check_mirror()
-	if failures==0: print("Quest and save tests passed, including the quarry mine, mall, walking routes, district trails, and cliff wildlife.")
+	check_slots_and_bus()
+	check_cemetery_and_impacts()
+	if failures==0: print("Quest and save tests passed, including district routes, fixed save slots, bus discovery, traffic impacts and the cemetery.")
 	quit(0 if failures==0 else 1)
 
 func check_west():
@@ -599,3 +601,113 @@ func check_mirror():
 	check(town.valid_saved_progress(look),"Expanded preset or color made a save invalid")
 	town.restore_progress(look)
 	check(town.appearance_preset==9 and town.shoe_color_index==7,"Expanded look did not survive restoring a save")
+
+func check_slots_and_bus():
+	town.reset_for_load()
+	var slots := preload("res://SaveSlots.gd").new()
+	var fixture: Dictionary = town.capture_progress()
+	var history: Array[Dictionary] = []
+	for i in range(5):
+		var progress := fixture.duplicate(true)
+		progress.recycling_cash = float(i)
+		history.append({"kind":"Manual save","progress":progress})
+	var migrated: Dictionary = slots.migrate(history)
+	check(migrated.slots[0].is_empty() and migrated.latest==1,"The first manual save occupied autosave")
+	check(migrated.archive.size()==1 and migrated.archive[0].progress.recycling_cash==4.0,"The fifth older manual save was lost")
+	slots.path = "user://save_slots_test_%d.cfg" % Time.get_ticks_usec()
+	var config := ConfigFile.new()
+	config.set_value("saves","slots",migrated.slots)
+	config.set_value("saves","archive",migrated.archive)
+	config.set_value("saves","latest",migrated.latest)
+	check(config.save(slots.path)==OK,"Could not set up the save-slot example")
+	for i in range(6):
+		var next := fixture.duplicate(true)
+		next.recycling_cash = 20.0+float(i)
+		check(slots.write(0,next,town.valid_saved_progress),"Autosave write failed")
+	var saved: Dictionary = slots.read(town.valid_saved_progress)
+	check(slots.newest(saved).progress.recycling_cash==25.0,"The latest autosave did not reload")
+	check(saved.slots.slice(1)==migrated.slots.slice(1) and saved.archive==migrated.archive,"Autosaves changed a manual or older save")
+	town.load_menu.open_saves(saved,true)
+	town.load_menu.select(2,saved.slots[2])
+	check(town.load_menu.confirm_view.visible and town.load_menu.pending_slot==2,"Replacing a manual slot did not ask for confirmation")
+	town.load_menu.hide()
+	var next := fixture.duplicate(true)
+	next.recycling_cash = 10.0
+	check(slots.write(2,next,town.valid_saved_progress),"Manual save write failed")
+	var after_manual: Dictionary = slots.read(town.valid_saved_progress)
+	check(after_manual.slots[0]==saved.slots[0] and slots.newest(after_manual).progress.recycling_cash==10.0,"A manual save changed the autosave")
+	DirAccess.remove_absolute(slots.path)
+
+	town.cancel_bus_trip()
+	town.discovered_bus_stops = town.STARTER_BUS_STOPS
+	town.teleport_player(town.BUS_STOPS[0].shelter)
+	town.update_bus(0.0)
+	check(town.bus_picker.visible and town.bus_picker.stops[0].visible and town.bus_picker.stops[11].visible,"The starter bus stops were not available")
+	check(not town.bus_picker.stops[1].visible,"An undiscovered bus stop appeared on the list")
+	town.request_bus(1)
+	check(town.bus_state==town.BusState.IDLE,"An undiscovered stop could be requested")
+	town.teleport_player(town.BUS_STOPS[1].shelter)
+	town.update_bus(0.0)
+	check(town.bus_picker.stops[1].visible and town.recycle_notice.contains("Bus map updated"),"Physical bus discovery did not update the menu")
+	var trip: Dictionary = town.capture_progress()
+	town.cancel_bus_trip()
+	town.restore_progress(trip)
+	check((town.discovered_bus_stops&(1<<1))!=0,"A discovered stop did not survive a save and reload")
+
+	town.teleport_player(Vector3(19,0,8))
+	town.follow_player(1.0)
+	town.social.show_chatter_card(town.alien,"Jamie","My mailbox lid squeaks. If I get a delivery before breakfast, half the street hears it.")
+	check(town.social.pair_bubble.visible and town.social.pair_speaker.text=="Jamie","Nearby chatter was not placed on screen")
+	check(town.social.pair_line.get_theme_font_size("font_size")==19,"Nearby chatter did not use readable HUD text")
+	town.social.hide_actions()
+
+func check_cemetery_and_impacts():
+	town.reset_for_load()
+	var cemetery: RefCounted = town.cemetery
+	var gate: Vector3 = Districts.GRAVE_GATE
+	check_walk("Cemetery front gate",Districts.craft_street([gate+Vector3(0,0,-3),gate,gate+Vector3(0,0,5)]),.7,false)
+	check_walk("Cemetery side gate",Districts.craft_street([Districts.CEMETERY_SIDE_GATE-Vector3(5,0,0),Districts.CEMETERY_SIDE_GATE,Districts.CEMETERY_SIDE_GATE+Vector3(3,0,0)]),0.0,true)
+	check(town.world_blocked(Vector3(-245.98,0,36),Vector3.INF),"The cemetery side fence did not block walking")
+	cemetery.reset()
+	town.day_time = 26.0
+	town.teleport_player(gate+Vector3(0,0,9))
+	var post: Vector3 = cemetery.keeper.position
+	for i in range(20): cemetery.tick(.20)
+	check(cemetery.keeper.visible and cemetery.warned and cemetery.keeper.position.distance_to(post)>1.0,"The groundskeeper did not chase daytime trespassers")
+	town.teleport_player(gate-Vector3(0,0,2))
+	cemetery.tick(.2)
+	check(not cemetery.player_locked() and cemetery.exposure==0.0,"Leaving the gate did not end the chase")
+	town.teleport_player(gate+Vector3(0,0,4.6))
+	cemetery.keeper.position = town.alien.position+Vector3(.7,0,0)
+	cemetery.exposure = cemetery.KEEPER_CHASE
+	cemetery.tick(.05)
+	check(cemetery.blackout>=0.0,"The groundskeeper did not knock out a trespasser when caught")
+	cemetery.reset()
+	town.day_time = town.CIVILIAN_EVENING+4.0
+	town.teleport_player(Districts.GHOST_MONUMENT-Vector3(0,0,2.5))
+	for i in range(25): cemetery.tick(.20)
+	check(not cemetery.ghost.visible and not cemetery.player_locked(),"The ghost came before the player lingered")
+	for i in range(40):
+		if not cemetery.player_locked(): cemetery.tick(.20)
+	check(cemetery.possession>=0.0 and not town.stick_base.visible,"The ghost did not take control after lingering")
+	var start_day: int = town.day
+	for i in range(32):
+		if cemetery.player_locked(): cemetery.step_player(.20)
+	check(town.escape_pod.inside and town.day==start_day+1 and not cemetery.veil.visible,"The ghost did not cause a clean blackout and recovery")
+
+	town.reset_for_load()
+	var crossing := Vector3(18,0,4.7)
+	town.teleport_player(crossing)
+	town.shop_life.kit = false
+	town.traffic_impact.begin(crossing-Vector3(0,0,1),false)
+	town.traffic_impact.step(.27)
+	check(town.alien.position.z>crossing.z+1.0 and town.alien.position.y>.4,"Cars did not throw the player backwards")
+	for i in range(12):
+		if town.traffic_impact.active(): town.traffic_impact.step(.22)
+	check(not town.emergency_active and town.stick_base.visible and not town.traffic_impact.active(),"The walk-off outcome did not restore the player")
+	town.collision_cooldown = 0.0
+	town.teleport_player(crossing)
+	town.traffic_impact.begin(crossing-Vector3(0,0,1),true)
+	for i in range(14):
+		if town.traffic_impact.active(): town.traffic_impact.step(.22)
+	check(town.emergency_active and town.emergency_vehicle==town.parked_ambulance,"The other car crash outcome did not dispatch the ambulance")

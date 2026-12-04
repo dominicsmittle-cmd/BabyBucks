@@ -54,7 +54,11 @@ var dialogue: TownDialogue
 var talk: Button
 var objective: Label
 var bubble: Label3D
-var pair_bubble: Label3D
+var pair_bubble: PanelContainer
+var pair_speaker: Label
+var pair_line: Label
+const CHAT_WIDTH := 346.0
+const REPLY_TIME := 2.65
 var stars: Array[Label3D] = []
 var guard: Node3D
 var guard_id := ""
@@ -141,7 +145,7 @@ func setup(game: Node3D, root: Control):
 	objective.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	objective.hide()
 	bubble = make_bubble(36,.011,Color("#ffdc9d"))
-	pair_bubble = make_bubble(30,.010,Color("#d5e7ed"))
+	make_chatter_card(root)
 	for i in range(3):
 		var star := make_bubble(37,.010,Color("#ffe198"))
 		star.text = "✦"
@@ -193,6 +197,39 @@ func register(id: String, person: Node3D, title: String, home: Vector3 = Vector3
 		"voice":ResidentDialogue.voice(id,title,person.has_meta("resident_name")),
 		"life":Relationships.describe(id,person.has_meta("household"))}
 	by_node[person] = id
+
+func make_chatter_card(root: Control):
+	pair_bubble = PanelContainer.new()
+	root.add_child(pair_bubble)
+	pair_bubble.custom_minimum_size.x = CHAT_WIDTH
+	pair_bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pair_bubble.z_index = 4
+	var frame := StyleBoxFlat.new()
+	frame.bg_color = Color("#fff0d8")
+	frame.border_color = Color("#ae805e")
+	frame.set_border_width_all(2)
+	frame.set_corner_radius_all(13)
+	frame.set_content_margin_all(10)
+	frame.shadow_color = Color("#2c221b55")
+	frame.shadow_size = 3
+	frame.shadow_offset = Vector2(0,2)
+	pair_bubble.add_theme_stylebox_override("panel",frame)
+	var lines := VBoxContainer.new()
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lines.add_theme_constant_override("separation",3)
+	pair_bubble.add_child(lines)
+	pair_speaker = Label.new()
+	pair_speaker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pair_speaker.add_theme_font_size_override("font_size",15)
+	pair_speaker.add_theme_color_override("font_color",Color("#77553c"))
+	lines.add_child(pair_speaker)
+	pair_line = Label.new()
+	pair_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pair_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pair_line.add_theme_font_size_override("font_size",19)
+	pair_line.add_theme_color_override("font_color",Color("#3f3025"))
+	lines.add_child(pair_line)
+	pair_bubble.hide()
 
 func make_bubble(font: int, pixel: float, tint: Color) -> Label3D:
 	var sign := Label3D.new()
@@ -415,13 +452,11 @@ func update_chatter(delta: float):
 			return
 		face(first,second.position)
 		face(second,first.position)
-		var speaker_node := first if pair_left>2.3 else second
-		pair_bubble.position = speaker_node.position+Vector3(0,2.3,0)
-		var voice: Dictionary = profiles[pair[0]].voice
-		var topics: Array = voice.topics
-		var topic: String = topics[posmod(pair[0].hash()+world.day,topics.size())].line
-		pair_bubble.text = topic if speaker_node==first else ["I needed that laugh.","Remind me later. I’m running behind.","That explains a lot.","The whole street’s gone strange."][mood(pair[1])]
-		pair_bubble.show()
+		var opening := pair_left>REPLY_TIME
+		var speaker_node := first if opening else second
+		var speaker_id: String = pair[0] if opening else pair[1]
+		var line: String = chatter_topic(pair[0]) if opening else ["I needed that laugh.","Remind me later. I’m running behind.","That explains a lot.","The whole street’s gone strange."][mood(pair[1])]
+		show_chatter_card(speaker_node,profiles[speaker_id].name,line)
 		return
 	pair_delay -= delta
 	if pair_delay>0.0 or world.active_business>=0 or world.day_time>=85.0: return
@@ -439,8 +474,30 @@ func update_chatter(delta: float):
 			var gap := a.position.distance_to(b.position)
 			if gap>1.1 and gap<3.7 and world.police_has_sight(a.position,b.position):
 				pair = [id,other]
-				pair_left = 4.8
+				pair_left = REPLY_TIME+maxf(3.4,1.15+chatter_topic(id).length()*.047)
 				return
+
+func chatter_topic(id: String) -> String:
+	var topics: Array = profiles[id].voice.topics
+	return topics[posmod(id.hash()+world.day,topics.size())].line
+
+func show_chatter_card(speaker: Node3D, speaker_name: String, words: String):
+	var camera: Camera3D = world.view_camera
+	var point := speaker.position+Vector3(0,2.35,0)
+	var rect := world.get_viewport().get_visible_rect() as Rect2
+	var anchor := camera.unproject_position(point)
+	if camera.is_position_behind(point) or not rect.has_point(anchor):
+		pair_bubble.hide()
+		return
+	if pair_line.text!=words or pair_speaker.text!=speaker_name:
+		pair_speaker.text = speaker_name
+		pair_line.text = words
+		pair_bubble.reset_size()
+	var bounds := pair_bubble.size
+	var left := clampf(anchor.x-bounds.x*.5,12.0,rect.size.x-bounds.x-12.0)
+	var top := clampf(anchor.y-bounds.y-10.0,92.0,rect.size.y-bounds.y-18.0)
+	pair_bubble.position = Vector2(left,top)
+	pair_bubble.show()
 
 func talk_nearby():
 	if not nearby.is_empty(): start_talk(nearby)

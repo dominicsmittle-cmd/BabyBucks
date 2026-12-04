@@ -37,9 +37,10 @@ func build(destinations: Array):
 	closed.connect(hide)
 	hide()
 
-func open(from: int, title: String):
+func open(from: int, title: String, discovered: int):
 	origin.text = "From "+title
 	for i in range(stops.size()):
+		stops[i].visible = (discovered&(1<<i))!=0
 		stops[i].disabled = i==from
 	show()
 	get_viewport().gui_release_focus()

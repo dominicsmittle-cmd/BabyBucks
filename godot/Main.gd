@@ -1217,7 +1217,7 @@ func _input(event: InputEvent):
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
-	if lan_coop.controls_game(): return
+	if lan_coop.controls_game() or forced_player_motion(): return
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
@@ -3332,6 +3332,8 @@ var alien_running := false
 var settings_panel: PanelContainer
 const LanCoop := preload("res://LanCoop.gd")
 var lan_coop := LanCoop.new()
+var traffic_impact := preload("res://TrafficImpact.gd").new()
+var cemetery := preload("res://Cemetery.gd").new()
 const OptionsMenu := preload("res://OptionsMenu.gd")
 var options_menu: OptionsMenu
 var options_file := ConfigFile.new()
@@ -3359,6 +3361,7 @@ func setup_alien():
 		shoe_collars.assign(design.collars)
 	paint_player_appearance()
 	alien.scale = Vector3.ONE*.95
+	traffic_impact.setup(self)
 	view_camera.size = 17.0
 	alien_hud = CanvasLayer.new()
 	add_child(alien_hud)
@@ -3367,6 +3370,7 @@ func setup_alien():
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = preload("res://CozyTheme.gd").make()
+	cemetery.setup(self,root)
 	town_hud = TownHUD.new()
 	root.add_child(town_hud)
 	alien_status = town_hud.status
@@ -3422,8 +3426,7 @@ func setup_alien():
 	var save_button := Button.new()
 	save_button.text = "Save game"
 	save_menu.add_child(save_button)
-	save_button.pressed.connect(func():
-		settings_text.text = "Game saved!" if save_progress() else "Save failed")
+	save_button.pressed.connect(show_manual_save)
 	var load_button := Button.new()
 	load_button.text = "Load game"
 	save_menu.add_child(load_button)
@@ -3496,7 +3499,7 @@ func can_start_coop() -> bool:
 		or water.wet() or water.in_recovery() or bus_state in [BusState.BOARDING,BusState.RIDING]
 		or social.stage!=TownSocial.Stage.NONE or social.stun_left>0 or shop_life.panel.visible
 		or technology.panel.visible or load_menu.visible or options_menu.visible or appearance_menu.visible
-		or bus_picker.visible or not alien.visible)
+		or bus_picker.visible or forced_player_motion() or not alien.visible)
 
 func walk_direction(motion: Vector2) -> Vector3:
 	var right := view_camera.global_transform.basis.x
@@ -3505,6 +3508,20 @@ func walk_direction(motion: Vector2) -> Vector3:
 	forward.y = 0
 	return right.normalized()*motion.x-forward.normalized()*motion.y
 
+func forced_player_motion() -> bool:
+	return traffic_impact.active() or cemetery.player_locked()
+
+func lock_player_controls():
+	stop_player_input()
+	close_fishing()
+	cancel_bus_trip()
+	social.hide_actions()
+	escape_pod.hide_actions()
+	settings_panel.hide()
+	stick_base.hide()
+	for control in [technology.field_button,technology.use_button,enter_home_button,inside_button,pickup_button,recycle_button,flea_button,yard_buy,hat_buy,hat_wear]:
+		control.hide()
+
 func animate_walking_pose(actor: Node3D, swing: float):
 	actor.get_node("LeftLeg").rotation.x = swing
 	actor.get_node("RightLeg").rotation.x = -swing
@@ -3512,7 +3529,7 @@ func animate_walking_pose(actor: Node3D, swing: float):
 
 func return_to_escape_pod():
 	if escape_pod.crash_time>=0.0 or sleeping_transition or house_co_owner.panel.visible: return
-	if water.in_recovery() or cliff_fall_elapsed>=0.0: return
+	if water.in_recovery() or cliff_fall_elapsed>=0.0 or forced_player_motion(): return
 	if wall_map_open: close_wall_map()
 	if escape_pod.inside:
 		escape_pod.use_door()
@@ -3556,6 +3573,12 @@ func update_alien(delta: float):
 	shop_life.flower_button.hide()
 	if escape_pod.crash_time>=0.0:
 		escape_pod.advance_crash(delta)
+		return
+	if traffic_impact.active():
+		traffic_impact.step(delta)
+		return
+	if cemetery.player_locked():
+		cemetery.step_player(delta)
 		return
 	if house_co_owner.panel.visible or escape_pod.storage.visible: return
 	technology.tick(delta)
@@ -3666,6 +3689,9 @@ func update_alien(delta: float):
 			return
 	water.fade_splash(delta)
 	update_emergency(delta)
+	if traffic_impact.active(): return
+	cemetery.tick(delta)
+	if cemetery.player_locked(): return
 	update_danger(delta)
 	if social.stun_left>0: return
 	forest.updates(delta)
@@ -3875,6 +3901,9 @@ const BUS_STOPS := [
 	{"name":"Cemetery","shelter":Vector3(-213,0,9.30),"bay":Vector3(-213,0,7.65),"road_z":4.7,"color":Color("#647568")},
 	{"name":"Quarry Gate","shelter":Vector3(-77,0,89.78),"bay":Vector3(-77,0,88.13),"road_z":85.0,"branch":BusBranch.QUARRY,"color":Color("#8f754f")},
 ]
+# Neighborhood and Westwood Mall are available during the starter-tent introduction.
+const STARTER_BUS_STOPS := (1<<0)|(1<<11)
+var discovered_bus_stops := STARTER_BUS_STOPS
 var bus_state := BusState.IDLE
 var bus_vehicle: Node3D
 var bus_picker: BusMenu
@@ -3909,6 +3938,13 @@ func nearest_bus_stop() -> int:
 		if absf(alien.position.x-platform.x)<2.15 and distance_to_curb>-.40 and distance_to_curb<1.08:
 			return i
 	return -1
+
+func discover_bus_stop(index: int):
+	if index not in range(BUS_STOPS.size()) or discovered_bus_stops&(1<<index): return
+	discovered_bus_stops |= 1<<index
+	recycle_notice = "Bus map updated • "+str(BUS_STOPS[index].name)
+	recycle_notice_time = 5.0
+	refresh_recycling_hud()
 
 func can_board_waiting_bus() -> bool:
 	return bus_state==BusState.WAITING and bus_door.position.z<-.87 and not (
@@ -3988,6 +4024,7 @@ func request_bus(destination: int):
 	var here := nearest_bus_stop()
 	bus_picker.hide()
 	if bus_state not in [BusState.IDLE,BusState.LEAVING] or here<0 or destination<0 or destination>=BUS_STOPS.size() or here==destination or emergency_active or police_escort or jailed or water.wet(): return
+	if (discovered_bus_stops&(1<<destination))==0: return
 	if bus_state==BusState.LEAVING: cancel_bus_trip()
 	bus_departure = here
 	bus_destination = destination
@@ -4021,9 +4058,10 @@ func update_bus(delta: float) -> bool:
 	var here := nearest_bus_stop()
 	var entered_platform := here>=0 and here!=bus_platform_stop
 	bus_platform_stop = here
+	if entered_platform: discover_bus_stop(here)
 	if entered_platform and bus_state in [BusState.IDLE,BusState.LEAVING] and not settings_panel.visible:
 		stop_player_input()
-		bus_picker.open(here,BUS_STOPS[here].name)
+		bus_picker.open(here,BUS_STOPS[here].name,discovered_bus_stops)
 	match bus_state:
 		BusState.COMING:
 			if advance_vehicle_route(bus_vehicle,delta,9.0):
@@ -4417,7 +4455,7 @@ var ambulance_beacon: OmniLight3D
 var emergency_elapsed := 0.0
 var collision_cooldown := 0.0
 
-func begin_emergency():
+func begin_emergency(force_ambulance: bool = false):
 	if emergency_active or police_escort or jailed or at_home_mode or collision_cooldown>0: return
 	social.hide_actions()
 	emergency_active = true
@@ -4425,9 +4463,9 @@ func begin_emergency():
 	ambulance_loaded = false
 	stop_player_input()
 	alien.rotation.z = PI/2
-	alien.position.y = .25
+	alien.position.y = ground_height(alien.position)+.25
 	ranger_recovered = false
-	if OuterAreas.is_forest(alien.position):
+	if not force_ambulance and OuterAreas.is_forest(alien.position):
 		forest.start_rescue()
 		return
 	emergency_vehicle = parked_ambulance
@@ -4470,6 +4508,7 @@ func update_emergency(delta: float):
 				ambulance_loaded = false
 				alien.rotation.z = 0
 				alien.show()
+				stick_base.show()
 				teleport_player(hospital_spawn)
 				recovery_time = 20
 				collision_cooldown = 20
@@ -4482,19 +4521,7 @@ func update_emergency(delta: float):
 	if at_home_mode or police_escort or jailed or collision_cooldown>0: return
 	for car in traffic+patrols.moving_cars():
 		if alien.position.distance_to(car.position)<1.3:
-			var hard_hit := randf()<.2
-			var protected := hard_hit and shop_life.use_first_aid()
-			if hard_hit and not protected:
-				begin_emergency()
-			else:
-				collision_cooldown = 3
-				var away := alien.position-car.position
-				away.y = 0
-				if away.length()<.1: away = Vector3.RIGHT
-				alien.position += away.normalized()*1.8
-				if not protected:
-					recycle_notice = "Hit by a car!"
-					recycle_notice_time = 2
+			traffic_impact.begin(car.position,randf()<.5)
 			break
 
 func setup_yard_sale(root: Control):
@@ -7242,9 +7269,8 @@ func close_wall_map():
 		view_camera.size = 17.0
 		follow_player(0.0)
 
-const SAVE_HISTORY_PATH := "user://baby_bucks_save_history.cfg"
-const SAVE_LIMIT := 5
-const LEGACY_SAVE_PATHS := ["user://baby_bucks_save.cfg", "user://baby_bucks_save.bak"]
+const SaveSlots := preload("res://SaveSlots.gd")
+var save_slots := SaveSlots.new()
 var autosave_enabled := true
 var save_ready := false
 var save_defaults := {}
@@ -7253,7 +7279,7 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crat
 
 	"eastbank_trade_day",
 	"westwood_cache_day","westwood_cache_mask","jail_release_day","jail_losses","jail_cellmate","jail_escape_ready",
-	"wet_tires","peanut_butter_bait","southside_swap_day"]
+	"wet_tires","peanut_butter_bait","southside_swap_day","discovered_bus_stops"]
 
 func capture_progress() -> Dictionary:
 	pda.observe_balance(cash_cents()+bank_cents)
@@ -7267,62 +7293,23 @@ func capture_progress() -> Dictionary:
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
+	if forced_player_motion():
+		progress.position.y = ground_height(progress.position)
 	if progress.inside_escape_pod: progress.position = EscapePod.EXIT
 	if active_business==ShopLife.Venue.MOTEL:
 		progress.position = business_doors[active_business]+Vector3(0,0,1.8)
 	if active_business in WestwoodMarket.DEPARTMENTS: progress.position = WestwoodMarket.EXIT_AT
 	if active_business==QUARRY_MINE: progress.position = WestDistricts.MINE_EXIT
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
-	progress.land_layout = 5
+	progress.land_layout = 6
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:
 		progress.position = BUS_STOPS[bus_departure].shelter
 	return progress.duplicate(true)
 
-func save_progress(autosave: bool = false) -> bool:
+func save_progress(autosave: bool = false, slot: int = -1) -> bool:
 	if not save_ready or lan_coop.controls_game(): return false
-	var history := read_save_history()
-	history.push_front({
-		"progress": capture_progress(),
-		"saved_at": Time.get_datetime_string_from_system(false, true),
-		"kind": "Sleep autosave" if autosave else "Manual save",
-	})
-	if history.size() > SAVE_LIMIT:
-		history.resize(SAVE_LIMIT)
-	var config := ConfigFile.new()
-	config.set_value("history", "entries", history)
-	var temporary_path := SAVE_HISTORY_PATH + ".tmp"
-	if config.save(temporary_path) != OK:
-		return false
-	if DirAccess.rename_absolute(temporary_path, SAVE_HISTORY_PATH) != OK:
-		DirAccess.remove_absolute(temporary_path)
-		return false
-	# Both legacy files have been imported by this point if they were readable.
-	for path in LEGACY_SAVE_PATHS:
-		if FileAccess.file_exists(path):
-			DirAccess.remove_absolute(path)
-	return true
-
-func read_save_history() -> Array[Dictionary]:
-	var history: Array[Dictionary] = []
-	var config := ConfigFile.new()
-	if config.load(SAVE_HISTORY_PATH) == OK:
-		var entries: Variant = config.get_value("history", "entries", [])
-		if entries is Array:
-			for entry in entries:
-				if entry is Dictionary and valid_saved_progress(entry.get("progress")):
-					history.append(entry)
-					if history.size() == SAVE_LIMIT: break
-		if not history.is_empty(): return history
-	for i in range(LEGACY_SAVE_PATHS.size()):
-		config.clear()
-		if config.load(LEGACY_SAVE_PATHS[i]) != OK or not config.has_section("progress"):
-			continue
-		var progress := {}
-		for field in config.get_section_keys("progress"):
-			progress[field] = config.get_value("progress", field)
-		if valid_saved_progress(progress):
-			history.append({"progress": progress, "kind": "Previous save" if i == 0 else "Previous backup"})
-	return history
+	if not autosave and slot not in range(SaveSlots.FIRST_MANUAL,SaveSlots.COUNT): return false
+	return save_slots.write(SaveSlots.AUTOSAVE if autosave else slot,capture_progress(),valid_saved_progress)
 
 func valid_saved_progress(progress: Variant) -> bool:
 	if not progress is Dictionary or not progress.get("day") is int or progress.day < 1:
@@ -7347,6 +7334,8 @@ func valid_saved_progress(progress: Variant) -> bool:
 					return false
 				if field == "fish_catch" and not FishingCatch.valid_fish(entry):
 					return false
+	var stop_mask: int = progress.get("discovered_bus_stops",STARTER_BUS_STOPS)
+	if stop_mask<0 or stop_mask>=(1<<BUS_STOPS.size()): return false
 	if not progress.get("starter_home",true) is bool or not progress.get("inside_escape_pod",false) is bool: return false
 	if not escape_pod.valid_storage(progress.get("pod_storage",{})): return false
 	var introduction: Variant = progress.get("house_co_intro",0)
@@ -7454,14 +7443,31 @@ func setup_load_menu(root: Control):
 	load_menu.build()
 	load_menu.closed.connect(load_menu.hide)
 	load_menu.load_requested.connect(apply_save_menu_choice)
+	load_menu.save_requested.connect(apply_manual_save)
 	load_menu.new_game_requested.connect(start_new_game)
 
 func show_load_history():
+	open_save_menu(false)
+
+func show_manual_save():
+	open_save_menu(true)
+
+func open_save_menu(writing: bool):
 	stop_player_input()
 	bus_picker.hide()
 	appearance_menu.hide()
 	settings_panel.hide()
-	load_menu.show_history(read_save_history())
+	social.hide_actions()
+	load_menu.open_saves(save_slots.read(valid_saved_progress),writing)
+
+func apply_manual_save(slot: int):
+	if save_progress(false,slot):
+		load_menu.hide()
+		recycle_notice = "Saved to slot %d" % (slot+1)
+		recycle_notice_time = 4.0
+		refresh_recycling_hud()
+	else:
+		load_menu.save_failed()
 
 func apply_save_menu_choice(progress: Dictionary):
 	load_menu.hide()
@@ -7475,9 +7481,9 @@ func start_new_game():
 	escape_pod.start_crash()
 
 func load_progress() -> bool:
-	var history := read_save_history()
-	if history.is_empty(): return false
-	restore_progress(history[0].progress)
+	var latest := save_slots.newest(save_slots.read(valid_saved_progress))
+	if latest.is_empty(): return false
+	restore_progress(latest.progress)
 	return true
 
 # Leave active gameplay modes without replacing the neighborhood scene.
@@ -7496,6 +7502,8 @@ func reset_for_load():
 	water.reset()
 	emergency_active = false
 	ambulance_loaded = false
+	traffic_impact.reset()
+	cemetery.reset()
 	police_escort = false
 	clear_jail_sentence()
 	recovery_time = 0.0
@@ -7535,6 +7543,7 @@ func restore_progress(progress: Dictionary):
 			hat_owned.assign(values[field])
 		else:
 			set(field, values[field])
+	discovered_bus_stops |= STARTER_BUS_STOPS
 	starter_home = progress.get("starter_home",true)
 	escape_pod.restore(progress.get("pod_storage",{}))
 	var introduction: int = progress.get("house_co_intro",HouseCoOwner.Introduction.NONE)
@@ -7616,6 +7625,9 @@ func restore_progress(progress: Dictionary):
 		elif expansion_area in [0,1]:
 			var clear_district := clear_item_position(position)
 			position = clear_district if clear_district.is_finite() else [WestDistricts.HISTORY_DESK,Vector3(-116,0,-138)][expansion_area]
+	if land_layout<6 and expansion_area==2 and world_blocked(position,Vector3.INF):
+		var clear_graves := clear_item_position(position)
+		position = clear_graves if clear_graves.is_finite() else WestDistricts.GRAVE_GATE-Vector3(0,0,2)
 	if WestDistricts.in_quarry_cut(position): position.y = ground_height(position)
 	if OuterAreas.is_forest(position) and world_blocked(position,Vector3.INF):
 		var clearing := clear_item_position(position)

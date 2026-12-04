@@ -2,12 +2,15 @@ extends RefCounted
 
 const OLD_TOWN := Rect2(-233,-116,79,75)
 const RUINS := Rect2(-145,-179,70,54)
-const CEMETERY := Rect2(-231,16,49,40)
+const CEMETERY := Rect2(-246,18,66,50)
 const QUARRY := Rect2(-114,93,73,76)
 const QUARRY_CENTER := Vector2(-77,131)
 const QUARRY_RADIUS := Vector2(32,34)
 const OLD_BRIDGE_X := -197.0
-const GRAVE_GATE := Vector3(-213,0,17.0)
+const GRAVE_GATE := Vector3(-213,0,18.0)
+const CEMETERY_SIDE_GATE := Vector3(-180,0,58)
+const KEEPER_POST := Vector3(-235.5,0,22.5)
+const GHOST_MONUMENT := Vector3(-213,0,63)
 const QUARRY_GATE := Vector3(-77,0,95.0)
 const MINE_DOOR := Vector3(-72.5,-9.6,131.8)
 const MINE_EXIT := MINE_DOOR+Vector3(0,0,2.1)
@@ -29,7 +32,7 @@ const STONE := Color("#93897c")
 const IRON := Color("#414c49")
 const EARTH := Color("#bb986d")
 const NAMES := ["Historic Old Town","Overgrown Ruins","Cemetery","Quarry"]
-const MAP_POSITIONS := [Vector3(-196,8,-79),Vector3(-110,8,-153),Vector3(-207,8,38),Vector3(-77,8,132)]
+const MAP_POSITIONS := [Vector3(-196,8,-79),Vector3(-110,8,-153),Vector3(-213,8,40),Vector3(-77,8,132)]
 
 var streets: Dictionary = {}
 
@@ -255,44 +258,91 @@ func extend_ruins(world: Node3D):
 		world.box(tower+Vector3(-1.5+float(i),3.25,0),Vector3(.55,.56,1.40),STONE.lightened(.12))
 
 func cemetery(world: Node3D):
-	var fence_z := 18.0
-	for x in range(-229,-183):
-		if absf(x-GRAVE_GATE.x)<2.45: continue
-		world.box(Vector3(x,.42,fence_z),Vector3(.14,.84,.14),IRON)
-	for ends in [Vector2(-229,-215.4),Vector2(-210.6,-184)]:
-		for y in [.32,.73]:
-			world.box(Vector3((ends.x+ends.y)*.5,y,fence_z),Vector3(ends.y-ends.x,.09,.08),IRON)
-		world.register_world_solid(Rect2(ends.x,fence_z-.14,ends.y-ends.x,.28),false)
-	for x in [-215.4,-210.6]:
-		world.box(Vector3(x,.89,fence_z),Vector3(.62,1.78,.63),STONE)
-		world.box(Vector3(x,1.84,fence_z),Vector3(.79,.17,.80),STONE.lightened(.17))
-	var path := PackedVector3Array([Vector3(GRAVE_GATE.x,0,9.9),GRAVE_GATE,Vector3(GRAVE_GATE.x,0,44)])
-	world.landscape.walk(world,path,1.14,.096)
-	for z in [26.0,34.0,42.0]:
-		world.landscape.walk(world,PackedVector3Array([Vector3(-225,0,z),Vector3(-193,0,z)]),.65,.104)
+	var nw := Vector3(CEMETERY.position.x,0,CEMETERY.position.y)
+	var ne := Vector3(CEMETERY.end.x,0,CEMETERY.position.y)
+	var sw := Vector3(CEMETERY.position.x,0,CEMETERY.end.y)
+	var se := Vector3(CEMETERY.end.x,0,CEMETERY.end.y)
+	cemetery_fence(world,nw,GRAVE_GATE-Vector3(2.4,0,0))
+	cemetery_fence(world,GRAVE_GATE+Vector3(2.4,0,0),ne)
+	cemetery_fence(world,nw,sw)
+	cemetery_fence(world,sw,se)
+	cemetery_fence(world,ne,CEMETERY_SIDE_GATE-Vector3(0,0,2.05))
+	cemetery_fence(world,CEMETERY_SIDE_GATE+Vector3(0,0,2.05),se)
+	for at in [GRAVE_GATE-Vector3(2.4,0,0),GRAVE_GATE+Vector3(2.4,0,0),
+		CEMETERY_SIDE_GATE-Vector3(0,0,2.05),CEMETERY_SIDE_GATE+Vector3(0,0,2.05),nw,ne,sw,se]:
+		world.box(at+Vector3(0,1.13,0),Vector3(.69,2.26,.69),STONE)
+		world.box(at+Vector3(0,2.34,0),Vector3(.86,.16,.86),STONE.lightened(.19))
+		wayfinding_lantern(world,at+Vector3(0,2.57,0))
+	var gate_tint := IRON.darkened(.2)
+	for side in [-1.0,1.0]:
+		var x: float = GRAVE_GATE.x+side*2.39
+		world.box(Vector3(x,.76,19.34),Vector3(.11,.08,2.46),gate_tint)
+		for i in range(7):
+			var p := Vector3(x,.88,18.26+float(i)*.34)
+			world.box(p,Vector3(.10,1.76-.06*float(i),.095),gate_tint)
+	world.box(GRAVE_GATE+Vector3(0,2.46,0),Vector3(5.0,.24,.32),IRON)
+	world.destination_sign("CEMETERY",GRAVE_GATE+Vector3(0,2.75,.14),46)
+	var entrance := PackedVector3Array([Vector3(GRAVE_GATE.x,0,9.9),GRAVE_GATE,GHOST_MONUMENT-Vector3(0,0,2.6)])
+	world.landscape.walk(world,entrance,1.23,.094)
+	world.landscape.walk(world,PackedVector3Array([Vector3(-239,0,22.5),Vector3(-214,0,22.5)]),.83,.098)
+	for z in [28.0,37.0,46.0,58.0]:
+		var end_x := -176.6 if z==58.0 else -185.0
+		world.landscape.walk(world,PackedVector3Array([Vector3(-239.4,0,z),Vector3(end_x,0,z)]),.86,.103)
 		for row in [-1.0,1.0]:
-			for i in range(9):
-				var x := -226.0+i*4.25
-				if absf(x-GRAVE_GATE.x)<2.6: continue
-				var at := Vector3(x,0,z+row*2.38)
-				var height := .62+.16*float(posmod(i+roundi(z),4))
-				var tint := STONE.lightened(.035*i)
-				world.box(at+Vector3(0,.093,0),Vector3(.97,.168,.52),STONE.darkened(.13))
-				var memorial: MeshInstance3D = world.box(at+Vector3(0,height*.5,.02),Vector3(.74,height,.25),tint)
-				memorial.rotation.z = sin(x*.31+z)*.09
-				world.box(at+Vector3(0,height+.013,.02),Vector3(.82,.16,.31),tint)
-				world.register_world_solid(Rect2(at.x-.45,at.z-.28,.90,.56),false)
-				if i%4==0: world.ball(at+Vector3(.29,.16,.36),Vector3(.27,.29,.30),Color("#b28a74"))
-	var monument := Vector3(-213,0,50)
-	world.box(monument+Vector3(0,.13,0),Vector3(3.6,.26,2.8),STONE)
-	world.box(monument+Vector3(0,.39,0),Vector3(2.55,.28,2.02),STONE.lightened(.05))
-	world.box(monument+Vector3(0,1.12,0),Vector3(1.04,1.31,1.04),STONE)
-	world.district_art.gable(world,world,monument+Vector3(0,2.01,0),Vector3(1.45,.50,1.45),STONE.lightened(.13))
-	world.register_world_solid(Rect2(-214.66,48.6,3.32,2.8),false)
-	for at in [Vector3(-227,0,22),Vector3(-227,0,46),Vector3(-191,0,23),Vector3(-191,0,46),Vector3(-220,0,51),Vector3(-202,0,51)]:
-		world.imported_prop("tree-oak-dark",at,4.75,world)
-	world.destination_sign("CEMETERY",GRAVE_GATE+Vector3(0,1.86,0),43)
-	world.landscape.walk(world,craft_street([Vector3(-193,0,42),Vector3(-189,0,50),Vector3(-184,0,57),Vector3(-180,0,66)]).get_baked_points(),.79,.095)
+			for i in range(13):
+				var x := -240.0+i*4.45
+				if absf(x-GRAVE_GATE.x)<3.45: continue
+				var at := Vector3(x,0,z+row*2.60)
+				var height := .61+.17*float(posmod(i+roundi(z),4))
+				var tint := STONE.lerp(Color("#b3ada1"),float(i%5)*.12)
+				world.box(at+Vector3(0,.084,0),Vector3(1.13,.168,.67),tint.darkened(.15))
+				var memorial: MeshInstance3D = world.box(at+Vector3(0,height*.49,.02),Vector3(.77,height,.29),tint)
+				memorial.rotation.z = sin(x*.31+z)*.128
+				if i%3==0:
+					world.box(at+Vector3(0,height+.04,.02),Vector3(.92,.14,.36),tint.lightened(.10))
+				elif i%3==1:
+					world.box(at+Vector3(0,height,.02),Vector3(.99,.13,.31),tint)
+				else:
+					world.ball(at+Vector3(0,height*.97,.02),Vector3(.77,.47,.29),tint)
+				world.register_world_solid(Rect2(at.x-.56,at.z-.34,1.12,.68),false)
+				if i%4==0: world.ball(at+Vector3(.35,.16,.39),Vector3(.28,.31,.30),Color("#a6828e"))
+	var shed := Vector3(-240.5,0,21.35)
+	world.box(shed+Vector3(0,1.27,0),Vector3(5.1,2.55,4.0),Color("#846c57"))
+	world.district_art.gable(world,world,shed+Vector3(0,2.93,0),Vector3(5.5,1.04,4.55),Color("#555956"))
+	world.district_art.door(world,world,shed+Vector3(0,1.03,2.02),Color("#6b4e3f"))
+	world.district_art.window(world,world,shed+Vector3(1.51,1.33,2.05),Vector2(.77,1.01))
+	world.district_art.paint_sign(world,"KEEPER",shed+Vector3(0,2.14,2.09),29,Color("#e8d6b1"))
+	var monument := GHOST_MONUMENT
+	world.box(monument+Vector3(0,.13,0),Vector3(5.6,.26,3.2),STONE)
+	world.box(monument+Vector3(0,.80,0),Vector3(4.75,1.31,2.7),STONE.darkened(.12))
+	world.district_art.gable(world,world,monument+Vector3(0,2.12,0),Vector3(5.15,1.36,3.05),Color("#545a5a"))
+	world.box(monument+Vector3(0,1.04,-1.38),Vector3(1.18,1.91,.08),Color("#473f47"))
+	world.register_world_solid(Rect2(monument.x-2.8,monument.z-1.6,5.6,3.2),true)
+	for at in [Vector3(-244,0,55),Vector3(-232,0,65),Vector3(-193,0,65),
+		Vector3(-184,0,20.8),Vector3(-225,0,52),Vector3(-201,0,52)]:
+		world.imported_prop("tree-oak-dark",at,4.9,world)
+	for z in [23.8,34.4,49.2,59.6]:
+		world.community_lamp(Vector3(-210.7,0,z))
+	world.landscape.walk(world,craft_street([Vector3(-177,0,58),Vector3(-173,0,61),Vector3(-169,0,69),Vector3(-165,0,78)]).get_baked_points(),.91,.092)
+
+func cemetery_fence(world: Node3D, a: Vector3, b: Vector3):
+	var mid := a.lerp(b,.5)
+	var length := a.distance_to(b)
+	var along_x := absf(a.x-b.x)>.1
+	for y in [.33,1.14]:
+		world.box(mid+Vector3(0,y,0),Vector3(length,.11,.13) if along_x else Vector3(.13,.11,length),IRON)
+	var count := ceili(length/.70)
+	var bars := PackedVector3Array()
+	for i in range(1,count):
+		bars.append(a.lerp(b,float(i)/float(count))+Vector3(0,.75,0))
+	world.repeated_road_boxes(bars,Vector3(.12,1.48,.12),IRON)
+	var bounds := Rect2(Vector2(a.x,a.z),Vector2(b.x-a.x,b.z-a.z)).abs().grow(.12)
+	world.register_world_solid(bounds,false)
+
+func wayfinding_lantern(world: Node3D, at: Vector3):
+	var lantern: MeshInstance3D = world.box(at,Vector3(.24,.32,.24),Color("#efc573"))
+	lantern.material_override.emission_enabled = true
+	lantern.material_override.emission = Color("#f7c75e")
 
 static func spiral_route() -> PackedVector3Array:
 	var path := PackedVector3Array([QUARRY_GATE])

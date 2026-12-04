@@ -17,3 +17,7 @@ Do not trigger an APK build until approved. Preserve godot-3.0 as stable.
 
 ## Status
 Resident simulation foundation started in Neighborhood.gd; not integrated or tested. Graphics assets not yet selected or imported. No new APK requested.
+
+## Future co-op tent locations
+- Option 1 is the Eastbank residential loop south of the main street, opposite Eastbank Junction. Candidate center is `Vector3(126.5, 0, 27)`, inside the loop bounded by the roads at x=108 and x=145.
+- Option 2 is the Westwood residential loop east of the cemetery. Candidate center is `Vector3(-126.5, 0, 27)`, inside the corresponding loop between x=-145 and x=-108.
