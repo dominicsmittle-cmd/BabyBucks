@@ -7,6 +7,7 @@ const Quarry := preload("res://QuarryInvestigation.gd")
 const Ruins := preload("res://RuinsInvestigation.gd")
 const Orbit := preload("res://AlienOrbit.gd")
 const Signals := preload("res://SignalInvestigations.gd")
+const Cases := preload("res://FieldCases.gd")
 const Site := Adventure.Site
 const Part := Adventure.Part
 
@@ -37,7 +38,7 @@ func inspect(index: int):
 	var site := story.sites[index]
 	town.teleport_player(site.global_position+Vector3(.6,0,0))
 	story.tick()
-	if check(story.action.visible and story.closest_site()==index,"Unreachable story site: "+Adventure.SITE_LABELS[index]):
+	if check(story.action.visible and story.closest_site()==index,"Unreachable story site: "+story.site_name(index)):
 		story.action.pressed.emit()
 
 func enter_workstation():
@@ -62,6 +63,7 @@ func run():
 	story = town.adventure
 
 	check_sites()
+	check_field_cases()
 	check_quarry_routes()
 	check_ruins_routes()
 	check_signals_routes()
@@ -69,7 +71,7 @@ func run():
 	check_optional_stories()
 	check_ship_in_any_order()
 	check_orbit()
-	if failures==0: print("All ship investigations, both signal routes, playable orbit, and the Relay Nine follow-up passed.")
+	if failures==0: print("All ship investigations, six town quests, legacy saves, and the playable orbit passed.")
 	quit(0 if failures==0 else 1)
 
 func check_sites():
@@ -78,7 +80,7 @@ func check_sites():
 		var site := story.sites[i]
 		var at := Vector3(site.global_position.x,town.ground_height(site.global_position),site.global_position.z)
 		check(not town.world_blocked(at,Vector3.INF) and not town.OuterAreas.in_district_water(at),
-			"Story location is blocked or underwater: %s %s" % [Adventure.SITE_LABELS[i],at])
+			"Story location is blocked or underwater: %s %s" % [story.site_name(i),at])
 
 func restore_game(saved: Dictionary):
 	town.reset_for_load()
@@ -88,6 +90,75 @@ func approach_main_mine():
 	town.teleport_player(town.WestDistricts.MINE_DOOR+Vector3(0,0,.6))
 	town.door_delay = 0.0
 	town.check_business_door(.1,Vector3.FORWARD)
+
+func finish_field_case(case_index: int):
+	var entry: Dictionary = Cases.CASES[case_index]
+	for clue in range(entry.evidence.size()-1,-1,-1):
+		inspect(story.casebook.station_index(case_index,clue))
+		close_panel()
+	inspect(story.casebook.station_index(case_index,-1))
+	for task in entry.tasks:
+		var correct: int = task.get("answer",1)
+		choose(task.choices[correct])
+	check(story.casebook.done(case_index),"The case could not be solved: "+entry.title)
+	close_panel()
+
+func check_field_cases():
+	var fresh: Dictionary = town.capture_progress()
+	var legacy := fresh.duplicate(true)
+	legacy.adventure.erase("cases")
+	legacy.adventure.recovered = story.bit(Part.ANTENNA)
+	check(town.valid_saved_progress(legacy),"Build 206 save lost compatibility")
+	restore_game(legacy)
+	check(story.recovered==story.bit(Part.ANTENNA) and not story.casebook.done(Part.ANTENNA),"Previously recovered part was relocked")
+	restore_game(fresh)
+	inspect(Site.CLIFF_RELAY)
+	check(town.technology.panel.heading.text=="Recovery interlock","The easy relay skipped the new field investigation")
+	choose("The Third Echo")
+	check(town.technology.title.text=="0/3 clues","The interlock did not link to its own clues")
+	choose("Repeater service slip")
+	check(town.technology.description.text.contains("Visit this location"),"The PDA spilled a clue before the player visited it")
+	choose("Show on map")
+	check(town.wall_map_open and town.camera_focus==story.sites[story.casebook.station_index(Part.ANTENNA,0)].global_position,
+		"The new investigation map target was incorrect")
+	town.close_wall_map()
+	var quarry: Dictionary = Cases.CASES[Part.REGULATOR]
+	inspect(story.casebook.station_index(Part.REGULATOR,-1))
+	story.casebook.answer(Part.REGULATOR,0,1)
+	check(not story.casebook.done(Part.REGULATOR),"The clamp console accepted a guessed solution before the field work")
+	close_panel()
+	for clue in [2,0,1]:
+		inspect(story.casebook.station_index(Part.REGULATOR,clue))
+		close_panel()
+	inspect(story.casebook.station_index(Part.REGULATOR,-1))
+	choose(quarry.tasks[0].choices[1])
+	var partial: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(partial),"Partial field calibration could not be saved")
+	restore_game(partial)
+	inspect(story.casebook.station_index(Part.REGULATOR,-1))
+	check(town.technology.title.text=="Calibration 2/2","The field calibration did not resume on load")
+	choose(quarry.tasks[1].choices[1])
+	check(story.casebook.state(Part.REGULATOR).step==0,"An incorrect calibration released the lock")
+	choose(quarry.tasks[0].choices[1])
+	choose(quarry.tasks[1].choices[0])
+	check(story.casebook.done(Part.REGULATOR),"The clamp case failed after correcting the calibration")
+	close_panel()
+	var cash: int = town.cash_cents()
+	story.show_side_stories()
+	choose("Town quests")
+	choose("More town quests")
+	choose("The Lantern Keeper")
+	check(town.technology.panel.heading.text=="The Lantern Keeper","The second quest page could not be opened")
+	close_panel()
+	for c in range(Cases.SHIP_CASES,Cases.CASES.size()): finish_field_case(c)
+	check(story.casebook.keepsakes().size()==6 and town.cash_cents()==cash and story.recovered==0,
+		"Town quests changed the ship progression or paid cash instead of keepsakes")
+	var finished: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(finished),"Field case completions failed save validation")
+	restore_game(finished)
+	check(story.casebook.keepsakes().size()==6 and story.casebook.state(6).choice==1 and story.casebook.state(7).choice==1,
+		"Loading lost the town keepsakes or their endings")
+	restore_game(fresh)
 
 func check_quarry_routes():
 	var fresh: Dictionary = town.capture_progress()
@@ -99,6 +170,7 @@ func check_quarry_routes():
 	restore_game(fresh)
 
 func check_night_service_route():
+	finish_field_case(Part.REGULATOR)
 	var quarry := story.quarry
 	inspect(Site.MINE_HATCH)
 	check(town.technology.title.text=="Opens at 9 PM","The daytime service hatch showed the wrong hours")
@@ -138,6 +210,7 @@ func check_night_service_route():
 	check(town.active_business<0 and town.alien.position.is_equal_approx(landing),"The service ladder did not return to the east rim")
 
 func check_day_maintenance_route():
+	finish_field_case(Part.REGULATOR)
 	var quarry := story.quarry
 	check(quarry.mara.get_meta("gobkit_model","")==quarry.outside_mara.get_meta("gobkit_model",""),"Mara changed outfits between the mine and its entrance")
 	approach_main_mine()
@@ -217,6 +290,7 @@ func check_ruins_routes():
 	var legacy := fresh.duplicate(true)
 	legacy.adventure.erase("ruins")
 	check(town.valid_saved_progress(legacy),"Build 204 saves require nonexistent ruins history")
+	finish_field_case(Part.COMPUTER)
 	inspect(Site.RUINS_VAULT)
 	check(town.technology.actions.get_child_count()==1,"The surface lock opened without the two clues")
 	close_panel()
@@ -314,6 +388,7 @@ func check_signals_routes():
 	var legacy := fresh.duplicate(true)
 	legacy.adventure.erase("signals")
 	check(town.valid_saved_progress(legacy),"Build 205 saves required nonexistent signal progress")
+	finish_field_case(Part.RADIATOR)
 	inspect(Site.BOG_LANDING)
 	choose("Listen for the knocks")
 	story.tick(.1)
@@ -337,6 +412,7 @@ func check_signals_routes():
 	check(town.technology.description.text.contains("before your crash"),"Radiator recovery omitted the repair stamp")
 	close_panel()
 	restore_game(fresh)
+	finish_field_case(Part.ANTENNA)
 	inspect(Site.CLIFF_WINCH)
 	check(town.technology.actions.get_child_count()==1,"The sheltered winch worked without matching readings")
 	close_panel()
@@ -362,6 +438,7 @@ func walk_to(target: Vector3):
 	town.teleport_player(reached)
 
 func check_ship_in_any_order():
+	for part in [Part.ANTENNA,Part.RADIATOR,Part.REGULATOR,Part.COMPUTER]: finish_field_case(part)
 	# Take the exposed relay first and complete the other leads out of display order.
 	var bystander: Node3D = town.local_residents[0]
 	var original: Vector3 = bystander.position

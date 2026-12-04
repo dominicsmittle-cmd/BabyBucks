@@ -9,6 +9,7 @@ const Mine := preload("res://QuarryMine.gd")
 const QuarryInvestigation := preload("res://QuarryInvestigation.gd")
 const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
 const SignalInvestigations := preload("res://SignalInvestigations.gd")
+const FieldCases := preload("res://FieldCases.gd")
 
 enum Part { REGULATOR, COMPUTER, ANTENNA, RADIATOR }
 enum Site {
@@ -78,12 +79,14 @@ var ferry_lamp: MeshInstance3D
 var quarry := QuarryInvestigation.new()
 var ruins := RuinsInvestigation.new()
 var signals := SignalInvestigations.new()
+var casebook := FieldCases.new()
 
 func setup(game: Node3D, root: Control):
 	world = game
 	signals.setup(world)
 	for i in range(SITE_POINTS.size()):
 		build_site(i)
+	casebook.setup(world)
 	quarry.setup(world)
 	ruins.setup()
 	action = Button.new()
@@ -119,7 +122,6 @@ func build_site(index: int):
 		if clear.is_finite(): at = clear
 		at.y = world.ground_height(at)+(.285 if index in [Site.BOG_PILINGS,Site.BOG_FIRST_TAG,Site.BOG_SECOND_TAG,Site.BOG_MAINTENANCE] else .0)
 	marker.position = at
-	sites.append(marker)
 	var metal := Color("#4b6263")
 	var glow := Color("#81dcca")
 	if index==Site.MINE_HATCH:
@@ -173,16 +175,24 @@ func build_site(index: int):
 		if index==Site.RANGER_RELAY:
 			world.room_piece(marker,Vector3(-.24,.99,-.05),Vector3(.053,.76,.05),metal)
 			world.room_piece(marker,Vector3(-.24,1.27,-.05),Vector3(.61,.038,.07),glow)
+	var height := 1.65 if index in [Site.MINE_SCHEDULE,Site.BOG_LANDING,Site.BOG_MAINTENANCE,Site.CLIFF_RELAY] else 1.02
+	add_marker(marker,SITE_LABELS[index],height)
+
+func add_marker(marker: Node3D, caption: String, height: float):
+	sites.append(marker)
 	var label := Label3D.new()
 	marker.add_child(label)
-	label.position.y = 1.65 if index in [Site.MINE_SCHEDULE,Site.BOG_LANDING,Site.BOG_MAINTENANCE,Site.CLIFF_RELAY] else 1.02
-	label.text = SITE_LABELS[index]
+	label.position.y = height
+	label.text = caption
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 36
 	label.pixel_size = .009
 	label.modulate = Color("#f2e7c7")
 	label.hide()
 	labels.append(label)
+
+func site_name(index: int) -> String:
+	return SITE_LABELS[index] if index<SITE_LABELS.size() else casebook.station_name(index)
 
 func attach_workbench(parent: Node3D, at: Vector3):
 	for i in range(PARTS.size()):
@@ -234,7 +244,7 @@ func tick(delta: float = 0.0):
 		return
 	var index := closest_site(true)
 	action.visible = index>=0
-	if action.visible: action.text = "Inspect "+SITE_LABELS[index].to_lower()
+	if action.visible: action.text = "Inspect "+site_name(index).to_lower()
 
 func closest_site(update_labels: bool = false) -> int:
 	var nearest := -1
@@ -264,6 +274,13 @@ func story(title: String, text: String):
 	world.technology.add_choice("Close",world.technology.close_panel)
 
 func show_site(index: int):
+	if index>=casebook.first_site:
+		casebook.inspect(index)
+		return
+	var part := recovery_site_part(index)
+	if part>=0 and (recovered&bit(part))==0 and not casebook.done(part):
+		casebook.brief(part)
+		return
 	var notes = world.technology
 	match index:
 		Site.MINE_FEED:
@@ -587,12 +604,16 @@ func choose_riddle(index: int, answer: String):
 	for button in world.technology.actions.get_children():
 		if button.text==answer: button.disabled = true
 
+func recovery_site_part(index: int) -> int:
+	if index==Site.BOG_MAINTENANCE: return Part.RADIATOR
+	if index==Site.CLIFF_WINCH: return Part.ANTENNA
+	return TARGETS.find(index)
+
 func recover_part(index: int, part: int):
-	if part not in range(PARTS.size()) or (recovered&bit(part))!=0: return
-	var at_dock := part==Part.RADIATOR and index==Site.BOG_MAINTENANCE
-	var at_winch := part==Part.ANTENNA and index==Site.CLIFF_WINCH and both_cliff_readings()
-	if index!=TARGETS[part] and not at_dock and not at_winch: return
+	if part not in range(PARTS.size()) or (recovered&bit(part))!=0 or not casebook.done(part): return
+	if recovery_site_part(index)!=part: return
 	if not can_inspect(index): return
+	if index==Site.CLIFF_WINCH and not both_cliff_readings(): return
 	if part==Part.RADIATOR and index==Site.BOG_PILINGS and not (saw(Site.BOG_FIRST_TAG) and saw(Site.BOG_SECOND_TAG)): return
 	if part==Part.REGULATOR and not regulator_ready(): return
 	recovered |= bit(part)
@@ -640,7 +661,7 @@ func show_investigation():
 	var notes = world.technology
 	var installed_count := seen_count(installed)
 	var heading := "Ship investigation"
-	var words := "The crash scattered your ship’s systems across town. Follow any of the four leads, then install the parts at the pod in secret so you can fly home."
+	var words := "Investigate the four leads in any order. Once you recover a part, install it at the pod workstation."
 	if installed==PART_MASK:
 		words = "All four systems are installed. Check launch readiness at the pod workstation."
 	if orbit_complete: words = "You reached orbit. Your flight record is saved at the workstation."
@@ -662,6 +683,9 @@ func show_lead(part: int):
 	if part==Part.ANTENNA and both_cliff_readings() and not (recovered&bit(part)):
 		words = "Both overlooks picked up the same two-pulse carrier. The sheltered winch below the ridge can reel in the antenna."
 	notes.open_panel(PARTS[part],REGIONS[part],words)
+	var case_title := "Field case · "+casebook.linked_title(part)
+	if casebook.done(part): case_title += " ✓"
+	notes.add_choice(case_title,casebook.show_file.bind(part))
 	if world.active_business<0 and (recovered&bit(part)==0 or part==Part.COMPUTER):
 		notes.add_choice("Show area on map",show_on_map.bind(part))
 		if part==Part.REGULATOR: notes.add_choice("Show service hatch on map",focus_map.bind(sites[Site.MINE_HATCH].global_position))
@@ -705,6 +729,8 @@ func show_side_stories():
 	notes.open_panel("Side stories","","Local mysteries with their own rewards.")
 	notes.add_choice("The Empty Lookout"+(" · Complete" if ranger_done else ""),show_ranger_lead)
 	notes.add_choice("The Last Ferry"+(" · Complete" if ferry_ending else ""),show_ferry_lead)
+	notes.add_choice("Town quests",casebook.show_town)
+	notes.add_choice("Keepsakes",casebook.show_keepsakes)
 	notes.add_choice("Back to PDA",notes.show_pda_home)
 
 func show_ranger_lead():
@@ -789,7 +815,8 @@ func return_to_pod():
 
 func snapshot() -> Dictionary:
 	return {"recovered":recovered,"installed":installed,"clues":clues,"attention":attention,
-		"orbit":orbit_complete,"ranger":ranger_done,"ferry":ferry_ending,"shroud":shroud,"quarry":quarry.snapshot(),"ruins":ruins.snapshot(),"signals":signals.snapshot()}
+		"orbit":orbit_complete,"ranger":ranger_done,"ferry":ferry_ending,"shroud":shroud,"quarry":quarry.snapshot(),"ruins":ruins.snapshot(),
+		"signals":signals.snapshot(),"cases":casebook.snapshot()}
 
 func valid_snapshot(data: Variant) -> bool:
 	if not data is Dictionary: return false
@@ -805,7 +832,8 @@ func valid_snapshot(data: Variant) -> bool:
 		and data.get("ferry",0) in range(3) and (not data.get("orbit",false) or built==PART_MASK) \
 		and (not data.get("shroud",false) or data.get("ranger",false)) \
 		and quarry.valid_snapshot(data.get("quarry",{}),bool((found&~built)&bit(Part.REGULATOR)),data.get("attention",0)) \
-		and ruins.valid_snapshot(data.get("ruins",{})) and signals.valid_snapshot(data.get("signals",{}),data.get("orbit",false))
+		and ruins.valid_snapshot(data.get("ruins",{})) and signals.valid_snapshot(data.get("signals",{}),data.get("orbit",false)) \
+		and casebook.valid_snapshot(data.get("cases",{}))
 
 func restore(data: Dictionary):
 	recovered = data.get("recovered",0)
@@ -820,6 +848,7 @@ func restore(data: Dictionary):
 	quarry.restore(data.get("quarry",{}))
 	ruins.restore(data.get("ruins",{}))
 	signals.restore(data.get("signals",{}))
+	casebook.restore(data.get("cases",{}))
 	launch.hide()
 	world.town_hud.show()
 	hide_action()
