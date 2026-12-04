@@ -38,8 +38,13 @@ const TownSocial := preload("res://TownSocial.gd")
 var social := TownSocial.new()
 const AlienTechnology := preload("res://AlienTechnology.gd")
 var technology := AlienTechnology.new()
+const CommunityPlaza := preload("res://CommunityPlaza.gd")
 const WeeklyMarket := preload("res://WeeklyMarket.gd")
 var weekly_market := WeeklyMarket.new()
+const PlazaMerchant := preload("res://PlazaMerchant.gd")
+var plaza_merchant := PlazaMerchant.new()
+const PersonalAssistant := preload("res://PersonalAssistant.gd")
+var pda := PersonalAssistant.new()
 const HomeLot := preload("res://HomeLot.gd")
 var lot: HomeLot
 var indoor_contacts: Array[Dictionary] = []
@@ -2947,9 +2952,17 @@ func build_south_district():
 	box(Vector3(3,.095,57.4),Vector3(78,.08,1.4),Color("#c9c1b0"))
 	for i in range(4):
 		var x: float = [-31.0,-12.0,20.0,39.0][i]
+		var design := next_house_design()
+		if i in [1,2]:
+			# Retain resident IDs and put both households near neighboring lots.
+			var home_x := -33.2 if i==1 else 41.0
+			var lane_x := -34.8 if i==1 else 42.7
+			add_household(PackedVector3Array([Vector3(home_x,0,62.1),Vector3(home_x,0,57.4),
+				Vector3(lane_x,0,57.4),Vector3(home_x,0,57.4),Vector3(home_x,0,62.1)]),Color("#728b9c"))
+			continue
 		var z: float = 66.0
 		box(Vector3(x,.035,z),Vector3(15,.07,14),Color("#78965e"))
-		var packed := load("res://houses/building-type-%s.glb" % next_house_design()) as PackedScene
+		var packed := load("res://houses/building-type-%s.glb" % design) as PackedScene
 		if packed != null:
 			var home := packed.instantiate() as Node3D
 			add_child(home)
@@ -3648,6 +3661,7 @@ func update_alien(delta: float):
 	var district := OuterAreas.area_at(alien.position)
 	alien_status.text = OuterAreas.AREA_NAMES[district] if district>=0 else "Explore town • Find work"
 	if WestwoodMarket.AREA.has_point(Vector2(alien.position.x,alien.position.z)): alien_status.text = "Westwood Market"
+	if CommunityPlaza.AREA.has_point(Vector2(alien.position.x,alien.position.z)): alien_status.text = "Community Plaza"
 	if alien.position.distance_to(alien_home)<5:
 		alien_status.text = "Home • "+lot.home_name() if starter_home else "Crash site • Collect your tent at House Co"
 	escape_pod.update_outside()
@@ -3669,6 +3683,7 @@ func update_alien(delta: float):
 	update_daylight()
 	update_community()
 	weekly_market.update(delta)
+	plaza_merchant.update()
 	update_fishing(delta)
 	social.update(delta)
 	update_market_kiosks()
@@ -4167,6 +4182,7 @@ func update_recycling(delta: float):
 	refresh_recycling_hud()
 
 func refresh_recycling_hud():
+	pda.observe_balance(cash_cents()+bank_cents)
 	town_hud.show_resources(recycling_cash,litter_count(),recycle_notice if recycle_notice_time>0 else "")
 
 var at_home_mode := false
@@ -4675,6 +4691,7 @@ func setup_interior(root: Control):
 	appearance_menu.build()
 	appearance_menu.color_selected.connect(set_appearance_color)
 	appearance_menu.preset_selected.connect(set_appearance_preset)
+	appearance_menu.hat_selected.connect(equip_hat)
 	outfit_button = Button.new()
 	root.add_child(outfit_button)
 	outfit_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -5141,12 +5158,13 @@ func paint_player_appearance():
 		for part: MeshInstance3D in appearance_parts[category]:
 			part.material_override.albedo_color = tint
 	for shoe: MeshInstance3D in appearance_parts[4]:
-		shoe.scale = SHOE_SILHOUETTES[shoe_color_index]
+		shoe.scale = SHOE_SILHOUETTES[shoe_color_index%SHOE_SILHOUETTES.size()]
 	for collar in shoe_collars:
 		collar.visible = shoe_color_index==1
 	alien.set_meta("skin",AppearanceMenu.COLORS[2][disguise_indices[2]])
 
 func set_appearance_color(category: int, index: int):
+	if category not in range(AppearanceMenu.COLORS.size()) or index not in range(AppearanceMenu.COLORS[category].size()): return
 	match category:
 		3: eye_color_index = index
 		4: shoe_color_index = index
@@ -5183,6 +5201,7 @@ func open_appearance_menu():
 	if alien.position.distance_to(interior_origin+MIRROR_STAND)>=1.2: return
 	stop_player_input()
 	alien.rotation.y = 0.16
+	appearance_menu.show_hat_options(hat_names,hat_owned,hat_equipped,make_hat)
 	appearance_menu.open(gobkit_cast,appearance_preset,appearance_colors())
 
 func room_piece(parent: Node3D,pos: Vector3,dimensions: Vector3,tint: Color) -> MeshInstance3D:
@@ -5196,10 +5215,14 @@ func setup_business_rooms():
 		var room := Node3D.new()
 		add_child(room)
 		room.position = Vector3(i*18,0,250)
-		room_piece(room,Vector3(0,-.05,0),Vector3(10,.1,8),Color("#d2c7b5"))
-		room_piece(room,Vector3(0,1,-4),Vector3(10,2,.15),Color("#e4ded2"))
-		room_piece(room,Vector3(-5,1,0),Vector3(.15,2,8),Color("#d8d2c5"))
-		if i in [FISHING_SHOP,BOG_TACKLE_SHOP]:
+		var width := CommunityPlaza.INSIDE_WIDTH if i==ShopLife.Venue.COMMUNITY else 10.0
+		var depth := CommunityPlaza.INSIDE_DEPTH if i==ShopLife.Venue.COMMUNITY else 8.0
+		room_piece(room,Vector3(0,-.05,0),Vector3(width,.1,depth),Color("#d2c7b5"))
+		room_piece(room,Vector3(0,1,-depth*.5),Vector3(width,2,.15),Color("#e4ded2"))
+		room_piece(room,Vector3(-width*.5,1,0),Vector3(.15,2,depth),Color("#d8d2c5"))
+		if i==ShopLife.Venue.COMMUNITY:
+			decorate_community_center(room)
+		elif i in [FISHING_SHOP,BOG_TACKLE_SHOP]:
 			decorate_fishing_shop(room,i)
 		elif i==2:
 			decorate_hospital(room)
@@ -5217,15 +5240,12 @@ func setup_business_rooms():
 				else:
 					for k in range(3):
 						room_piece(room,Vector3(x-.4+k*.4,1.3,-.8),Vector3(.25,.22,.35),interior_palette[k])
-			if i<7:
-				decorate_community_shop(room,i)
-			else:
-				decorate_community_center(room)
+			decorate_community_shop(room,i)
 		var sign := Label3D.new()
 		sign.text = "EXIT"
 		sign.font_size = 48
 		sign.pixel_size = .012
-		sign.position = Vector3(0,.4,3.7)
+		sign.position = Vector3(0,.4,CommunityPlaza.ROOM_EXIT if i==ShopLife.Venue.COMMUNITY else 3.7)
 		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		room.add_child(sign)
 		if before<indoor_contacts.size(): shop_life.add_clerk(i,indoor_contacts[before].person)
@@ -5298,7 +5318,7 @@ func enter_business_room(index: int):
 	var room := business_rooms[index]
 	room.show()
 	teleport_player(room.position+Vector3(0,0,2.5))
-	view_camera.size = 10
+	view_camera.size = 14.2 if index==ShopLife.Venue.COMMUNITY else 10.0
 	door_delay = 1
 	for control in [pickup_button,recycle_button,flea_button,enter_home_button,inside_button,yard_buy]:
 		control.hide()
@@ -5313,8 +5333,12 @@ func update_business_room(delta: float):
 	var motion := (stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")).limit_length()
 	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
 	alien.position += direction*delta*walking_pace(2.8)
-	alien.position.x = clampf(alien.position.x,room.position.x-4.5,room.position.x+4.5)
-	alien.position.z = clampf(alien.position.z,room.position.z-3.5,room.position.z+3.9)
+	var community := active_business==ShopLife.Venue.COMMUNITY
+	var reach_x := CommunityPlaza.INSIDE_WIDTH*.5-.49 if community else 4.5
+	var reach_back := CommunityPlaza.INSIDE_DEPTH*.5-.49 if community else 3.5
+	var reach_front := CommunityPlaza.ROOM_EXIT+.16 if community else 3.9
+	alien.position.x = clampf(alien.position.x,room.position.x-reach_x,room.position.x+reach_x)
+	alien.position.z = clampf(alien.position.z,room.position.z-reach_back,room.position.z+reach_front)
 	if motion.length()>.08:
 		alien.rotation.y = atan2(direction.x,direction.z)
 		alien_stride += delta*9
@@ -5329,7 +5353,8 @@ func update_business_room(delta: float):
 	alien_status.text = business_names[active_business]+" • Inside"
 	shop_life.indoors_update(delta)
 	update_main_building_controls(room,delta)
-	if door_delay<=0 and absf(alien.position.x-room.position.x)<1.1 and alien.position.z>room.position.z+3.4:
+	var exit_line := CommunityPlaza.ROOM_EXIT-.25 if community else 3.4
+	if door_delay<=0 and absf(alien.position.x-room.position.x)<1.1 and alien.position.z>room.position.z+exit_line:
 		leave_business_room()
 
 func leave_business_room():
@@ -5587,7 +5612,7 @@ func build_community_update():
 	var yards := [Vector3(-22,0,-3),Vector3(22,0,-3),Vector3(34,0,-3),Vector3(46,0,-3),Vector3(-36,0,12),Vector3(36,0,12)]
 	for i in range(5):
 		yards.append(Vector3(-35+i*17+2.5,0,-44))
-	for x in [-31.0,-12.0,20.0,39.0]:
+	for x in [-31.0,39.0]:
 		yards.append(Vector3(x+2.5,0,60))
 	for p in yards:
 		box(p+Vector3(0,.06,0),Vector3(2.8,.1,2.2),Color("#b7aa92"))
@@ -5762,27 +5787,7 @@ func refresh_dock_odds():
 	dock_day = day
 
 func build_community_center():
-	var storefront := Vector3(4,0,72.65)
-	box(storefront+Vector3(0,1.38,0),Vector3(7.8,2.76,5.70),Color("#d2c4a5"))
-	box(storefront+Vector3(0,2.88,0),Vector3(8.10,.25,5.99),Color("#568579"))
-	box(storefront+Vector3(0,1.0,-2.90),Vector3(1.48,2.0,.12),Color("#688575"))
-	for side in [-1.0,1.0]:
-		box(storefront+Vector3(side*2.66,1.48,-2.90),Vector3(1.50,1.21,.11),Color("#a6c6ba"))
-	box(storefront+Vector3(0,.06,-3.51),Vector3(3.9,.12,1.56),Color("#c9c0a7"))
-	destination_sign("COMMUNITY CENTER",storefront+Vector3(0,2.60,-3.04),36)
-	destination_sign("COMMUNITY CENTER",storefront+Vector3(0,2.87,3.06),36)
-	var disk := CylinderMesh.new()
-	disk.top_radius = 6
-	disk.bottom_radius = 6
-	disk.height = .15
-	mesh_at(disk,Vector3(4,.08,65),Color("#c9c1b0"))
-	for i in range(8):
-		var angle := i*TAU/8
-		var p := Vector3(4+cos(angle)*5,0,65+sin(angle)*5)
-		box(p+Vector3(0,.4,0),Vector3(1.4,.35,.6),Color("#a77b50"))
-	box(Vector3(4,1,65),Vector3(2,2,.2),Color("#876c4e"))
-	destination_sign("MARKET BOARD",Vector3(4,2.2,65),42)
-	destination_sign("TOWN PLAZA",Vector3(4,1.6,59),42)
+	CommunityPlaza.build(self)
 
 func build_fishing_shop():
 	var p := fishing_shop_pos
@@ -6283,19 +6288,25 @@ func refresh_outfit_button():
 		outfit_button.text = "Outfit • "+title
 
 func decorate_community_center(room: Node3D):
-	var tint := Color("#658d91")
-	for x in [-3.7,3.7]:
-		room_piece(room,Vector3(x,.65,-2.9),Vector3(1.5,1.3,.6),tint)
-		for j in range(4):
-			room_piece(room,Vector3(x-.5+j*.3,1.4,-2.9),Vector3(.2,.35,.3),Color("#d4b778"))
-		room_piece(room,Vector3(x,.4,2),Vector3(1.5,.8,.7),Color("#526d77"))
+	var tint := Color("#50837d")
+	room_piece(room,Vector3(0,.025,1.55),Vector3(5.75,.042,4.08),Color("#a7b398"))
+	room_piece(room,Vector3(0,.55,-2.52),Vector3(4.7,1.1,.86),tint)
+	room_piece(room,Vector3(0,1.11,-2.52),Vector3(4.88,.13,.98),Color("#b68964"))
+	for side in [-1.0,1.0]:
+		var x: float = side*4.9
+		room_piece(room,Vector3(x,.65,-3.95),Vector3(2.42,1.3,.64),Color("#8f8c70"))
+		for j in range(5):
+			room_piece(room,Vector3(x-.8+j*.39,1.41,-3.95),Vector3(.22,.25,.29),interior_palette[j%3])
+		room_piece(room,Vector3(x,.48,1.2),Vector3(2.35,.38,.84),tint.darkened(.18))
+		room_piece(room,Vector3(x,.72,1.55),Vector3(2.35,.47,.15),tint)
+		room_piece(room,Vector3(side*6.1,1.35,-1.35),Vector3(.21,2.42,.21),Color("#ab9270"))
+	fishing_shop_sign(room,"COMMUNITY DESK",Vector3(0,2.70,-4.20))
+	fishing_shop_sign(room,"Market board and booths outside",Vector3(0,2.07,-4.14))
 	var worker := Node3D.new()
 	room.add_child(worker)
 	worker.position = Vector3(0,0,-3.3)
 	build_cozy_person(worker,tint,null,"community")
 	indoor_contacts.append({"person":worker,"title":"Community desk"})
-	fishing_shop_sign(room,"COMMUNITY CENTER",Vector3(0,2.4,-3.7))
-	room_piece(room,Vector3(4.7,1.6,0),Vector3(.1,1.2,2),Color("#b99b70"))
 
 func decorate_fishing_shop(room: Node3D, index: int):
 	for i in range(2):
@@ -6938,7 +6949,7 @@ var hat_offer := 0
 var hat_price := 1.0
 var hat_names := ["Red baseball cap","Blue beanie","Straw sunhat","Green bucket hat","Black top hat","Purple cap"]
 var hat_colors := [Color("#b84e48"),Color("#386b9b"),Color("#d5b478"),Color("#466e50"),Color("#25252d"),Color("#78518c")]
-var hat_sites := [Vector3(-72,0,-7),Vector3(9,0,65),Vector3(-8,0,65),Vector3(-78,0,-19),Vector3(-67,0,-5),Vector3(12,0,65)]
+var hat_sites := [Vector3(-72,0,-7),Vector3(23.6,0,63.9),Vector3(-5.5,0,74.2),Vector3(-78,0,-19),Vector3(-67,0,-5),Vector3(24.7,0,66.85)]
 var hat_site := -1
 
 func setup_hat_cart(root: Control):
@@ -7049,12 +7060,13 @@ func cycle_owned_hat():
 	equip_hat(hat_owned[index] if index<hat_owned.size() else -1)
 
 func equip_hat(style: int):
-	if style>=0 and not hat_owned.has(style): return
+	if style< -1 or (style>=0 and not hat_owned.has(style)): return
 	hat_equipped = style
 	if is_instance_valid(worn_hat): worn_hat.queue_free()
 	worn_hat = null
 	if hat_equipped>=0:
 		attach_worn_hat()
+	if appearance_menu.visible: appearance_menu.update_hat(hat_equipped)
 
 func attach_worn_hat():
 	worn_hat = Node3D.new()
@@ -7163,9 +7175,10 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crat
 	"wet_tires","peanut_butter_bait","southside_swap_day"]
 
 func capture_progress() -> Dictionary:
+	pda.observe_balance(cash_cents()+bank_cents)
 	var progress := {"town_social":social.snapshot(),"alien_technology":technology.snapshot(),"shop_life":shop_life.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
 		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
-		"weekly_market":weekly_market.snapshot(),
+		"weekly_market":weekly_market.snapshot(),"plaza_merchant":plaza_merchant.snapshot(),"pda":pda.snapshot(),
 		"southside_job_day":southside.job_day,"southside_job_stage":southside.job_stage,
 		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
 		"house_co_intro":house_co_owner.introduction,"pod_storage":escape_pod.snapshot()}
@@ -7259,6 +7272,8 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if not social.valid_snapshot(progress.get("town_social",{}),progress.day) or not valid_house_account(progress): return false
 	if not technology.valid_snapshot(progress.get("alien_technology",{}),progress.day): return false
 	if not weekly_market.valid_snapshot(progress.get("weekly_market",{}),progress.day): return false
+	if not plaza_merchant.valid_snapshot(progress.get("plaza_merchant",{}),progress.day): return false
+	if not pda.valid_snapshot(progress.get("pda",{})): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	for field in ["lot_level","lot_fixtures"]:
 		var value: Variant = progress.get(field,0)
@@ -7443,12 +7458,14 @@ func restore_progress(progress: Dictionary):
 	house_co_owner.restore(introduction)
 	social.restore(progress.get("town_social",{}))
 	weekly_market.restore(progress.get("weekly_market",{}))
+	plaza_merchant.restore(progress.get("plaza_merchant",{}))
 	technology.restore(progress.get("alien_technology",{}))
 	shop_life.restore(progress.get("shop_life",{}))
 	southside.job_day = progress.get("southside_job_day",0)
 	southside.job_stage = progress.get("southside_job_stage",Southside.Job.OFFER)
 	southside.refresh_job()
 	restore_house_account(progress)
+	pda.restore(progress.get("pda",{}),progress.get("weekly_market",{}))
 	lot.restore(progress.get("lot_level",0),progress.get("lot_fixtures",0))
 	westwood.refresh_cache()
 	northside.reset()
@@ -7500,6 +7517,9 @@ func restore_progress(progress: Dictionary):
 	if expansion_area>=0 and land_layout<4:
 		if world_blocked(position,Vector3.INF) or WestDistricts.in_quarry_cut(position):
 			position = [Vector3(-197,0,-60),Vector3(-116,0,-140),WestDistricts.GRAVE_GATE,WestDistricts.QUARRY_GATE][expansion_area]
+	if CommunityPlaza.AREA.has_point(Vector2(position.x,position.z)) and world_blocked(position,Vector3.INF):
+		var clear_plaza := clear_item_position(position)
+		position = clear_plaza if clear_plaza.is_finite() else Vector3(4,0,67.8)
 	if WestDistricts.in_quarry_cut(position): position.y = ground_height(position)
 	if OuterAreas.is_forest(position) and world_blocked(position,Vector3.INF):
 		var clearing := clear_item_position(position)

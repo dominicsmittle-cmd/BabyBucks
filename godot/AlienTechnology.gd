@@ -145,6 +145,8 @@ func setup(game: Node3D, root: Control):
 	add_site("investigator", INQUIRY, "Speak to the investigator")
 	west.setup(world)
 	world.weekly_market.setup(world)
+	world.plaza_merchant.setup(world)
+	world.pda.setup(world)
 
 	use_button = Button.new()
 	root.add_child(use_button)
@@ -157,13 +159,14 @@ func setup(game: Node3D, root: Control):
 	use_button.hide()
 	field_button = Button.new()
 	root.add_child(field_button)
-	field_button.text = "Quest journal"
+	field_button.text = "PDA"
+	field_button.tooltip_text = "Personal Digital Assistant"
 	field_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	field_button.offset_left = -71
 	field_button.offset_right = 71
 	field_button.offset_top = 16
 	field_button.offset_bottom = 63
-	field_button.pressed.connect(show_journal)
+	field_button.pressed.connect(show_pda)
 	field_button.hide()
 
 	panel = MenuCard.new()
@@ -337,7 +340,8 @@ func quiet_laundry() -> bool:
 
 func field_ready(id: String) -> bool:
 	if id=="market_board": return true
-	if id=="market_booth": return world.weekly_market.is_open()
+	if id=="market_booth": return true
+	if id=="plaza_merchant": return world.plaza_merchant.is_open()
 	if west.owns(id): return west.ready(id)
 	if not found: return false
 	match id:
@@ -392,7 +396,8 @@ func tick(delta: float):
 	near_action = ""
 	var ready := not panel.visible and field_safe()
 	var in_town := ready and outdoor_safe()
-	field_button.visible = ready and (world.inside_mode or in_town)
+	field_button.visible = ready and (in_town or world.inside_mode or world.escape_pod.inside or world.active_business>=0) \
+		and not world.shop_life.panel.visible and not world.house_co_owner.panel.visible
 	if ready and cooldown>0.0: cooldown = maxf(0.0,cooldown-delta)
 	if in_town:
 		if contact_next:
@@ -408,7 +413,9 @@ func tick(delta: float):
 				nearest = gap
 				near_action = id
 	use_button.visible = not near_action.is_empty()
-	if use_button.visible: use_button.text = points[near_action].prompt
+	if use_button.visible:
+		use_button.text = points[near_action].prompt
+		if near_action=="market_booth" and not world.weekly_market.booth_open(): use_button.text = "Check booth hours"
 	world.town_hud.show_quest(quest_objective() if in_town else "")
 
 func quest_objective() -> String:
@@ -456,7 +463,7 @@ func activate():
 
 func tap_site(screen: Vector2) -> bool:
 	if not use_button.visible or near_action.is_empty() or panel.visible or not outdoor_safe(): return false
-	if near_action not in ["washer","ticket","market_board","market_booth"] and not near_action.begins_with("stash_") and not near_action.begins_with("storm_") and not west.owns(near_action): return false
+	if near_action not in ["washer","ticket","market_board","market_booth","plaza_merchant"] and not near_action.begins_with("stash_") and not near_action.begins_with("storm_") and not west.owns(near_action): return false
 	var site: Node3D = points[near_action].node
 	if world.view_camera.unproject_position(site.global_position+Vector3.UP*.5).distance_to(screen)>43.0: return false
 	activate()
@@ -482,6 +489,7 @@ func examine(id: String):
 	match id:
 		"market_board": world.weekly_market.show_orders(false)
 		"market_booth": world.weekly_market.show_booth()
+		"plaza_merchant": world.plaza_merchant.show_shop()
 		"inez":
 			if world.wet_tires<1:
 				show_story("Inez", "That round thing in the reeds? No, I mean a rubber tire. Bring me one you fish out of this bog and I’ll tell you what I saw.")
@@ -651,15 +659,19 @@ func show_story(heading: String, words: String):
 	open_panel(heading, "", words)
 	add_choice("Continue", close_panel)
 
+func show_pda():
+	world.pda.show_home()
+
 func show_journal():
 	if not field_safe(): return
-	open_panel("Quest journal","","Choose a lead for directions or to check your next step.")
+	open_panel("PDA","Quest directory","Choose a town lead for directions or to check your next step.")
 	add_choice("Community Market",world.weekly_market.show_orders.bind(true))
 	add_choice("Quarry survey",show_west_quest.bind(true))
 	add_choice("Ruins investigation",show_west_quest.bind(false))
 	add_choice("Southside night work",show_night_work)
 	add_choice("Jobs from neighbors",show_neighbor_jobs)
 	add_choice("Alien field notes" if found else "Crash investigation",show_notes if found else show_crash_lead)
+	add_choice("PDA home",show_pda)
 
 func show_west_quest(quarry: bool):
 	var words := west.objective(quarry)
@@ -691,19 +703,22 @@ func show_neighbor_jobs():
 
 func show_crash_lead():
 	open_panel("Quest journal","Crash investigation","Use Return to Escape Pod, then inspect the alien workstation inside. The recorder will give you six leads to follow around town.")
-	add_choice("Back",show_journal)
+	add_choice("PDA home",show_pda)
 
-func show_notes():
-	if not found or not field_safe(): return
+func recovered_components() -> int:
 	var total := 0
 	for i in range(COMPONENTS.size()):
 		if stage[i]==FINISH[i]: total += 1
-	open_panel("Field notes", "%d / %d recovered" % [total, COMPONENTS.size()], "The recorder pieced together a few leads. New details come from the people and places in each note.")
+	return total
+
+func show_notes():
+	if not found or not field_safe(): return
+	open_panel("Alien field notes", "%d / %d recovered" % [recovered_components(), COMPONENTS.size()], "The recorder pieced together a few leads. New details come from the people and places in each note.")
 	for i in range(COMPONENTS.size()):
 		add_choice(("✓  " if stage[i]==FINISH[i] else "")+COMPONENTS[i], show_lead.bind(i))
 	if unlocked>0 and outdoor_safe(): add_choice("Use a gadget", show_devices)
 	if suspicion>0: add_choice("Town rumors · %d" % suspicion, show_rumors)
-	add_choice("Back to journal",show_journal)
+	add_choice("PDA home",show_pda)
 
 func show_lead(i: int):
 	var words: String = "Recovered. Assemble the device at your research bench."
@@ -890,7 +905,7 @@ func scanner_reading() -> String:
 	var best := INF
 	var bearing := Vector3.ZERO
 	for id in points:
-		if west.owns(id) or id in ["market_board","market_booth","inez","reed","kit","marnie","larry","ranger","investigator"]: continue
+		if west.owns(id) or id in ["market_board","market_booth","plaza_merchant","inez","reed","kit","marnie","larry","ranger","investigator"]: continue
 		var candidate := field_ready(id)
 		if id.begins_with("stash_"):
 			candidate = emptied&(1<<int(id.right(1)))==0

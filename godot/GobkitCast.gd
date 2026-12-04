@@ -4,15 +4,18 @@ const Character := preload("res://GobkitCharacter.gd")
 const YOUNG := ["Schoolkid", "Schoolboy", "Schoolgirl", "BallKid", "BugNetGirl", "DinoHoodKid", "PinwheelGirl", "TeddyGirl"]
 const FRAMES := [Vector2(1.75,.93), Vector2(1.87,.95), Vector2(1.64,1.05), Vector2(1.76,1.12)]
 const PLAYER_FRAMES := [Vector2(1.78,.93), Vector2(1.72,.93), Vector2(1.85,1.0),
-	Vector2(1.72,1.0), Vector2(1.81,.95), Vector2(1.77,1.0)]
-# Hat seats measured on the six player models in their rest pose.
+	Vector2(1.72,1.0), Vector2(1.81,.95), Vector2(1.77,1.0), Vector2(1.76,.94),
+	Vector2(1.78,.98), Vector2(1.81,1.02), Vector2(1.82,.98)]
+# Hat seats measured on the player models in their rest pose.
 const PLAYER_HAT_SEATS := [
 	Vector3(.061,1.674,-.018), Vector3(.056,1.603,-.016), Vector3(.061,1.752,-.020),
 	Vector3(.061,1.605,-.008), Vector3(.056,1.585,.085), Vector3(.061,1.657,-.018),
+	Vector3(.056,1.554,.074), Vector3(.061,1.674,-.020), Vector3(.060,1.656,-.018), Vector3(.060,1.704,-.018),
 ]
 const PLAYER_HAT_SCALES := [
 	Vector3(1.15,1.08,1.16), Vector3(1.08,1.04,1.05), Vector3(1.21,1.08,1.18),
 	Vector3(1.17,1.06,1.15), Vector3(1.08,1.04,1.03), Vector3(1.19,1.08,1.18),
+	Vector3(1.10,1.05,1.06), Vector3(1.18,1.07,1.14), Vector3(1.18,1.08,1.16), Vector3(1.18,1.08,1.15),
 ]
 var roster: Dictionary = read_roster()
 var scene_cache: Dictionary = {}

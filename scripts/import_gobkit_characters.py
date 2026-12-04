@@ -54,6 +54,26 @@ PLAYER_MESHES = {
         ({13, 32, 33, 34}, {22, 23, 24, 25}, set(range(2, 13)) | {16, 17},
          {14, 15}, set(range(18, 22))),
     ),
+    "Schoolgirl": (
+        67, set(range(39, 47)),
+        (set(range(11, 15)) | {18, 19, 20, 21, 22, 26, 27, 64, 65, 66},
+         {36, 37}, BASE_SKIN | {30, 31}, {28, 29}, set(range(32, 36))),
+    ),
+    "Receptionist": (
+        39, set(range(31, 35)),
+        ({11, 35, 36, 37, 38}, {23, 24}, BASE_SKIN | {14, 15},
+         {12, 13}, set(range(19, 23))),
+    ),
+    "FarmHand": (
+        65, set(range(38, 42)) | set(range(43, 50)),
+        (set(range(5)) | {24, 25, 26}, {37}, set(range(9, 20)) | {29, 30},
+         {27, 28}, set(range(31, 37))),
+    ),
+    "ItEngineer": (
+        55, {47, 48},
+        (set(range(49, 55)), set(range(33, 41)), BASE_SKIN | {16, 17},
+         {14, 15}, set(range(27, 33))),
+    ),
 }
 
 

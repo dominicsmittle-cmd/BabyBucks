@@ -9,6 +9,9 @@ const Pod := preload("res://EscapePod.gd")
 const Cliffs := preload("res://NorthsideCliffs.gd")
 const Market := preload("res://WeeklyMarket.gd")
 const Fish := preload("res://FishingCatch.gd")
+const Mirror := preload("res://AppearanceMenu.gd")
+const Plaza := preload("res://CommunityPlaza.gd")
+const Merchant := preload("res://PlazaMerchant.gd")
 
 var failures := 0
 var town: Node3D
@@ -55,9 +58,10 @@ func run():
 	town.alien.show()
 	notes = town.technology
 	notes.tick(0.0)
-	check(notes.field_button.visible,"Quest journal missing before finding the recorder")
+	check(notes.field_button.visible and notes.field_button.text=="PDA","PDA missing before finding the recorder")
 	notes.field_button.pressed.emit()
-	choose("Crash investigation")
+	check(notes.panel.heading.text=="PDA","Top button did not open the assistant")
+	choose("Alien field notes")
 	check(notes.description.text.contains("workstation"),"The journal does not explain how to start the crash quest")
 	close()
 
@@ -69,7 +73,9 @@ func run():
 	await check_wick()
 	check_weather()
 	check_weekly_market()
-	if failures==0: print("Quest and save tests passed, including the Community Market, Wick and the Northside storm route.")
+	check_plaza_and_pda()
+	check_mirror()
+	if failures==0: print("Quest and save tests passed, including the plaza shops, PDA, and all ten mirror presets.")
 	quit(0 if failures==0 else 1)
 
 func check_west():
@@ -366,7 +372,7 @@ func check_weekly_market():
 	check(town.cash_cents()==before and town.fish_catch.size()==2,"An order paid before market day")
 	town.day = due
 	town.day_time = Market.OPEN-.1
-	check(not market.is_open() and not notes.field_ready("market_booth"),"Booth opened before setup")
+	check(not market.is_open() and not market.booth_open(),"Booth opened before setup")
 	town.day_time = Market.OPEN
 	market.update(0.0)
 	check(market.is_open() and market.stalls.visible,"Market stalls were missing at the start of trading")
@@ -429,3 +435,97 @@ func check_weekly_market():
 	check(market.orders(town.day)!=offers and not market.fulfilled(0) and market.sold_today()==0,"Market orders or customers failed to rotate")
 	town.day = 30
 	check(market.listed_day()==32,"A later save lost the predictable weekly schedule")
+
+func check_plaza_and_pda():
+	town.alien.position = Vector3(4,0,68.83)
+	town.door_delay = 0
+	town.check_business_door(0.0,Vector3.BACK)
+	check(town.active_business==town.ShopLife.Venue.COMMUNITY,"The expanded community hall entrance was blocked")
+	if town.active_business>=0:
+		town.update_business_room(0.0)
+		check(town.view_camera.size>13.0,"The expanded hall did not fit the room camera")
+		town.leave_business_room()
+	for x in [-12.0,20.0]:
+		var start := Vector3(x,0,60)
+		var end := Vector3(x,0,68.75)
+		check((town.solid_walk(start,end-start) as Vector3).distance_to(end)<.12,"An old house or fence still blocks the plaza")
+	town.day = 33
+	town.day_time = Market.OPEN+3.0
+	town.weekly_market.update(4.0)
+	check(town.weekly_market.booth_open() and not town.weekly_market.is_open(),"The daily booth requires market day")
+	check(town.weekly_market.buyer_ready(),"The daily booth has no customers")
+	town.crate_goods = [1,0,0]
+	town.crate_stock_cost_cents = [100,0,0]
+	use_site("market_booth",Vector3(0,0,-1.4))
+	choose("Mystery DVD (1) • $1.75")
+	close()
+
+	town.day = 35
+	town.day_time = Merchant.OPEN-Merchant.TRAVEL*.5
+	town.plaza_merchant.update()
+	check(town.plaza_merchant.stand.visible and not town.plaza_merchant.is_open(),"Merchant did not approach the plaza before opening")
+	town.day_time = Merchant.OPEN+1.0
+	town.plaza_merchant.update()
+	var cash := 11250
+	town.recycling_cash = cash/100.0
+	town.refresh_recycling_hud()
+	var offers: Array = Merchant.ROTATION[posmod(town.day,Merchant.ROTATION.size())]
+	var item: Dictionary = Merchant.STOCK[offers[0]]
+	var before: int = town.fishing_bait if item.item<0 else town.crate_goods[item.item]
+	use_site("plaza_merchant",Vector3(-1.0,0,-.7))
+	choose("%s • $%.2f" % [item.name,item.price/100.0])
+	close()
+	var after: int = town.fishing_bait if item.item<0 else town.crate_goods[item.item]
+	check(town.cash_cents()==cash-int(item.price) and after==before+int(item.units),"Merchant did not charge and stock the right item")
+	var saved: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(saved),"Plaza progress could not be saved")
+	town.restore_progress(saved)
+	var paid: int = town.cash_cents()
+	town.plaza_merchant.buy(0)
+	check(town.cash_cents()==paid and town.plaza_merchant.sold==1,"Reloading restocked a sold merchant item")
+	town.recycling_cash = 0.0
+	notes.show_pda()
+	choose("Goals")
+	check(notes.description.text.contains("✓ Build a $100 balance") and notes.description.text.contains("✓ Make a vendor booth sale"),
+		"PDA goals did not preserve progress across reloads and spending")
+	choose("PDA home")
+	choose("Community reputation")
+	check(notes.title.text.contains(" / 100") and town.pda.reputation()>50,"Community reputation did not react to completed trades")
+	choose("PDA home")
+	choose("Active quests")
+	check(notes.panel.heading.text=="Active quests","Active quests did not open from the PDA")
+	close()
+	var legacy := saved.duplicate(true)
+	legacy.erase("pda")
+	legacy.erase("plaza_merchant")
+	legacy.weekly_market.erase("sales_day")
+	legacy.weekly_market.sales = 0
+	check(town.valid_saved_progress(legacy),"A build 192 save with the old market record failed validation")
+
+func check_mirror():
+	town.open_interior()
+	town.teleport_player(town.interior_origin+town.MIRROR_STAND)
+	town.hat_owned.assign([0])
+	town.equip_hat(0)
+	town.open_appearance_menu()
+	var menu = town.appearance_menu
+	check(menu.visible and Mirror.PRESETS.size()==10,"The new mirror presets were unavailable")
+	var models: Array[String] = []
+	for i in range(Mirror.PRESETS.size()):
+		menu.preset_selected.emit(i)
+		var model: String = town.alien.get_meta("gobkit_model")
+		check(not models.has(model) and menu.preview_model!=null and menu.shown_preset==i,"A preset duplicated a model or broke its preview")
+		models.append(model)
+	menu.show_page(1)
+	menu.show_color_page(1)
+	menu.color_selected.emit(4,7)
+	check(town.shoe_color_index==7,"Expanded palette did not apply its new swatch")
+	menu.show_page(2)
+	check(menu.hat_preview!=null and town.hat_equipped==0,"Owned hat was missing from the live preview")
+	menu.hat_selected.emit(-1)
+	check(menu.hat_preview==null and town.hat_equipped==-1,"Turning off a hat did not update the preview")
+	menu.hide()
+	var look: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(look),"Expanded preset or color made a save invalid")
+	town.restore_progress(look)
+	check(town.appearance_preset==9 and town.shoe_color_index==7,"Expanded look did not survive restoring a save")

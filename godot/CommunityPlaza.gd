@@ -1,0 +1,75 @@
+extends RefCounted
+
+const AREA := Rect2(-21,58.9,50,21.0)
+const HALL := Vector3(4,0,73.6)
+const HALL_SIZE := Vector3(15.0,3.55,7.65)
+const INSIDE_WIDTH := 14.0
+const INSIDE_DEPTH := 9.6
+const ROOM_EXIT := 4.5
+const BOARD := Vector3(-2.8,0,64.0)
+const BOOTH := Vector3(13.5,0,65.9)
+const ORDER_STALL := Vector3(-7.75,0,65.65)
+const MERCHANT := Vector3(-15.4,0,66.75)
+const GREEN := Color("#4b7973")
+const STONE := Color("#b3a48e")
+const TRIM := Color("#fff0d0")
+
+static func build(world: Node3D):
+	var court: MeshInstance3D = world.box(Vector3(4,.052,68.9),Vector3(49,.106,20.3),STONE)
+	court.material_override = world.district_art.surface("concrete",STONE)
+	for z in [60.4,67.85,77.9]:
+		world.box(Vector3(4,.111,z),Vector3(48,.016,.29),Color("#a89e88"))
+	for x in [-18.1,-10.55,4,10.8,19.8,25.9]:
+		world.box(Vector3(x,.112,64.1),Vector3(.27,.018,7.2),Color("#958e7d"))
+	for x in [-14.8,15.2]:
+		var paving: MeshInstance3D = world.box(Vector3(x,.116,64.94),Vector3(6.6,.018,5.45),Color("#9aa392"))
+		paving.material_override = world.district_art.surface("concrete",Color("#9aa392"))
+	var hall := Node3D.new()
+	world.add_child(hall)
+	hall.position = HALL
+	var front := -HALL_SIZE.z*.5
+	var plaster := Color("#cfb68f")
+	world.room_piece(hall,Vector3(0,HALL_SIZE.y*.5,0),HALL_SIZE,plaster)
+	world.district_art.gable(world,hall,Vector3(0,3.99,0),Vector3(15.6,1.18,8.12),GREEN)
+	for x in [-5.25,-2.8,2.8,5.25]:
+		for side in [-1.0,1.0]:
+			var wall: float = absf(front)*side
+			world.room_piece(hall,Vector3(x,1.89,wall+side*.045),Vector3(1.72,1.38,.17),TRIM)
+			world.room_piece(hall,Vector3(x,1.91,wall+side*.144),Vector3(1.49,1.16,.065),Color("#5b858b"))
+			world.room_piece(hall,Vector3(x,1.91,wall+side*.194),Vector3(.09,1.18,.065),TRIM)
+	for x in [-1.32,1.32]:
+		world.room_piece(hall,Vector3(x,1.3,front-.43),Vector3(.185,2.6,.20),TRIM)
+		world.room_piece(hall,Vector3(x*.34,1.04,front-.105),Vector3(.89,2.07,.12),GREEN.darkened(.24))
+	world.room_piece(hall,Vector3(0,2.62,front-.50),Vector3(3.03,.23,1.23),GREEN)
+	world.room_piece(hall,Vector3(0,.08,front-.58),Vector3(3.58,.16,1.58),TRIM)
+	world.destination_sign("COMMUNITY CENTER",HALL+Vector3(0,3.27,front-.42),41)
+	world.destination_sign("COMMUNITY CENTER",HALL+Vector3(0,3.43,-front+.18),40)
+	world.destination_sign("COMMUNITY PLAZA",Vector3(9.4,1.80,60.0),41)
+
+	for x in [-19.4,-11.3,18.65,25.2]:
+		var z := 71.55 if x<0.0 else 73.0
+		var site := Vector3(x,0,z)
+		world.box(site+Vector3(0,.29,0),Vector3(4.5,.55,2.8),Color("#b39e81"))
+		world.box(site+Vector3(0,.58,0),Vector3(4.18,.10,2.49),Color("#6f825f"))
+		world.imported_prop("tree-oak",site+Vector3(0,.57,0),3.75,world)
+		for side in [-1.0,1.0]:
+			world.ball(site+Vector3(side*1.31,.73,-.39),Vector3(.64,.37,.58),Color("#617d57"))
+		bench(world,site+Vector3(0,0,-2.25))
+	for lamp in [Vector3(-18,0,59.8),Vector3(-8.85,0,61.25),Vector3(10.8,0,61.2),Vector3(24.6,0,60.3),Vector3(24.2,0,76.8)]:
+		world.community_lamp(lamp)
+	var sign := BOARD+Vector3(0,0,1.0)
+	world.box(sign+Vector3(0,1.14,0),Vector3(2.8,1.53,.22),Color("#8a7157"))
+	world.box(sign+Vector3(0,1.60,-.137),Vector3(2.64,.52,.05),GREEN)
+	for x in [-.83,0.0,.83]:
+		world.box(sign+Vector3(x,1.00,-.142),Vector3(.57,.54,.055),TRIM)
+	world.destination_sign("MARKET BOARD",sign+Vector3(0,2.03,0),32)
+	world.box(BOOTH+Vector3(0,.103,0),Vector3(3.8,.047,2.40),Color("#b5aa8e"))
+	world.box(MERCHANT+Vector3(0,.103,0),Vector3(4.45,.047,3.20),Color("#b5aa8e"))
+	world.destination_sign("VENDOR BOOTH →",Vector3(10.3,1.50,63.3),30)
+	world.destination_sign("← TRAVELING MERCHANT",Vector3(-10.3,1.57,62.6),30)
+
+static func bench(world: Node3D, at: Vector3):
+	world.box(at+Vector3(0,.42,0),Vector3(2.65,.18,.73),Color("#9d7b5a"))
+	world.box(at+Vector3(0,.78,.28),Vector3(2.65,.43,.12),Color("#a38665"))
+	for side in [-1.0,1.0]:
+		world.box(at+Vector3(side*.98,.21,0),Vector3(.16,.40,.46),GREEN)

@@ -23,6 +23,22 @@
     {
       "pack": 28,
       "model": "ToteBagSaleswoman"
+    },
+    {
+      "pack": 19,
+      "model": "Schoolgirl"
+    },
+    {
+      "pack": 2,
+      "model": "Receptionist"
+    },
+    {
+      "pack": 17,
+      "model": "FarmHand"
+    },
+    {
+      "pack": 2,
+      "model": "ItEngineer"
     }
   ],
   "resident": [

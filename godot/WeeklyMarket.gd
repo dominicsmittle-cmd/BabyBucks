@@ -1,13 +1,14 @@
 extends RefCounted
 
 const Fish := preload("res://FishingCatch.gd")
+const Plaza := preload("res://CommunityPlaza.gd")
 const FIRST_DAY := 4
 const INTERVAL := 7
 const OPEN := 18.75
 const CLOSE := 75.0
-const BOARD := Vector3(4,0,63.9)
-const BOOTH := Vector3(9.15,0,66.05)
-const ORDER_STALL := Vector3(-1.7,0,66.3)
+const BOARD := Plaza.BOARD
+const BOOTH := Plaza.BOOTH
+const ORDER_STALL := Plaza.ORDER_STALL
 const COUNTER_HALF_SIZE := Vector2(1.65,.54)
 const FISH_BONUS := 125
 const FISH_REQUESTS := [0,5,1,3,2,4]
@@ -15,19 +16,21 @@ const STOCK_REQUESTS := [[1,2],[0,1],[2,0],[1,0]]
 const CUSTOMERS := ["Nell", "Jonah", "Mina"]
 const ORDER_PAY := [260,425,625]
 const BOOTH_PAY := [175,300,450]
-const SHOPPER_START := [Vector3(12,0,62.8),Vector3(13,0,64.6),Vector3(13.6,0,67.9)]
-const SHOPPER_EXIT := Vector3(14,0,63.0)
-const SALE_SPOT := Vector3(9.15,0,64.62)
+const SHOPPER_START := [Vector3(17,0,62.8),Vector3(18,0,64.6),Vector3(19.4,0,66.1)]
+const SHOPPER_EXIT := Vector3(20.2,0,62.6)
+const SALE_SPOT := BOOTH+Vector3(0,0,-1.42)
 const ORDER_MASK := 7
 const REACH := 2.18
 
 var world: Node3D
 var stalls: Node3D
+var order_stall: Node3D
 var board_status: Label3D
 var shoppers: Array[Node3D] = []
 var market_day := 0
 var order_mask := 0
 var sales := 0
+var sales_day := 0
 var crowd_day := 0
 
 func setup(game: Node3D):
@@ -37,13 +40,13 @@ func setup(game: Node3D):
 	journal.add_site("market_booth",BOOTH,"Run your market booth")
 	journal.set_site_marker("market_board",schedule(),1.51)
 	board_status = journal.points.market_board.marker
-	board_status.position.z = 1.22
+	board_status.position.z = .76
 
 	stalls = Node3D.new()
 	stalls.name = "CommunityMarket"
 	world.add_child(stalls)
-	make_stall(BOOTH,Color("#347671"),"YOUR BOOTH")
-	make_stall(ORDER_STALL,Color("#b46748"),"COMMUNITY MARKET")
+	make_stall(BOOTH,Color("#347671"),"YOUR VENDOR BOOTH")
+	order_stall = make_stall(ORDER_STALL,Color("#b46748"),"MARKET ORDERS")
 	for i in range(CUSTOMERS.size()):
 		var person := Node3D.new()
 		person.name = CUSTOMERS[i]
@@ -52,7 +55,7 @@ func setup(game: Node3D):
 		shoppers.append(person)
 	stalls.hide()
 
-func make_stall(at: Vector3, fabric: Color, words: String):
+func make_stall(at: Vector3, fabric: Color, words: String) -> Node3D:
 	var booth := Node3D.new()
 	stalls.add_child(booth)
 	booth.position = at
@@ -77,6 +80,7 @@ func make_stall(at: Vector3, fabric: Color, words: String):
 	label.pixel_size = .008
 	label.modulate = cream
 	label.text = words
+	return booth
 
 static func market_date(day: int) -> bool:
 	return day>=FIRST_DAY and posmod(day-FIRST_DAY,INTERVAL)==0
@@ -91,9 +95,13 @@ func listed_day() -> int:
 func is_open() -> bool:
 	return market_date(world.day) and world.day_time>=OPEN and world.day_time<CLOSE
 
+func booth_open() -> bool:
+	return world.day_time>=OPEN and world.day_time<CLOSE
+
 func blocks_step(point: Vector2, previous: Vector2) -> bool:
-	if world==null or point.y<65.4 or point.y>67.0 or not is_open(): return false
+	if world==null or point.y<65.05 or point.y>66.65 or not booth_open(): return false
 	for at: Vector3 in [BOOTH,ORDER_STALL]:
+		if at==ORDER_STALL and not is_open(): continue
 		var center := Vector2(at.x,at.z+.06)
 		var counter := Rect2(center-COUNTER_HALF_SIZE,COUNTER_HALF_SIZE*2.0)
 		if counter.has_point(point) and not counter.has_point(previous): return true
@@ -138,7 +146,7 @@ func near(at: Vector3) -> bool:
 func show_orders(from_journal: bool):
 	var journal = world.technology
 	var due := listed_day()
-	var words := "Bring one of each requested item to the board outside the Community Center on Day %d, 9 AM to 6 PM. Sell extra resale stock at your free booth." % due
+	var words := "Bring one of each requested item to the board outside the Community Center on Day %d, 9 AM to 6 PM. Your free vendor booth opens every day." % due
 	if is_open() and near(BOARD):
 		words = "Choose an order to check what you’re carrying and hand it in. Sell extra DVDs, watches, and collectibles at your booth."
 	journal.open_panel("Community Market",schedule(),words)
@@ -190,7 +198,6 @@ func record_today():
 	if market_day==world.day: return
 	market_day = world.day
 	order_mask = 0
-	sales = 0
 
 func deliver(slot: int, from_journal: bool):
 	if not is_open() or not near(BOARD) or fulfilled(slot): return
@@ -209,24 +216,28 @@ func deliver(slot: int, from_journal: bool):
 		world.record_crate_sale(item,1,payment)
 	record_today()
 	order_mask |= 1<<slot
+	world.pda.record_trade(true)
 	world.refresh_recycling_hud()
 	var journal = world.technology
 	journal.open_panel("Order delivered","+$%.2f" % (payment/100.0),"%s picked up their %s." % [order.customer,str(order.name).to_lower()])
 	journal.add_choice("Back to orders",show_orders.bind(from_journal))
 
 func sold_today() -> int:
-	return sales if market_day==world.day else 0
+	return sales if sales_day==world.day else 0
 
 func buyer_ready() -> bool:
 	var next := sold_today()
 	return crowd_day==world.day and next<shoppers.size() and shoppers[next].position.distance_to(SALE_SPOT)<.22
 
 func show_booth():
-	if not is_open() or not near(BOOTH): return
+	if not near(BOOTH): return
 	var journal = world.technology
+	if not booth_open():
+		journal.show_story("Your vendor booth","The booth opens daily from 9 AM to 6 PM. Bring DVDs, watches or collectibles to sell.")
+		return
 	var next := sold_today()
 	if next>=CUSTOMERS.size():
-		journal.show_story("Your market booth","All three shoppers bought something. You can still fill posted orders at the board.")
+		journal.show_story("Your market booth","All three shoppers bought something. New shoppers arrive tomorrow.")
 		return
 	if not buyer_ready():
 		journal.show_story("Your market booth","%s is walking over. Try the booth again when they reach the counter." % CUSTOMERS[next])
@@ -239,11 +250,14 @@ func show_booth():
 	journal.add_choice("Close",journal.close_panel)
 
 func sell(item: int):
-	if not is_open() or not near(BOOTH) or not buyer_ready() or world.crate_goods[item]<1: return
-	record_today()
+	if not booth_open() or not near(BOOTH) or not buyer_ready() or world.crate_goods[item]<1: return
+	if sales_day!=world.day:
+		sales_day = world.day
+		sales = 0
 	var customer: String = CUSTOMERS[sales]
 	world.record_crate_sale(item,1,BOOTH_PAY[item])
 	sales += 1
+	world.pda.record_trade(false)
 	world.refresh_recycling_hud()
 	world.technology.show_story("Booth sale","%s bought a %s for $%.2f." % [customer,world.crate_names[item].to_lower(),BOOTH_PAY[item]/100.0])
 
@@ -251,7 +265,8 @@ func update(delta: float):
 	if not is_instance_valid(stalls): return
 	var status := schedule()
 	if board_status.text!=status: board_status.text = status
-	stalls.visible = is_open()
+	stalls.visible = booth_open()
+	order_stall.visible = is_open()
 	if not stalls.visible: return
 	var sold := sold_today()
 	if crowd_day!=world.day:
@@ -266,7 +281,7 @@ func update(delta: float):
 		if world.walk_crate_customer(person,target,delta,2.27) and i<sold: person.hide()
 
 func snapshot() -> Dictionary:
-	return {"date":market_day,"orders":order_mask,"sales":sales}
+	return {"date":market_day,"orders":order_mask,"sales":sales,"sales_day":sales_day}
 
 func valid_snapshot(data: Variant, day: int) -> bool:
 	if not data is Dictionary: return false
@@ -274,14 +289,16 @@ func valid_snapshot(data: Variant, day: int) -> bool:
 	var date: Variant = data.get("date")
 	var delivered: Variant = data.get("orders")
 	var count: Variant = data.get("sales")
-	if not date is int or not delivered is int or not count is int: return false
+	var last_sale: Variant = data.get("sales_day",date)
+	if not date is int or not delivered is int or not count is int or not last_sale is int: return false
 	if date<0 or date>day or delivered<0 or delivered>ORDER_MASK or count<0 or count>CUSTOMERS.size(): return false
-	if date==0: return delivered==0 and count==0
-	return market_date(date)
+	if last_sale<0 or last_sale>day or (last_sale==0 and count!=0): return false
+	return market_date(date) if date>0 else delivered==0
 
 func restore(data: Dictionary):
 	market_day = data.get("date",0)
 	order_mask = data.get("orders",0)
 	sales = data.get("sales",0)
+	sales_day = data.get("sales_day",market_day)
 	crowd_day = 0
 	update(0.0)
