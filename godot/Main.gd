@@ -4281,7 +4281,8 @@ func claim_starter_home() -> bool:
 		house_co_owner.introduction = HouseCoOwner.Introduction.INVITED
 	house_co_owner.return_to_shop()
 	lot.rebuild()
-	social.notice("Ellis set up your tent and computer at the lot.")
+	pda.start_first_sale()
+	social.notice("Ellis gave you a DVD for your first sale at Community Plaza.")
 	return true
 var house_owned := {}
 var house_installed := {}
@@ -4425,30 +4426,19 @@ func leave_home_mode():
 func rest_at_home():
 	if not starter_home or not at_home_mode or sleeping_transition or emergency_active or jailed: return
 	if not inside_mode: open_interior()
-	sleeping_transition = true
-	home_computer_open = false
-	apply_home_actions(["","",""])
-	sleep_elapsed = 0
-	sleep_advanced = false
-	interior_controls.hide()
-	home_controls.hide()
-	alien.show()
-	alien.position = interior_origin+Vector3(.25,0,1.4)
-	stop_player_input()
-	sleep_overlay.show()
-	sleep_overlay.color.a = 0
-	sleep_caption.text = ""
+	if not inside_mode: return
+	if home_computer_open: close_shop_computer()
+	begin_sleep(SleepRoom.HOME,home_bed_pillow(),home_bed_approach())
 
 func rest_at_motel():
-	if active_business!=ShopLife.Venue.MOTEL: return
-	advance_alien_day()
-	shop_life.daily[ShopLife.Venue.MOTEL] = ShopLife.Visit.ORDINARY
-	shop_life.enter(ShopLife.Venue.MOTEL)
-	teleport_player(business_rooms[ShopLife.Venue.MOTEL].position+Vector3(2.1,0,1.15))
-	refresh_day_hud()
-	update_daylight()
-	shop_life.notify("Morning at the motel.")
-	if autosave_enabled and save_ready: save_progress(true)
+	if active_business!=ShopLife.Venue.MOTEL or sleeping_transition: return
+	var origin := business_rooms[ShopLife.Venue.MOTEL].position
+	begin_sleep(SleepRoom.MOTEL,origin+MOTEL_PILLOW+Vector3.UP*.0575,origin+Vector3(2.08,0,1.92))
+
+func rest_in_jail():
+	if not jailed or sleeping_transition: return
+	var pillow := JailRoom.ORIGIN+JailRoom.BUNK_PILLOW+Vector3.UP*.06
+	begin_sleep(SleepRoom.JAIL,pillow,JailRoom.ORIGIN+JailRoom.BUNK)
 
 const AMBULANCE_BAY := Vector3(-44,.20,-56.5)
 var emergency_active := false
@@ -4661,6 +4651,22 @@ var bed_index := 0
 var rug_index := 0
 var canvas_index := 0
 var interior_origin := Vector3(0,0,280)
+const DEFAULT_BED := Vector3(-1.85,.09,.25)
+const DEFAULT_PILLOW := Vector3(-1.85,.17,-.48)
+const MOTEL_PILLOW := Vector3(3.24,.713,1.32)
+
+func home_bed_pillow() -> Vector3:
+	var id: int = house_installed.get(0,-1)
+	if id>=0: return interior_origin+HouseCatalog.BED_ORIGIN+HouseCatalog.bed_pillow(id)+Vector3.UP*.09
+	return interior_origin+DEFAULT_PILLOW+Vector3.UP*.06
+
+func home_bed_approach() -> Vector3:
+	var bed := HouseCatalog.BED_ORIGIN if house_installed.has(0) else DEFAULT_BED
+	return interior_origin+Vector3(bed.x+.85,0,bed.z+.34)
+
+func near_home_bed() -> bool:
+	var side := home_bed_approach()
+	return Vector2(alien.position.x-side.x,alien.position.z-side.z).length()<1.12
 
 func setup_interior(root: Control):
 	inside_button = Button.new()
@@ -4731,8 +4737,8 @@ func setup_interior(root: Control):
 		interior_piece(Vector3(x,1.02,-2.392),Vector3(.065,1.86,.037),Color("#a58f75"))
 	for z in range(-2,3):
 		interior_piece(Vector3(0,.102,z+.035),Vector3(5.91,.009,.016),Color("#a9997e"))
-	interior_bed = interior_piece(Vector3(-1.85,.09,.25),Vector3(.85,.12,2.0),interior_palette[0])
-	interior_pillow = interior_piece(Vector3(-1.85,.17,-.48),Vector3(.65,.12,.36),Color("#d5c8a8"))
+	interior_bed = interior_piece(DEFAULT_BED,Vector3(.85,.12,2.0),interior_palette[0])
+	interior_pillow = interior_piece(DEFAULT_PILLOW,Vector3(.65,.12,.36),Color("#d5c8a8"))
 	interior_rug = interior_piece(Vector3(0,-.03,0),Vector3(.01,.01,.01),interior_palette[0])
 	# The mirror hangs flush against the back wall beside the trim.
 	interior_piece(Vector3(2.27,1.04,-2.345),Vector3(.58,1.1,.10),Color("#80684d"))
@@ -5494,7 +5500,20 @@ func update_second_bear(delta: float):
 		second_bear.rotation.y = atan2(direction.x,direction.z)
 		second_bear.position = second_bear.position.move_toward(target,delta*3.8)
 
+enum SleepRoom { HOME, MOTEL, JAIL }
+const SLEEP_APPROACH := 1.15
+const SLEEP_LIE_DOWN := 1.80
+const SLEEP_FADE := 2.25
+const SLEEP_DAWN := 3.05
+const SLEEP_RISE := 3.75
+const SLEEP_END := 4.70
 var sleeping_transition := false
+var sleep_room := SleepRoom.HOME
+var sleep_start := Vector3.ZERO
+var sleep_approach := Vector3.ZERO
+var sleep_resting := Vector3.ZERO
+var sleep_start_yaw := 0.0
+var sleep_side_yaw := 0.0
 var sleep_elapsed := 0.0
 var sleep_advanced := false
 var sleep_overlay: ColorRect
@@ -5580,51 +5599,105 @@ func setup_sleep_overlay(root: Control):
 	sleep_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sleep_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	sleep_caption.add_theme_font_size_override("font_size",28)
+	sleep_caption.add_theme_color_override("font_color",Color("#fff1d5"))
+	sleep_caption.add_theme_constant_override("shadow_offset_y",2)
+	sleep_caption.add_theme_color_override("font_shadow_color",Color("#211c19"))
 	sleep_overlay.hide()
+
+func begin_sleep(room: SleepRoom, pillow: Vector3, approach: Vector3):
+	sleep_room = room
+	if room==SleepRoom.HOME: lot.show_bed_canopy(false)
+	sleeping_transition = true
+	sleep_elapsed = 0.0
+	sleep_advanced = false
+	sleep_start = alien.position
+	sleep_start_yaw = alien.rotation.y
+	sleep_approach = approach
+	sleep_side_yaw = -PI/2 if approach.x>pillow.x else PI/2
+	var head_offset: float = GobkitCast.PLAYER_FRAMES[appearance_preset].x*.76 if player_character else 1.49
+	sleep_resting = pillow+Vector3(0,.19,head_offset*alien.scale.y)
+	lock_player_controls()
+	shop_life.counter_button.hide()
+	if jailed:
+		jail_room.wait_button.hide()
+		jail_room.action.hide()
+		jail_room.read_button.hide()
+	apply_home_actions(["","",""])
+	interior_controls.hide()
+	home_controls.hide()
+	outfit_button.hide()
+	recall_button.hide()
+	alien.show()
+	sleep_overlay.color.a = 0
+	sleep_caption.text = ""
+	sleep_overlay.show()
+
+func frame_sleep_view():
+	match sleep_room:
+		SleepRoom.HOME:
+			update_interior_view()
+		SleepRoom.MOTEL:
+			var center := business_rooms[ShopLife.Venue.MOTEL].position+Vector3(1.3,0,1.3)
+			view_camera.position = center+Vector3(6,15,22)
+			view_camera.look_at(center)
+			alien_status.text = "Riverbend Motel • Guest room"
+		SleepRoom.JAIL:
+			if jailed: jail_room.frame_camera()
 
 func update_sleep_transition(delta: float):
 	sleep_elapsed += delta
-	var origin := interior_origin
-	update_interior_view()
-	if sleep_elapsed<1.1:
-		var target := origin+Vector3(-1.85,0,.65)
-		var direction := target-alien.position
-		alien.position = alien.position.move_toward(target,delta*1.8)
-		if direction.length()>.03: alien.rotation.y = atan2(direction.x,direction.z)
-		alien.get_node("LeftLeg").rotation.x = sin(sleep_elapsed*10)*.5
-		alien.get_node("RightLeg").rotation.x = -sin(sleep_elapsed*10)*.5
-	elif sleep_elapsed<2.1:
-		alien.get_node("LeftLeg").rotation.x = 0
-		alien.get_node("RightLeg").rotation.x = 0
-		alien.rotation = Vector3(-PI/2,0,0)
-		alien.position = origin+Vector3(-.85,.46,.65)
-		sleep_overlay.color.a = clampf(sleep_elapsed-1.1,0,1)
-		sleep_caption.text = "Good night..."
-	elif sleep_elapsed<3.4:
-		sleep_overlay.color.a = 1
-		if not sleep_advanced:
-			advance_alien_day()
-			sleep_advanced = true
-		sleep_caption.text = "Day %d • 6:00 AM" % day
+	frame_sleep_view()
+	if sleep_elapsed<SLEEP_APPROACH:
+		var progress := smoothstep(0,SLEEP_APPROACH,sleep_elapsed)
+		var path := sleep_approach-sleep_start
+		alien.position = sleep_start.lerp(sleep_approach,progress)
+		var yaw := atan2(path.x,path.z) if path.length_squared()>.01 else sleep_side_yaw
+		alien.rotation.y = lerp_angle(sleep_start_yaw,yaw,minf(1.0,progress*3.0))
+		animate_walking_pose(alien,sin(sleep_elapsed*16.0)*.48 if path.length_squared()>.01 else 0.0)
+		return
+	if sleep_elapsed<SLEEP_DAWN or not sleep_advanced:
+		var t := smoothstep(SLEEP_APPROACH,SLEEP_LIE_DOWN,sleep_elapsed)
+		alien.position = sleep_approach.lerp(sleep_resting,t)
+		alien.rotation = Vector3(-PI/2*t,lerp_angle(sleep_side_yaw,0.0,t),0)
+		animate_walking_pose(alien,0.0)
+		if player_character: player_character.resting = t>.1
+		sleep_caption.text = "Good night…" if sleep_elapsed>=SLEEP_LIE_DOWN else ""
+		sleep_overlay.color.a = smoothstep(SLEEP_FADE,SLEEP_DAWN,sleep_elapsed)
+		if sleep_elapsed<SLEEP_DAWN: return
+	if not sleep_advanced:
+		sleep_advanced = true
+		advance_alien_day()
+		if sleep_room==SleepRoom.MOTEL:
+			shop_life.daily[ShopLife.Venue.MOTEL] = ShopLife.Visit.ORDINARY
+			shop_life.enter(ShopLife.Venue.MOTEL)
+		stick_base.hide()
+		recall_button.hide()
+		refresh_day_hud()
 		update_daylight()
+	if sleep_elapsed<SLEEP_RISE:
+		sleep_overlay.color.a = 1.0
+		sleep_caption.text = "Day %d • 6:00 AM" % day
+		return
+	var rising := smoothstep(SLEEP_RISE,SLEEP_END-.15,sleep_elapsed)
+	if sleep_room!=SleepRoom.JAIL or jailed:
+		alien.position = sleep_resting.lerp(sleep_approach,rising)
+		alien.rotation = Vector3(lerpf(-PI/2,0.0,rising),lerp_angle(0.0,sleep_side_yaw,rising),0)
 	else:
 		alien.rotation = Vector3.ZERO
-		alien.position = origin+Vector3(.25,0,.7)
-		sleep_overlay.color.a = clampf(1-(sleep_elapsed-3.4)/1.2,0,1)
-		sleep_caption.text = "Good morning!"
-		update_daylight()
-		refresh_day_hud()
-		if sleep_elapsed>=4.6:
-			sleeping_transition = false
-			sleep_overlay.hide()
-			interior_controls.hide()
-			home_controls.hide()
-			home_computer_open = false
-			stick_base.show()
-			apply_home_actions(["","",""])
-			if autosave_enabled and save_ready:
-				recycle_notice = "Game saved" if save_progress(true) else "Autosave failed"
-				recycle_notice_time = 5
+	if player_character: player_character.resting = rising<.90 and (sleep_room!=SleepRoom.JAIL or jailed)
+	sleep_overlay.color.a = 1.0-smoothstep(SLEEP_RISE,SLEEP_END,sleep_elapsed)
+	sleep_caption.text = "Good morning!"
+	if sleep_elapsed<SLEEP_END: return
+	sleeping_transition = false
+	if sleep_room==SleepRoom.HOME: lot.show_bed_canopy(true)
+	sleep_overlay.hide()
+	recall_button.visible = not jailed and not escape_pod.inside
+	stick_base.show()
+	stop_player_input()
+	apply_home_actions(["","",""])
+	if autosave_enabled and save_ready:
+		recycle_notice = "Game saved" if save_progress(true) else "Autosave failed"
+		recycle_notice_time = 5
 
 var community_lights: Array[MeshInstance3D] = []
 var community_events: Array[Node3D] = []
@@ -5735,7 +5808,7 @@ func update_community():
 func decorate_community_shop(room: Node3D,index: int):
 	var colors := [Color("#a8b9aa"),Color("#93b4c2"),Color("#e5e8e4"),Color("#667d89"),Color("#bca68d"),Color("#7188a6"),Color("#75926d")]
 	var tint: Color = colors[index]
-	for x in [-3.8,3.8]:
+	for x in ([-3.8] if index==ShopLife.Venue.MOTEL else [-3.8,3.8]):
 		room_piece(room,Vector3(x,.45,1.0),Vector3(1.1,.9,1.8),tint)
 		room_piece(room,Vector3(x,.95,1.0),Vector3(1.2,.12,1.9),Color("#e4ded2"))
 	var worker := Node3D.new()
@@ -5747,7 +5820,7 @@ func decorate_community_shop(room: Node3D,index: int):
 	if index==ShopLife.Venue.MOTEL:
 		room_piece(room,Vector3(3.24,.33,1.92),Vector3(1.43,.50,2.28),Color("#8d6d51"))
 		room_piece(room,Vector3(3.24,.62,1.91),Vector3(1.38,.13,2.17),Color("#f3e2bd"))
-		room_piece(room,Vector3(3.24,.713,1.32),Vector3(1.28,.115,.39),Color("#fff0d3"))
+		room_piece(room,MOTEL_PILLOW,Vector3(1.28,.115,.39),Color("#fff0d3"))
 		room_piece(room,Vector3(3.24,.709,2.22),Vector3(1.39,.088,1.34),Color("#a28463"))
 	var sign := Label3D.new()
 	sign.text = business_names[index]
@@ -6311,7 +6384,7 @@ func object_action(i: int):
 		elif i==2: leave_business_room()
 		return
 	if inside_mode:
-		if home_computer_open or wall_map_open: return
+		if home_computer_open or wall_map_open or sleeping_transition: return
 		var p := alien.position-interior_origin
 		p.y = 0
 		if i==0 and escape_pod.near_home_hatch():
@@ -6321,7 +6394,7 @@ func object_action(i: int):
 			elif i==1: change_tent_canvas()
 		elif can_reach_shop_computer():
 			open_shop_computer()
-		elif p.distance_to(Vector3(-1.85,0,.25))<1.05:
+		elif near_home_bed():
 			if i==0: rest_at_home()
 			else:
 				bed_index = (bed_index+1)%interior_palette.size()
@@ -6366,7 +6439,7 @@ func update_walkable_home(delta: float):
 		desired[0] = "Explore town map"
 		desired[1] = "Change wall color"
 	elif can_reach_shop_computer(): desired[0] = "Use touchscreen"
-	elif p.distance_to(Vector3(-1.85,0,.25))<1.05:
+	elif near_home_bed():
 		desired[0] = "Sleep"
 		desired[1] = "Change sleeping roll"
 	elif p.distance_to(MIRROR_STAND)<1.2:
@@ -7485,7 +7558,9 @@ func reset_for_load():
 	if active_business >= 0: leave_business_room()
 	if inside_mode: close_interior()
 	at_home_mode = false
+	if sleeping_transition and sleep_room==SleepRoom.HOME: lot.show_bed_canopy(true)
 	sleeping_transition = false
+	if player_character: player_character.resting = false
 	cliff_fall_elapsed = -1.0
 	water.reset()
 	emergency_active = false

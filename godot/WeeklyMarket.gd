@@ -2,6 +2,7 @@ extends RefCounted
 
 const Fish := preload("res://FishingCatch.gd")
 const Plaza := preload("res://CommunityPlaza.gd")
+const Economy := preload("res://TownEconomy.gd")
 const FIRST_DAY := 4
 const INTERVAL := 7
 const OPEN := 18.75
@@ -16,6 +17,13 @@ const STOCK_REQUESTS := [[1,2],[0,1],[2,0],[1,0]]
 const CUSTOMERS := ["Nell", "Jonah", "Mina"]
 const ORDER_PAY := [260,425,625]
 const BOOTH_PAY := [175,300,450]
+const FIELD_REQUESTS := [Economy.Goods.PRODUCE,Economy.Goods.ANTIQUE,Economy.Goods.BOG_ARTIFACT]
+const FIELD_ORDER_PAY := [310,625,725]
+const FIELD_DIRECTIONS := [
+	"Buy seeds at Trail Outfitters and grow produce in the garden beside your lot.",
+	"Restore a piece at the Old Town restoration bench with one scrap metal, or buy an antique at the Flea Market.",
+	"Look for relics along the boardwalks in Eastbank Forgotten Town.",
+]
 const RENTAL_FEE := 225
 const STORE_FEE := 9500
 const SHOPPER_START := [Vector3(17,0,62.8),Vector3(18,0,64.6),Vector3(19.4,0,66.1)]
@@ -31,6 +39,7 @@ var board_status: Label3D
 var vendor_sign: Label3D
 var shoppers: Array[Node3D] = []
 var market_day := 0
+var legacy_lineup_day := 0
 var order_mask := 0
 var sales := 0
 var sales_day := 0
@@ -143,10 +152,16 @@ func orders(day: int) -> Array[Dictionary]:
 	var week := (day-FIRST_DAY)/INTERVAL
 	var fish: int = FISH_REQUESTS[posmod(week,FISH_REQUESTS.size())]
 	var stock: Array = STOCK_REQUESTS[posmod(week,STOCK_REQUESTS.size())]
+	var requested := posmod(week,FIELD_REQUESTS.size())
+	var field_item: int = FIELD_REQUESTS[requested]
+	var last_order := {"item":field_item,"name":Economy.GOODS[field_item],"field":true,
+		"pay":FIELD_ORDER_PAY[requested],"directions":FIELD_DIRECTIONS[requested],"customer":"Ellis"}
+	if day==legacy_lineup_day:
+		last_order = {"item":stock[1],"name":world.crate_names[stock[1]],"pay":ORDER_PAY[stock[1]],"customer":"Ellis"}
 	return [
 		{"item":fish,"fish":true,"name":Fish.SPECIES[fish],"customer":"June"},
-		{"item":stock[0],"fish":false,"name":world.crate_names[stock[0]],"customer":"Winnie"},
-		{"item":stock[1],"fish":false,"name":world.crate_names[stock[1]],"customer":"Ellis"},
+		{"item":stock[0],"name":world.crate_names[stock[0]],"pay":ORDER_PAY[stock[0]],"customer":"Winnie"},
+		last_order,
 	]
 
 func fulfilled(slot: int) -> bool:
@@ -168,7 +183,7 @@ func show_orders(from_journal: bool):
 	var due := listed_day()
 	var words := "Bring one of each requested item to the board outside the Community Center on Day %d, 9 AM to 6 PM. Your free vendor booth opens every day." % due
 	if is_open() and near(BOARD):
-		words = "Choose an order to check what you’re carrying and hand it in. Sell extra DVDs, watches, and collectibles at your booth."
+		words = "Choose an order to check what you’re carrying and hand it in. Sell extra resale stock and finds at your booth."
 	journal.open_panel("Community Market",schedule(),words)
 	var offers := orders(due)
 	for slot in range(offers.size()):
@@ -179,8 +194,8 @@ func show_orders(from_journal: bool):
 	journal.add_choice("Back" if from_journal else "Close",journal.show_journal if from_journal else journal.close_panel)
 
 func label_for_order(order: Dictionary) -> String:
-	if order.fish: return "%s • $1.25 bonus" % order.name
-	return "%s • $%.2f" % [order.name,ORDER_PAY[order.item]/100.0]
+	if order.get("fish",false): return "%s • $1.25 bonus" % order.name
+	return "%s • $%.2f" % [order.name,order.pay/100.0]
 
 func show_order(slot: int, from_journal: bool):
 	var journal = world.technology
@@ -189,7 +204,7 @@ func show_order(slot: int, from_journal: bool):
 	var words: String
 	var price: int
 	var has_item: bool
-	if order.fish:
+	if order.get("fish",false):
 		var index := fish_index(item)
 		has_item = index>=0
 		price = FISH_BONUS
@@ -202,9 +217,12 @@ func show_order(slot: int, from_journal: bool):
 			if item==5: location = "the Eastbank bog boardwalks"
 			words = "Catch a %s at %s. %s pays its regular value plus $1.25." % [str(order.name).to_lower(),location,order.customer]
 	else:
-		has_item = world.crate_goods[item]>0
-		price = ORDER_PAY[item]
-		words = "%s wants one %s. In resale stock: %d." % [order.customer,str(order.name).to_lower(),world.crate_goods[item]]
+		var field: bool = order.get("field",false)
+		var owned: int = world.town_economy.stock[item] if field else world.crate_goods[item]
+		has_item = owned>0
+		price = order.pay
+		words = "%s wants one %s. In resale stock: %d." % [order.customer,str(order.name).to_lower(),owned]
+		if field and not has_item: words += "\n"+order.directions
 	if fulfilled(slot): words = "Delivered to %s this week." % order.customer
 	journal.open_panel("Community Market",order.name,words)
 	if not fulfilled(slot):
@@ -220,19 +238,24 @@ func record_today():
 	order_mask = 0
 
 func deliver(slot: int, from_journal: bool):
-	if not is_open() or not near(BOARD) or fulfilled(slot): return
+	if not is_open() or not near(BOARD) or slot not in range(3) or fulfilled(slot): return
 	var order := orders(world.day)[slot]
 	var item: int = order.item
 	var payment: int
-	if order.fish:
+	if order.get("fish",false):
 		var index := fish_index(item)
 		if index<0: return
 		payment = Fish.value_cents(world.fish_catch[index])+FISH_BONUS
 		world.fish_catch.remove_at(index)
 		world.recycling_cash = (world.cash_cents()+payment)/100.0
+	elif order.get("field",false):
+		if world.town_economy.stock[item]<1: return
+		world.town_economy.stock[item] -= 1
+		payment = order.pay
+		world.recycling_cash = (world.cash_cents()+payment)/100.0
 	else:
 		if world.crate_goods[item]<1: return
-		payment = ORDER_PAY[item]
+		payment = order.pay
 		world.record_crate_sale(item,1,payment)
 	record_today()
 	order_mask |= 1<<slot
@@ -329,7 +352,13 @@ func finish_sale(item: String, payment: int):
 	sales = sold+1
 	world.pda.record_trade(false)
 	world.refresh_recycling_hud()
-	world.technology.show_story("Booth sale","%s bought %s for $%.2f." % [CUSTOMERS[sold%CUSTOMERS.size()],item.to_lower(),payment/100.0])
+	var buyer: String = CUSTOMERS[sold%CUSTOMERS.size()]
+	var receipt := "%s bought %s for $%.2f." % [buyer,item.to_lower(),payment/100.0]
+	if world.pda.complete_first_sale():
+		receipt += "\n\n%s: If you’re looking for more work, the Post Office pays for a three-stop delivery route." % buyer
+		world.technology.show_story("Your First Sale",receipt)
+	else:
+		world.technology.show_story("Booth sale",receipt)
 
 func refresh_vendor_sign():
 	vendor_sign.text = "YOUR MARKET SHOP" if owns_store and not coop_display else "YOUR VENDOR BOOTH"
@@ -357,7 +386,7 @@ func update(delta: float):
 		if world.walk_crate_customer(person,target,delta,2.27) and i<round_sales: person.hide()
 
 func snapshot() -> Dictionary:
-	return {"date":market_day,"orders":order_mask,"sales":sales,"sales_day":sales_day,"rental_day":rental_day,"owns_store":owns_store}
+	return {"date":market_day,"legacy_lineup_day":legacy_lineup_day,"orders":order_mask,"sales":sales,"sales_day":sales_day,"rental_day":rental_day,"owns_store":owns_store}
 
 func valid_snapshot(data: Variant, day: int) -> bool:
 	if not data is Dictionary: return false
@@ -371,12 +400,15 @@ func valid_snapshot(data: Variant, day: int) -> bool:
 	if last_sale<0 or last_sale>day or (last_sale==0 and count!=0): return false
 	var rented: Variant = data.get("rental_day",0)
 	var store: Variant = data.get("owns_store",false)
+	var legacy: Variant = data.get("legacy_lineup_day",0)
+	if not legacy is int or legacy<0 or legacy>day or (legacy!=0 and not market_date(legacy)): return false
 	if not store is bool or not rented is int or rented<0 or rented>day: return false
 	if count>CUSTOMERS.size() and rented!=last_sale and not store: return false
 	return market_date(date) if date>0 else delivered==0
 
 func restore(data: Dictionary):
 	market_day = data.get("date",0)
+	legacy_lineup_day = data.get("legacy_lineup_day",market_day)
 	order_mask = data.get("orders",0)
 	sales = data.get("sales",0)
 	sales_day = data.get("sales_day",market_day)

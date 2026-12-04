@@ -1,10 +1,13 @@
 extends RefCounted
 
+enum FirstSale { WAITING, ACTIVE, COMPLETE }
+
 const CASH_TARGET := 10000
 var world: Node3D
 var best_balance := 0
 var market_orders := 0
 var booth_sales := 0
+var first_sale := FirstSale.WAITING
 
 func setup(game: Node3D):
 	world = game
@@ -15,6 +18,38 @@ func observe_balance(cents: int):
 func record_trade(order: bool):
 	if order: market_orders += 1
 	else: booth_sales += 1
+
+func start_first_sale():
+	if first_sale!=FirstSale.WAITING: return
+	if booth_sales>0:
+		first_sale = FirstSale.COMPLETE
+		return
+	first_sale = FirstSale.ACTIVE
+	world.add_crate_stock(0,1,0.0)
+	if world.technology.tracked_quest.is_empty(): world.technology.tracked_quest = "first_sale"
+
+func first_sale_objective() -> String:
+	if first_sale!=FirstSale.ACTIVE: return ""
+	if world.weekly_market.booth_open(): return "Your First Sale • Visit the Community Plaza booth"
+	return "Your First Sale • The booth opens 9 AM–6 PM"
+
+func complete_first_sale() -> bool:
+	if first_sale!=FirstSale.ACTIVE: return false
+	first_sale = FirstSale.COMPLETE
+	if world.technology.tracked_quest=="first_sale": world.technology.tracked_quest = ""
+	return true
+
+func show_first_sale():
+	var notes = world.technology
+	var subtitle := "Community Plaza booth • 9 AM–6 PM"
+	var words := "Ellis gave you a Mystery DVD. Head south from your lot to Community Plaza, behind the Community Center bus stop. Your booth is outside the Community Center. When a shopper walks up, choose an item to sell."
+	if first_sale==FirstSale.COMPLETE:
+		subtitle = "Completed"
+		words = "You made your first sale. Ask the Post Office counter for a paid delivery route, or check Work and trade for more jobs."
+	notes.open_panel("Your First Sale",subtitle,words)
+	if first_sale==FirstSale.ACTIVE: notes.add_tracking("first_sale",show_first_sale)
+	if first_sale==FirstSale.COMPLETE: notes.add_choice("Work and trade",world.town_economy.show_ledger)
+	notes.add_choice("Back to active quests",show_active)
 
 func reputation() -> int:
 	var regard := 0
@@ -46,6 +81,8 @@ func show_home():
 func show_active():
 	var notes = world.technology
 	var world_jobs: Array[Dictionary] = []
+	if first_sale==FirstSale.ACTIVE:
+		world_jobs.append({"name":"Your First Sale","open":show_first_sale})
 	if notes.west.quarry_step>0:
 		world_jobs.append({"name":"Quarry survey","open":notes.show_west_quest.bind(true)})
 	if notes.west.ruins_started and not notes.west.ruins_paid:
@@ -94,6 +131,7 @@ func show_goals():
 		goal("Recover the ship’s components",recovered,6,"%d / 6" % recovered),
 	])
 	notes.open_panel("PDA","Goals",progress)
+	if first_sale!=FirstSale.WAITING: notes.add_choice("Your First Sale",show_first_sale)
 	notes.add_choice("PDA home",show_home)
 
 func goal(label: String, current: int, target: int, count: String) -> String:
@@ -111,14 +149,15 @@ func show_reputation():
 	notes.add_choice("PDA home",show_home)
 
 func snapshot() -> Dictionary:
-	return {"balance":best_balance,"orders":market_orders,"sales":booth_sales}
+	return {"balance":best_balance,"orders":market_orders,"sales":booth_sales,"first_sale":first_sale}
 
 func valid_snapshot(data: Variant) -> bool:
 	if not data is Dictionary: return false
 	for field in ["balance","orders","sales"]:
 		var number: Variant = data.get(field,0)
 		if not number is int or number<0: return false
-	return data.get("balance",0)<=CASH_TARGET
+	var sale: Variant = data.get("first_sale",FirstSale.WAITING)
+	return sale is int and sale in FirstSale.values() and data.get("balance",0)<=CASH_TARGET
 
 func restore(data: Dictionary, legacy_market: Dictionary):
 	var legacy_orders := 0
@@ -128,4 +167,6 @@ func restore(data: Dictionary, legacy_market: Dictionary):
 	best_balance = data.get("balance",0)
 	market_orders = data.get("orders",legacy_orders)
 	booth_sales = data.get("sales",legacy_market.get("sales",0))
+	first_sale = data.get("first_sale",FirstSale.WAITING)
+	if world.starter_home and not data.has("first_sale"): start_first_sale()
 	observe_balance(world.cash_cents()+world.bank_cents)

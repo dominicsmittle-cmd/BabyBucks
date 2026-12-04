@@ -110,6 +110,10 @@ func rebuild():
 	world.interior_rug.visible = not world.house_installed.has(1)
 	world.refresh_recycling_hud()
 
+func show_bed_canopy(visible: bool):
+	var canopy := room_trim.find_child("BedCanopy",true,false) as MeshInstance3D
+	if canopy: canopy.visible = visible
+
 func build_front_walk(front: float):
 	# Match the entrance of every property tier to the existing sidewalk.
 	var start := center+Vector3(0,0,front+.08)

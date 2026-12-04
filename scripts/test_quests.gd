@@ -81,7 +81,9 @@ func run():
 	check_slots_and_bus()
 	check_cemetery_and_impacts()
 	check_town_economy()
-	if failures==0: print("Quest and save tests passed, including the town economy, district routes, fixed save slots, bus discovery, traffic impacts and the cemetery.")
+	check_first_sale()
+	check_bed_sleep()
+	if failures==0: print("Quest and save tests passed, including the first sale, market rotations, bed poses, save slots, and prior town regressions.")
 	quit(0 if failures==0 else 1)
 
 func check_west():
@@ -440,7 +442,7 @@ func check_weekly_market():
 	town.crate_stock_cost_cents = [0,0,0]
 	var item: int = offers[1].item
 	town.add_crate_stock(item,3,1.0)
-	town.add_crate_stock(int(offers[2].item),1,0.0)
+	town.town_economy.stock[offers[2].item] = 1
 	var before: int = town.cash_cents()
 	town.teleport_player(Market.BOARD)
 	market.deliver(0,false)
@@ -470,10 +472,23 @@ func check_weekly_market():
 	var third_item: int = offers[2].item
 	use_site("market_board")
 	choose(market.label_for_order(offers[2]))
-	choose("Deliver • $%.2f" % (Market.ORDER_PAY[third_item]/100.0))
+	choose("Deliver • $%.2f" % (offers[2].pay/100.0))
 	close()
-	check(market.order_mask==Market.ORDER_MASK and town.cash_cents()==before+fish_pay+stock_order_pay+Market.ORDER_PAY[third_item],
+	check(market.order_mask==Market.ORDER_MASK and town.cash_cents()==before+fish_pay+stock_order_pay+int(offers[2].pay),
 		"The three market orders did not close out correctly")
+	check(town.town_economy.stock[third_item]==0,"Field order did not consume its rotating good")
+	var scheduled: Array[int] = []
+	for week in range(Market.FIELD_REQUESTS.size()):
+		scheduled.append(market.orders(Market.FIRST_DAY+week*Market.INTERVAL)[2].item)
+	check(scheduled==Market.FIELD_REQUESTS,"Weekly field orders did not rotate through all three goods")
+	var pre_update: Dictionary = market.snapshot()
+	pre_update.erase("legacy_lineup_day")
+	pre_update.orders = 3
+	market.restore(pre_update)
+	check(not market.orders(due)[2].get("field",false) and market.fulfilled(0) and not market.fulfilled(2),
+		"An older market-day save changed an order the player could still fill")
+	market.legacy_lineup_day = 0
+	market.order_mask = Market.ORDER_MASK
 	var saved: Dictionary = town.capture_progress()
 	check(town.valid_saved_progress(saved),"A market-day save was invalid")
 	town.restore_progress(saved)
@@ -928,3 +943,106 @@ func check_town_economy():
 	town.restore_progress(legacy)
 	check(town.collected_litter[4]==0 and town.collected_litter[5]==0 and town.crate_goods[1]==3 and town.crate_goods[2]==2,
 		"Legacy watches and collectibles were not carried over to booth stock")
+
+
+func check_first_sale():
+	town.reset_for_load()
+	town.restore_progress(town.save_defaults)
+	town.escape_pod.reset()
+	town.alien.show()
+	town.day_time = Market.OPEN+.1
+	var pda = town.pda
+	var market: Market = town.weekly_market
+	var menu = town.home_controls
+	var start: int = town.crate_goods[0]
+	town.enter_business_room(Shop.Venue.HOUSE_CO)
+	town.shop_life.settle_mood("Counter regression test")
+	town.open_business_catalog(1)
+	menu.claim_starter_package()
+	check(pda.first_sale==pda.FirstSale.ACTIVE and town.crate_goods[0]==start+1 and notes.tracked_quest=="first_sale",
+		"Ellis did not issue and pin the first-sale quest with a DVD")
+	menu.claim_starter_package()
+	check(town.crate_goods[0]==start+1,"Claiming the tent twice duplicated the starter DVD")
+	town.close_shop_computer()
+	town.leave_business_room()
+	var pending: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(pending),"First-sale checkpoint was rejected")
+	town.restore_progress(pending)
+	check(pda.first_sale==pda.FirstSale.ACTIVE and town.crate_goods[0]==start+1,"Reloading changed the starter DVD or quest")
+	pda.show_active()
+	choose("Your First Sale")
+	check(notes.title.text.contains("9 AM–6 PM") and notes.description.text.contains("Community Center"),"PDA omitted booth location or hours")
+	close()
+	market.update(4.0)
+	var cash: int = town.cash_cents()
+	use_site("market_booth",Vector3(0,0,-1.4))
+	choose("Mystery DVD (%d) • $1.75" % (start+1))
+	check(notes.panel.heading.text=="Your First Sale" and notes.description.text.contains("Post Office"),"First buyer did not give the next job lead")
+	check(pda.first_sale==pda.FirstSale.COMPLETE and notes.tracked_quest.is_empty() and town.cash_cents()==cash+175 and town.crate_goods[0]==start,
+		"The first sale failed to clear tracking, pay, or consume one DVD")
+	close()
+	var completed: Dictionary = town.capture_progress()
+	town.restore_progress(completed)
+	check(not pda.complete_first_sale() and town.crate_goods[0]==start,"Completed quest reopened or gifted stock on reload")
+	var beta_save := pending.duplicate(true)
+	beta_save.pda.erase("first_sale")
+	beta_save.alien_technology.tracked_quest = ""
+	beta_save.crate_goods[0] = start
+	town.restore_progress(beta_save)
+	check(pda.first_sale==pda.FirstSale.ACTIVE and town.crate_goods[0]==start+1,"Build 198 save missed the starter quest")
+
+
+func check_bed_pose(pillow: Vector3, label: String, step: float = 1.9):
+	town.update_sleep_transition(step)
+	check(absf(town.alien.position.x-pillow.x)<.01 and town.alien.position.y>pillow.y
+		and town.alien.position.z-pillow.z>1.0 and is_equal_approx(town.alien.rotation.x,-PI/2),
+		"Player pose did not line up with the "+label)
+	check(town.sleep_overlay.color.a<.01 and not town.stick_base.visible and not town.inside_button.visible,
+		"The sleeping pose was obscured or the player could act during the animation")
+
+func check_bed_sleep():
+	town.reset_for_load()
+	town.restore_progress(town.save_defaults)
+	town.escape_pod.reset()
+	town.starter_home = true
+	town.lot.rebuild()
+	for id in [-1,0,1,2,3,4]:
+		if id>=0:
+			town.house_owned[id] = true
+			town.house_installed[0] = id
+			town.lot.rebuild()
+		town.open_interior()
+		town.teleport_player(town.home_bed_approach())
+		town.update_walkable_home(0.0)
+		check(town.object_buttons[0].text=="Sleep" and town.object_buttons[0].visible,"Reachable bed has no sleep action: %d" % id)
+		var morning: int = town.day+1
+		var pillow: Vector3 = town.home_bed_pillow()
+		town.object_buttons[0].pressed.emit()
+		check_bed_pose(pillow,"home bed %d" % id)
+		if id==3: check(not town.lot.room_trim.find_child("BedCanopy",true,false).visible,"Four-poster canopy obscured the sleep pose")
+		town.update_sleep_transition(1.3)
+		check(town.day==morning and town.day_time==0 and town.sleep_overlay.color.a==1.0,"Home sleep did not advance dawn under the fade")
+		town.update_sleep_transition(1.6)
+		check(town.alien.position.is_equal_approx(town.home_bed_approach()) and is_zero_approx(town.alien.rotation.x)
+			and not town.sleeping_transition and town.stick_base.visible,"Player did not stand beside the selected bed")
+		if id==3: check(town.lot.room_trim.find_child("BedCanopy",true,false).visible,"Four-poster canopy did not return in the morning")
+		town.leave_home_mode()
+	town.recycling_cash = 6.5
+	open_counter(Shop.Venue.MOTEL)
+	var pillow: Vector3 = town.business_rooms[Shop.Venue.MOTEL].position+town.MOTEL_PILLOW
+	var morning: int = town.day+1
+	choose_counter("Rent a room until morning · $6.50")
+	check_bed_pose(pillow,"motel mattress")
+	town.update_sleep_transition(3.0)
+	check(town.day==morning and town.cash_cents()==0 and not town.sleeping_transition
+		and town.active_business==Shop.Venue.MOTEL,"Motel sleep charged or advanced incorrectly")
+	town.leave_business_room()
+	town.book_into_jail()
+	town.jail_losses = town.jail_room.MAX_LOSSES
+	town.teleport_player(town.jail_room.ORIGIN+town.jail_room.BUNK)
+	town.jail_room.refresh_actions()
+	town.jail_room.wait_button.pressed.emit()
+	check_bed_pose(town.jail_room.ORIGIN+town.jail_room.BUNK_PILLOW,"jail bunk")
+	town.update_sleep_transition(3.0)
+	check(not town.jailed and not town.sleeping_transition and town.alien.position==town.alien_home
+		and is_zero_approx(town.alien.rotation.x),"Jail sleep did not release the player at dawn")

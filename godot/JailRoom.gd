@@ -2,6 +2,8 @@ extends RefCounted
 
 const ORIGIN := Vector3(0,0,-275)
 const BUNK := Vector3(-2.64,0,1.65)
+const BUNK_PILLOW := Vector3(-3.74,.51,.92)
+const BUNK_SPACING := 3.23
 const NOTICE_BOARD := Vector3(-2.10,0,-2.79)
 const NOTICES := ["Kitchen notice • Tuesday's soup is now Friday's stew.",
 	"Lost property • One left shoe and a very suspicious watch.",
@@ -44,7 +46,7 @@ func setup(game: Node3D, root: Control):
 	action.pressed.connect(open_challenge)
 	wait_button = action_button(root,"Sleep until 6 AM")
 	wait_button.pressed.connect(func():
-		if world.jailed and wait_button.visible: world.advance_alien_day())
+		if world.jailed and wait_button.visible: world.rest_in_jail())
 	read_button = action_button(root,"Read jail notice")
 	read_button.pressed.connect(read_notice)
 	shell_game = ShellGame.new()
@@ -75,10 +77,11 @@ func build_cell():
 	world.room_piece(room,Vector3(-1.35,1.58,-3.83),Vector3(2.2,.68,.08),iron)
 	for x in [-2.2,-1.77,-1.34,-.91,-.48]:
 		world.room_piece(room,Vector3(x,1.58,-3.76),Vector3(.055,.64,.05),trim)
-	for z in [-1.55,1.68]:
+	for offset in [0.0,-BUNK_SPACING]:
+		var z := BUNK_PILLOW.z+.76+float(offset)
 		world.room_piece(room,Vector3(-3.74,.19,z),Vector3(1.36,.38,2.38),iron)
 		world.room_piece(room,Vector3(-3.74,.41,z),Vector3(1.30,.13,2.30),Color("#d2d7d4"))
-		world.room_piece(room,Vector3(-3.74,.51,z-.76),Vector3(.95,.12,.49),Color("#e8e3da"))
+		world.room_piece(room,BUNK_PILLOW+Vector3(0,0,offset),Vector3(.95,.12,.49),Color("#e8e3da"))
 		world.room_piece(room,Vector3(-3.74,.51,z+.24),Vector3(1.31,.10,1.38),Color("#637e94"))
 	world.room_piece(room,Vector3(0,.36,-.58),Vector3(1.65,.72,1.28),iron)
 	world.room_piece(room,Vector3(0,.76,-.58),Vector3(1.86,.14,1.42),Color("#746855"))

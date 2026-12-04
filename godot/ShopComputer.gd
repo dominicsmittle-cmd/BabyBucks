@@ -257,7 +257,7 @@ func build_store():
 func claim_starter_package():
 	if not world.claim_starter_home(): return
 	rebuild()
-	feedback.text = "Tent and computer set up at your lot."
+	feedback.text = "Tent and computer set up. Ellis gave you a DVD to sell at the Community Center. Check your PDA for directions."
 
 func section(index: int):
 	selected_structure = index==2

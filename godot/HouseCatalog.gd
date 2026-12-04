@@ -28,6 +28,12 @@ const DETAILS := [
 	"Paired smooth stones","Rows of clay tiles","Weathered timber slabs","Colored stone inlays","Leaf-covered entrance",
 ]
 
+const BED_ORIGIN := Vector3(-1.84,0,.28)
+const BED_HEIGHTS := [.08,.29,.07,.35,.19]
+
+static func bed_pillow(id: int) -> Vector3:
+	return Vector3(0,BED_HEIGHTS[id]+.11,-.60)
+
 static func group(id: int) -> int:
 	return int(id/5.0)
 
@@ -47,7 +53,7 @@ static func make(world: Node3D, root: Node3D, id: int, front: float):
 	var cream := Color("#f3ddaa")
 	var leaf := Color("#5c935f")
 	var origin: Vector3 = [
-		Vector3(-1.84,0,.28),Vector3(.13,0,.69),Vector3(2.16,0,1.83),Vector3(-1.41,.61,-1.81),Vector3(1.37,1.40,-2.34),
+		BED_ORIGIN,Vector3(.13,0,.69),Vector3(2.16,0,1.83),Vector3(-1.41,.61,-1.81),Vector3(1.37,1.40,-2.34),
 		Vector3(3.84,0,1.0),Vector3(-2.04,0,front+.65),Vector3(3.73,0,front+3.38),Vector3(-3.1,0,front+3.10),Vector3(0,0,front+2.05)
 	][kind]
 	var node := Node3D.new()
@@ -64,10 +70,10 @@ static func make(world: Node3D, root: Node3D, id: int, front: float):
 			node.position = Vector3(2.56,0,.54)
 	match kind:
 		0:
-			var height := [.08,.29,.07,.35,.19][variant] as float
+			var height: float = BED_HEIGHTS[variant]
 			piece(world,node,Vector3(0,height*.45,0),Vector3(.96,height,2.03),wood if variant!=2 else tint.darkened(.25))
 			piece(world,node,Vector3(0,height+.08,.22),Vector3(.91,.16,1.47),tint)
-			piece(world,node,Vector3(0,height+.11,-.60),Vector3(.72,.15,.41),cream)
+			piece(world,node,bed_pillow(variant),Vector3(.72,.15,.41),cream)
 			for i in range(5):
 				for j in range(3 if variant==0 else 1):
 					var x := (j-1)*.25 if variant==0 else 0.0
@@ -79,7 +85,9 @@ static func make(world: Node3D, root: Node3D, id: int, front: float):
 				for x in [-.45,.45]:
 					for z in [-.91,.91]:
 						piece(world,node,Vector3(x,height*.5,z),Vector3(.10,height*(3.2 if variant==3 else 1.55),.10),wood)
-			if variant==3: piece(world,node,Vector3(0,1.02,0),Vector3(1.13,.05,2.15),tint.lightened(.15))
+			if variant==3:
+				var canopy: MeshInstance3D = world.room_piece(node,Vector3(0,1.02,0),Vector3(1.13,.05,2.15),tint.lightened(.15))
+				canopy.name = "BedCanopy"
 		1:
 			if variant in [0,3,4]:
 				disk(world,node,Vector3(0,.136,0),.89,.035,tint)

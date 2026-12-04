@@ -15,6 +15,7 @@ var hat_mount: Node3D
 var wardrobe: ShaderMaterial
 var last_position := Vector3.ZERO
 var walking_speed := 0.0
+var resting := false
 var stride_phase := 0.0
 var idle_phase := 0.0
 var pose_joints: Array[Node3D] = []
@@ -92,7 +93,7 @@ func _process(delta: float):
 	animate_at_speed(delta, speed if speed <= 12.0 else 0.0)
 
 func animate_at_speed(delta: float, speed: float):
-	walking_speed = move_toward(walking_speed, speed, delta * 30.0)
+	walking_speed = 0.0 if resting else move_toward(walking_speed, speed, delta * 30.0)
 	apply_pose(delta)
 
 func apply_pose(delta: float):

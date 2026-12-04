@@ -423,6 +423,7 @@ func tick(delta: float):
 
 func quest_objective() -> String:
 	match tracked_quest:
+		"first_sale": return world.pda.first_sale_objective()
 		"market": return world.weekly_market.objective()
 		"quarry":
 			if west.quarry_step>0: return west.objective(true)
@@ -1042,7 +1043,7 @@ func valid_snapshot(data: Variant, day: int) -> bool:
 	if data.is_empty(): return true
 	if not data.get("found") is bool or not data.get("witness") is String: return false
 	if not west.valid_snapshot(data.get("west_fieldwork",{}),day): return false
-	if data.get("tracked_quest","") not in ["","quarry","ruins","night","washer","weather","market","history","restoration"]: return false
+	if data.get("tracked_quest","") not in ["","quarry","ruins","night","washer","weather","market","history","restoration","first_sale"]: return false
 	for name in ["inquiry_day","agents_day","copy_day","forced_storm_day","observed_day","pickup_truck_day"]:
 		var value: Variant = data.get(name,0)
 		if not value is int or value<0 or value>day: return false
