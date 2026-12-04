@@ -134,6 +134,7 @@ func check_night_service_route():
 
 func check_day_maintenance_route():
 	var quarry := story.quarry
+	check(quarry.mara.get_meta("gobkit_model","")==quarry.outside_mara.get_meta("gobkit_model",""),"Mara changed outfits between the mine and its entrance")
 	approach_main_mine()
 	check(town.active_business==town.QUARRY_MINE,"The daytime main entrance was blocked")
 	inspect(Site.MINE_BYPASS)

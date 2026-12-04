@@ -62,14 +62,14 @@ func build_worker(parent: Node3D) -> Node3D:
 	parent.add_child(worker)
 	var appearance := RandomNumberGenerator.new()
 	appearance.seed = 48231
-	world.build_cozy_person(worker,Color("#a67742"),appearance,"worker")
+	world.build_cozy_person(worker,Color("#a67742"),appearance,"worker",1)
 	worker.hide()
 	return worker
 
 func build_badge(worker: Node3D) -> Label3D:
 	var label := Label3D.new()
 	worker.add_child(label)
-	label.position.y = 2.05
+	label.position.y = 2.43
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 37
 	label.pixel_size = .0068
@@ -140,7 +140,7 @@ func patrol(delta: float):
 		badge.text = "Mara Vale • Watching the entrance"
 		walk_mara(Vector3(0,0,3.4),delta)
 		return
-	badge.text = "Mara Vale • Quarry foreperson"
+	badge.text = "Mara Vale"
 	if patrol_pause>0.0:
 		patrol_pause -= delta
 		return
