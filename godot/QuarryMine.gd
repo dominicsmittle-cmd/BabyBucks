@@ -10,8 +10,10 @@ const WOOD := Color("#805e47")
 const STEEL := Color("#636977")
 const SERVICE_TERMINAL := Vector3(5.65,0,-14.95)
 const SERVICE_SPAWN := Vector3(4.38,0,-14.1)
-const COVER := [Rect2(-1.84,-11.86,1.48,2.02),Rect2(.18,-8.45,1.32,1.26)]
-const OBSTACLES := COVER+[Rect2(2.9,-1.9,2.5,1.0),Rect2(-6.55,-4.95,1.5,1.5),
+const CART := Rect2(-1.84,-11.86,1.48,2.02)
+const CRATE := Rect2(.18,-8.45,1.32,1.26)
+const COVER := [CART,CRATE]
+const OBSTACLES := [CART,CRATE,Rect2(2.9,-1.9,2.5,1.0),Rect2(-6.55,-4.95,1.5,1.5),
 	Rect2(4.75,-9.75,1.5,1.5),Rect2(-5.15,-15.1,1.5,1.5)]
 
 var world: Node3D
