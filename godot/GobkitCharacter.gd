@@ -89,8 +89,9 @@ func _process(delta: float):
 		walking_speed = 0.0
 		return
 	var speed := movement / maxf(delta, .0001)
-	if speed > 12.0:
-		speed = 0.0
+	animate_at_speed(delta, speed if speed <= 12.0 else 0.0)
+
+func animate_at_speed(delta: float, speed: float):
 	walking_speed = move_toward(walking_speed, speed, delta * 30.0)
 	apply_pose(delta)
 

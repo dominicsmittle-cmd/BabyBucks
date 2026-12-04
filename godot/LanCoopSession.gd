@@ -1,15 +1,20 @@
 extends RefCounted
 
+const Plaza := preload("res://LanCoopPlaza.gd")
+
 enum State { IDLE, HOSTING, JOINING, PLAYING }
 
 const PORT := 27866
 const DISCOVERY_PORT := 27867
-const VERSION := 1
+const VERSION := 2
 const HELLO := 1
 const WELCOME := 2
 const WRONG_CODE := 3
 const POSE := 4
-const POSE_SIZE := 25
+const POSE_SEQUENCE_OFFSET := 25
+const POSE_VELOCITY_OFFSET := 29
+const POSE_SIZE := 37
+const DISCOVERY_QUERY := "BabyBucksLAN2?"
 const CONNECT_TIMEOUT := 6500
 const PLAY_TIMEOUT := 5000
 
@@ -20,8 +25,11 @@ var code := ""
 var notice := ""
 var rooms: Dictionary = {}
 var remote_pose := PackedByteArray()
-var find_room := "BabyBucksLAN1?".to_ascii_buffer()
-var found_room := "BabyBucksLAN1!".to_ascii_buffer()
+var remote_sequence := -1
+var pose_arrived_at := 0
+var plaza_snapshot := PackedByteArray()
+var find_room := DISCOVERY_QUERY.to_ascii_buffer()
+var found_room := "BabyBucksLAN2!".to_ascii_buffer()
 
 var peer: ENetMultiplayerPeer
 var discovery: PacketPeerUDP
@@ -53,7 +61,7 @@ static func local_address() -> String:
 				return ip
 	return ""
 
-func host(bind_address: String) -> bool:
+func host(bind_address: String, scene: PackedByteArray) -> bool:
 	stop("")
 	if not is_lan_address(bind_address):
 		notice = "Connect this phone to Wi-Fi to host."
@@ -63,6 +71,7 @@ func host(bind_address: String) -> bool:
 	if server.create_server(PORT, 1) != OK:
 		notice = "Couldn't open a room. Check Wi-Fi and try again."
 		return false
+	plaza_snapshot = scene
 	address = bind_address
 	code = "%06d" % (Crypto.new().generate_random_bytes(4).decode_u32(0) % 1000000)
 	peer = server
@@ -116,6 +125,9 @@ func stop(message: String = ""):
 		discovery = null
 	rooms.clear()
 	remote_pose.clear()
+	remote_sequence = -1
+	pose_arrived_at = 0
+	plaza_snapshot.clear()
 	state = State.IDLE
 	hosting = false
 	guest_id = 0
@@ -155,12 +167,14 @@ func tick():
 
 func send_pose(pose: PackedByteArray):
 	if state == State.PLAYING:
-		_send(guest_id if hosting else 1, pose, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED)
+		# Keep pose traffic independent from reliable room messages.
+		_send(guest_id if hosting else 1, pose, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE)
 
 func _send(target: int, data: PackedByteArray, mode: int = MultiplayerPeer.TRANSFER_MODE_RELIABLE):
 	peer.set_target_peer(target)
 	peer.transfer_mode = mode
 	peer.put_packet(data)
+	peer.host.flush()
 
 func _guest_connected(id: int):
 	var connection := peer.get_peer(id)
@@ -177,6 +191,8 @@ func _guest_disconnected(id: int):
 	var was_playing := state == State.PLAYING
 	guest_id = 0
 	remote_pose.clear()
+	remote_sequence = -1
+	pose_arrived_at = 0
 	state = State.HOSTING
 	if was_playing:
 		notice = "Player 2 left. The room is open again."
@@ -197,20 +213,34 @@ func _read_packet(sender: int, packet: PackedByteArray, now: int):
 				_send(sender, PackedByteArray([VERSION, WRONG_CODE]))
 				deadline = now + 750
 				return
-			_send(sender, PackedByteArray([VERSION, WELCOME]))
+			var welcome := PackedByteArray([VERSION, WELCOME])
+			welcome.append_array(plaza_snapshot)
+			_send(sender,welcome)
 			state = State.PLAYING
 			deadline = now + PLAY_TIMEOUT
 		WELCOME:
-			if state == State.JOINING and packet.size() == 2:
-				state = State.PLAYING
-				deadline = now + PLAY_TIMEOUT
+			if state != State.JOINING:
+				return
+			var scene := packet.slice(2)
+			if not Plaza.valid_snapshot(scene):
+				stop("Couldn't sync Community Plaza. Try joining again.")
+				return
+			plaza_snapshot = scene
+			state = State.PLAYING
+			deadline = now + PLAY_TIMEOUT
 		WRONG_CODE:
 			if state == State.JOINING and packet.size() == 2:
 				stop("That code doesn't match. Check the host's phone.")
 		POSE:
-			if state == State.PLAYING and packet.size() == POSE_SIZE:
-				remote_pose = packet
-				deadline = now + PLAY_TIMEOUT
+			if state != State.PLAYING or packet.size() != POSE_SIZE:
+				return
+			var sequence := packet.decode_u32(POSE_SEQUENCE_OFFSET)
+			if sequence <= remote_sequence:
+				return
+			remote_sequence = sequence
+			remote_pose = packet
+			pose_arrived_at = now
+			deadline = now + PLAY_TIMEOUT
 
 func _poll_discovery(now: int):
 	if not discovery:

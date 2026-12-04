@@ -1,15 +1,20 @@
 extends RefCounted
 
 const Session := preload("res://LanCoopSession.gd")
+const Plaza := preload("res://LanCoopPlaza.gd")
 const Menu := preload("res://MenuCard.gd")
 const Appearance := preload("res://AppearanceMenu.gd")
 const PlayerArt := preload("res://PlayerCharacter.gd")
 const GobkitCast := preload("res://GobkitCast.gd")
 const NorthsideCliffs := preload("res://NorthsideCliffs.gd")
 const SPAWN := Vector3(4,0,63)
-const SEND_INTERVAL := 1.0/15.0
+const SEND_INTERVAL := 1.0/20.0
+const MAX_PREDICTION := .12
+const REMOTE_IDLE_AFTER := .22
+const TELEPORT_DISTANCE_SQUARED := 16.0
 
 var session := Session.new()
+var plaza := Plaza.new()
 var world: Node3D
 var root: Control
 var menu: Menu
@@ -28,18 +33,23 @@ var displayed_rooms: Array = []
 var remote: Node3D
 var remote_stride := 0.0
 var remote_art: PlayerArt
+var remote_character: GobkitCast.Character
 var remote_look := PackedByteArray()
 var send_in := 0.0
+var sent_sequence := 0
+var local_velocity := Vector2.ZERO
 var solo_transform: Transform3D
 var solo_camera: Transform3D
 var solo_focus: Vector3
 var solo_visibility: Dictionary = {}
 var solo_alien_visible := true
 var solo_rain_visible := false
+var solo_rain_time := 0.0
 
 func setup(game: Node3D, hud: Control):
 	world = game
 	root = hud
+	plaza.setup(game)
 	game_button = Button.new()
 	root.add_child(game_button)
 	game_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -67,9 +77,7 @@ func setup(game: Node3D, hud: Control):
 	body.add_child(lobby)
 	host_button = menu.button(lobby,"Host a room")
 	host_button.pressed.connect(func():
-		session.host(Session.local_address())
-		if session.state == Session.State.IDLE:
-			session.scan()
+		host_room(Session.local_address())
 		refresh_lobby())
 
 	room_picker = OptionButton.new()
@@ -101,6 +109,12 @@ func setup(game: Node3D, hud: Control):
 		refresh_lobby())
 	menu.hide()
 
+func host_room(address: String) -> bool:
+	var hosted := session.host(address,plaza.snapshot())
+	if not hosted:
+		session.scan()
+	return hosted
+
 func open(available: bool):
 	can_start = available
 	address_field.clear()
@@ -131,10 +145,14 @@ func tick(delta: float):
 			begin_play()
 		if accepts_movement():
 			walk(delta)
+		else:
+			local_velocity = Vector2.ZERO
+		world.animate_rain(delta)
 		update_remote(delta)
 		send_in -= delta
 		if send_in <= 0.0:
-			send_in = SEND_INTERVAL
+			send_in = maxf(0.0,send_in+SEND_INTERVAL)
+			sent_sequence += 1
 			session.send_pose(player_pose())
 	elif remote:
 		end_play()
@@ -181,6 +199,8 @@ func begin_play():
 	solo_focus = world.camera_focus
 	solo_alien_visible = world.alien.visible
 	solo_rain_visible = world.rain_mesh.visible
+	solo_rain_time = world.rain_time
+	plaza.enter(session.plaza_snapshot)
 	for control in root.get_children():
 		if control in [menu,game_button,world.stick_base] or not control is CanvasItem:
 			continue
@@ -190,8 +210,6 @@ func begin_play():
 	world.alien.show()
 	world.stick_base.show()
 	game_button.show()
-	world.rain_mesh.hide()
-	world.update_daylight(37.5)
 	var spawn := SPAWN + Vector3(-1.5 if session.hosting else 1.5,0,0)
 	world.teleport_player(spawn)
 	world.alien.rotation = Vector3.ZERO
@@ -201,6 +219,8 @@ func begin_play():
 	remote.scale = world.alien.scale
 	remote.hide()
 	send_in = 0.0
+	sent_sequence = 0
+	local_velocity = Vector2.ZERO
 
 func end_play():
 	if not remote:
@@ -209,6 +229,7 @@ func end_play():
 	remote.queue_free()
 	remote = null
 	remote_art = null
+	remote_character = null
 	remote_look.clear()
 	remote_stride = 0.0
 	game_button.hide()
@@ -220,7 +241,10 @@ func end_play():
 	world.alien.visible = solo_alien_visible
 	world.view_camera.transform = solo_camera
 	world.camera_focus = solo_focus
+	plaza.leave()
+	world.rain_time = solo_rain_time
 	world.rain_mesh.visible = solo_rain_visible
+	world.animate_rain(0.0)
 	world.update_daylight()
 	world.stop_player_input()
 	world.animate_walking_pose(world.alien,0.0)
@@ -240,8 +264,11 @@ func walk(delta: float):
 		next.y = world.ground_height(next)
 		if not NorthsideCliffs.crossed_ledge(before,next) and not world.water.river_entry(next):
 			world.alien.position = next
-		world.alien.rotation.y = lerp_angle(world.alien.rotation.y,atan2(direction.x,direction.z),minf(delta*14,1))
-	var moving: bool = before.distance_squared_to(world.alien.position) > .000001
+		var angle := lerp_angle(world.alien.rotation.y,atan2(direction.x,direction.z),minf(delta*14,1))
+		world.alien.rotation.y = wrapf(angle,-PI,PI)
+	var traveled: Vector3 = world.alien.position-before
+	local_velocity = Vector2(traveled.x,traveled.z)/maxf(delta,.0001)
+	var moving := traveled.length_squared() > .000001
 	if moving:
 		world.alien_stride += delta*(15.0 if sprinting else 9.0)
 	world.animate_walking_pose(world.alien,sin(world.alien_stride)*.65 if moving else 0.0)
@@ -258,12 +285,15 @@ func player_pose() -> PackedByteArray:
 	pose.encode_float(2,at.x)
 	pose.encode_float(6,at.y)
 	pose.encode_float(10,at.z)
-	pose.encode_float(14,world.alien.rotation.y)
+	pose.encode_float(14,wrapf(world.alien.rotation.y,-PI,PI))
 	pose[18] = world.appearance_preset
 	var colors: Array = world.appearance_colors()
 	for i in range(colors.size()):
 		pose[19+i] = colors[i]
 	pose[24] = world.hat_equipped+1
+	pose.encode_u32(Session.POSE_SEQUENCE_OFFSET,sent_sequence)
+	pose.encode_float(Session.POSE_VELOCITY_OFFSET,local_velocity.x)
+	pose.encode_float(Session.POSE_VELOCITY_OFFSET+4,local_velocity.y)
 	return pose
 
 func update_remote(delta: float):
@@ -272,7 +302,8 @@ func update_remote(delta: float):
 		return
 	var at := Vector3(pose.decode_float(2),pose.decode_float(6),pose.decode_float(10))
 	var angle := pose.decode_float(14)
-	if not at.is_finite() or not is_finite(angle) or absf(angle) > TAU:
+	var velocity := Vector2(pose.decode_float(Session.POSE_VELOCITY_OFFSET),pose.decode_float(Session.POSE_VELOCITY_OFFSET+4))
+	if not at.is_finite() or not is_finite(angle) or absf(angle) > TAU or not velocity.is_finite() or velocity.length_squared() > 36.0:
 		return
 	if absf(at.x) > world.MAP_HALF_WIDTH or absf(at.z) > world.MAP_HALF_DEPTH or absf(at.y) > 50.0:
 		return
@@ -284,12 +315,20 @@ func update_remote(delta: float):
 		remote.position = at
 		remote.rotation.y = angle
 		remote.show()
-	var before := remote.position
-	remote.position = at if before.distance_squared_to(at) > 16.0 else before.lerp(at,minf(delta*14.0,1.0))
-	remote.rotation.y = lerp_angle(remote.rotation.y,angle,minf(delta*14.0,1.0))
-	if remote_art:
-		var moving := before.distance_squared_to(remote.position) > .00001
-		if moving: remote_stride += delta*9.0
+	var age := float(Time.get_ticks_msec()-session.pose_arrived_at)*.001
+	var prediction := minf(age,MAX_PREDICTION)
+	var target := at+Vector3(velocity.x,0,velocity.y)*prediction
+	target.x = clampf(target.x,-world.MAP_HALF_WIDTH,world.MAP_HALF_WIDTH)
+	target.z = clampf(target.z,-world.MAP_HALF_DEPTH,world.MAP_HALF_DEPTH)
+	var blend := 1.0-exp(-delta*24.0)
+	remote.position = at if remote.position.distance_squared_to(at) > TELEPORT_DISTANCE_SQUARED else remote.position.lerp(target,blend)
+	remote.rotation.y = lerp_angle(remote.rotation.y,angle,blend)
+	var speed := velocity.length() if age <= REMOTE_IDLE_AFTER else 0.0
+	if remote_character:
+		remote_character.animate_at_speed(delta,speed)
+	elif remote_art:
+		var moving := speed > .08
+		remote_stride += delta*speed*3.0
 		world.animate_walking_pose(remote,sin(remote_stride)*.65 if moving else 0.0)
 		remote_art.animate(delta,remote_stride,moving)
 
@@ -306,6 +345,8 @@ func dress_remote(look: PackedByteArray) -> bool:
 	var character: GobkitCast.Character = world.gobkit_cast.dress(remote,"player",preset)
 	var hat_mount: Node3D
 	if character:
+		remote_character = character
+		remote_character.set_process(false)
 		character.set_wardrobe(colors)
 		hat_mount = character.hat_mount
 	else:

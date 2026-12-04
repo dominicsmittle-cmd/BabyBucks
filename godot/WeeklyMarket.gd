@@ -32,6 +32,7 @@ var order_mask := 0
 var sales := 0
 var sales_day := 0
 var crowd_day := 0
+var coop_display := false
 
 func setup(game: Node3D):
 	world = game
@@ -86,31 +87,42 @@ static func market_date(day: int) -> bool:
 	return day>=FIRST_DAY and posmod(day-FIRST_DAY,INTERVAL)==0
 
 func listed_day() -> int:
-	var today: int = world.day
-	if today<FIRST_DAY: return FIRST_DAY
-	var elapsed := posmod(today-FIRST_DAY,INTERVAL)
-	if elapsed==0 and world.day_time<CLOSE: return today
-	return today+INTERVAL-elapsed
+	return listed_day_at(world.day,world.day_time)
+
+static func listed_day_at(day: int, time: float) -> int:
+	if day<FIRST_DAY: return FIRST_DAY
+	var elapsed := posmod(day-FIRST_DAY,INTERVAL)
+	if elapsed==0 and time<CLOSE: return day
+	return day+INTERVAL-elapsed
+
+static func market_open_at(day: int, time: float) -> bool:
+	return market_date(day) and time>=OPEN and time<CLOSE
 
 func is_open() -> bool:
-	return market_date(world.day) and world.day_time>=OPEN and world.day_time<CLOSE
+	return market_open_at(world.day,world.day_time)
 
 func booth_open() -> bool:
 	return world.day_time>=OPEN and world.day_time<CLOSE
 
 func blocks_step(point: Vector2, previous: Vector2) -> bool:
-	if world==null or point.y<65.05 or point.y>66.65 or not booth_open(): return false
+	if world==null or point.y<65.05 or point.y>66.65: return false
+	if not (stalls.visible if coop_display else booth_open()): return false
+	var has_order_stall := order_stall.visible if coop_display else is_open()
 	for at: Vector3 in [BOOTH,ORDER_STALL]:
-		if at==ORDER_STALL and not is_open(): continue
+		if at==ORDER_STALL and not has_order_stall: continue
 		var center := Vector2(at.x,at.z+.06)
 		var counter := Rect2(center-COUNTER_HALF_SIZE,COUNTER_HALF_SIZE*2.0)
 		if counter.has_point(point) and not counter.has_point(previous): return true
 	return false
 
 func schedule() -> String:
-	if is_open(): return "Open today until 6 PM"
-	if listed_day()==world.day: return "Opens today at 9 AM"
-	return "Next market • Day %d" % listed_day()
+	return schedule_at(world.day,world.day_time)
+
+static func schedule_at(day: int, time: float) -> String:
+	if market_open_at(day,time): return "Open today until 6 PM"
+	var next_day := listed_day_at(day,time)
+	if next_day==day: return "Opens today at 9 AM"
+	return "Next market • Day %d" % next_day
 
 func objective() -> String:
 	if not is_open(): return "Community Market • "+schedule()

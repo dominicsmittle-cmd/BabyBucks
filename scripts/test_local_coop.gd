@@ -25,24 +25,45 @@ func make_world(solo_position: Vector3) -> Node3D:
 
 func cycle(host: Node3D, guest: Node3D, frames: int):
 	for i in range(frames):
-		host.lan_coop.tick(.04)
-		guest.lan_coop.tick(.04)
-		await create_timer(.016).timeout
+		host.lan_coop.tick(.02)
+		if i%2==0:
+			guest.lan_coop.tick(.04)
+		await create_timer(.02).timeout
+
+func touch_joystick(game: Node3D, pressed: bool, offset: Vector2 = Vector2.ZERO):
+	var touch := InputEventScreenTouch.new()
+	touch.index = 0
+	touch.pressed = pressed
+	touch.position = game.stick_base.get_global_rect().get_center()+offset
+	game._input(touch)
 
 func run():
 	var host := make_world(Vector3(1,0,-8))
 	var guest := make_world(Vector3(9,0,-4))
+	host.day = 4
+	host.day_time = 37.5
+	host.rain_today = true
+	host.weekly_market.update(0.0)
+	host.plaza_merchant.update()
+	host.weekly_market.shoppers[0].hide()
+	host.weekly_market.shoppers[1].position.z += .54
+	guest.day = 2
+	guest.day_time = 101.0
+	guest.weekly_market.update(0.0)
+	guest.plaza_merchant.update()
+	var solo_guest_plaza: PackedByteArray = guest.lan_coop.plaza.snapshot()
+	var solo_guest_board: String = guest.weekly_market.board_status.text
 	var host_lan: Coop = host.lan_coop
 	var guest_lan: Coop = guest.lan_coop
 	check(host.can_start_coop() and guest.can_start_coop(),"Outdoor co-op must be accessible")
 	host_lan.open(host.can_start_coop())
 	guest_lan.open(guest.can_start_coop())
-	check(host_lan.session.host("127.0.0.1"),"Host did not bind")
+	check(host_lan.host_room("127.0.0.1"),"Host did not bind")
 	var code := host_lan.session.code
 	var local_search := PacketPeerUDP.new()
 	check(local_search.bind(0,"127.0.0.1") == OK,"Test could not bind discovery probe")
 	local_search.set_dest_address("127.0.0.1",Session.DISCOVERY_PORT)
-	local_search.put_packet("BabyBucksLAN1?".to_ascii_buffer())
+	local_search.put_packet(Session.DISCOVERY_QUERY.to_ascii_buffer())
 	await cycle(host,guest,8)
 	check(local_search.get_available_packet_count() > 0,"Host discovery did not reply")
 	local_search.close()
@@ -72,20 +93,36 @@ func run():
 	check(host.alien.position.distance_to(guest.alien.position) < 3.2,"The avatars did not meet at the plaza")
 	check(not host.world_blocked(host.alien.position,Vector3.INF) and not guest.world_blocked(guest.alien.position,Vector3.INF),"A plaza spawn intersects an obstacle")
 	check(not host.save_progress() and not guest.save_progress(),"Co-op replaced a single-player save")
+	check(guest.weekly_market.stalls.visible and guest.weekly_market.order_stall.visible,"The guest saw their own closed stalls during the host's open market")
+	check(guest.plaza_merchant.stand.visible and guest.plaza_merchant.stand.position.is_equal_approx(host.plaza_merchant.stand.position),"The traveling merchant did not replicate")
+	check(not guest.weekly_market.shoppers[0].visible and guest.weekly_market.shoppers[1].visible,"The guest's market crowd did not match the host's")
+	check(guest.weekly_market.shoppers[1].position.is_equal_approx(host.weekly_market.shoppers[1].position),"A market shopper's position did not replicate")
+	check(guest.weekly_market.board_status.text==host.weekly_market.board_status.text,"The market board disagreed")
+	check(guest.world_blocked(guest.weekly_market.BOOTH,Vector3.INF) and guest.world_blocked(guest.weekly_market.ORDER_STALL,Vector3.INF),"Synced market counters did not block movement")
+	check(guest.rain_mesh.visible and guest.day_environment.environment.background_color.is_equal_approx(host.day_environment.environment.background_color),"Guest weather or daylight did not match the host")
+	check(guest.day == 2 and guest.day_time == 101.0,"Shared lighting rewrote the guest's local date or time")
 	var guest_start: Vector3 = guest.alien.position
-	guest.stick_vector = Vector2(-1,0)
+	touch_joystick(guest,true,Vector2(-55,0))
 	await cycle(host,guest,12)
-	guest.stop_player_input()
+	check(host_lan.remote.position.distance_to(guest_start) > .35,"The host did not see the guest move while the joystick was held")
+	check(host_lan.remote_character and host_lan.remote_character.walking_speed > 1.0,"The guest appeared to slide instead of walking")
+	touch_joystick(guest,false)
 	await cycle(host,guest,28)
 	check(guest_start.distance_to(guest.alien.position) > .8,"The guest could not walk at the plaza")
 	check(host_lan.remote.position.distance_to(guest.alien.position) < .08,"The host did not see the guest move")
 	var host_start: Vector3 = host.alien.position
-	host.stick_vector = Vector2(0,1)
+	touch_joystick(host,true,Vector2(0,55))
 	await cycle(host,guest,12)
-	host.stop_player_input()
+	check(guest_lan.remote.position.distance_to(host_start) > .35,"The guest did not see the host move while the joystick was held")
+	touch_joystick(host,false)
 	await cycle(host,guest,28)
 	check(host_start.distance_to(host.alien.position) > .8,"The host could not walk at the plaza")
 	check(guest_lan.remote.position.distance_to(host.alien.position) < .08,"The guest did not see the host move")
+	host.alien.rotation.y = TAU*2.0+.75
+	host.teleport_player(host.alien.position+Vector3(1.0,0,0))
+	await cycle(host,guest,20)
+	check(guest_lan.remote.position.distance_to(host.alien.position) < .08,"The remote avatar froze when its sender turned through a full circle")
+	check(absf(angle_difference(guest_lan.remote.rotation.y,.75)) < .08,"The remote avatar faced the wrong way after a full turn")
 	var extra := Session.new()
 	extra.join("127.0.0.1",code)
 	for i in range(25):
@@ -98,6 +135,8 @@ func run():
 	await cycle(host,guest,20)
 	check(host_lan.session.state == Session.State.HOSTING and guest_lan.session.state == Session.State.IDLE,"The host could not reopen the guest slot")
 	check(host.capture_progress() == host_solo and guest.capture_progress() == guest_solo,"Co-op changed single-player progress")
+	check(guest_lan.plaza.snapshot()==solo_guest_plaza and guest.weekly_market.board_status.text==solo_guest_board,"The guest's solo plaza was not restored")
+	check(not guest.world_blocked(guest.weekly_market.BOOTH,Vector3.INF),"Co-op booth collision leaked into solo play")
 	guest_lan.join_button.pressed.emit()
 	await cycle(host,guest,24)
 	check(host_lan.session.state == Session.State.PLAYING and guest_lan.session.state == Session.State.PLAYING,"Player 2 could not rejoin")
@@ -110,5 +149,5 @@ func run():
 	host_lan.close_menu()
 	guest_lan.close_menu()
 	if failures == 0:
-		print("Co-op passed discovery reply, join-code rejection, two-world avatar movement, save isolation, capacity, leaving and reconnecting.")
+		print("Co-op passed live touch movement, full turns, shared plaza state, save isolation, capacity and reconnecting.")
 	quit(0 if failures == 0 else 1)

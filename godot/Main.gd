@@ -1208,7 +1208,7 @@ func map_offset() -> Vector3:
 
 func _input(event: InputEvent):
 	if lan_coop.controls_game():
-		if lan_coop.accepts_movement(): alien_touch(event)
+		if lan_coop.accepts_movement(): joystick_touch(event)
 		return
 	if not wall_map_open and is_instance_valid(alien) and (not at_home_mode or inside_mode):
 		alien_touch(event)
@@ -3529,7 +3529,13 @@ func alien_touch(event: InputEvent):
 		stop_player_input()
 		return
 	if not is_instance_valid(stick_base) or not stick_base.visible or home_computer_open or sleeping_transition or emergency_active or water.in_recovery() or bus_picker.visible or load_menu.visible or options_menu.visible or appearance_menu.visible or social.stage!=TownSocial.Stage.NONE or social.stun_left>0 or technology.panel.visible or shop_life.panel.visible: return
+	joystick_touch(event)
+
+func joystick_touch(event: InputEvent):
 	if event is InputEventScreenTouch:
+		if not event.pressed and event.index==stick_id:
+			stop_player_input()
+			return
 		if event.pressed and stick_id == -1 and stick_base.get_global_rect().has_point(event.position):
 			stick_id = event.index
 			move_alien_stick(event.position)
@@ -3722,6 +3728,9 @@ func update_alien(delta: float):
 func update_rain(delta: float):
 	var outdoors := not escape_pod.inside and not inside_mode and active_business<0 and not jailed and not wall_map_open
 	rain_mesh.visible = rain_today and outdoors
+	animate_rain(delta)
+
+func animate_rain(delta: float):
 	if not rain_mesh.visible: return
 	rain_time = fposmod(rain_time + delta*8.0,14.0)
 	for j in range(rain_mesh.multimesh.instance_count):
@@ -5415,7 +5424,7 @@ func update_daylight(at_time: float = -1.0):
 	day_environment.environment.ambient_light_color = Color("#e2e8ed").lerp(Color("#fff1df"),daylight)
 	day_environment.environment.ambient_light_energy = lerpf(.42,.49,daylight)
 	sunlight.light_color = Color("#e0e8f1").lerp(Color.WHITE,daylight)
-	sunlight.light_energy = lerpf(.16,.59,daylight)+technology.weather_flash()
+	sunlight.light_energy = lerpf(.16,.59,daylight)+(technology.weather_flash() if at_time<0.0 else 0.0)
 	sunlight.shadow_opacity = lerpf(.20,.35,daylight)
 	sunlight.rotation_degrees.x = lerpf(-36.0,-65.0,daylight)
 	landscape.light_water(daylight)
