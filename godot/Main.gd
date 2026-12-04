@@ -165,7 +165,7 @@ var rain_time := 0.0
 var rain_loss := 0
 
 func choose_weather():
-	rain_today = randf() < .25 or day%4==0
+	rain_today = randf() < .25 or day%AlienTechnology.STORM_INTERVAL==0
 	rain_mesh.visible = rain_today
 	rain_loss = 0
 
@@ -7056,7 +7056,6 @@ func attach_worn_hat():
 	worn_hat = Node3D.new()
 	if player_character:
 		player_character.hat_mount.add_child(worn_hat)
-		worn_hat.scale = Vector3.ONE * 1.1
 	else:
 		player_art.head.add_child(worn_hat)
 		worn_hat.position = Vector3(-.006,.257,-.018)

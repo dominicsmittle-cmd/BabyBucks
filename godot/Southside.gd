@@ -12,7 +12,8 @@ const WALKWAY := Vector3(36,0,95.8)+OFFSET
 const MEMBER_SPOTS := [Vector3(22,0,102)+OFFSET,Vector3(29,0,99.2)+OFFSET,Vector3(20,0,94.5)+OFFSET,Vector3(13,0,101)+OFFSET]
 const NAMES := ["Mona Two-Coats","Sal the Receipt","No-Shoes Nico","Vinny Velvet"]
 const SWAP_STALL := Vector3(39,0,150)+OFFSET
-const SWAP_PRICE := 1.0
+const WICK_STAND := SWAP_STALL+Vector3(0,0,2.05)
+const SWAP_PRICE_CENTS := 100
 const DELIVERY_BAY := Vector3(-149.5,0,170)
 const DELIVERY_CRATE := Vector3(-152.5,0,169.0)
 const DELIVERY_TRAVEL := 3.75
@@ -189,9 +190,17 @@ func setup(game: Node3D, root: Control):
 	rng.randomize()
 	vendor = Node3D.new()
 	world.add_child(vendor)
-	vendor.position = SWAP_STALL+Vector3(0,0,2.05)
+	vendor.position = WICK_STAND
 	world.build_cozy_person(vendor,Color("#755d88"),null,"market")
 	vendor.rotation.y = PI
+	var nameplate := Label3D.new()
+	vendor.add_child(nameplate)
+	nameplate.position.y = 2.12
+	nameplate.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	nameplate.text = "Wick • Mystery bags"
+	nameplate.pixel_size = .009
+	nameplate.font_size = 36
+	nameplate.modulate = Color("#ffe3ab")
 	for i in range(MEMBER_SPOTS.size()):
 		var person := Node3D.new()
 		world.add_child(person)
@@ -346,10 +355,11 @@ func refresh_action():
 	swap_nearby = false
 	job_action = -1
 	shop_entrance = -1
-	hide_action()
 	vendor.visible = swap_open()
 	refresh_job()
-	if not world.technology.outdoor_safe() or world.technology.panel.visible: return
+	if not can_interact():
+		hide_action()
+		return
 	var job := night_job()
 	var contact := int(job.to) if job_stage==Job.ACTIVE else int(job.from)
 	if job_contacts[contact].visible and p.distance_to(JOB_SITES[contact])<2.4:
@@ -369,30 +379,38 @@ func refresh_action():
 			action.text = "Check night job objective"
 		action.show()
 		return
-	if p.distance_to(SWAP_STALL)<3.4:
+	if near_wick():
 		swap_nearby = true
 		if not swap_open():
 			action.text = "Check swap meet hours"
 		elif world.southside_swap_day==world.day:
-			action.text = "Talk to Wick"
+			action.text = "Wick • Sold out tonight"
 		else:
 			action.text = "Buy a mystery bag • $1.00"
 		action.show()
 		return
-	if world.door_delay>0.0: return
-	for i in range(SHOP_DOORS.size()):
-		var entry: Vector3 = SHOP_DOORS[i]
-		if p.z>entry.z or entry.z-p.z>=.9 or absf(p.x-entry.x)>=.91: continue
-		shop_entrance = i
-		action.text = "Enter "+JOB_VENUES[i]
-		action.show()
-		return
+	if world.door_delay<=0.0:
+		for i in range(SHOP_DOORS.size()):
+			var entry: Vector3 = SHOP_DOORS[i]
+			if p.z>entry.z or entry.z-p.z>=.9 or absf(p.x-entry.x)>=.91: continue
+			shop_entrance = i
+			action.text = "Enter "+JOB_VENUES[i]
+			action.show()
+			return
+	hide_action()
+
+func can_interact() -> bool:
+	return world.technology.outdoor_safe() and not world.technology.panel.visible
+
+func near_wick() -> bool:
+	return world.alien.position.distance_to(WICK_STAND)<4.0
 
 func interact():
 	refresh_action()
 	if not action.visible: return
 	if swap_nearby:
 		try_swap()
+		refresh_action()
 		return
 	if shop_entrance>=0:
 		world.check_business_door(0.0,Vector3.BACK)
@@ -448,20 +466,21 @@ func swap_open() -> bool:
 	return world.day_time>=world.CIVILIAN_EVENING
 
 func try_swap():
+	if not can_interact() or not near_wick(): return
+	var cash: int = world.cash_cents()
 	if not swap_open():
-		notice("The swap meet opens at dusk. Exact change appreciated, explanations optional.")
+		notice("Wick sells mystery bags at dusk.")
 	elif world.southside_swap_day==world.day:
-		notice("Wick: One bag per night. Every other bag contains my lunch.")
-	elif world.recycling_cash<SWAP_PRICE:
-		notice("Wick: One dollar. No, a photo of a dollar doesn't count.")
+		notice("Wick is sold out. A new bag will be available tomorrow night.")
+	elif cash<SWAP_PRICE_CENTS:
+		notice("You need $1.00 in cash for a mystery bag.")
 	else:
 		var slot := rng.rand_weighted(PackedFloat32Array([.50,.33,.17]))
-		world.recycling_cash -= SWAP_PRICE
+		world.recycling_cash = (cash-SWAP_PRICE_CENTS)/100.0
 		world.southside_swap_day = world.day
-		world.add_crate_stock(slot,1,SWAP_PRICE)
-		notice(["Wick: A DVD with the first scene missing. Goes in your resale stock.",
-			"Wick: A watch set to next Thursday. Goes in your resale stock.",
-			"Wick: A fancy collectible in perfect condition! Goes in your resale stock."][slot])
+		world.add_crate_stock(slot,1,SWAP_PRICE_CENTS/100.0)
+		notice("Wick’s mystery bag • +1 %s in your resale stock." % world.crate_names[slot])
+	world.refresh_recycling_hud()
 
 func notice(message: String):
 	world.recycle_notice = message

@@ -22,7 +22,7 @@ var bone_indices: Dictionary = {}
 var rest_axes: Array[Basis] = []
 var rest_rotations: Array[Quaternion] = []
 var hips_origin := Vector3.ZERO
-var hat_offset := .75
+var hat_binding := Transform3D.IDENTITY
 
 func build(person: Node3D, scene: PackedScene, height: float, width: float, player: bool) -> bool:
 	model = scene.instantiate()
@@ -66,10 +66,6 @@ func build(person: Node3D, scene: PackedScene, height: float, width: float, play
 	actor.set_meta("no_character_shadow", true)
 	actor.add_child(self)
 	cache_rest_pose()
-	if hat_mount:
-		var crown := model.position.y + bounds.end.y * unit_scale
-		var head_world := rig.global_transform * rig.get_bone_global_rest(bone_indices["Head"]).origin
-		hat_offset = clampf(crown - actor.to_local(head_world).y, .48, .90) - .07
 	last_position = actor.global_position
 	apply_pose(0)
 	return true
@@ -134,12 +130,17 @@ func rotate_bone(name: String, angles: Vector3):
 	var rotation := Quaternion(axes.y, angles.y) * Quaternion(axes.x, angles.x) * Quaternion(axes.z, angles.z)
 	rig.set_bone_pose_rotation(index, rotation * rest_rotations[index])
 
+func fit_hat(seat: Vector3, scale_fit: Vector3):
+	var head_rest := rig.global_transform * rig.get_bone_global_rest(bone_indices["Head"])
+	var world_seat := actor.global_transform * Transform3D(Basis.from_scale(scale_fit), seat)
+	hat_binding = head_rest.affine_inverse() * world_seat
+	update_hat()
+
 func update_hat():
 	if not hat_mount:
 		return
 	var head_pose := rig.global_transform * rig.get_bone_global_pose(bone_indices["Head"])
-	hat_mount.global_basis = actor.global_basis
-	hat_mount.global_position = head_pose.origin + hat_mount.global_basis.y * hat_offset
+	hat_mount.global_transform = head_pose * hat_binding
 
 func set_temperament(index: int):
 	model.rotation.z = [-.035, -.075, .028, .060][posmod(index, 4)]

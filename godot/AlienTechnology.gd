@@ -19,7 +19,8 @@ const LIGHT := Color("#8ce8cb")
 const INEZ := Vector3(105, 0, -93.1)
 const REED := Vector3(123, 0, -92.3)
 const BOG_CORE := Vector3(174.82, 0, -152.9)
-const CLIFF_MARKS := [Vector3(27, 0, -177.8), Vector3(39.8, 0, -181.8), Vector3(48, 0, -187.3)]
+const CLIFF_MARKS := Cliffs.LIGHTNING_MARKS
+const STORM_INTERVAL := 4
 const MARNIE := Vector3(-139, 0, -102)
 const BROOCH := Vector3(-242, 0, -186)
 const DROP := South.DELIVERY_CRATE+Vector3(0,.50,0)
@@ -116,7 +117,9 @@ func setup(game: Node3D, root: Control):
 	add_site("reed", REED, "Knock for Reed")
 	add_site("matter", BOG_CORE, "Look under the wet planks", "coil")
 	for i in range(CLIFF_MARKS.size()):
-		add_site("storm_%d" % i, Cliffs.on_ground(CLIFF_MARKS[i]), "Inspect lightning trace" if i<2 else "Check the fractured shelf", "trace" if i<2 else "rock")
+		var id := "storm_%d" % i
+		add_site(id, Cliffs.on_ground(CLIFF_MARKS[i]), "Inspect lightning trace" if i<2 else "Check the fractured shelf", "trace" if i<2 else "rock")
+		set_site_marker(id,"Lightning trace" if i<2 else "Fractured shelf",.95)
 	marnie = make_person(MARNIE, "Marnie", Color("#856669"))
 	world.social.register("marnie", marnie, "Marnie", MARNIE)
 	add_site("marnie", MARNIE, "Ask Marnie about Westwood")
@@ -311,7 +314,12 @@ func outdoor_safe() -> bool:
 	return field_safe() and not world.escape_pod.inside and not world.at_home_mode and not world.inside_mode and world.active_business<0
 
 func storm() -> bool:
-	return world.rain_today and (world.day%4==0 or forced_storm_day==world.day)
+	return world.rain_today and (world.day%STORM_INTERVAL==0 or forced_storm_day==world.day)
+
+func storm_forecast() -> String:
+	if storm(): return "Thunder is active at Northside Cliffs today."
+	var next_day: int = world.day+STORM_INTERVAL-posmod(world.day,STORM_INTERVAL)
+	return "Next forecast storm at Northside Cliffs is Day %d." % next_day
 
 func radio_hours() -> bool:
 	return world.day_time>=RADIO_START and world.day_time<RADIO_END
@@ -409,6 +417,10 @@ func quest_objective() -> String:
 		"night":
 			if world.southside.job_day==world.day and world.southside.job_stage in [South.Job.PICKUP,South.Job.ACTIVE]:
 				return world.southside.job_objective(world.southside.night_job())
+		"weather":
+			if stage[Project.WEATHER] in [1,2,3]:
+				if not storm(): return storm_forecast()
+				return ["Find the first lightning trace east of the lookout.","Follow the rocky shelf to the second trace.","Follow the shelf to the fractured rock."][stage[Project.WEATHER]-1]
 		"washer":
 			match int(stage[Project.QUANTUM]):
 				1: return "Collect the ticket behind the swap stalls." if ticket_ready() else (
@@ -440,7 +452,7 @@ func activate():
 
 func tap_site(screen: Vector2) -> bool:
 	if not use_button.visible or near_action.is_empty() or panel.visible or not outdoor_safe(): return false
-	if near_action not in ["washer","ticket"] and not near_action.begins_with("stash_") and not west.owns(near_action): return false
+	if near_action not in ["washer","ticket"] and not near_action.begins_with("stash_") and not near_action.begins_with("storm_") and not west.owns(near_action): return false
 	var site: Node3D = points[near_action].node
 	if world.view_camera.unproject_position(site.global_position+Vector3.UP*.5).distance_to(screen)>43.0: return false
 	activate()
@@ -486,7 +498,10 @@ func examine(id: String):
 		"matter": recover(Project.MATTER, "You pry a warm coil from beneath the wet planks. It hums when you pass it over a rusted nail.")
 		"kit":
 			advance(Project.WEATHER)
-			show_story("Kit", "The lookout gets storms around every fourth day. Leave toward Eastbank while the thunder’s going and watch the uphill side of the first bend. Something in the rock flashes blue.")
+			tracked_quest = "weather"
+			show_story("Kit", "Follow the rocky shelf from the first bend of Eastbank Trail while it’s thundering. Something in the rock flashes blue.
+
+"+storm_forecast())
 		"storm_0":
 			advance(Project.WEATHER)
 			show_story("Blue trace", "A blue flash runs up a narrow strip of rock heading uphill from the bend. Follow it away from the public path.")
@@ -687,6 +702,9 @@ func show_lead(i: int):
 	var words: String = "Recovered. Assemble the device at your research bench."
 	if unlocked&(1<<i)!=0: words = "Installed on the research bench. "+FIELD_HINTS[i]
 	elif stage[i]<FINISH[i]: words = HINTS[i][stage[i]]
+	if i==Project.WEATHER and stage[i] in [1,2,3]: words += "
+
+"+storm_forecast()
 	if i==Project.QUANTUM and stage[i]==1:
 		if ticket_ready():
 			words = "The ticket is ready in the marked crate behind the swap stalls. You can collect it even after the truck leaves."
@@ -696,6 +714,7 @@ func show_lead(i: int):
 			words = "The truck unloads tonight, just after dusk. Wait by the marked delivery bay behind the swap stalls."
 	open_panel("Field notes", COMPONENTS[i], words)
 	if i==Project.QUANTUM and stage[i] in [1,2]: add_tracking("washer",show_lead.bind(i))
+	if i==Project.WEATHER and stage[i] in [1,2,3]: add_tracking("weather",show_lead.bind(i))
 	add_choice("Back", show_notes)
 
 func show_workbench():
@@ -981,7 +1000,7 @@ func valid_snapshot(data: Variant, day: int) -> bool:
 	if data.is_empty(): return true
 	if not data.get("found") is bool or not data.get("witness") is String: return false
 	if not west.valid_snapshot(data.get("west_fieldwork",{}),day): return false
-	if data.get("tracked_quest","") not in ["","quarry","ruins","night","washer"]: return false
+	if data.get("tracked_quest","") not in ["","quarry","ruins","night","washer","weather"]: return false
 	for name in ["inquiry_day","agents_day","copy_day","forced_storm_day","observed_day","pickup_truck_day"]:
 		var value: Variant = data.get(name,0)
 		if not value is int or value<0 or value>day: return false

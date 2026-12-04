@@ -9,7 +9,12 @@ const HOST := Vector3(-7,0,-177)
 const TRAIL := [Vector3(-17,0,-75),Vector3(-17,0,-92),Vector3(-21,0,-106),Vector3(-15,0,-121),Vector3(4,0,-137),Vector3(11,0,-152),Vector3(-3,0,-167),LOOKOUT]
 const BUS_PLATFORM := Vector3(-30,0,-92.76)
 const STOP_WALK := [Vector3(-14,0,-54.96),Vector3(-18.5,0,-55.05),Vector3(-20,0,-60),Vector3(-19.5,0,-69),TRAIL[0]]
-const EAST_TRAIL := [LOOKOUT,Vector3(25,0,-177),Vector3(39,0,-162),Vector3(29,0,-147),Vector3(40,0,-134),Vector3(48,0,-121),Vector3(64,0,-115),Vector3(75,0,-96),Vector3(89,0,-88),Vector3(101,0,-89),Vector3(117,0,-88.7),Vector3(138,0,-90)]
+const BUS_TRAIL := [BUS_PLATFORM+Vector3(0,0,1.5),Vector3(-26.3,0,-91.8),Vector3(-25.4,0,-95.2),TRAIL[1]]
+const EAST_TRAIL := [LOOKOUT,Vector3(25,0,-177),Vector3(39,0,-162),Vector3(29,0,-147),Vector3(40,0,-134),Vector3(48,0,-121),
+	Vector3(64,0,-115),Vector3(70,0,-102),Vector3(74,0,-96),Vector3(89,0,-88),Vector3(101,0,-89),Vector3(117,0,-88.7),Vector3(138,0,-90)]
+const LIGHTNING_MARKS := [Vector3(27,0,-177.8), Vector3(39.8,0,-181.8), Vector3(45,0,-186.5)]
+const LIGHTNING_PATH := [Vector3(22,0,-177.8), LIGHTNING_MARKS[0], Vector3(33,0,-179),
+	LIGHTNING_MARKS[1], Vector3(43.6,0,-184.0), LIGHTNING_MARKS[2]]
 const LEAVE_TIME := 100.5
 const PICNICS := [Vector3(-5,0,-180.5),Vector3(-3.4,0,-181.5),Vector3(6,0,-180.5),Vector3(7.65,0,-181.3)]
 const OPENING_LINES := [
@@ -87,7 +92,7 @@ static func build_face(world: Node3D):
 	face.material_override.vertex_color_use_as_albedo = true
 	face.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 
-static func trace_trail(world: Node3D, trail: Array, width: float, tint: Color):
+static func trail_curve(trail: Array) -> Curve3D:
 	var route := Curve3D.new()
 	route.bake_interval = .38
 	for i in range(trail.size()):
@@ -96,15 +101,19 @@ static func trace_trail(world: Node3D, trail: Array, width: float, tint: Color):
 		var after: Vector3 = trail[mini(trail.size()-1,i+1)]
 		var heading := (after-before).normalized()
 		route.add_point(here,-heading*here.distance_to(before)*.28,heading*here.distance_to(after)*.28)
-	world.town_strip(route.get_baked_points(),width,.18,tint,func(p: Vector3): return height(p))
+	return route
+
+static func trace_trail(world: Node3D, trail: Array, width: float, tint: Color):
+	world.town_strip(trail_curve(trail).get_baked_points(),width,.18,tint,height)
 
 static func build(world: Node3D):
 	frame_terrain(world)
 	build_face(world)
 	trace_trail(world,STOP_WALK,1.12,Color("#b39b77"))
-	trace_trail(world,[BUS_PLATFORM+Vector3(0,0,-1.25),Vector3(-25.4,0,-95.2),TRAIL[1]],1.02,Color("#b39b77"))
+	trace_trail(world,BUS_TRAIL,1.02,Color("#b39b77"))
 	trace_trail(world,TRAIL,1.84,Color("#b39b77"))
 	trace_trail(world,EAST_TRAIL,1.42,Color("#b39b77"))
+	trace_trail(world,LIGHTNING_PATH,1.05,Color("#918d73"))
 	world.box(on_ground(LOOKOUT)+Vector3(0,.035,-1),Vector3(29,.11,15),Color("#bcac8c"))
 	world.destination_sign("NORTHSIDE CLIFFS",Vector3(-17,2.75,-78),51)
 	world.destination_sign("CLIFFS FOOTPATH",Vector3(-18.6,1.78,-60.5),33)

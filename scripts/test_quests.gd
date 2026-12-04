@@ -6,6 +6,7 @@ const West := preload("res://WestFieldwork.gd")
 const Districts := preload("res://WestDistricts.gd")
 const South := preload("res://Southside.gd")
 const Pod := preload("res://EscapePod.gd")
+const Cliffs := preload("res://NorthsideCliffs.gd")
 
 var failures := 0
 var town: Node3D
@@ -62,7 +63,10 @@ func run():
 	check_southside()
 	await check_hatches()
 	check_pod()
-	if failures==0: print("Quest journal, delivery, hatches, quarry, ruins and legacy saves passed.")
+	town.leave_home_mode()
+	await check_wick()
+	check_weather()
+	if failures==0: print("Quest and save tests passed, including Wick’s button and the Northside storm route.")
 	quit(0 if failures==0 else 1)
 
 func check_west():
@@ -237,3 +241,92 @@ func check_pod():
 	var hatch := town.view_camera.unproject_position(Pod.ORIGIN+Pod.HATCH) as Vector2
 	check(town.escape_pod.tap_hatch(hatch),"The pod hatch did not respond to a tap")
 	check(not town.escape_pod.inside and town.inside_mode,"Pod hatch did not return to the home")
+
+func test_mouse(at: Vector2, down: bool):
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = at
+	event.global_position = at
+	event.pressed = down
+	root.push_input(event,true)
+
+func check_wick():
+	town.day = 13
+	town.day_time = town.CIVILIAN_EVENING-1.0
+	town.recycling_cash = 2.0
+	town.southside_swap_day = 0
+	town.teleport_player(South.WICK_STAND+Vector3(0,0,-2.3))
+	var south = town.southside
+	var initial_stock: int = town.crate_goods[0]+town.crate_goods[1]+town.crate_goods[2]
+	south.refresh_action()
+	south.action.pressed.emit()
+	check(town.cash_cents()==200 and town.recycle_notice.contains("dusk"),"Wick sold stock before dusk")
+	town.day_time += 3.0
+	south.refresh_action()
+	await process_frame
+	var at: Vector2 = south.action.get_global_rect().get_center()
+	test_mouse(at,true)
+	await process_frame
+	south.refresh_action()
+	await process_frame
+	south.refresh_action()
+	test_mouse(at,false)
+	await process_frame
+	check(town.cash_cents()==100 and town.southside_swap_day==town.day,"Wick dropped a held tap when the action refreshed")
+	var purchased: int = town.crate_goods[0]+town.crate_goods[1]+town.crate_goods[2]
+	check(purchased==initial_stock+1 and town.recycle_notice.contains("resale stock"),"Wick did not award and name the bag’s contents")
+	var saved: Dictionary = town.capture_progress()
+	town.restore_progress(saved)
+	south.refresh_action()
+	south.action.pressed.emit()
+	check(town.cash_cents()==100 and south.action.text.contains("Sold out"),"Wick’s one-bag limit failed after reload")
+	town.day += 1
+	town.recycling_cash = .99
+	south.refresh_action()
+	south.action.pressed.emit()
+	check(town.cash_cents()==99 and town.recycle_notice.contains("$1.00"),"Wick charged a short balance")
+	town.recycling_cash = 1.0
+	south.action.pressed.emit()
+	check(town.cash_cents()==0 and town.southside_swap_day==town.day,"Wick did not restock the next evening")
+
+func check_walk(label: String, route: Curve3D, side: float, reverse: bool):
+	var length := route.get_baked_length()
+	var previous := Vector3.INF
+	for i in range(ceili(length/.28)+1):
+		var distance := minf(i*.28,length)
+		if reverse: distance = length-distance
+		var at := route.sample_baked(distance)
+		var tangent := route.sample_baked(minf(distance+.3,length))-route.sample_baked(maxf(distance-.3,0.0))
+		at += Vector3(-tangent.z,0,tangent.x).normalized()*side
+		if previous.is_finite():
+			var target := Vector3(at.x,previous.y,at.z)
+			var reached: Vector3 = town.solid_walk(previous,target-previous)
+			if not check(reached.distance_to(target)<.075,"Walking blocked on "+label+" near "+str(at)):
+				return
+		previous = Vector3(at.x,town.ground_height(at),at.z)
+
+func check_weather():
+	for side in [-.65,0.0,.65]:
+		for reverse in [false,true]:
+			check_walk("Quarry bus approach",Districts.craft_street(Districts.QUARRY_APPROACH),side,reverse)
+			check_walk("Ruins trail",Districts.craft_street(Districts.RUINS_TRAIL),side,reverse)
+			check_walk("Cliffs bus trail",Cliffs.trail_curve(Cliffs.BUS_TRAIL),side,reverse)
+			check_walk("Eastbank trail",Cliffs.trail_curve(Cliffs.EAST_TRAIL),side,reverse)
+			check_walk("Lightning shelf",Cliffs.trail_curve(Cliffs.LIGHTNING_PATH),side,reverse)
+	town.day = 13
+	town.day_time = 45.0
+	town.rain_today = true
+	notes.found = true
+	town.northside.reset_visitors()
+	use_site("kit")
+	check(notes.description.text.contains("Day 16"),"Kit gave no usable forecast")
+	close()
+	check(not notes.field_ready("storm_0"),"A shower incorrectly started the storm trail")
+	town.day = 16
+	town.choose_weather()
+	check(notes.storm() and notes.storm_forecast().contains("today"),"Day 16 did not start the forecast storm")
+	for i in range(Cliffs.LIGHTNING_MARKS.size()):
+		use_site("storm_%d" % i)
+		close()
+	check(notes.stage[Technology.Project.WEATHER]==Technology.FINISH[Technology.Project.WEATHER],"Could not finish the storm quest")
+	check(town.valid_saved_progress(town.capture_progress()),"The weather objective did not validate in a save")

@@ -5,6 +5,15 @@ const YOUNG := ["Schoolkid", "Schoolboy", "Schoolgirl", "BallKid", "BugNetGirl",
 const FRAMES := [Vector2(1.75,.93), Vector2(1.87,.95), Vector2(1.64,1.05), Vector2(1.76,1.12)]
 const PLAYER_FRAMES := [Vector2(1.78,.93), Vector2(1.72,.93), Vector2(1.85,1.0),
 	Vector2(1.72,1.0), Vector2(1.81,.95), Vector2(1.77,1.0)]
+# Hat seats measured on the six player models in their rest pose.
+const PLAYER_HAT_SEATS := [
+	Vector3(.061,1.674,-.018), Vector3(.056,1.603,-.016), Vector3(.061,1.752,-.020),
+	Vector3(.061,1.605,-.008), Vector3(.056,1.585,.085), Vector3(.061,1.657,-.018),
+]
+const PLAYER_HAT_SCALES := [
+	Vector3(1.15,1.08,1.16), Vector3(1.08,1.04,1.05), Vector3(1.21,1.08,1.18),
+	Vector3(1.17,1.06,1.15), Vector3(1.08,1.04,1.03), Vector3(1.19,1.08,1.18),
+]
 var roster: Dictionary = read_roster()
 var scene_cache: Dictionary = {}
 var assigned: Dictionary = {}
@@ -41,6 +50,8 @@ func dress(actor: Node3D, group: String, fixed_index: int = -1) -> Character:
 		return null
 	character.set_temperament(index if group != "player" else 0)
 	if group == "player":
+		var preset := posmod(index, PLAYER_HAT_SEATS.size())
+		character.fit_hat(PLAYER_HAT_SEATS[preset], PLAYER_HAT_SCALES[preset])
 		character.set_meta("preset_index", index)
 	actor.set_meta("gobkit_character", character)
 	actor.set_meta("gobkit_model", model)

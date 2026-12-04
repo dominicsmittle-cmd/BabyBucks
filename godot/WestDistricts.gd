@@ -9,6 +9,15 @@ const QUARRY_RADIUS := Vector2(32,34)
 const OLD_BRIDGE_X := -197.0
 const GRAVE_GATE := Vector3(-213,0,17.0)
 const QUARRY_GATE := Vector3(-77,0,95.0)
+const QUARRY_APPROACH := [
+	Vector3(-77,0,87.36), Vector3(-80.9,0,87.36), Vector3(-81.1,0,90.5),
+	Vector3(-80.9,0,92.6), QUARRY_GATE,
+]
+const RUINS_TRAIL := [
+	Vector3(-116.4,0,-103.7), Vector3(-116.45,0,-113.5), Vector3(-115.9,0,-126),
+	Vector3(-116,0,-139.8), Vector3(-117.5,0,-143.5), Vector3(-117.1,0,-146.6),
+	Vector3(-111,0,-150.5), Vector3(-111,0,-154.8), Vector3(-101,0,-160), Vector3(-91,0,-163),
+]
 const QUARRY_SAMPLE_STEPS := [32,76,126]
 const QuarryGround := preload("res://QuarryGround.gdshader")
 const STONE := Color("#93897c")
@@ -130,10 +139,9 @@ func old_town(world: Node3D):
 	world.destination_sign("HISTORY HALL & SQUARE ←",Vector3(-190,1.52,-71),34)
 
 func ruins(world: Node3D):
-	var path := craft_street([Vector3(-116.4,0,-103.7),Vector3(-116.45,0,-113.5),Vector3(-115.9,0,-126),Vector3(-116,0,-141),
-		Vector3(-111,0,-153),Vector3(-101,0,-160),Vector3(-91,0,-163)])
-	world.landscape.walk(world,path.get_baked_points(),1.2,.092)
-	var west_path := craft_street([Vector3(-113,0,-149),Vector3(-118,0,-152),Vector3(-119,0,-155)])
+	var path := craft_street(RUINS_TRAIL)
+	world.landscape.walk(world,path.get_baked_points(),1.35,.092)
+	var west_path := craft_street([Vector3(-115.7,0,-148.1),Vector3(-118,0,-151),Vector3(-119,0,-155)])
 	world.landscape.walk(world,west_path.get_baked_points(),.8,.087)
 	for i in range(3):
 		var pad: Vector3 = [Vector3(-115.8,0,-139.9),Vector3(-101,0,-164),Vector3(-91,0,-164)][i]
@@ -164,11 +172,11 @@ func ruins(world: Node3D):
 	var arch := Vector3(-111,0,-153)
 	for side in [-1.0,1.0]:
 		for j in range(5):
-			world.box(arch+Vector3(side*1.38,.24+j*.48,0),Vector3(.68,.47,.83),STONE.darkened(.035*j))
-		world.register_world_solid(Rect2(arch.x+side*1.38-.34,arch.z-.415,.68,.83),false)
+			world.box(arch+Vector3(side*1.64,.24+j*.48,0),Vector3(.68,.47,.83),STONE.darkened(.035*j))
+		world.register_world_solid(Rect2(arch.x+side*1.64-.34,arch.z-.415,.68,.83),false)
 	for j in range(9):
 		var angle := PI*float(j)/8.0
-		var wedge: MeshInstance3D = world.box(arch+Vector3(cos(angle)*1.37,2.38+sin(angle)*1.02,0),Vector3(.55,.52,.86),STONE)
+		var wedge: MeshInstance3D = world.box(arch+Vector3(cos(angle)*1.64,2.38+sin(angle)*1.02,0),Vector3(.55,.52,.86),STONE)
 		wedge.rotation.z = angle-PI*.5
 	wayfinding(world,Vector3(-107,0,-143),"Old cistern • North wall")
 	for i in range(17):
@@ -295,7 +303,8 @@ func quarry(world: Node3D):
 			var rock := stop+side*(2.25+float(j%2)*.6)+tangent*(float(j)-1.0)*.85
 			rock.y = quarry_height(rock)
 			world.ball(rock+Vector3(0,.48,0),Vector3(1.65,1.12,1.48),color.darkened(float(j)*.06))
-	world.landscape.walk(world,PackedVector3Array([Vector3(-77,0,89.78),QUARRY_GATE]),1.03,.088)
+	world.landscape.walk(world,craft_street(QUARRY_APPROACH).get_baked_points(),1.17,.088)
+	world.destination_sign("QUARRY TRAIL",Vector3(-82.2,1.44,88.4),29)
 	world.landscape.walk(world,craft_street([Vector3(-46,0,105),Vector3(-38,0,106),Vector3(-27,0,111),Vector3(-16,0,113),Vector3(-5,0,110)]).get_baked_points(),1.01,.086)
 	for side in [-1.0,1.0]:
 		world.box(Vector3(-77+side*1.6,.61,95.8),Vector3(.22,1.22,.25),IRON)
