@@ -39,7 +39,7 @@ func setup(game: Node3D, root: Control):
 
 func field_safe() -> bool:
 	return (
-		not world.wall_map_open and not world.home_computer_open and not world.sleeping_transition and not world.forced_player_motion()
+		not world.adventure.launch.visible and not world.wall_map_open and not world.home_computer_open and not world.sleeping_transition and not world.forced_player_motion()
 		and not world.jailed and not world.police_escort and not world.emergency_active
 		and not world.water.wet() and not world.water.in_recovery() and world.cliff_fall_elapsed<0.0
 		and world.player_stun.stun_left<=0.0
@@ -56,18 +56,22 @@ func tick():
 	field_button.visible = field_safe() and not panel.visible and not world.shop_life.panel.visible
 
 func attach_workbench(parent: Node3D, at: Vector3):
-	for i in range(6):
-		world.room_piece(parent,at+Vector3((i-2.5)*.25,0,0),Vector3(.20,.06,.20),Color("#53796e"))
+	world.adventure.attach_workbench(parent,at)
 
 func use_pod_workstation():
-	if not world.escape_pod.inside or panel.visible or not field_safe(): return
-	open_panel("Alien workstation","Pod systems","Emergency power and recovery systems online.")
-	add_choice("Close",close_panel)
+	if panel.visible: return
+	world.adventure.show_workstation()
 
 func show_pda():
 	if not field_safe() or panel.visible: return
+	show_pda_home()
+
+func show_pda_home():
+	if not field_safe(): return
 	open_panel("PDA","Supplies","Cash $%.2f\nFish %d  •  Bait %d\nTrash %d/30\n\nSell your catch at a tackle shop. Take litter to the Recycling Center." %
 		[world.recycling_cash,world.fish_catch.size(),world.fishing_bait,world.litter_count()])
+	add_choice("Ship investigation",world.adventure.show_investigation)
+	add_choice("Side stories",world.adventure.show_side_stories)
 	if world.town_economy.outfits>0: add_choice("Owned outfits",world.town_economy.show_wardrobe)
 	add_choice("Close",close_panel)
 
@@ -77,6 +81,7 @@ func open_panel(heading: String, subtitle: String, words: String):
 	world.settings_panel.hide()
 	world.stick_base.hide()
 	field_button.hide()
+	world.adventure.hide_action()
 	for button in actions.get_children():
 		actions.remove_child(button)
 		button.queue_free()

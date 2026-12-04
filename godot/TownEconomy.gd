@@ -1,8 +1,9 @@
 extends RefCounted
 
 const ROD_PRICE := 725
+const RETAIL_OUTFITS := 3
 const OUTFITS := [
-	["Dockworker blues",425,6,3],["Orchard workwear",525,2,7],["Old Town evening wear",700,4,4],
+	["Dockworker blues",425,6,3],["Orchard workwear",525,2,7],["Old Town evening wear",700,4,4],["Harbor Signal Jacket",0,1,2],
 ]
 
 var world: Node3D

@@ -37,6 +37,7 @@ var southside := Southside.new()
 var player_stun := preload("res://PlayerStun.gd").new()
 const AlienTechnology := preload("res://AlienTechnology.gd")
 var technology := AlienTechnology.new()
+var adventure := preload("res://AlienAdventure.gd").new()
 const CommunityPlaza := preload("res://CommunityPlaza.gd")
 const WeeklyMarket := preload("res://WeeklyMarket.gd")
 var weekly_market := WeeklyMarket.new()
@@ -717,7 +718,7 @@ func _input(event: InputEvent):
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
-	if lan_coop.controls_game() or forced_player_motion(): return
+	if lan_coop.controls_game() or adventure.launch.visible or forced_player_motion(): return
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
@@ -2944,6 +2945,7 @@ func setup_alien():
 	setup_sleep_overlay(root)
 	water.setup(self,root)
 	technology.setup(self,root)
+	adventure.setup(self,root)
 	escape_pod.setup(self,root)
 	lan_coop.setup(self,root)
 	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
@@ -2957,7 +2959,7 @@ func can_start_coop() -> bool:
 		or sleeping_transition or cliff_fall_elapsed>=0.0 or emergency_active or police_escort
 		or water.wet() or water.in_recovery() or bus_state in [BusState.BOARDING,BusState.RIDING]
 		or player_stun.stun_left>0 or shop_life.panel.visible
-		or technology.panel.visible or load_menu.visible or options_menu.visible or appearance_menu.visible
+		or technology.panel.visible or adventure.launch.visible or load_menu.visible or options_menu.visible or appearance_menu.visible
 		or bus_picker.visible or forced_player_motion() or not alien.visible)
 
 func walk_direction(motion: Vector2) -> Vector3:
@@ -2971,6 +2973,7 @@ func forced_player_motion() -> bool:
 	return traffic_impact.active() or cemetery.player_locked()
 
 func lock_player_controls():
+	adventure.hide_action()
 	stop_player_input()
 	close_fishing()
 	cancel_bus_trip()
@@ -2986,6 +2989,7 @@ func animate_walking_pose(actor: Node3D, swing: float):
 	sync_cozy_arms(actor)
 
 func return_to_escape_pod():
+	if adventure.launch.visible: return
 	if escape_pod.crash_time>=0.0 or sleeping_transition or house_co_owner.panel.visible: return
 	if water.in_recovery() or cliff_fall_elapsed>=0.0 or forced_player_motion(): return
 	if wall_map_open: close_wall_map()
@@ -3028,6 +3032,9 @@ func show_sprint_feedback():
 	stick_thumb.bg_color = Color("#ffe2a7") if alien_running else Color("#d6e7e3bb")
 
 func update_alien(delta: float):
+	if adventure.launch.visible:
+		adventure.launch.advance(delta)
+		return
 	if escape_pod.crash_time>=0.0:
 		escape_pod.advance_crash(delta)
 		return
@@ -3039,6 +3046,7 @@ func update_alien(delta: float):
 		return
 	if house_co_owner.panel.visible or escape_pod.storage.visible: return
 	technology.tick()
+	adventure.tick()
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible:
 		escape_pod.hide_actions()
 		return
@@ -4241,7 +4249,8 @@ func setup_police(root: Control):
 	jail_room.setup(self,root)
 
 func night_patrol_active() -> bool:
-	return day_time>=PATROL_START and day_time<150.0
+	var start := PATROL_START-6.25 if adventure.attention>=2 else PATROL_START
+	return day_time>=start and day_time<150.0
 
 func refresh_day_hud():
 	town_hud.show_day(day,"Night patrol" if night_patrol_active() else community_period(),day_time/150.0)
@@ -4924,6 +4933,7 @@ func advance_alien_day():
 	var interrupted_day := day_time<CIVILIAN_EVENING
 	day_time = 0
 	day += 1
+	adventure.next_day()
 	if interrupted_day: reset_civilian_routes()
 	for worker in office_workers: worker.set_meta("office_tour",-1)
 	roll_hat_cart()
@@ -6640,7 +6650,7 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fish
 func capture_progress() -> Dictionary:
 	var progress := {"shop_life":shop_life.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
 		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
-		"town_economy":town_economy.snapshot(),
+		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
 		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
 		"house_co_intro":house_co_owner.introduction,"pod_storage":escape_pod.snapshot()}
 	for field in SAVE_FIELDS:
@@ -6698,6 +6708,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 		if progress.get("lot_level",0)!=0 or progress.get("lot_fixtures",0)!=0: return false
 	if not valid_house_account(progress) or not town_economy.valid_snapshot(progress.get("town_economy",{})): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
+	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
 	for field in ["lot_level","lot_fixtures"]:
 		var value: Variant = progress.get(field,0)
 		if not value is int or value<0 or value>3: return false
@@ -6894,6 +6905,7 @@ func restore_progress(progress: Dictionary):
 		introduction = HouseCoOwner.Introduction.WAITING
 	house_co_owner.restore(introduction)
 	town_economy.restore(progress.get("town_economy",{}))
+	adventure.restore(progress.get("adventure",{}))
 	shop_life.restore(progress.get("shop_life",{}))
 	restore_house_account(progress)
 	weekly_market.update()

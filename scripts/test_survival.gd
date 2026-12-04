@@ -65,7 +65,7 @@ func check_income():
 	town.technology.show_pda()
 	check(town.technology.description.text.contains("Recycling Center") and town.technology.description.text.contains("tackle shop"),
 		"The PDA omitted one of the two income sources")
-	check(town.technology.actions.get_child_count()==1,"The PDA still offers old progression")
+	check(town.technology.actions.get_child_count()==3,"The PDA does not expose the two story lists and close button")
 	town.technology.close_panel()
 
 	if town.litter.is_empty(): town.spawn_litter()

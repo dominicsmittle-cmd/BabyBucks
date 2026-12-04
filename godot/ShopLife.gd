@@ -179,7 +179,7 @@ func show_outfits():
 	if not counter_open() or active!=Venue.OUTFITTER: return
 	var ledger = world.town_economy
 	activate_menu("Cash $%.2f\nPurchased outfits are also available in your PDA wardrobe." % (world.cash_cents()/100.0))
-	for index in range(ledger.OUTFITS.size()):
+	for index in range(ledger.RETAIL_OUTFITS):
 		var item: Array = ledger.OUTFITS[index]
 		var owned: bool = ledger.outfits&(1<<index)!=0
 		var label := "Equip "+str(item[0]) if owned else "%s • $%.2f" % [item[0],item[1]/100.0]
@@ -189,7 +189,7 @@ func show_outfits():
 func buy_outfit(index: int):
 	if not counter_open() or active!=Venue.OUTFITTER: return
 	var ledger = world.town_economy
-	if index not in range(ledger.OUTFITS.size()): return
+	if index not in range(ledger.RETAIL_OUTFITS): return
 	if ledger.outfits&(1<<index)==0:
 		if not ledger.spend(ledger.OUTFITS[index][1]): return
 		ledger.outfits |= 1<<index
