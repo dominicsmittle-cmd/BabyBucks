@@ -4779,6 +4779,7 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	teleport_player(room.position+spawn)
 	view_camera.size = 16.5 if at_mall or index==QUARRY_MINE else (14.2 if index==ShopLife.Venue.COMMUNITY else 10.0)
 	if index==QUARRY_MINE: quarry_mine.enter()
+	if index==AREA_51: area51.enter_room()
 	if index==RUINS_VAULT:
 		adventure.ruins.enter(via_hatch)
 		view_camera.size = 11.3
@@ -6724,6 +6725,7 @@ func capture_progress() -> Dictionary:
 	var progress := {"shop_life":shop_life.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
 		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
+		"area51_diversion_day":area51.diversion_day,"area51_grace":area51.task_force.grace,
 		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
 		"house_co_intro":house_co_owner.introduction,"pod_storage":escape_pod.snapshot()}
 	for field in SAVE_FIELDS:
@@ -6785,6 +6787,10 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if not valid_house_account(progress) or not town_economy.valid_snapshot(progress.get("town_economy",{})): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
+	var diversion_day: Variant = progress.get("area51_diversion_day",0)
+	if not diversion_day is int or diversion_day<0 or diversion_day>progress.day: return false
+	var area51_grace: Variant = progress.get("area51_grace",0.0)
+	if not area51_grace is float or not is_finite(area51_grace) or area51_grace<0.0 or area51_grace>Area51.DIVERSION_SECONDS: return false
 	for field in ["lot_level","lot_fixtures"]:
 		var value: Variant = progress.get(field,0)
 		if not value is int or value<0 or value>3: return false
@@ -6984,6 +6990,8 @@ func restore_progress(progress: Dictionary):
 	house_co_owner.restore(introduction)
 	town_economy.restore(progress.get("town_economy",{}))
 	adventure.restore(progress.get("adventure",{}))
+	area51.diversion_day = progress.get("area51_diversion_day",0)
+	area51.task_force.grace = progress.get("area51_grace",0.0)
 	shop_life.restore(progress.get("shop_life",{}))
 	restore_house_account(progress)
 	weekly_market.update()

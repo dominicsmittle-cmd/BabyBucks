@@ -6,16 +6,26 @@ const CELL := Vector3(-2.75,0,-1.85)
 const VENT := Vector3(-3.82,0,-2.85)
 const CONSOLE := Vector3(2.78,0,-1.65)
 const CELL_FRONT := -.75
+const DIVERSION_SECONDS := 40.0
+const BUZZER := Vector3(-1.35,0,-1.26)
+const GUARD_POST := Vector3(-2.85,0,-.28)
+const SERVICE_DESK := Vector3(2.38,0,.34)
+const GUARD_ROUTE := [GUARD_POST, Vector3(-.25,0,-.22), SERVICE_DESK, Vector3(-.25,0,1.22)]
+const TaskForce := preload("res://TaskForce.gd")
 
 var world: Node3D
 var hatch_button: Button
-var agents: Array[Node3D] = []
-var last_report := Vector3.INF
-var dispatch_delay := 0.0
-var grace := 0.0
+var task_force := TaskForce.new()
+var guard: Node3D
+var technician: Node3D
+var analyst: Node3D
+var guard_stop := 0
+var guard_pause := 0.0
+var technician_call := 0.0
+var intrusion := 0.0
 var detained := false
 var lock_time := 0.0
-var console_read := false
+var diversion_day := 0
 
 func setup(game: Node3D, root: Control):
 	world = game
@@ -38,6 +48,14 @@ func setup(game: Node3D, root: Control):
 	hatch_button.text = "Inspect utility hatch"
 	hatch_button.pressed.connect(enter_hatch)
 	hatch_button.hide()
+	task_force.setup(world,HATCH)
+	var room: Node3D = world.business_rooms[world.AREA_51]
+	guard = task_force.make_actor(room,GUARD_POST,Color("#2d3543"),3,5,"agent")
+	technician = task_force.make_actor(room,Vector3(3.76,0,-1.55),Color("#829ca2"),7,8,"worker")
+	analyst = task_force.make_actor(room,Vector3(3.4,0,1.91),Color("#566968"),4,19,"investigator")
+	analyst.rotation.y = -PI*.5
+	for member in [[guard,"Guard Vale"],[technician,"Technician Lin"],[analyst,"Analyst Reyes"]]:
+		task_force.make_marker(member[0],member[1],Color("#e9e7cb")).show()
 
 static func build_room(game: Node3D, room: Node3D):
 	var wall := Color("#3d5155")
@@ -80,7 +98,12 @@ static func build_room(game: Node3D, room: Node3D):
 		game.room_piece(room,Vector3(x,.92,-2.28),Vector3(.62,.046,.24),metal)
 	game.room_piece(room,Vector3(4.2,.85,-3.4),Vector3(.62,1.7,.66),wall)
 	game.room_piece(room,Vector3(4.2,1.47,-3.03),Vector3(.18,.16,.032),amber)
+	game.room_piece(room,Vector3(BUZZER.x,.76,-.83),Vector3(.30,.25,.10),wall)
+	game.room_piece(room,Vector3(BUZZER.x,.76,-.895),Vector3(.13,.13,.043),amber)
 	game.room_piece(room,Vector3(-3.08,.87,-3.81),Vector3(.20,.14,.10),amber)
+	game.room_piece(room,Vector3(3.83,.43,2.09),Vector3(1.13,.86,1.44),wall)
+	game.room_piece(room,Vector3(3.83,.9,2.09),Vector3(1.22,.08,1.56),metal)
+	game.room_piece(room,Vector3(3.77,.95,2.08),Vector3(.72,.043,.8),Color("#a8bbad"))
 	game.room_piece(room,Vector3(0,.03,3.63),Vector3(2.16,.06,.65),Color("#aaba9d"))
 
 func can_enter() -> bool:
@@ -102,170 +125,147 @@ func room_step(from: Vector3, to: Vector3) -> Vector3:
 		return to
 	if Rect2(-4.9,-4.0,4.31,3.49).has_point(Vector2(to.x,to.z)): return from
 	if Rect2(.83,-3.91,3.61,1.87).has_point(Vector2(to.x,to.z)): return from
+	if Rect2(3.07,1.14,1.5,1.89).has_point(Vector2(to.x,to.z)): return from
 	return to
 
+func enter_room():
+	guard_stop = 0
+	guard_pause = 2.4
+	guard.position = GUARD_POST
+	guard.rotation.y = PI
+	technician.position = Vector3(3.76,0,-1.55)
+	technician.rotation.y = PI
+	technician_call = 0.0
+	intrusion = 0.0
+
 func room_actions(delta: float) -> Array:
+	update_staff(delta)
 	var local := local_position()
 	if detained:
 		lock_time = maxf(0.0,lock_time-delta)
-		world.alien_status.text = "Area 51 • Containment" if lock_time>0.0 else "Area 51 • Service vent unlocked"
-		return ["","","Slip out the vent" if lock_time<=0.0 and local.distance_to(VENT)<1.48 else ""]
-	world.alien_status.text = "Area 51 • Field office"
-	return ["Read pursuit terminal" if local.distance_to(CONSOLE)<1.45 else "","","Climb to the surface"]
+		var watched := guard_watches(VENT)
+		var at_vent := local.distance_to(VENT)<1.38
+		var at_buzzer := local.distance_to(BUZZER)<1.24
+		if lock_time>0.0:
+			world.alien_status.text = "Containment • Vent cycling"
+		elif watched:
+			world.alien_status.text = "Containment • Guard watching"
+		else:
+			world.alien_status.text = "Containment • Vent clear"
+		var buzzer_action := "Call the technician" if at_buzzer and technician_call<=0.0 else ""
+		var vent_action := "Slip out the vent" if at_vent and lock_time<=0.0 and not watched else ""
+		return [buzzer_action,"",vent_action]
+	if guard_watches(local):
+		intrusion += delta
+		if intrusion>=1.6:
+			capture()
+			return ["","",""]
+	else:
+		intrusion = maxf(0.0,intrusion-delta*2.0)
+	world.alien_status.text = "Guard spotted you • Step out of sight" if intrusion>.28 else "Area 51 • Field office"
+	var at_console := local.distance_to(CONSOLE)<1.4
+	return ["Read case file" if at_console else "",
+		"Send false lead" if at_console and diversion_day!=world.day else "",
+		"Climb to the surface"]
+
+func guard_watches(at: Vector3) -> bool:
+	var offset := at-guard.position
+	if offset.length_squared()>12.25: return false
+	var facing := Vector3(sin(guard.rotation.y),0,cos(guard.rotation.y))
+	return offset.length_squared()<.30 or facing.dot(offset.normalized())>.42
+
+func update_staff(delta: float):
+	technician_call = maxf(0.0,technician_call-delta)
+	var on_call := technician_call>0.0
+	if on_call:
+		step_staff(guard,SERVICE_DESK,2.5,delta)
+		if guard.position.distance_to(SERVICE_DESK)<.1: guard.rotation.y = 1.4
+		step_staff(technician,Vector3(2.93,0,.50),1.5,delta)
+		if technician.position.z>.40: technician.rotation.y = -1.5
+		return
+	step_staff(technician,Vector3(3.76,0,-1.55),1.5,delta)
+	guard_pause = maxf(0.0,guard_pause-delta)
+	if guard_pause>0.0: return
+	var post: Vector3 = GUARD_ROUTE[guard_stop]
+	step_staff(guard,post,1.38,delta)
+	if guard.position.distance_to(post)<.07:
+		guard.rotation.y = [PI,PI*.55,PI*.5,0.0][guard_stop]
+		guard_stop = (guard_stop+1)%GUARD_ROUTE.size()
+		guard_pause = 2.7
+
+func step_staff(actor: Node3D, destination: Vector3, speed: float, delta: float):
+	var offset := destination-actor.position
+	actor.position = actor.position.move_toward(destination,speed*delta)
+	var moving := offset.length_squared()>.002
+	if moving: actor.rotation.y = atan2(offset.x,offset.z)
+	world.animate_walking_pose(actor,sin(world.clock*8.0)*.46 if moving else 0.0)
 
 func room_action(index: int):
+	var local := local_position()
 	if detained:
-		if index!=2 or lock_time>0.0 or local_position().distance_to(VENT)>=1.48: return
-		world.leave_business_room(true)
-		world.disguise.note("You escaped through the service vent. The agents are regrouping.")
-	elif index==0 and local_position().distance_to(CONSOLE)<1.45:
-		var attention: int = world.adventure.attention
-		world.disguise.note("Task force file • Suspicion %d/3. %d agents assigned to your case." % [attention,attention],7.0)
-		if not console_read:
-			console_read = true
-			grace = maxf(grace,12.0)
-	elif index==2:
+		if index==0 and local.distance_to(BUZZER)<1.24 and technician_call<=0.0:
+			technician_call = 9.0
+			guard_pause = 0.0
+			world.disguise.note("Technician Lin called Vale over. Try the vent while they're at the desk.")
+		elif index==2 and local.distance_to(VENT)<1.38 and lock_time<=0.0 and not guard_watches(VENT):
+			world.leave_business_room(true)
+			world.disguise.note("You slipped out through the service vent • The task force is regrouping")
+		return
+	if index==2:
 		world.leave_business_room()
+		return
+	if local.distance_to(CONSOLE)>=1.4: return
+	if index==0:
+		var attention: int = world.adventure.attention
+		var assigned: Array[String] = ["No active assignment","Witness investigator","Investigator and field agent","Investigator, field agent, and signal specialist"]
+		world.technology.open_panel("Area 51 case file","Analyst Reyes • Internal use",
+			"Suspicion %d/3\nAssigned team: %s\n\nField orders: confirmed sightings go to the whole team. Search the last report when visual contact breaks.\n\nA false lead will redirect the team for a short while." %
+			[attention,assigned[attention]])
+		world.technology.add_choice("Close case file",world.technology.close_panel)
+	elif index==1 and diversion_day!=world.day:
+		diversion_day = world.day
+		task_force.back_off(DIVERSION_SECONDS)
+		world.disguise.note("False lead filed • Agents are checking a different district")
 
 func surface_exit(vent: bool) -> Vector3:
 	detained = false
 	lock_time = 0.0
-	if vent: grace = maxf(grace,28.0)
+	technician_call = 0.0
+	if vent: task_force.back_off(28.0)
 	world.recall_button.show()
 	return VENT_EXIT if vent else HATCH+Vector3(0,0,1.05)
 
 func report(at: Vector3):
-	last_report = at
-	dispatch_delay = minf(dispatch_delay,2.1) if dispatch_delay>0.0 else 2.1
+	task_force.report(at)
 
 func pursuing() -> bool:
-	for agent in agents:
-		if float(agent.get_meta("pursuit",0.0))>0.0: return true
-	return false
-
-func remove_agents():
-	for agent in agents: agent.queue_free()
-	agents.clear()
+	return task_force.pursuing()
 
 func reset():
-	remove_agents()
-	last_report = Vector3.INF
-	dispatch_delay = 0.0
-	grace = 0.0
+	task_force.reset()
 	detained = false
 	lock_time = 0.0
-	console_read = false
+	diversion_day = 0
+	enter_room()
 	hatch_button.hide()
-
-func spawn_near(target: Vector3):
-	var here: Vector3 = world.alien.position
-	var at := Vector3.INF
-	for i in range(12):
-		var angle := (float(i)+agents.size()*.6)*TAU/12.0
-		var candidate := target+Vector3(cos(angle),0,sin(angle))*(15.5+float(i%3)*2.0)
-		candidate.y = world.ground_height(candidate)
-		if absf(candidate.y-here.y)>4.0 or candidate.distance_to(here)<13.0: continue
-		if not world.item_ground_is_clear(candidate): continue
-		at = candidate
-		break
-	if at==Vector3.INF: return
-	var agent := Node3D.new()
-	world.add_child(agent)
-	agent.position = at
-	world.character_art.build(agent,Color("#22282f"),2+agents.size()*4,12,"agent")
-	var label := Label3D.new()
-	agent.add_child(label)
-	label.position.y = 2.16
-	label.text = "Task force"
-	label.font_size = 30
-	label.pixel_size = .009
-	label.modulate = Color("#ffeac4")
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.hide()
-	agent.set_meta("indicator",label)
-	agent.set_meta("target",target)
-	agent.set_meta("origin",at)
-	agents.append(agent)
+	world.town_hud.show_containment("")
 
 func capture():
 	world.disguise.interrupt("Task force seized your recall signal",false)
-	remove_agents()
-	last_report = Vector3.INF
+	task_force.reset()
 	world.adventure.attention = maxi(0,world.adventure.attention-1)
 	world.westwood.reset_controls()
 	world.stop_player_input()
-	world.enter_business_room(world.AREA_51)
+	if world.active_business!=world.AREA_51: world.enter_business_room(world.AREA_51)
+	else: enter_room()
 	detained = true
-	lock_time = 8.0
+	lock_time = 5.5+float(world.adventure.attention)
 	world.teleport_player(world.business_rooms[world.AREA_51].position+CELL)
 	world.stick_base.show()
 	world.recall_button.hide()
-	world.disguise.note("Captured by the task force • Look for the service vent",8.0)
+	world.disguise.note("Captured • Watch the guard's patrol. You can call the technician from the cell.",8.0)
 
 func tick(delta: float):
 	hatch_button.visible = can_enter()
-	if not world.disguise.playable(): return
-	if not world.disguise.outdoors() or not world.can_control_after_recall():
-		remove_agents()
-		return
-	grace = maxf(0.0,grace-delta)
-	dispatch_delay = maxf(0.0,dispatch_delay-delta)
-	var count: int = world.adventure.attention
-	while agents.size()>count:
-		agents.pop_back().queue_free()
-	if count==0 or grace>0.0: return
-	var here: Vector3 = world.alien.position
-	var target := last_report
-	if target==Vector3.INF and here.distance_to(HATCH)<48.0: target = HATCH
-	if agents.size()<count and dispatch_delay<=0.0 and target!=Vector3.INF and here.distance_to(target)<45.0:
-		spawn_near(target)
-		dispatch_delay = 2.8
-	for i in range(agents.size()-1,-1,-1):
-		var agent := agents[i]
-		var distance := agent.position.distance_to(here)
-		if distance>65.0:
-			agent.queue_free()
-			agents.remove_at(i)
-			continue
-		var pursuit: float = agent.get_meta("pursuit",0.0)
-		var visible: bool = distance<10.5+count*2.6 and absf(agent.position.y-here.y)<2.15 and world.police_has_sight(agent.position,here)
-		var alarm: bool = world.disguise.charging() or world.disguise.at_night() or count>=2 or distance<5.0
-		if visible and (alarm or pursuit>0.0):
-			if not agent.get_meta("announced",false):
-				agent.set_meta("announced",true)
-				if not pursuing(): world.disguise.note("Task force spotted you • Break line of sight")
-			pursuit = 5.0
-			agent.set_meta("target",here)
-			if world.disguise.charging():
-				world.disguise.interrupt("Task force stopped your recall")
-			if distance<1.1:
-				capture()
-				return
-		else:
-			pursuit = maxf(0.0,pursuit-delta)
-		agent.set_meta("pursuit",pursuit)
-		var label: Label3D = agent.get_meta("indicator")
-		label.visible = pursuit>0.0
-		var destination: Vector3 = agent.get_meta("target")
-		var previous := agent.position
-		var heading := destination-previous
-		heading.y = 0.0
-		var speed := 3.65+count*.32 if pursuit>0.0 else 1.7
-		var step := heading.limit_length(speed*delta)
-		agent.position = world.solid_walk(previous,step)
-		if pursuit>0.0 and step.length_squared()>.00001 and agent.position.distance_to(previous)<step.length()*.35:
-			var side := step.rotated(Vector3.UP,PI*.48 if i%2==0 else -PI*.48)
-			agent.position = world.solid_walk(previous,side)
-			if agent.position.distance_to(previous)<step.length()*.35:
-				agent.position = world.solid_walk(previous,-side)
-		agent.position.y = world.ground_height(agent.position)
-		if heading.length_squared()>.01: agent.rotation.y = atan2(heading.x,heading.z)
-		var moved := agent.position.distance_to(previous)>.001
-		world.animate_walking_pose(agent,sin(world.clock*(12.0 if pursuit>0.0 else 7.0))* .62 if moved else 0.0)
-		var dwell: float = agent.get_meta("dwell",0.0)
-		dwell = 0.0 if moved else dwell+delta
-		if dwell>1.5 and pursuit<=0.0:
-			agent.set_meta("announced",false)
-			agent.set_meta("target",agent.get_meta("origin") if destination!=agent.get_meta("origin") else destination+Vector3(4.0+i,0,3.5))
-			dwell = 0.0
-		agent.set_meta("dwell",dwell)
+	if task_force.update(delta): capture()
+	world.town_hud.show_containment(task_force.status)

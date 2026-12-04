@@ -3,6 +3,7 @@ extends SceneTree
 const GAME := preload("res://Main.tscn")
 const Districts := preload("res://WestDistricts.gd")
 const Pod := preload("res://EscapePod.gd")
+const TaskForce := preload("res://TaskForce.gd")
 const Mirror := preload("res://AppearanceMenu.gd")
 const Shop := preload("res://ShopLife.gd")
 
@@ -467,22 +468,85 @@ func check_alien_disguise_and_bunker():
 
 	town.teleport_player(cover_site)
 	town.area51.reset()
+	var team: TaskForce = town.area51.task_force
+	town.adventure.attention = 1
 	town.area51.report(cover_site)
-	for count in [1,2,3]:
-		town.adventure.attention = count
-		town.area51.dispatch_delay = 0.0
-		town.area51.tick(.03)
-		check(town.area51.agents.size()==count,"Task force deployment did not match suspicion %d" % count)
-	if town.area51.agents.is_empty(): return
-	town.area51.agents[0].position = cover_site+Vector3(.6,0,0)
+	team.dispatch_delay = 0.0
 	town.area51.tick(.03)
-	check(town.area51.detained and town.active_business==town.AREA_51 and not town.recall_button.visible,
-		"Task force did not capture the player in containment")
+	var investigator := team.unit_for(TaskForce.Role.INVESTIGATOR)
+	if not check(team.units.size()==1 and investigator!=null,"The first report did not dispatch only an investigator"): return
+	investigator.actor.position = cover_site+Vector3(0,0,3.0)
+	town.sight_solids.append(wall)
+	town.area51.tick(1.7)
+	check(town.adventure.attention==1,"The investigator confirmed the disguise through a wall")
+	town.sight_solids.erase(wall)
+	town.area51.tick(1.7)
+	check(town.adventure.attention==2 and team.pursuing(),"An uninterrupted scan did not confirm the player's disguise")
+	team.dispatch_delay = 0.0
+	town.area51.tick(.03)
+	var field_agent := team.unit_for(TaskForce.Role.FIELD_AGENT)
+	if not check(team.units.size()==2 and field_agent!=null,"A confirmed disguise did not dispatch a field agent"): return
+	town.adventure.attention = 3
+	team.dispatch_delay = 0.0
+	town.area51.tick(.03)
+	var specialist := team.unit_for(TaskForce.Role.SPECIALIST)
+	if not check(team.units.size()==3 and specialist!=null,"High suspicion did not dispatch the containment specialist"): return
+
+	investigator.actor.position = cover_site+Vector3(25,0,0)
+	field_agent.actor.position = cover_site+Vector3(-26,0,0)
+	specialist.actor.position = cover_site+Vector3(0,0,3.8)
+	town.sight_solids.append(wall)
+	town.disguise.start()
+	town.area51.tick(.65)
+	check(town.disguise.charging(),"The specialist jammed recall through a wall")
+	town.sight_solids.erase(wall)
+	town.area51.tick(.65)
+	check(not town.disguise.charging() and town.recycle_notice.contains("jammed"),"A specialist with clear sight failed to interrupt recall")
+
+	field_agent.actor.position = cover_site+Vector3(.75,0,0)
+	town.area51.tick(.3)
+	check(not town.area51.detained and field_agent.hold>0.0,"The field agent did not give a warning before capture")
+	town.area51.tick(.36)
+	if not check(town.area51.detained and town.active_business==town.AREA_51 and not town.recall_button.visible,
+		"The field agent did not take the player to containment"): return
+	var bunker: Vector3 = town.business_rooms[town.AREA_51].position
+	town.teleport_player(bunker+town.Area51.VENT)
 	town.object_action(2)
 	check(town.area51.detained,"Containment vent opened before its lock timed out")
-	town.teleport_player(town.business_rooms[town.AREA_51].position+town.Area51.VENT)
-	town.update_business_room(8.2)
+	town.area51.lock_time = 0.0
+	town.object_action(2)
+	check(town.area51.detained,"Player slipped out while the guard faced the vent")
+	town.teleport_player(bunker+town.Area51.BUZZER)
+	town.update_business_room(0.0)
+	town.object_buttons[0].pressed.emit()
+	check(town.area51.technician_call>0.0,"The cell buzzer did not call the technician")
+	town.update_business_room(2.8)
+	town.teleport_player(bunker+town.Area51.VENT)
+	town.update_business_room(.1)
 	town.object_buttons[2].pressed.emit()
-	check(not town.area51.detained and town.active_business<0 and town.area51.grace>0.0,
-		"Containment vent failed to release the player with a pursuit grace period")
+	check(not town.area51.detained and town.active_business<0 and team.grace>0.0,
+		"The vent did not release the player after the guard left")
 	check(town.item_ground_is_clear(town.alien.position),"Containment vent put the player in scenery")
+
+	town.enter_business_room(town.AREA_51)
+	town.teleport_player(bunker+town.Area51.CONSOLE)
+	town.update_business_room(0.0)
+	town.object_buttons[0].pressed.emit()
+	check(town.technology.panel.visible and town.technology.description.text.contains("Assigned team"),"The terminal did not open the task force case file")
+	town.technology.close_panel()
+	town.update_business_room(0.0)
+	town.object_buttons[1].pressed.emit()
+	check(town.area51.diversion_day==town.day and is_equal_approx(team.grace,40.0),"The terminal did not redirect the task force")
+	town.update_business_room(0.0)
+	check(not town.object_buttons[1].visible,"The diversion was available again on the same day")
+	var saved: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(saved),"The diversion produced an invalid save")
+	town.reset_for_load()
+	town.restore_progress(saved)
+	check(town.area51.diversion_day==town.day and is_equal_approx(team.grace,40.0),"The diversion did not survive restoring a save")
+	town.teleport_player(cover_site)
+	team.back_off(0.0)
+	town.area51.report(cover_site)
+	team.search_left = .1
+	town.area51.tick(.2)
+	check(team.units.is_empty() and not team.pursuing() and team.grace>0.0,"A cold case did not stand down")
