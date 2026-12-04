@@ -708,6 +708,7 @@ func map_offset() -> Vector3:
 	return Vector3(36,90,132)*(3.7 if wall_map_open else 1.0)
 
 func _input(event: InputEvent):
+	if is_instance_valid(adventure.launch) and adventure.launch.visible: return
 	if lan_coop.controls_game():
 		if lan_coop.accepts_movement(): joystick_touch(event)
 		return
@@ -4515,18 +4516,20 @@ var shoe_color_index: int = AppearanceMenu.PRESET_COLORS[0][4]
 const WESTWOOD_SHOES := 10
 const WESTWOOD_OUTFITTERS := 11
 const QUARRY_MINE := 22
+const RUINS_VAULT := 23
 const QuarryMine := preload("res://QuarryMine.gd")
+const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
 var quarry_mine := QuarryMine.new()
 var mall_room: Node3D
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
 	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","Westwood Bank","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
-	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine"]
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault"]
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(4,0,69.38),Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
 	Vector3(76,0,13.98),Vector3(48,0,25.58),Vector3(-76,0,13.74),Vector3(-68,0,-59.5),
-	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR]
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT]
 const NORTH_FACING_SHOPS := [ShopLife.Venue.COMMUNITY,ShopLife.Venue.CONVENIENCE,ShopLife.Venue.POST,ShopLife.Venue.FLEA,
 	ShopLife.Venue.BACKLOT,ShopLife.Venue.NO_REFUNDS,ShopLife.Venue.LOST_PROPERTY,ShopLife.Venue.RETURN_DEPOT]
 var business_rooms: Array[Node3D] = []
@@ -4629,6 +4632,12 @@ func setup_business_rooms():
 			room.hide()
 			business_rooms.append(room)
 			continue
+		if i==RUINS_VAULT:
+			room.position = Vector3(177,0,294)
+			adventure.ruins.build_vault(self,room)
+			room.hide()
+			business_rooms.append(room)
+			continue
 		room.position = Vector3(i*18,0,250)
 		var width := CommunityPlaza.INSIDE_WIDTH if i==ShopLife.Venue.COMMUNITY else 10.0
 		var depth := CommunityPlaza.INSIDE_DEPTH if i==ShopLife.Venue.COMMUNITY else 8.0
@@ -4703,6 +4712,7 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 		direction = view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y
 	if absf(direction.z)<.12: return
 	for i in range(business_doors.size()):
+		if i==RUINS_VAULT: continue
 		if i in WestwoodMarket.DEPARTMENTS and i!=ShopLife.Venue.HOUSE_CO: continue
 		if direction.z*business_exit_direction(i)>=-.12: continue
 		var door: Vector3 = business_doors[i]
@@ -4715,7 +4725,7 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 			enter_business_room(i)
 			return
 
-func enter_business_room(index: int):
+func enter_business_room(index: int, via_hatch: bool = false):
 	escape_pod.hide_actions()
 	if active_business>=0: leave_business_room()
 	cancel_bus_trip()
@@ -4724,7 +4734,7 @@ func enter_business_room(index: int):
 	southside.hide_action()
 	active_business = index
 	if index==ShopLife.Venue.HOUSE_CO: house_co_owner.return_to_shop()
-	if index!=QUARRY_MINE: shop_life.enter(index)
+	if index not in [QUARRY_MINE,RUINS_VAULT]: shop_life.enter(index)
 	if fishing_scales.has(index):
 		var parts: Array = fishing_scales[index]
 		scale_seller_arm = parts[0]
@@ -4738,6 +4748,9 @@ func enter_business_room(index: int):
 	teleport_player(room.position+spawn)
 	view_camera.size = 16.5 if at_mall or index==QUARRY_MINE else (14.2 if index==ShopLife.Venue.COMMUNITY else 10.0)
 	if index==QUARRY_MINE: quarry_mine.enter()
+	if index==RUINS_VAULT:
+		adventure.ruins.enter(via_hatch)
+		view_camera.size = 11.3
 	door_delay = 1
 	for control in [pickup_button,recycle_button,enter_home_button,inside_button]:
 		control.hide()
@@ -4776,6 +4789,10 @@ func update_business_room(delta: float):
 		reach_x = QuarryMine.WIDTH*.5-1.12
 		reach_back = QuarryMine.BACK-.46
 		reach_front = QuarryMine.EXIT+.25
+	if active_business==RUINS_VAULT:
+		reach_x = 4.47
+		reach_back = 3.69
+		reach_front = 4.08
 	alien.position.x = clampf(alien.position.x,room.position.x-reach_x,room.position.x+reach_x)
 	alien.position.z = clampf(alien.position.z,room.position.z-reach_back,room.position.z+reach_front)
 	if motion.length()>.08:
@@ -4802,6 +4819,9 @@ func update_business_room(delta: float):
 	elif in_mine:
 		alien_status.text = "Quarry Mine • After closing" if adventure.quarry.after_hours() else "Quarry Mine • Day shift"
 		quarry_mine.update_controls()
+	elif active_business==RUINS_VAULT:
+		alien_status.text = "Watchtower vault"
+		apply_home_actions(["","","Leave the vault"])
 	else:
 		alien_status.text = business_names[active_business]+" • Inside"
 		shop_life.indoors_update()
@@ -4809,6 +4829,7 @@ func update_business_room(delta: float):
 	var exit_line := CommunityPlaza.ROOM_EXIT-.25 if community else 3.4
 	if at_mall: exit_line = 4.86
 	if in_mine: exit_line = QuarryMine.EXIT
+	if active_business==RUINS_VAULT: exit_line = RuinsInvestigation.EXIT_LINE
 	if door_delay<=0 and absf(alien.position.x-room.position.x)<1.1 and alien.position.z>room.position.z+exit_line:
 		leave_business_room()
 
@@ -4828,6 +4849,9 @@ func leave_business_room(via_service: bool = false):
 		quarry_mine.leave()
 		exit = adventure.quarry.hatch_exit() if via_service else WestDistricts.MINE_EXIT
 		adventure.quarry.leave()
+	if index==RUINS_VAULT:
+		adventure.ruins.leave()
+		exit = adventure.vault_surface_exit()
 	if at_mall: exit = WestwoodMarket.EXIT_AT
 	teleport_player(exit)
 	view_camera.size = 17
@@ -5707,7 +5731,7 @@ func setup_object_controls(root: Control):
 		b.pressed.connect(object_action.bind(i))
 
 func object_action(i: int):
-	if active_business==QUARRY_MINE:
+	if active_business in [QUARRY_MINE,RUINS_VAULT]:
 		if i==2: leave_business_room()
 		return
 	if inside_mode:
@@ -6671,6 +6695,7 @@ func capture_progress() -> Dictionary:
 	if active_business in WestwoodMarket.DEPARTMENTS: progress.position = WestwoodMarket.EXIT_AT
 	if active_business==QUARRY_MINE:
 		progress.position = adventure.quarry.hatch_exit() if adventure.quarry.service_arrival else WestDistricts.MINE_EXIT
+	if active_business==RUINS_VAULT: progress.position = adventure.vault_surface_exit()
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
 	progress.land_layout = 6
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:

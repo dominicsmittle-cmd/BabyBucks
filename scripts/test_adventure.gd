@@ -4,6 +4,8 @@ const GAME := preload("res://Main.tscn")
 const Adventure := preload("res://AlienAdventure.gd")
 const Pod := preload("res://EscapePod.gd")
 const Quarry := preload("res://QuarryInvestigation.gd")
+const Ruins := preload("res://RuinsInvestigation.gd")
+const Orbit := preload("res://AlienOrbit.gd")
 const Site := Adventure.Site
 const Part := Adventure.Part
 
@@ -60,11 +62,12 @@ func run():
 
 	check_sites()
 	check_quarry_routes()
+	check_ruins_routes()
 	check_pda()
 	check_optional_stories()
 	check_ship_in_any_order()
 	check_orbit()
-	if failures==0: print("Open investigation, both Quarry routes, witness responses, optional rewards, and orbit passed.")
+	if failures==0: print("Open investigation, Quarry and Ruins routes, optional rewards, and playable orbit passed.")
 	quit(0 if failures==0 else 1)
 
 func check_sites():
@@ -207,6 +210,66 @@ func check_quarry_decoy():
 	for i in range(180): quarry.tick(.1)
 	check(quarry.mara.position.distance_to(town.QuarryMine.SERVICE_SPAWN)<1.4,"Mara did not reach the shaft after the decoy")
 
+func check_ruins_routes():
+	var fresh: Dictionary = town.capture_progress()
+	var legacy := fresh.duplicate(true)
+	legacy.adventure.erase("ruins")
+	check(town.valid_saved_progress(legacy),"Build 204 saves require nonexistent ruins history")
+	inspect(Site.RUINS_VAULT)
+	check(town.technology.actions.get_child_count()==1,"The surface lock opened without the two clues")
+	close_panel()
+	inspect(Site.RUINS_CISTERN)
+	check(town.technology.actions.get_child(0).text=="Wait here until 9 PM","The footprint scanner worked before nightfall")
+	choose("Wait here until 9 PM")
+	check(town.day_time==Ruins.DUSK,"The wait didn't advance to the scanner window")
+	choose("Scan for footprints")
+	story.tick()
+	check(story.ruins.tracks[0].visible and not story.site_context(Site.RUINS_HATCH),"The scanner did not reveal a trail before the hatch")
+	for i in range(story.ruins.tracks.size()):
+		var marker: Node3D = story.ruins.tracks[i]
+		check(not town.world_blocked(marker.position,Vector3.INF),"A footprint is inside an obstacle")
+		town.teleport_player(marker.position)
+		story.tick()
+		if i==1:
+			var partial: Dictionary = town.capture_progress()
+			check(town.valid_saved_progress(partial),"The active footprint trail could not be saved")
+			restore_game(partial)
+			check(story.ruins.scan_step==2,"Loading lost the footprint trail")
+	inspect(Site.RUINS_HATCH)
+	choose("Climb down into the vault")
+	check(town.active_business==town.RUINS_VAULT and story.ruins.via_hatch,"The cistern trail did not reach the vault ladder")
+	check(story.ruins.routes==Ruins.NIGHT_PATH and not story.saw(Site.RUINS_PUMP),"The night route depended on the daylight carvings")
+	var exit_from_hatch := story.vault_surface_exit()
+	check(town.capture_progress().position==exit_from_hatch,"Saving in the vault did not use the correct surface exit")
+	inspect(Site.RUINS_COMPUTER)
+	choose("Recover computer and play recording")
+	check(town.technology.title.text.contains("two days before impact") and story.ruins.playback.playing,"The recovered computer did not play its dated voice recording")
+	close_panel()
+	story.tick()
+	check(not story.ruins.playback.playing,"The transmission continued after closing its panel")
+	town.object_action(2)
+	check(town.active_business<0 and town.alien.position==exit_from_hatch,"The night route did not return to the cistern hatch")
+	town.day_time = 40.0
+	inspect(Site.RUINS_PUMP)
+	close_panel()
+	inspect(Site.RUINS_GARDEN)
+	close_panel()
+	inspect(Site.RUINS_VAULT)
+	choose("Star, then wave")
+	check(town.active_business<0,"The wrong dials opened the vault")
+	choose("Wave, then star")
+	check(town.active_business==town.RUINS_VAULT and story.ruins.routes==(Ruins.DAY_PATH|Ruins.NIGHT_PATH),"The surface route could not be visited after recovering the part")
+	inspect(Site.RUINS_COMPUTER)
+	check(town.technology.panel.heading.text=="Flight computer recording","The second visit lost the recovered recording")
+	close_panel()
+	var both: Dictionary = town.capture_progress()
+	restore_game(both)
+	story.show_lead(Part.COMPUTER)
+	choose("Flight computer recording")
+	check(town.technology.title.text.contains("two days before impact") and story.ruins.routes==3,"Reloading lost the recording or a Ruins route")
+	close_panel()
+	restore_game(fresh)
+
 func check_pda():
 	town.teleport_player(town.alien_home+Vector3(5,0,0))
 	town.technology.show_pda()
@@ -292,7 +355,10 @@ func check_ship_in_any_order():
 	close_panel()
 	inspect(Site.RUINS_VAULT)
 	choose("Wave, then star")
+	inspect(Site.RUINS_COMPUTER)
+	choose("Recover computer and play recording")
 	close_panel()
+	town.leave_business_room()
 	check(story.recovered==Adventure.PART_MASK,"The four paths did not converge on a full set of components")
 
 func check_orbit():
@@ -316,8 +382,33 @@ func check_orbit():
 	choose("Launch controls")
 	choose("Launch for orbit")
 	check(story.launch.visible and not town.can_start_coop() and not town.town_hud.visible,"Launch did not isolate the orbit sequence")
-	town.update_alien(5.6)
-	check(story.orbit_complete and story.launch.button.visible,"The repaired ship did not reach orbit")
+	var flight := story.launch
+	flight.abort_button.pressed.emit()
+	check(not flight.visible and not story.orbit_complete and story.installed==Adventure.PART_MASK,"Aborting a launch recorded orbit or lost installed parts")
+	enter_workstation()
+	choose("Launch controls")
+	choose("Launch for orbit")
+	town.update_alien(Orbit.LIFTOFF_TIME+.1)
+	town.update_alien(Orbit.GATE_TIME+2.0)
+	check(flight.phase==Orbit.Phase.CLOUDS and flight.gate==0 and not story.orbit_complete,"The flight advanced without steering through the first cloud gate")
+	for i in range(Orbit.GATES.size()):
+		var down := InputEventScreenTouch.new()
+		down.position = flight.screen_point(flight.target())
+		down.index = 2
+		down.pressed = true
+		flight._gui_input(down)
+		for frame in range(100):
+			if flight.gate>i: break
+			town.update_alien(.05)
+		down.pressed = false
+		flight._gui_input(down)
+		check(flight.gate==i+1,"Touch steering did not clear cloud gate %d" % (i+1))
+	check(flight.phase==Orbit.Phase.SIGNAL and not story.orbit_complete,"Clearing the cloud corridor skipped signal acquisition")
+	for i in range(60):
+		if story.orbit_complete: break
+		flight.steer_to(flight.screen_point(flight.target()))
+		town.update_alien(.05)
+	check(story.orbit_complete and flight.button.visible,"Steering onto the beacon did not establish contact in orbit")
 	story.launch.button.pressed.emit()
 	check(not story.launch.visible and town.escape_pod.inside and town.town_hud.visible,"Returning from orbit did not restore the pod")
 	var launched: Dictionary = town.capture_progress()

@@ -7,6 +7,7 @@ const Cliffs := preload("res://NorthsideCliffs.gd")
 const Pod := preload("res://EscapePod.gd")
 const Mine := preload("res://QuarryMine.gd")
 const QuarryInvestigation := preload("res://QuarryInvestigation.gd")
+const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
 
 enum Part { REGULATOR, COMPUTER, ANTENNA, RADIATOR }
 enum Site {
@@ -16,32 +17,35 @@ enum Site {
 	RANGER_STATION, RANGER_POST, RANGER_RELAY,
 	GRAVE_LEDGER, GRAVE_STONE, GRAVE_RECORDER,
 	MINE_SCHEDULE, MINE_HATCH, MINE_BYPASS,
+	RUINS_CISTERN, RUINS_HATCH, RUINS_COMPUTER,
 }
 
 const PARTS := ["Fuel regulator","Flight computer","High-gain antenna","Radiator"]
 const REGIONS := ["Quarry","Overgrown Ruins","Northside Cliffs","Eastbank Forgotten Town"]
 const HINTS := [
 	"Read the shift board at the Quarry trailhead. Follow the spiral ramp to the main entrance by day, or take the east service ladder after 9 PM.",
-	"A vault under the Watchtower Foundations takes two symbols. The Old Pump Court and Sunken Garden each hold part of the inscription.",
+	"Find the carvings at the Old Pump Court and Sunken Garden, or scan for footprints at the old cistern after dark. Both paths lead beneath the watchtower.",
 	"Follow the trail from the Northside Cliffs bus stop. The survey post near the lookout records the relay band. The antenna is down the east trail.",
 	"Follow the Eastbank boardwalk to the eastern arm of the big pool. Check the salvage rack beside the pilings. Keep to the boards.",
 ]
-const TARGETS := [Site.MINE_CORE,Site.RUINS_VAULT,Site.CLIFF_RELAY,Site.BOG_PILINGS]
+const TARGETS := [Site.MINE_CORE,Site.RUINS_COMPUTER,Site.CLIFF_RELAY,Site.BOG_PILINGS]
 const SITE_LABELS := [
 	"Fuel feed valve","Coolant vent","Sealed regulator","Pump inscription","Garden inscription",
 	"Watchtower vault","Survey post","Relay cabinet","Salvage rack","Ranger logbook",
 	"Pinewatch marker","Forest relay","Cemetery ledger","Ferry crew memorial","Old ferry recorder",
 	"Quarry shift board","Service hatch","Service controls",
+	"Old cistern","Cistern hatch","Flight computer cradle",
 ]
 const SITE_POINTS := [
 	Vector3(-4.4,0,-8.15),Vector3(4.1,0,-11.8),Vector3(0,0,-15.1),
 	District.RUIN_COURTS[0]+Vector3(-.8,0,.5),District.RUIN_COURTS[1]+Vector3(-.9,0,.4),
-	District.RUIN_COURTS[2]+Vector3(.2,0,-.9),
+	RuinsInvestigation.FRONT,
 	Cliffs.LOOKOUT+Vector3(2.3,0,4.1),Vector3(31.4,0,-171.5),Vector3(212.85,0,-142.8),
 	Areas.FOREST_DESK+Vector3(-2.1,0,1.7),Vector3(121.3,0,88.8),Vector3(108.7,0,104.2),
 	District.GRAVE_GATE+Vector3(1.4,0,-3.0),District.GRAVE_GATE+Vector3(-1.7,0,4.9),
 	District.GRAVE_GATE+Vector3(3.6,0,5.9),
 	District.QUARRY_GATE+Vector3(1.9,0,-2.15),District.SERVICE_HATCH,Mine.SERVICE_TERMINAL,
+	RuinsInvestigation.CISTERN,RuinsInvestigation.HATCH,RuinsInvestigation.COMPUTER,
 ]
 const PART_MASK := (1<<(Part.RADIATOR+1))-1
 const READ_MASK := (1<<Site.MINE_FEED)|(1<<Site.MINE_COOLANT)|(1<<Site.RUINS_PUMP)|(1<<Site.RUINS_GARDEN) \
@@ -67,12 +71,14 @@ var launch: Orbit
 var lights: Array[MeshInstance3D] = []
 var ferry_lamp: MeshInstance3D
 var quarry := QuarryInvestigation.new()
+var ruins := RuinsInvestigation.new()
 
 func setup(game: Node3D, root: Control):
 	world = game
 	for i in range(SITE_POINTS.size()):
 		build_site(i)
 	quarry.setup(world)
+	ruins.setup()
 	action = Button.new()
 	root.add_child(action)
 	action.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -88,6 +94,7 @@ func setup(game: Node3D, root: Control):
 	launch.build()
 	launch.orbit_reached.connect(complete_launch)
 	launch.returned.connect(return_to_pod)
+	launch.aborted.connect(return_to_pod)
 	sync_parts()
 
 func build_site(index: int):
@@ -95,7 +102,9 @@ func build_site(index: int):
 	marker.name = SITE_LABELS[index].replace(" ","")
 	var underground := underground_site(index)
 	var at: Vector3 = SITE_POINTS[index]
-	if underground:
+	if index==Site.RUINS_COMPUTER:
+		ruins.room.add_child(marker)
+	elif underground:
 		world.quarry_mine.room.add_child(marker)
 	else:
 		world.add_child(marker)
@@ -108,6 +117,11 @@ func build_site(index: int):
 	var glow := Color("#81dcca")
 	if index==Site.MINE_HATCH:
 		quarry.build_hatch(world,marker)
+	elif index==Site.RUINS_HATCH:
+		ruins.decorate_hatch(marker)
+	elif index==Site.RUINS_CISTERN:
+		world.room_piece(marker,Vector3(0,.16,0),Vector3(1.32,.32,1.17),Color("#687565"))
+		world.room_piece(marker,Vector3(0,.33,0),Vector3(.96,.036,.83),Color("#445e59"))
 	elif index==Site.MINE_SCHEDULE:
 		world.room_piece(marker,Vector3(0,.56,0),Vector3(.13,1.12,.17),metal)
 		world.room_piece(marker,Vector3(0,1.1,0),Vector3(.93,.69,.14),Color("#896447"))
@@ -178,10 +192,12 @@ func sync_parts():
 		lights[i].visible = (installed&bit(i))!=0
 
 func underground_site(index: int) -> bool:
-	return index<=Site.MINE_CORE or index==Site.MINE_BYPASS
+	return index<=Site.MINE_CORE or index in [Site.MINE_BYPASS,Site.RUINS_COMPUTER]
 
 func site_context(index: int) -> bool:
+	if index==Site.RUINS_COMPUTER: return world.active_business==world.RUINS_VAULT
 	if underground_site(index): return world.active_business==world.QUARRY_MINE
+	if index==Site.RUINS_HATCH and not ruins.hatch_available(): return false
 	return not world.escape_pod.inside and not world.at_home_mode and not world.inside_mode and world.active_business<0
 
 func can_inspect(index: int) -> bool:
@@ -189,7 +205,9 @@ func can_inspect(index: int) -> bool:
 		and world.alien.position.distance_to(sites[index].global_position)<REACH
 
 func tick():
-	if world.technology.panel.visible or world.shop_life.panel.visible or not world.technology.field_safe():
+	var ready: bool = not world.technology.panel.visible and not world.shop_life.panel.visible and world.technology.field_safe()
+	ruins.tick(ready)
+	if not ready:
 		hide_action()
 		return
 	var index := closest_site(true)
@@ -242,14 +260,24 @@ func show_site(index: int):
 		Site.MINE_BYPASS:
 			show_service_controls()
 		Site.RUINS_PUMP:
-			reveal(index,"The pump stone shows a wave carved deep into the first socket. Someone etched a small spacecraft under the waterline.")
+			reveal(index,"A wave marks the first dial. Beneath it is a survey sketch of the watchtower with a channel running into the hill. The sketch is initialed E.R.")
 		Site.RUINS_GARDEN:
 			reveal(index,"The garden carving shows a star above a second socket. Its inscription reads: 'Water below. Home above.'")
 		Site.RUINS_VAULT:
-			show_part(index,Part.COMPUTER,"Two dials open the vault. The pump carving marks the first symbol and the garden marks the second.")
-			if (recovered&bit(Part.COMPUTER))==0:
-				for option in ["Star, then wave","Wave, then star","Leaf, then wave"]:
-					notes.add_choice(option,choose_riddle.bind(index,option))
+			show_watchtower()
+		Site.RUINS_CISTERN:
+			show_cistern()
+		Site.RUINS_HATCH:
+			notes.open_panel("Cistern hatch","Beneath the roots","The tracks end at a hatch opened from the inside. Its handle is still warm. Whoever used it left through the garden.")
+			notes.add_choice("Climb down into the vault",enter_ruins.bind(index,true))
+			notes.add_choice("Close",notes.close_panel)
+		Site.RUINS_COMPUTER:
+			if (recovered&bit(Part.COMPUTER))!=0:
+				show_flight_recording(false)
+			else:
+				notes.open_panel("Flight computer cradle","Emergency power","An old flight computer is still drawing power. One transmission is queued for Pilot Seven.")
+				offer_part(index,Part.COMPUTER,"Recover computer and play recording")
+				notes.add_choice("Close",notes.close_panel)
 		Site.CLIFF_SURVEY:
 			reveal(index,"The surveyor matched the unknown beacon to the middle band. Its carrier swells twice, then cuts out.")
 		Site.CLIFF_RELAY:
@@ -284,8 +312,66 @@ func show_site(index: int):
 					var ready := saw(Site.GRAVE_LEDGER) and saw(Site.GRAVE_STONE)
 					notes.add_choice("Play it at the memorial",finish_ferry.bind(1),not ready)
 					notes.add_choice("Keep the recording private",finish_ferry.bind(2),not ready)
-	if index in [Site.MINE_FEED,Site.MINE_COOLANT,Site.MINE_CORE,Site.RUINS_VAULT,Site.CLIFF_RELAY,Site.BOG_PILINGS,Site.RANGER_RELAY] or (index==Site.GRAVE_RECORDER and ferry_ending==0):
+	if index in [Site.MINE_FEED,Site.MINE_COOLANT,Site.MINE_CORE,Site.CLIFF_RELAY,Site.BOG_PILINGS,Site.RANGER_RELAY] or (index==Site.GRAVE_RECORDER and ferry_ending==0):
 		notes.add_choice("Close",notes.close_panel)
+
+func show_watchtower():
+	var notes = world.technology
+	var gathered := saw(Site.RUINS_PUMP) and saw(Site.RUINS_GARDEN)
+	var words := "Find the first dial’s symbol at the Old Pump Court and the second at the Sunken Garden."
+	if gathered: words = "Set the pump symbol first and the garden symbol second."
+	notes.open_panel("Watchtower vault","Surface entrance",words)
+	if ruins.routes&RuinsInvestigation.DAY_PATH:
+		notes.description.text = "The dials are aligned. The stairs lead down to a chamber beneath the hill."
+		notes.add_choice("Enter the vault",enter_ruins.bind(Site.RUINS_VAULT,false))
+	elif gathered:
+		for option in ["Star, then wave","Wave, then star","Leaf, then wave"]:
+			notes.add_choice(option,choose_riddle.bind(Site.RUINS_VAULT,option))
+	notes.add_choice("Close",notes.close_panel)
+
+func show_cistern():
+	var notes = world.technology
+	var words := "The pod’s field scanner can pick up heat left in the stone once the sun has gone down. Return after 9 PM to trace it."
+	if ruins.after_dark(): words = "Scan the ground, then walk to the glowing footprints. More tracks appear as you follow them east."
+	if ruins.hatch_available(): words = "You traced the footprints to a hatch east of the cistern. Follow them back to the ladder."
+	notes.open_panel("Old cistern","Paired pod scanner",words)
+	if ruins.after_dark() and ruins.scan_step<0:
+		notes.add_choice("Scan for footprints",scan_ruins)
+	if not ruins.after_dark(): notes.add_choice("Wait here until 9 PM",wait_at_cistern)
+	notes.add_choice("Close",notes.close_panel)
+
+func wait_at_cistern():
+	if not can_inspect(Site.RUINS_CISTERN) or ruins.after_dark(): return
+	world.day_time = RuinsInvestigation.DUSK
+	world.refresh_day_hud()
+	world.update_daylight()
+	show_cistern()
+
+func scan_ruins():
+	if not can_inspect(Site.RUINS_CISTERN) or not ruins.after_dark(): return
+	ruins.start_scan()
+	world.technology.close_panel()
+
+func enter_ruins(index: int, from_hatch: bool):
+	if not can_inspect(index): return
+	if from_hatch and not ruins.hatch_available(): return
+	world.technology.close_panel()
+	world.enter_business_room(world.RUINS_VAULT,from_hatch)
+
+func vault_surface_exit() -> Vector3:
+	var index := Site.RUINS_HATCH if ruins.via_hatch else Site.RUINS_VAULT
+	var exit := sites[index].global_position+Vector3(0,0,1.45)
+	exit.y = world.ground_height(exit)
+	return exit
+
+func show_flight_recording(from_pda: bool, play: bool = false):
+	if not (recovered&bit(Part.COMPUTER)): return
+	var notes = world.technology
+	notes.open_panel("Flight computer recording","Recorded two days before impact",RuinsInvestigation.RECORDING)
+	if play: ruins.play_recording()
+	notes.add_choice("Replay transmission",ruins.play_recording)
+	if from_pda: notes.add_choice("Back to flight computer",show_lead.bind(Part.COMPUTER))
+	else: notes.add_choice("Close",notes.close_panel)
 
 func set_valve(index: int):
 	if not can_inspect(index) or saw(index): return
@@ -372,8 +458,8 @@ func choose_riddle(index: int, answer: String):
 	if not can_inspect(index): return
 	match index:
 		Site.RUINS_VAULT:
-			if answer=="Wave, then star":
-				recover_part(index,Part.COMPUTER)
+			if answer=="Wave, then star" and saw(Site.RUINS_PUMP) and saw(Site.RUINS_GARDEN):
+				enter_ruins(index,false)
 				return
 		Site.CLIFF_RELAY:
 			if answer=="Middle band":
@@ -394,6 +480,9 @@ func recover_part(index: int, part: int):
 	if part not in range(PARTS.size()) or index!=TARGETS[part] or not can_inspect(index) or (recovered&bit(part))!=0: return
 	if part==Part.REGULATOR and not regulator_ready(): return
 	recovered |= bit(part)
+	if part==Part.COMPUTER:
+		show_flight_recording(false,true)
+		return
 	var outcome := "Bring it to the pod workstation whenever you’re ready. The other leads are still open."
 	if part==Part.REGULATOR and quarry.use_tools(index):
 		outcome += " Mara saw you. Check her search in your PDA, or hide the regulator in the pod lockbox."
@@ -449,9 +538,12 @@ func show_lead(part: int):
 	if recovered&bit(part)!=0: words = "Recovered. Install it at the pod workstation." if installed&bit(part)==0 else "You installed this component."
 	if part==Part.REGULATOR and quarry.regulator_stowed: words = "The regulator is in the pod lockbox. Take it out when you’re ready to install it."
 	notes.open_panel(PARTS[part],REGIONS[part],words)
-	if recovered&bit(part)==0 and world.active_business<0:
+	if world.active_business<0 and (recovered&bit(part)==0 or part==Part.COMPUTER):
 		notes.add_choice("Show area on map",show_on_map.bind(part))
 		if part==Part.REGULATOR: notes.add_choice("Show service hatch on map",focus_map.bind(sites[Site.MINE_HATCH].global_position))
+		if part==Part.COMPUTER: notes.add_choice("Show cistern on map",focus_map.bind(sites[Site.RUINS_CISTERN].global_position))
+	if part==Part.COMPUTER and recovered&bit(part)!=0:
+		notes.add_choice("Flight computer recording",show_flight_recording.bind(true))
 	if part==Part.REGULATOR: notes.add_choice("Quarry witness log",show_quarry_report)
 	notes.add_choice("Back to investigation",show_investigation)
 
@@ -461,7 +553,10 @@ func show_quarry_report():
 	notes.add_choice("Back to fuel regulator",show_lead.bind(Part.REGULATOR))
 
 func show_on_map(part: int):
-	focus_map(District.QUARRY_GATE if part==Part.REGULATOR else sites[TARGETS[part]].global_position)
+	var target := sites[TARGETS[part]].global_position
+	if part==Part.REGULATOR: target = District.QUARRY_GATE
+	if part==Part.COMPUTER: target = sites[Site.RUINS_VAULT].global_position
+	focus_map(target)
 
 func focus_map(map_target: Vector3):
 	if not world.technology.field_safe() or world.active_business>=0: return
@@ -531,7 +626,7 @@ func craft_shroud():
 func show_launch_controls():
 	if not at_workstation() or installed!=PART_MASK: return
 	var notes = world.technology
-	var words := "The chimney vent will hide the exhaust. Navigation and flight systems are ready for orbit."
+	var words := "Steer through the cloud corridor, then hold your aim on the signal to make contact."
 	if attention>=2: words = "People are watching the crash site. Let attention fall below 2 overnight before you launch."
 	notes.open_panel("Launch controls","Attention %d/%d" % [attention,MAX_ATTENTION],words)
 	notes.add_choice("Replay launch" if orbit_complete else "Launch for orbit",begin_launch,attention>=2)
@@ -553,7 +648,7 @@ func complete_launch():
 	if world.save_ready and world.autosave_enabled: world.save_progress(true)
 
 func return_to_pod():
-	if not launch.visible or launch.elapsed<Orbit.ASCENT: return
+	if not launch.visible: return
 	launch.hide()
 	world.town_hud.show()
 	world.stick_base.show()
@@ -561,7 +656,7 @@ func return_to_pod():
 
 func snapshot() -> Dictionary:
 	return {"recovered":recovered,"installed":installed,"clues":clues,"attention":attention,
-		"orbit":orbit_complete,"ranger":ranger_done,"ferry":ferry_ending,"shroud":shroud,"quarry":quarry.snapshot()}
+		"orbit":orbit_complete,"ranger":ranger_done,"ferry":ferry_ending,"shroud":shroud,"quarry":quarry.snapshot(),"ruins":ruins.snapshot()}
 
 func valid_snapshot(data: Variant) -> bool:
 	if not data is Dictionary: return false
@@ -576,7 +671,8 @@ func valid_snapshot(data: Variant) -> bool:
 		and read>=0 and (read&~READ_MASK)==0 and data.get("attention",0) in range(MAX_ATTENTION+1) \
 		and data.get("ferry",0) in range(3) and (not data.get("orbit",false) or built==PART_MASK) \
 		and (not data.get("shroud",false) or data.get("ranger",false)) \
-		and quarry.valid_snapshot(data.get("quarry",{}),bool((found&~built)&bit(Part.REGULATOR)),data.get("attention",0))
+		and quarry.valid_snapshot(data.get("quarry",{}),bool((found&~built)&bit(Part.REGULATOR)),data.get("attention",0)) \
+		and ruins.valid_snapshot(data.get("ruins",{}))
 
 func restore(data: Dictionary):
 	recovered = data.get("recovered",0)
@@ -589,6 +685,7 @@ func restore(data: Dictionary):
 	ferry_lamp.visible = ferry_ending==1
 	shroud = data.get("shroud",false)
 	quarry.restore(data.get("quarry",{}))
+	ruins.restore(data.get("ruins",{}))
 	launch.hide()
 	world.town_hud.show()
 	hide_action()
