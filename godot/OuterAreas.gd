@@ -234,7 +234,7 @@ func build(world: Node3D):
 	build_outskirts(world)
 	var positions := [Vector3(-131,10,-112)+Westwood.OFFSET,Vector3(177,7,-148),Vector3(35,7,112),Vector3(162,7,145),NorthsideCliffs.LOOKOUT+Vector3(0,16,0),Vector3(30,8,132)+Southside.OFFSET]
 	positions.append_array(WestDistricts.MAP_POSITIONS)
-	var names := AREA_NAMES+["Westwood Market • House Co"]
+	var names := AREA_NAMES+["Westwood Mall • House Co"]
 	positions.append(Vector3(-111,7,-103))
 	for i in range(names.size()):
 		var label := Label3D.new()

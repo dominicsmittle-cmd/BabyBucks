@@ -382,9 +382,9 @@ func refresh_sites():
 			points[id].prompt = "Search "+HATCH_NAMES[i]+" hatch" if open else (
 				"Lift "+HATCH_NAMES[i]+" hatch" if unlocked&(1<<Project.GRAVITY)!=0 else "Inspect sealed hatch")
 			mark.visible = mark.visible and emptied&(1<<i)==0
-		elif id.begins_with("ruins_"):
+		elif id.begins_with("ruins_") or id.begins_with("history_"):
 			site.visible = true
-			if id!="ruins_desk": mark.visible = mark.visible and west.ready(id)
+			if id not in ["ruins_desk","history_desk"]: mark.visible = mark.visible and west.ready(id)
 		elif id=="quarry_desk":
 			site.visible = true
 		else:
@@ -425,6 +425,9 @@ func quest_objective() -> String:
 			if west.quarry_step>0: return west.objective(true)
 		"ruins":
 			if west.ruins_started and not west.ruins_paid: return west.objective(false)
+		"history","restoration":
+			var index := 0 if tracked_quest=="history" else 1
+			if west.tour_started[index] and not west.tour_paid[index]: return west.tour_objective(index)
 		"night":
 			if world.southside.job_day==world.day and world.southside.job_stage in [South.Job.PICKUP,South.Job.ACTIVE]:
 				return world.southside.job_objective(world.southside.night_job())
@@ -668,10 +671,18 @@ func show_journal():
 	add_choice("Community Market",world.weekly_market.show_orders.bind(true))
 	add_choice("Quarry survey",show_west_quest.bind(true))
 	add_choice("Ruins investigation",show_west_quest.bind(false))
+	add_choice("Old Town heritage trail",show_tour_notes.bind(0))
+	add_choice("Waterworks restoration",show_tour_notes.bind(1))
 	add_choice("Southside night work",show_night_work)
 	add_choice("Jobs from neighbors",show_neighbor_jobs)
 	add_choice("Alien field notes" if found else "Crash investigation",show_notes if found else show_crash_lead)
 	add_choice("PDA home",show_pda)
+
+func show_tour_notes(index: int):
+	open_panel("PDA","Old Town heritage trail" if index==0 else "Waterworks restoration",west.tour_objective(index))
+	if west.tour_started[index] and not west.tour_paid[index]:
+		add_tracking("history" if index==0 else "restoration",show_tour_notes.bind(index))
+	add_choice("Back to quests",show_journal)
 
 func show_west_quest(quarry: bool):
 	var words := west.objective(quarry)
@@ -1022,7 +1033,7 @@ func valid_snapshot(data: Variant, day: int) -> bool:
 	if data.is_empty(): return true
 	if not data.get("found") is bool or not data.get("witness") is String: return false
 	if not west.valid_snapshot(data.get("west_fieldwork",{}),day): return false
-	if data.get("tracked_quest","") not in ["","quarry","ruins","night","washer","weather","market"]: return false
+	if data.get("tracked_quest","") not in ["","quarry","ruins","night","washer","weather","market","history","restoration"]: return false
 	for name in ["inquiry_day","agents_day","copy_day","forced_storm_day","observed_day","pickup_truck_day"]:
 		var value: Variant = data.get(name,0)
 		if not value is int or value<0 or value>day: return false

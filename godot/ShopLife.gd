@@ -233,7 +233,7 @@ func leave():
 		flower_button.hide()
 
 func room_at(offset: Vector3) -> Vector3:
-	return world.business_rooms[active].position+offset
+	return world.business_rooms[active].global_position+offset
 
 func outdoor_update():
 	refresh_day()

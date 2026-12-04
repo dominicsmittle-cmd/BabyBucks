@@ -24,6 +24,7 @@ const OPENING_LINES := [
 ]
 
 var world: Node3D
+var wildlife := preload("res://CliffWildlife.gd").new()
 var visitors: Array[Node3D] = []
 var departure_steps: Array[int] = []
 var host: Node3D
@@ -151,6 +152,21 @@ static func build(world: Node3D):
 		var picnic := on_ground(Vector3(x,0,-181.8))
 		world.box(picnic+Vector3(0,.092,0),Vector3(2.15,.06,1.65),Color("#bf766d"))
 		world.box(picnic+Vector3(.45,.22,.35),Vector3(.53,.28,.38),Color("#ab8054"))
+	build_trail_rest(world,Vector3(-25,0,-119),"SWITCHBACK REST")
+	build_trail_rest(world,Vector3(7,0,-145),"VALLEY VIEW")
+	build_trail_rest(world,Vector3(41,0,-156),"EAST RIDGE")
+	world.destination_sign("WILDLIFE CROSSING",on_ground(Vector3(-13,0,-110))+Vector3(0,1.37,0),30)
+
+static func build_trail_rest(world: Node3D, at: Vector3, title: String):
+	var pad := on_ground(at)
+	var timber := Color("#906e55")
+	var building: MeshInstance3D = world.box(pad+Vector3(0,.10,0),Vector3(3.25,.26,2.55),timber.lightened(.15))
+	building.material_override = world.district_art.surface("plank",timber.lightened(.16))
+	world.box(pad+Vector3(0,.56,-.78),Vector3(2.54,.21,.71),timber)
+	world.box(pad+Vector3(0,.84,-1.04),Vector3(2.53,.43,.13),timber)
+	for x in [-1.29,1.29]:
+		world.box(pad+Vector3(x,.52,-1.09),Vector3(.19,1.04,.19),Color("#796155"))
+	world.destination_sign(title,pad+Vector3(0,1.59,-.88),31)
 
 static func build_drop_sign(world: Node3D, at: Vector3):
 	var sign := Node3D.new()
@@ -175,6 +191,7 @@ static func build_drop_sign(world: Node3D, at: Vector3):
 
 func setup(game: Node3D, root: Control):
 	world = game
+	wildlife.setup(game)
 	host = visitor("Kit",HOST,Color("#9f6b79"))
 	visitors.append(host)
 	for i in range(PICNICS.size()):
@@ -202,6 +219,7 @@ func visitor(title: String, site: Vector3, tint: Color) -> Node3D:
 	return person
 
 func updates(delta: float):
+	wildlife.update(delta)
 	if visitor_day!=world.day: reset_visitors()
 	if world.day_time>=LEAVE_TIME:
 		end_date()

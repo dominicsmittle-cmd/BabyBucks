@@ -3695,7 +3695,7 @@ func update_alien(delta: float):
 	sunlight.light_energy = lerpf(.65,.18,clampf((day_time-100)/50,0,1))
 	var district := OuterAreas.area_at(alien.position)
 	alien_status.text = OuterAreas.AREA_NAMES[district] if district>=0 else "Explore town • Find work"
-	if WestwoodMarket.AREA.has_point(Vector2(alien.position.x,alien.position.z)): alien_status.text = "Westwood Market"
+	if WestwoodMarket.AREA.has_point(Vector2(alien.position.x,alien.position.z)): alien_status.text = "Westwood Mall"
 	if CommunityPlaza.AREA.has_point(Vector2(alien.position.x,alien.position.z)): alien_status.text = "Community Plaza"
 	if alien.position.distance_to(alien_home)<5:
 		alien_status.text = "Home • "+lot.home_name() if starter_home else "Crash site • Collect your tent at House Co"
@@ -3721,7 +3721,6 @@ func update_alien(delta: float):
 	plaza_merchant.update()
 	update_fishing(delta)
 	social.update(delta)
-	update_market_kiosks()
 	shop_life.outdoor_update()
 	check_business_door(delta,direction_3d)
 
@@ -3870,7 +3869,7 @@ const BUS_STOPS := [
 	{"name":"Northside Cliffs","shelter":NorthsideCliffs.BUS_PLATFORM,"bay":Vector3(-30,0,-91.14),"road_z":-88.0,"branch":BusBranch.CLIFFS,"color":Color("#846752")},
 	{"name":"Forgotten Town","shelter":Vector3(158,0,-89.96),"bay":Vector3(158,0,-88.42),"road_z":-85.0,"branch":BusBranch.FORGOTTEN_TOWN},
 	{"name":"Southside","shelter":Vector3(-164,0,101.04),"bay":Vector3(-164,0,102.58),"road_z":106.0,"branch":BusBranch.SOUTHSIDE},
-	{"name":"Westwood Market","shelter":Vector3(-108,0,-94.30),"bay":Vector3(-108,0,-96.0),"road_z":-99.0,"branch":BusBranch.MARKET,"color":Color("#886749")},
+	{"name":"Westwood Mall","shelter":Vector3(-108,0,-94.30),"bay":Vector3(-108,0,-96.0),"road_z":-99.0,"branch":BusBranch.MARKET,"color":Color("#886749")},
 	{"name":"Bait & Tackle","shelter":Vector3(-73.6,0,-38.05),"bay":Vector3(-73.6,0,-36.48),"road_z":-33.4,"branch":BusBranch.TACKLE},
 	{"name":"Historic Old Town","shelter":Vector3(-174,0,-74.34),"bay":Vector3(-174,0,-75.84),"road_z":-79.0,"branch":BusBranch.OLD_TOWN,"color":Color("#976951")},
 	{"name":"Cemetery","shelter":Vector3(-213,0,9.30),"bay":Vector3(-213,0,7.65),"road_z":4.7,"color":Color("#647568")},
@@ -4234,7 +4233,7 @@ func walking_pace(base: float, dry: bool = true) -> float:
 
 func claim_starter_home() -> bool:
 	if starter_home or not home_computer_open: return false
-	if active_business!=ShopLife.Venue.HOUSE_CO and alien.position.distance_to(WestwoodMarket.KIOSKS[1])>=3.3: return false
+	if active_business!=ShopLife.Venue.HOUSE_CO: return false
 	starter_home = true
 	escape_pod.sync_surface()
 	if house_co_owner.introduction==HouseCoOwner.Introduction.WAITING:
@@ -4307,7 +4306,6 @@ func restore_house_account(progress: Dictionary):
 			recycling_cash += clampi(order[0],0,20)
 
 const COMPUTER_SEAT := Vector3(-1.8, 0, -.85)
-var market_kiosks: Array[Button] = []
 var home_controls: ShopComputer
 var shop_monitor: MeshInstance3D
 
@@ -4324,34 +4322,6 @@ func setup_home_mode(root: Control):
 	root.add_child(home_controls)
 	home_controls.build(self)
 	home_controls.closed.connect(close_shop_computer)
-	for i in range(WestwoodMarket.KIOSKS.size()):
-		var button := Button.new()
-		root.add_child(button)
-		button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-		button.position += Vector2(-245,-174)
-		button.size = Vector2(221,56)
-		button.text = ["Visit Bank","Browse House Co"][i]
-		button.hide()
-		button.pressed.connect(open_market_kiosk.bind(i))
-		market_kiosks.append(button)
-
-func update_market_kiosks():
-	for i in range(market_kiosks.size()):
-		market_kiosks[i].visible = can_visit_market(i)
-
-func can_visit_market(i: int) -> bool:
-	return active_business<0 and not inside_mode and not wall_map_open and not home_computer_open and not jailed and not emergency_active and not police_escort \
-		and recovery_time<=0.0 and social.stun_left<=0.0 and alien.position.distance_to(WestwoodMarket.KIOSKS[i])<3.3
-
-func open_market_kiosk(i: int):
-	if not can_visit_market(i): return
-	home_computer_open = true
-	stop_player_input()
-	social.hide_actions()
-	update_market_kiosks()
-	stick_base.hide()
-	home_controls.open(i)
-
 
 func enter_home_mode():
 	if emergency_active or police_escort or jailed or alien.position.distance_to(alien_home)>4.0: return
@@ -5164,15 +5134,19 @@ var eye_color_index: int = AppearanceMenu.PRESET_COLORS[0][3]
 var shoe_color_index: int = AppearanceMenu.PRESET_COLORS[0][4]
 const WESTWOOD_SHOES := 10
 const WESTWOOD_OUTFITTERS := 11
+const QUARRY_MINE := 22
+const QuarryMine := preload("res://QuarryMine.gd")
+var quarry_mine := QuarryMine.new()
+var mall_room: Node3D
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
 	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","Westwood Bank","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
-	"Backlot Storage","No Refunds","Lost Property","Return to Sender"]
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine"]
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(4,0,69.38),Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
-	WestwoodMarket.SHOE_DOOR,WestwoodMarket.OUTFITTER_DOOR,WestwoodMarket.BANK_DOOR,WestwoodMarket.HOUSE_CO_DOOR,
+	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
 	Vector3(76,0,13.98),Vector3(48,0,25.58),Vector3(-76,0,13.74),Vector3(-68,0,-59.5),
-	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR]
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR]
 const NORTH_FACING_SHOPS := [ShopLife.Venue.COMMUNITY,ShopLife.Venue.CONVENIENCE,ShopLife.Venue.POST,ShopLife.Venue.FLEA,
 	ShopLife.Venue.BACKLOT,ShopLife.Venue.NO_REFUNDS,ShopLife.Venue.LOST_PROPERTY,ShopLife.Venue.RETURN_DEPOT]
 var business_rooms: Array[Node3D] = []
@@ -5248,10 +5222,31 @@ func room_piece(parent: Node3D,pos: Vector3,dimensions: Vector3,tint: Color) -> 
 	return mesh_at(shape,pos,tint,parent)
 
 func setup_business_rooms():
+	mall_room = Node3D.new()
+	add_child(mall_room)
+	mall_room.position = Vector3(200,0,294)
+	WestwoodMarket.decorate_hall(self,mall_room)
+	mall_room.hide()
 	for i in range(business_names.size()):
 		var before := indoor_contacts.size()
 		var room := Node3D.new()
+		if i in WestwoodMarket.DEPARTMENTS:
+			mall_room.add_child(room)
+			room.position = WestwoodMarket.department_offset(i)
+			if i in [WESTWOOD_SHOES,WESTWOOD_OUTFITTERS]:
+				WestwoodMarket.decorate_room(self,room,i==WESTWOOD_SHOES)
+				shop_life.add_clerk(i,indoor_contacts[before].person)
+			else:
+				shop_life.decorate_new_room(i,room)
+			business_rooms.append(room)
+			continue
 		add_child(room)
+		if i==QUARRY_MINE:
+			room.position = Vector3(150,0,294)
+			quarry_mine.build(self,room)
+			room.hide()
+			business_rooms.append(room)
+			continue
 		room.position = Vector3(i*18,0,250)
 		var width := CommunityPlaza.INSIDE_WIDTH if i==ShopLife.Venue.COMMUNITY else 10.0
 		var depth := CommunityPlaza.INSIDE_DEPTH if i==ShopLife.Venue.COMMUNITY else 8.0
@@ -5264,8 +5259,6 @@ func setup_business_rooms():
 			decorate_fishing_shop(room,i)
 		elif i==2:
 			decorate_hospital(room)
-		elif i in [WESTWOOD_SHOES,WESTWOOD_OUTFITTERS]:
-			WestwoodMarket.decorate_room(self,room,i==WESTWOOD_SHOES)
 		elif i>=ShopLife.Venue.BANK:
 			shop_life.decorate_new_room(i,room)
 		else:
@@ -5328,6 +5321,7 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 		direction = view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y
 	if absf(direction.z)<.12: return
 	for i in range(business_doors.size()):
+		if i in WestwoodMarket.DEPARTMENTS and i!=ShopLife.Venue.HOUSE_CO: continue
 		if direction.z*business_exit_direction(i)>=-.12: continue
 		var door: Vector3 = business_doors[i]
 		var offset := alien.position-door
@@ -5345,36 +5339,58 @@ func enter_business_room(index: int):
 	southside.hide_action()
 	active_business = index
 	if index==ShopLife.Venue.HOUSE_CO: house_co_owner.return_to_shop()
-	for button in market_kiosks: button.hide()
-	shop_life.enter(index)
+	if index!=QUARRY_MINE: shop_life.enter(index)
 	if fishing_scales.has(index):
 		var parts: Array = fishing_scales[index]
 		scale_seller_arm = parts[0]
 		scale_needle = parts[1]
 		scale_tray = parts[2]
 		scale_parcel = parts[3]
-	var room := business_rooms[index]
+	var at_mall := index in WestwoodMarket.DEPARTMENTS
+	var room := mall_room if at_mall else business_rooms[index]
 	room.show()
-	teleport_player(room.position+Vector3(0,0,2.5))
-	view_camera.size = 14.2 if index==ShopLife.Venue.COMMUNITY else 10.0
+	var spawn := Vector3(WestwoodMarket.department_offset(index).x,0,2.8) if at_mall and index!=ShopLife.Venue.HOUSE_CO else Vector3(0,0,2.8)
+	teleport_player(room.position+spawn)
+	view_camera.size = 16.5 if at_mall or index==QUARRY_MINE else (14.2 if index==ShopLife.Venue.COMMUNITY else 10.0)
+	if index==QUARRY_MINE: quarry_mine.enter()
 	door_delay = 1
 	for control in [pickup_button,recycle_button,flea_button,enter_home_button,inside_button,yard_buy]:
 		control.hide()
 
 func update_business_room(delta: float):
 	door_delay = maxf(0,door_delay-delta)
-	var room := business_rooms[active_business]
+	var at_mall := active_business in WestwoodMarket.DEPARTMENTS
+	var in_mine := active_business==QUARRY_MINE
+	var room := mall_room if at_mall else business_rooms[active_business]
 	var right := view_camera.global_transform.basis.x
 	right.y = 0
 	var forward := -view_camera.global_transform.basis.z
 	forward.y = 0
 	var motion := (stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")).limit_length()
 	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
-	alien.position += direction*delta*walking_pace(2.8)
+	var step := direction*delta*walking_pace(2.8)
+	if in_mine:
+		alien.position = quarry_mine.clear_step(alien.position,alien.position+Vector3(step.x,0,0))
+		alien.position = quarry_mine.clear_step(alien.position,alien.position+Vector3(0,0,step.z))
+	elif at_mall:
+		var local := alien.position-room.position
+		local = WestwoodMarket.clear_hall_step(local,local+Vector3(step.x,0,0))
+		local = WestwoodMarket.clear_hall_step(local,local+Vector3(0,0,step.z))
+		alien.position = room.position+local
+	else:
+		alien.position += step
 	var community := active_business==ShopLife.Venue.COMMUNITY
 	var reach_x := CommunityPlaza.INSIDE_WIDTH*.5-.49 if community else 4.5
 	var reach_back := CommunityPlaza.INSIDE_DEPTH*.5-.49 if community else 3.5
 	var reach_front := CommunityPlaza.ROOM_EXIT+.16 if community else 3.9
+	if at_mall:
+		reach_x = WestwoodMarket.WIDTH*.5-.4
+		reach_back = WestwoodMarket.DEPTH*.5-.45
+		reach_front = WestwoodMarket.DEPTH*.5-.24
+	if in_mine:
+		reach_x = QuarryMine.WIDTH*.5-1.12
+		reach_back = QuarryMine.BACK-.46
+		reach_front = QuarryMine.EXIT+.25
 	alien.position.x = clampf(alien.position.x,room.position.x-reach_x,room.position.x+reach_x)
 	alien.position.z = clampf(alien.position.z,room.position.z-reach_back,room.position.z+reach_front)
 	if motion.length()>.08:
@@ -5386,12 +5402,28 @@ func update_business_room(delta: float):
 		alien.get_node("LeftLeg").rotation.x = 0
 		alien.get_node("RightLeg").rotation.x = 0
 	sync_cozy_arms(alien)
-	view_camera.position = room.position+Vector3(6,15,22)
-	view_camera.look_at(room.position)
-	alien_status.text = business_names[active_business]+" • Inside"
-	shop_life.indoors_update(delta)
+	var focus := alien.position if at_mall or in_mine else room.position
+	view_camera.position = focus+Vector3(6,15,22)
+	view_camera.look_at(focus)
+	if at_mall:
+		var local := alien.position-room.position
+		var department := WestwoodMarket.nearest_department(local)
+		if absf(local.x-WestwoodMarket.department_offset(department).x)<3.6 and local.z<1.65 and department!=active_business:
+			active_business = department
+			if department==ShopLife.Venue.HOUSE_CO: house_co_owner.return_to_shop()
+			shop_life.enter(department)
+		alien_status.text = "Westwood Mall • "+business_names[active_business]
+		shop_life.indoors_update(delta)
+	elif in_mine:
+		alien_status.text = "Quarry Mine • Ore veins"
+		quarry_mine.update_controls()
+	else:
+		alien_status.text = business_names[active_business]+" • Inside"
+		shop_life.indoors_update(delta)
 	update_main_building_controls(room,delta)
 	var exit_line := CommunityPlaza.ROOM_EXIT-.25 if community else 3.4
+	if at_mall: exit_line = 4.86
+	if in_mine: exit_line = QuarryMine.EXIT
 	if door_delay<=0 and absf(alien.position.x-room.position.x)<1.1 and alien.position.z>room.position.z+exit_line:
 		leave_business_room()
 
@@ -5402,9 +5434,16 @@ func leave_business_room():
 	for b in object_buttons: b.hide()
 	shop_life.leave()
 	close_fishing()
-	business_rooms[index].hide()
+	var at_mall := index in WestwoodMarket.DEPARTMENTS
+	var room := mall_room if at_mall else business_rooms[index]
+	room.hide()
 	active_business = -1
-	teleport_player(business_doors[index]+Vector3(0,0,1.8*business_exit_direction(index)))
+	var exit: Vector3 = business_doors[index]+Vector3(0,0,1.8*business_exit_direction(index))
+	if index==QUARRY_MINE:
+		quarry_mine.leave()
+		exit = WestDistricts.MINE_EXIT
+	if at_mall: exit = WestwoodMarket.EXIT_AT
+	teleport_player(exit)
 	view_camera.size = 17
 	door_delay = 2
 
@@ -6254,6 +6293,10 @@ func setup_object_controls(root: Control):
 		b.pressed.connect(object_action.bind(i))
 
 func object_action(i: int):
+	if active_business==QUARRY_MINE:
+		if i==0: quarry_mine.collect_vein()
+		elif i==2: leave_business_room()
+		return
 	if inside_mode:
 		if home_computer_open or wall_map_open: return
 		var p := alien.position-interior_origin
@@ -7139,7 +7182,6 @@ func setup_wall_map(root: Control):
 func open_wall_map():
 	if wall_map_open or jailed or emergency_active or police_escort or active_business>=0 or escape_pod.crash_time>=0.0: return
 	for control in [enter_home_button,recycle_button,pickup_button,flea_button,yard_buy,hat_buy]: control.hide()
-	for button in market_kiosks: button.hide()
 	social.hide_actions()
 	wall_map_open = true
 	northside.end_date()
@@ -7220,15 +7262,18 @@ func capture_progress() -> Dictionary:
 		"weekly_market":weekly_market.snapshot(),"plaza_merchant":plaza_merchant.snapshot(),"pda":pda.snapshot(),
 		"southside_job_day":southside.job_day,"southside_job_stage":southside.job_stage,
 		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
-		"house_co_intro":house_co_owner.introduction,"pod_storage":escape_pod.snapshot()}
+		"house_co_intro":house_co_owner.introduction,"pod_storage":escape_pod.snapshot(),
+		"quarry_mine":{"mine_day":quarry_mine.mine_day,"ore_mask":quarry_mine.ore_mask}}
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
 	if progress.inside_escape_pod: progress.position = EscapePod.EXIT
 	if active_business==ShopLife.Venue.MOTEL:
 		progress.position = business_doors[active_business]+Vector3(0,0,1.8)
+	if active_business in WestwoodMarket.DEPARTMENTS: progress.position = WestwoodMarket.EXIT_AT
+	if active_business==QUARRY_MINE: progress.position = WestDistricts.MINE_EXIT
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
-	progress.land_layout = 4
+	progress.land_layout = 5
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:
 		progress.position = BUS_STOPS[bus_departure].shelter
 	return progress.duplicate(true)
@@ -7310,6 +7355,8 @@ func valid_saved_progress(progress: Variant) -> bool:
 		if progress.get("lot_level",0)!=0 or progress.get("lot_fixtures",0)!=0: return false
 	if not social.valid_snapshot(progress.get("town_social",{}),progress.day) or not valid_house_account(progress): return false
 	if not technology.valid_snapshot(progress.get("alien_technology",{}),progress.day): return false
+	var mine_progress: Variant = progress.get("quarry_mine",{})
+	if not mine_progress is Dictionary or not quarry_mine.valid_snapshot(mine_progress,progress.day): return false
 	if not weekly_market.valid_snapshot(progress.get("weekly_market",{}),progress.day): return false
 	if not plaza_merchant.valid_snapshot(progress.get("plaza_merchant",{}),progress.day): return false
 	if not pda.valid_snapshot(progress.get("pda",{})): return false
@@ -7438,7 +7485,6 @@ func reset_for_load():
 	escape_pod.reset()
 	technology.close_panel()
 	close_shop_computer()
-	for button in market_kiosks: button.hide()
 	social.close_scene()
 	cancel_bus_trip()
 	if wall_map_open: close_wall_map()
@@ -7496,6 +7542,9 @@ func restore_progress(progress: Dictionary):
 		introduction = HouseCoOwner.Introduction.WAITING
 	house_co_owner.restore(introduction)
 	social.restore(progress.get("town_social",{}))
+	var mine_progress: Dictionary = progress.get("quarry_mine",{})
+	quarry_mine.mine_day = mine_progress.get("mine_day",0)
+	quarry_mine.ore_mask = mine_progress.get("ore_mask",0)
 	weekly_market.restore(progress.get("weekly_market",{}))
 	plaza_merchant.restore(progress.get("plaza_merchant",{}))
 	technology.restore(progress.get("alien_technology",{}))
@@ -7559,6 +7608,14 @@ func restore_progress(progress: Dictionary):
 	if CommunityPlaza.AREA.has_point(Vector2(position.x,position.z)) and world_blocked(position,Vector3.INF):
 		var clear_plaza := clear_item_position(position)
 		position = clear_plaza if clear_plaza.is_finite() else Vector3(4,0,67.8)
+	if land_layout<5 and world_blocked(position,Vector3.INF):
+		if WestwoodMarket.AREA.has_point(Vector2(position.x,position.z)):
+			position = WestwoodMarket.EXIT_AT
+		elif expansion_area==3:
+			position = WestDistricts.QUARRY_GATE
+		elif expansion_area in [0,1]:
+			var clear_district := clear_item_position(position)
+			position = clear_district if clear_district.is_finite() else [WestDistricts.HISTORY_DESK,Vector3(-116,0,-138)][expansion_area]
 	if WestDistricts.in_quarry_cut(position): position.y = ground_height(position)
 	if OuterAreas.is_forest(position) and world_blocked(position,Vector3.INF):
 		var clearing := clear_item_position(position)

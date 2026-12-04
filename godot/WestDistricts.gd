@@ -9,12 +9,17 @@ const QUARRY_RADIUS := Vector2(32,34)
 const OLD_BRIDGE_X := -197.0
 const GRAVE_GATE := Vector3(-213,0,17.0)
 const QUARRY_GATE := Vector3(-77,0,95.0)
+const MINE_DOOR := Vector3(-72.5,-9.6,131.8)
+const MINE_EXIT := MINE_DOOR+Vector3(0,0,2.1)
+const HISTORY_DESK := Vector3(-227,0,-56.6)
+const HISTORY_STOPS := [Vector3(-233,0,-58.0),Vector3(-213.4,0,-61.8),Vector3(-201.0,0,-47.0)]
+const RUIN_COURTS := [Vector3(-131,0,-150),Vector3(-120,0,-173),Vector3(-82,0,-157)]
 const QUARRY_APPROACH := [
 	Vector3(-77,0,87.36), Vector3(-80.9,0,87.36), Vector3(-81.1,0,90.5),
 	Vector3(-80.9,0,92.6), QUARRY_GATE,
 ]
 const RUINS_TRAIL := [
-	Vector3(-116.4,0,-103.7), Vector3(-116.45,0,-113.5), Vector3(-115.9,0,-126),
+	Vector3(-80,0,-103.7), Vector3(-79.0,0,-117.5), Vector3(-97,0,-120.7), Vector3(-115.9,0,-126),
 	Vector3(-116,0,-139.8), Vector3(-117.5,0,-143.5), Vector3(-117.1,0,-146.6),
 	Vector3(-111,0,-150.5), Vector3(-111,0,-154.8), Vector3(-101,0,-160), Vector3(-91,0,-163),
 ]
@@ -137,6 +142,27 @@ func old_town(world: Node3D):
 	world.landscape.walk(world,PackedVector3Array([Vector3(-193.5,0,-64),Vector3(-189,0,-68),Vector3(-178,0,-73.1)]),.88,.094)
 	world.destination_sign("HISTORIC OLD TOWN",Vector3(-202,1.85,-52),44)
 	world.destination_sign("HISTORY HALL & SQUARE ←",Vector3(-190,1.52,-71),34)
+	var archive_walk := craft_street([Vector3(-199.7,0,-64),Vector3(-206,0,-60),Vector3(-213,0,-55),
+		Vector3(-227,0,-54.3),Vector3(-233,0,-56.8)])
+	world.landscape.walk(world,archive_walk.get_baked_points(),1.02,.194)
+	world.landscape.walk(world,craft_street([Vector3(-206,0,-59.1),Vector3(-204,0,-53),HISTORY_STOPS[2]]).get_baked_points(),.88,.106)
+	wayfinding(world,Vector3(-207.8,0,-56.25),"Heritage trail")
+	wayfinding(world,Vector3(-202.2,0,-49.1),"Bridge overlook")
+	for x in [-231.8,-219.4]:
+		var booth := Vector3(x,0,-72.5)
+		world.box(booth+Vector3(0,.52,0),Vector3(2.46,.88,.72),Color("#8b634e"))
+		for side in [-1.0,1.0]:
+			world.box(booth+Vector3(side*1.02,1.31,-.31),Vector3(.15,1.90,.15),IRON)
+		for stripe in range(7):
+			world.box(booth+Vector3((stripe-3)*.36,2.22,0),Vector3(.37,.12,1.2),
+				Color("#b97d64") if stripe%2==0 else Color("#e5ceb0"))
+		world.imported_prop("survival-barrel-open",booth+Vector3(1.7,.13,.1),.69,world)
+	for at in [Vector3(-231,0,-54.9),Vector3(-216,0,-55.5),Vector3(-202.4,0,-45.2)]:
+		world.box(at+Vector3(0,.36,0),Vector3(2.11,.21,.65),Color("#ad8160"))
+		for side in [-1.0,1.0]:
+			world.box(at+Vector3(side*.73,.20,0),Vector3(.25,.40,.49),STONE)
+		world.community_lamp(at+Vector3(-1.8,0,0))
+
 
 func ruins(world: Node3D):
 	var path := craft_street(RUINS_TRAIL)
@@ -155,8 +181,8 @@ func ruins(world: Node3D):
 	wayfinding(world,Vector3(-118,0,-147.3),"Bell post")
 	wayfinding(world,Vector3(-101,0,-159.5),"Canal gate • Cistern")
 	for i in range(6):
-		world.box(Vector3(-116.4,.190,-100.77+i*.69),Vector3(1.51,.017,.27),Color("#ece0c4")).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world.destination_sign("RUINS TRAIL ↑",Vector3(-116.47,1.48,-104.8),34)
+		world.box(Vector3(-80.05,.190,-100.77+i*.69),Vector3(1.51,.017,.27),Color("#ece0c4")).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.destination_sign("RUINS TRAIL ↑",Vector3(-80.05,1.48,-103.2),34)
 	world.destination_sign("OVERGROWN RUINS",Vector3(-115,1.55,-140),42)
 	for line: Array in [[-129.0,-120.0,-156.0],[-105.0,-88.0,-169.0],[-114.0,-100.0,-145.0],[-139.0,-127.0,-167.0]]:
 		for i in range(ceili((line[1]-line[0])/1.56)):
@@ -187,6 +213,46 @@ func ruins(world: Node3D):
 		world.imported_prop("plant-bush",at,1.36+float(i%3)*.37,world)
 		if i%4==1:
 			world.imported_prop("tree-oak-dark",at,4.8,world)
+
+	extend_ruins(world)
+
+func extend_ruins(world: Node3D):
+	var lanes := [
+		[Vector3(-116.5,0,-142.9),Vector3(-123,0,-143),RUIN_COURTS[0],Vector3(-129,0,-159),Vector3(-124,0,-162),RUIN_COURTS[1]],
+		[RUIN_COURTS[1],Vector3(-113,0,-171),Vector3(-109.5,0,-167.8),Vector3(-104.5,0,-161.0)],
+		[Vector3(-93.5,0,-161.4),Vector3(-86,0,-160.5),RUIN_COURTS[2],Vector3(-85,0,-150.5),Vector3(-98,0,-147.6),Vector3(-105,0,-141.3),Vector3(-114,0,-141.3)]
+	]
+	for anchors: Array in lanes:
+		world.landscape.walk(world,craft_street(anchors).get_baked_points(),1.12,.098)
+	for i in range(RUIN_COURTS.size()):
+		var at: Vector3 = RUIN_COURTS[i]
+		var flag: MeshInstance3D = world.box(at+Vector3(0,.066,0),Vector3(8.1,.12,6.4),STONE)
+		flag.material_override = world.district_art.surface("stone",STONE.lightened(float(i)*.05))
+		wayfinding(world,at+Vector3(-3.25,0,2.44),["Old pump court","Sunken garden","Watchtower foundations"][i])
+		world.community_lamp(at+Vector3(3.62,0,-2.28))
+		for side in [-1.0,1.0]:
+			for j in range(4):
+				var corner := at+Vector3(side*3.43,0,-1.75+float(j)*1.38)
+				if (i==0 and j==2) or (i==2 and j==1): continue
+				var height := .51+float((j+i)%3)*.40
+				world.box(corner+Vector3(0,height*.5,0),Vector3(.73,height,1.35),STONE.darkened(.12))
+				world.register_world_solid(Rect2(corner.x-.365,corner.z-.68,.73,1.36),false)
+				if j%2==0: world.imported_prop("plant-bush",corner+Vector3(side*.65,0,.36),1.35,world)
+	var pump := RUIN_COURTS[0]+Vector3(0,0,-2.34)
+	make_cylinder(world,pump+Vector3(0,.37,0),1.05,.74,STONE)
+	make_cylinder(world,pump+Vector3(0,.75,0),.81,.03,Color("#537c77"))
+	world.register_world_solid(Rect2(pump.x-1.04,pump.z-.85,2.08,1.7),false)
+	var garden := RUIN_COURTS[1]+Vector3(.63,0,-2.1)
+	world.box(garden+Vector3(0,.09,0),Vector3(2.8,.18,1.46),Color("#5a765c"))
+	for i in range(5):
+		world.imported_prop("plant-bush",garden+Vector3((i-2)*.45,.14,sin(float(i))*.31),.96,world)
+	var tower := RUIN_COURTS[2]+Vector3(.2,0,-1.94)
+	for x in [-1.63,1.63]:
+		world.box(tower+Vector3(x,1.52,0),Vector3(.86,3.04,1.32),STONE)
+		world.register_world_solid(Rect2(tower.x+x-.43,tower.z-.66,.86,1.32),true)
+	world.box(tower+Vector3(0,2.73,0),Vector3(3.51,.63,1.36),STONE)
+	for i in range(4):
+		world.box(tower+Vector3(-1.5+float(i),3.25,0),Vector3(.55,.56,1.40),STONE.lightened(.12))
 
 func cemetery(world: Node3D):
 	var fence_z := 18.0
@@ -237,27 +303,25 @@ static func spiral_route() -> PackedVector3Array:
 		path.append(Vector3(QUARRY_CENTER.x+cos(theta)*QUARRY_RADIUS.x*radius,0,QUARRY_CENTER.y+sin(theta)*QUARRY_RADIUS.y*radius))
 	return path
 
+static func quarry_surface(at: Vector3) -> float:
+	var radius := ((Vector2(at.x,at.z)-QUARRY_CENTER)/QUARRY_RADIUS).length()
+	return -9.6+2.4*(smoothstep(.19,.37,radius)+smoothstep(.40,.58,radius)
+		+smoothstep(.61,.79,radius)+smoothstep(.82,1.0,radius))
+
 static func quarry_height(at: Vector3) -> float:
-	var relative := (Vector2(at.x,at.z)-QUARRY_CENTER)/QUARRY_RADIUS
-	var radius := relative.length()
-	if radius>=1.0: return 0.0
-	var shelves := smoothstep(.20,.33,radius)+smoothstep(.42,.56,radius)+smoothstep(.65,.78,radius)+smoothstep(.88,1.0,radius)
-	var height := -9.8+2.45*shelves
-	if radius<.12: return height
-	var angle := fposmod(atan2(relative.y,relative.x)+PI*.5,TAU)
-	var nearest := INF
-	var grade := height
-	for lap in [0.0,1.0]:
-		var t: float = (angle+lap*TAU)/(TAU*1.80)
-		if t>1.0: continue
-		var gap := absf(radius-lerpf(1.0,.115,t))*31.0
-		if gap<nearest:
-			nearest = gap
-			grade = -9.8*t
-	return lerpf(grade,height,smoothstep(1.32,3.05,nearest))
+	# Match the triangles of the rendered ground, including the rim.
+	var cell := Vector3(floorf(at.x),0,floorf(at.z))
+	var fraction := at-cell
+	var nw := quarry_surface(cell)
+	var se := quarry_surface(cell+Vector3(1,0,1))
+	if fraction.x>=fraction.z:
+		var ne := quarry_surface(cell+Vector3.RIGHT)
+		return nw+(ne-nw)*fraction.x+(se-ne)*fraction.z
+	var sw := quarry_surface(cell+Vector3.BACK)
+	return nw+(se-sw)*fraction.x+(sw-nw)*fraction.z
 
 static func in_quarry_cut(at: Vector3) -> bool:
-	return ((Vector2(at.x,at.z)-QUARRY_CENTER)/QUARRY_RADIUS).length_squared()<1.0
+	return Rect2(QUARRY_CENTER-QUARRY_RADIUS-Vector2.ONE,QUARRY_RADIUS*2.0+Vector2.ONE*2.0).has_point(Vector2(at.x,at.z))
 
 func quarry(world: Node3D):
 	var surface := SurfaceTool.new()
@@ -267,9 +331,10 @@ func quarry(world: Node3D):
 			var grid := [Vector3(x,0,z),Vector3(x+1,0,z),Vector3(x+1,0,z+1),Vector3(x,0,z+1)]
 			for index in [0,1,2,0,2,3]:
 				var v: Vector3 = grid[index]
-				v.y = quarry_height(v)-.05
+				v.y = quarry_surface(v)-.025
 				var gravel := .45+.18*sin(v.x*.69+v.z*.56)+.12*sin(v.z*1.83)
-				var dirt := Color("#9f9b78").lerp(Color("#b4a58c"),gravel)
+				var stratum := smoothstep(.38,.66,absf(sin(v.y*PI/2.4)))
+				var dirt := Color("#b19779").lerp(Color("#726254"),stratum*.65).lerp(Color("#d6c0a1"),gravel*.42)
 				surface.set_color(dirt)
 				surface.set_uv(Vector2(v.x/(world.GROUND_HALF_WIDTH*2.0)+.5,v.z/(world.GROUND_HALF_DEPTH*2.0)+.5))
 				surface.add_vertex(v)
@@ -281,7 +346,17 @@ func quarry(world: Node3D):
 	ground.set_shader_parameter("meadow",world.landscape.terrain_texture(world.GROUND_HALF_WIDTH,world.GROUND_HALF_DEPTH))
 	bowl.material_override = ground
 	var ramp := spiral_route()
-	world.town_strip(ramp,1.35,.078,EARTH,quarry_height)
+	world.town_strip(ramp,2.04,.062,Color("#ad875f"),quarry_height)
+	var floor_trail := PackedVector3Array([ramp[-1],Vector3(-78,0,132.8),Vector3(-75,0,135.2),Vector3(MINE_EXIT.x,0,MINE_EXIT.z),MINE_DOOR])
+	world.town_strip(floor_trail,1.75,.064,Color("#ad875f"),quarry_height)
+	build_mine_portal(world)
+	for at in [Vector3(-98,0,126),Vector3(-63,0,114),Vector3(-59,0,143),Vector3(-94,0,145)]:
+		for i in range(4):
+			var foot: Vector3 = at+Vector3(float(i)*1.6,0,sin(float(i))*.8)
+			if near_ramp(foot,ramp) or foot.distance_to(Vector3(MINE_DOOR.x,0,MINE_DOOR.z))<8.0: continue
+			foot.y = quarry_height(foot)
+			world.box(foot+Vector3(0,.68,0),Vector3(1.66,1.45+float(i%2)*.44,1.45),STONE.darkened(.09*float(i)))
+			world.register_world_solid(Rect2(foot.x-.83,foot.z-.725,1.66,1.45),true)
 	for i in range(5,ramp.size()-3,7):
 		var at := ramp[i]
 		var tangent := (ramp[i+1]-at).normalized()
@@ -313,13 +388,13 @@ func quarry(world: Node3D):
 			var at := Vector3(QUARRY_CENTER.x+cos(theta)*32.8,0,QUARRY_CENTER.y+sin(theta)*34.8)
 			world.box(at+Vector3(0,.47,0),Vector3(.15,.94,.16),IRON)
 		world.box(Vector3(-77+side*7.2,.22,96.0),Vector3(6.8,.44,.39),STONE)
-	world.destination_sign("QUARRY • SPIRAL WALK",Vector3(-80.25,1.67,94.8),40)
+	world.destination_sign("QUARRY • MINE TRAIL",Vector3(-80.25,1.67,94.8),40)
 	wayfinding(world,Vector3(-44,0,103),"Maple Lake →")
 	for i in range(46):
 		var angle := float(i)*2.39996
 		var radius := .08+.78*fmod(i*.376,1.0)
 		var at := Vector3(QUARRY_CENTER.x+cos(angle)*32.0*radius,0,QUARRY_CENTER.y+sin(angle)*34.0*radius)
-		if near_ramp(at,ramp): continue
+		if near_ramp(at,ramp) or near_ramp(at,floor_trail) or Vector2(at.x,at.z).distance_to(QUARRY_CENTER)<10.0: continue
 		at.y = quarry_height(at)
 		var scale := .74+fmod(i*.31,1.51)
 		var stone: MeshInstance3D = world.ball(at+Vector3(0,.33,0),Vector3(scale,scale*.72,scale*.82),STONE.darkened(.14*fmod(i*.23,1.0)))
@@ -330,6 +405,30 @@ func quarry(world: Node3D):
 	world.box(shed+Vector3(0,1.04,0),Vector3(4.2,2.08,3.0),Color("#8c725c"))
 	world.district_art.gable(world,world,shed+Vector3(0,2.41,0),Vector3(4.58,.82,3.37),Color("#5f6d6c"))
 	world.district_art.door(world,world,shed+Vector3(0,1.04,1.55),Color("#5a5351"))
+
+func build_mine_portal(world: Node3D):
+	var door := MINE_DOOR
+	var wood := Color("#705244")
+	var stone := Color("#71685d")
+	for side in [-1.0,1.0]:
+		var center := door+Vector3(side*2.72,1.38,-1.23)
+		world.box(center,Vector3(2.65,2.85,3.2),stone)
+		world.register_world_solid(Rect2(center.x-1.325,center.z-1.6,2.65,3.2),true)
+		world.box(door+Vector3(side*1.23,1.13,.14),Vector3(.23,2.26,.38),wood)
+		var lamp: MeshInstance3D = world.box(door+Vector3(side*1.49,1.77,.52),Vector3(.18,.30,.18),Color("#f2b765"))
+		lamp.material_override.emission_enabled = true
+		lamp.material_override.emission = Color("#efab57")
+	world.box(door+Vector3(0,2.22,.14),Vector3(2.7,.31,.38),wood)
+	world.box(door+Vector3(0,2.74,-1.23),Vector3(3.1,.88,3.2),stone.darkened(.16))
+	world.box(door+Vector3(0,1.12,-1.14),Vector3(2.35,2.24,.14),Color("#27252b"))
+	world.destination_sign("QUARRY MINE",door+Vector3(0,2.84,.78),35)
+	for i in range(8):
+		world.box(door+Vector3(0,.045,.33+float(i)*.58),Vector3(1.52,.09,.16),wood)
+	for side in [-1.0,1.0]:
+		world.box(door+Vector3(side*.44,.10,2.39),Vector3(.064,.095,4.9),IRON)
+	var bins := door+Vector3(4.5,.2,.74)
+	for i in range(3):
+		world.imported_prop("survival-barrel",bins+Vector3(float(i)*1.1,0,0),.78,world)
 
 func near_ramp(at: Vector3, ramp: PackedVector3Array) -> bool:
 	for point in ramp:

@@ -4,7 +4,7 @@ const Menu := preload("res://MenuCard.gd")
 const Market := preload("res://WestwoodMarket.gd")
 const TITLE := "Ellis"
 const ARRIVAL := [Vector3(-4.6,0,-5.8),Vector3(-4.45,0,-11.25),Vector3(-4.08,0,-13.52)]
-const DIRECTIONS := "House Co is next to the bank in Westwood Market. Take the town bus to Westwood Estates, then follow the road east."
+const DIRECTIONS := "House Co is inside Westwood Mall, next to the bank. Take the town bus to the mall and walk through the main entrance."
 enum Introduction { NONE, WAITING, INVITED }
 
 var world: Node3D
@@ -98,7 +98,7 @@ func close_greeting():
 	introduction = Introduction.INVITED
 	world.stick_base.show()
 	world.stop_player_input()
-	world.recycle_notice = "Starter tent and computer • House Co at Westwood Market"
+	world.recycle_notice = "Starter tent and computer • House Co at Westwood Mall"
 	world.recycle_notice_time = 9.0
 	world.refresh_recycling_hud()
 	if person.get_parent()==world:
@@ -109,7 +109,7 @@ func show_market_map():
 	close_greeting()
 	world.open_wall_map()
 	if not world.wall_map_open: return
-	world.camera_focus = Market.KIOSKS[1]
+	world.camera_focus = Market.DOOR
 	world.view_camera.position = world.camera_focus+world.map_offset()
 	world.view_camera.look_at(world.camera_focus)
 	world.view_camera.size = 86.0

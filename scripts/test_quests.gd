@@ -66,6 +66,7 @@ func run():
 	close()
 
 	check_west()
+	check_district_upgrade()
 	check_southside()
 	await check_hatches()
 	check_pod()
@@ -75,7 +76,7 @@ func run():
 	check_weekly_market()
 	check_plaza_and_pda()
 	check_mirror()
-	if failures==0: print("Quest and save tests passed, including the plaza shops, PDA, and all ten mirror presets.")
+	if failures==0: print("Quest and save tests passed, including the quarry mine, mall, walking routes, district trails, and cliff wildlife.")
 	quit(0 if failures==0 else 1)
 
 func check_west():
@@ -143,6 +144,75 @@ func check_west():
 	check(notes.west.ruins_paid and town.cash_cents()==cash+1000 and not notes.field_ready("ruins_desk"),"Ruins payment was missing or repeatable")
 	var finished: Dictionary = town.capture_progress()
 	check(town.valid_saved_progress(finished),"Completed ruins save was rejected")
+
+func check_district_upgrade():
+	var ramp := Districts.spiral_route()
+	var anchors := Array(ramp)
+	anchors.append_array([Vector3(-75,0,135.2),Vector3(Districts.MINE_EXIT.x,0,Districts.MINE_EXIT.z)])
+	for side in [-.65,0.0,.65]:
+		for reverse in [false,true]:
+			check_walk("Quarry ramp edge and mine approach",Districts.craft_street(anchors),side,reverse)
+
+	town.door_delay = 0.0
+	town.teleport_player(Districts.MINE_DOOR+Vector3(0,0,.36))
+	town.check_business_door(0.1,Vector3.FORWARD)
+	check(town.active_business==town.QUARRY_MINE and town.view_camera.environment==town.quarry_mine.environment,"Walking through the mine entrance did not load the mine")
+	var mine: RefCounted = town.quarry_mine
+	town.teleport_player(mine.room.position+mine.VEINS[0]+Vector3(1,0,0))
+	var cash: int = town.cash_cents()
+	town.object_action(0)
+	town.object_action(0)
+	check(town.cash_cents()==cash+mine.VALUES[0] and mine.ore_mask==1,"Mine vein did not pay once")
+	var checkpoint: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(checkpoint) and checkpoint.position==Districts.MINE_EXIT,"Mine save does not restore at the quarry exit")
+	town.object_action(2)
+	check(town.active_business==-1 and town.alien.position==Districts.MINE_EXIT and town.sunlight.visible,"Leaving the mine did not restore the outdoors")
+	var legacy := checkpoint.duplicate(true)
+	legacy.erase("quarry_mine")
+	for key in ["tour_started","tour_masks","tour_paid"]:
+		legacy.alien_technology.west_fieldwork.erase(key)
+	check(town.valid_saved_progress(legacy),"A save from before the district update was rejected")
+
+	var mall := preload("res://WestwoodMarket.gd")
+	check_walk("Mall entrance",Districts.craft_street([Vector3(-115,0,-101.5),mall.EXIT_AT,mall.DOOR]),0.0,false)
+	town.door_delay = 0.0
+	town.teleport_player(mall.DOOR+Vector3(0,0,.55))
+	town.check_business_door(.03,Vector3.FORWARD)
+	check(town.mall_room.visible and town.active_business==town.ShopLife.Venue.HOUSE_CO,"The mall's single entrance did not open")
+	for venue: int in mall.DEPARTMENTS:
+		town.teleport_player(town.mall_room.position+mall.department_offset(venue)+Vector3(0,0,.08))
+		town.shop_life.daily[venue] = town.ShopLife.Visit.ORDINARY
+		town.update_business_room(0.0)
+		check(town.active_business==venue and town.shop_life.counter_button.visible,"Mall department is not reachable in the shared hall")
+	town.leave_business_room()
+	check(not town.mall_room.visible and town.alien.position==mall.EXIT_AT,"Mall department did not use the common exit")
+
+	for tour in [0,1]:
+		var desk := "history_desk" if tour==0 else "ruins_archive"
+		var prefix := "history_stop_" if tour==0 else "ruins_rubbing_"
+		use_site(desk)
+		choose("Start the trail")
+		close()
+		for i in range(3):
+			use_site(prefix+str(i))
+			close()
+		cash = town.cash_cents()
+		use_site(desk)
+		close()
+		check(notes.west.tour_paid[tour] and town.cash_cents()==cash+(550 if tour==0 else 750),"District trail reward failed")
+	check(town.valid_saved_progress(town.capture_progress()),"Finished district trails failed save validation")
+
+	var wildlife: RefCounted = town.northside.wildlife
+	var lion_start: Vector3 = wildlife.lion.position
+	town.teleport_player(wildlife.ground(wildlife.TUMBLE_START))
+	wildlife.update(.3)
+	check(lion_start.distance_to(wildlife.lion.position)>.1,"The mountain lion did not wander")
+	wildlife.event_day = town.day
+	wildlife.tumble_state = 0
+	wildlife.update(.1)
+	check(wildlife.hiker.visible and wildlife.tumble_state==1,"The rare hiker event did not start near the trail")
+	for i in range(42): wildlife.update(.22)
+	check(not wildlife.hiker.visible,"The hiker did not recover and clear the trail")
 
 func check_southside():
 	notes.found = true

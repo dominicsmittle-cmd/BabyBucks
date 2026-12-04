@@ -1,17 +1,19 @@
 extends RefCounted
 
 const AREA := Rect2(-151,-117,77,33)
-const SHOE_DOOR := Vector3(-144,0,-105.42)
-const OUTFITTER_DOOR := Vector3(-88,0,-105.42)
-const BANK_DOOR := Vector3(-126,0,-105.42)
-const HOUSE_CO_DOOR := Vector3(-107,0,-105.42)
-const KIOSKS := [Vector3(-126,0,-104.4),Vector3(-107,0,-104.4)]
-const STOPS := [
-	["Pippin’s Shoes",Vector3(-144,0,-110),Color("#7da7a1"),Color("#4c6c6f")],
-	["Bank",Vector3(-126,0,-110),Color("#bbc4a2"),Color("#587066")],
-	["House Co",Vector3(-107,0,-110),Color("#e3c178"),Color("#aa7850")],
-	["Trail Outfitters",Vector3(-88,0,-110),Color("#aec1ae"),Color("#667d86")],
-]
+const DOOR := Vector3(-115,0,-105.42)
+const EXIT_AT := DOOR+Vector3(0,0,2.0)
+const DEPARTMENTS := [10,12,13,11]
+const WIDTH := 41.0
+const DEPTH := 11.0
+const DEPARTMENT_NAMES := ["Pippin’s Shoes","Westwood Bank","House Co","Trail Outfitters"]
+const ACCENTS := [Color("#59978e"),Color("#929f74"),Color("#c88c5b"),Color("#647999")]
+
+static func department_offset(venue: int) -> Vector3:
+	return Vector3((DEPARTMENTS.find(venue)-1.5)*9.8,0,-.75)
+
+static func nearest_department(local: Vector3) -> int:
+	return DEPARTMENTS[clampi(roundi(local.x/9.8+1.5),0,DEPARTMENTS.size()-1)]
 
 static func build(world: Node3D, access: Curve3D) -> Curve3D:
 	var plaza := world.box(Vector3(-115,.007,-101.2),Vector3(76,.13,12.8),Color("#b3ad91")) as MeshInstance3D
@@ -24,13 +26,13 @@ static func build(world: Node3D, access: Curve3D) -> Curve3D:
 	driveway.add_point(Vector3(-139,0,-99),Vector3(-3,0,0),Vector3(7,0,0))
 	driveway.add_point(Vector3(-86.2,0,-99),Vector3(-5,0,0),Vector3.ZERO)
 	world.town_strip(driveway.get_baked_points(),2.1,.176,Color("#515462"))
-	world.destination_sign("WESTWOOD MARKET",Vector3(-140,2.5,-94),47)
+	world.destination_sign("WESTWOOD MALL",Vector3(-140,2.5,-94),47)
 	var bays := PackedVector3Array()
 	for i in range(20):
 		var x := -139+i*2.65
 		if absf(x+108.0)>6.5: bays.append(Vector3(x,.13,-94.4))
 	world.repeated_road_boxes(bays,Vector3(.068,.023,2.62),Color("#f5e8cf"))
-	for i in range(STOPS.size()): storefront(world,STOPS[i],i)
+	build_front(world)
 	world.landscape.walk(world,PackedVector3Array([Vector3(-150,0,-103.48),Vector3(-79,0,-103.48)]),1.36,.11)
 	world.landscape.walk(world,PackedVector3Array([Vector3(-139,0,-92.96),Vector3(-89,0,-92.96),Vector3(-80,0,-91.58)]),1.03,.106)
 	var tiles := PackedVector3Array()
@@ -48,52 +50,58 @@ static func build(world: Node3D, access: Curve3D) -> Curve3D:
 		for u in [-.60,.60]: world.box(Vector3(x+u,.20,-96.7),Vector3(.086,.38,.39),Color("#667366"))
 	return driveway
 
-static func storefront(world: Node3D, shop: Array, index: int):
-	var p: Vector3 = shop[1]
-	var wall: Color = shop[2]
-	var trim: Color = shop[3]
-	var kind := "brick" if index in [1,2] else "siding"
-	var finish: StandardMaterial3D = world.district_art.surface(kind,wall)
-	world.box(p+Vector3(0,1.75,-.85),Vector3(12,3.5,5.80),wall).material_override = finish
+static func build_front(world: Node3D):
+	var center := Vector3(DOOR.x,0,-111.40)
+	var brick := Color("#a97961")
+	var trim := Color("#5c7f78")
+	var glass := Color("#5b8586")
+	var roof := Color("#4c5d62")
+	world.box(center+Vector3(0,2.0,-1.32),Vector3(66,4,7.65),brick).material_override = world.district_art.surface("brick",brick)
+	world.box(center+Vector3(0,4.05,.28),Vector3(67.0,.37,11.1),roof).material_override = world.district_art.surface("roof",roof)
 	for side in [-1.0,1.0]:
-		var wing := p+Vector3(side*3.48,1.75,2.90)
-		world.box(wing,Vector3(5.04,3.5,1.70),wall).material_override = finish
-		world.register_world_solid(Rect2(wing.x-2.52,wing.z-.85,5.04,1.70),true)
-	world.box(p+Vector3(0,2.95,2.90),Vector3(1.94,1.10,1.70),wall)
-	var art: RefCounted = world.district_art
-	var roof_tint := trim.darkened(.13)
-	match index:
-		0:
-			var cap: MeshInstance3D = world.box(p+Vector3(0,3.64,0),Vector3(12.64,.30,8.17),roof_tint)
-			cap.material_override = art.surface("roof",roof_tint)
-			world.box(p+Vector3(0,3.80,3.82),Vector3(12.55,.47,.23),trim)
-		1:
-			world.box(p+Vector3(0,3.73,0),Vector3(12.53,.41,8.22),trim)
-			world.box(p+Vector3(0,4.03,1.21),Vector3(5.53,.39,5.10),wall)
-			world.box(p+Vector3(0,4.20,1.21),Vector3(5.84,.16,5.43),trim)
-			for x in [-4.9,4.9]:
-				world.box(p+Vector3(x,1.69,3.78),Vector3(.27,3.38,.30),wall.lightened(.21))
-		2:
-			art.gable(world,world,p+Vector3(0,4.12,0),Vector3(8.17,1.38,12.65),roof_tint).rotation.y = PI*.5
-			world.box(p+Vector3(0,3.49,3.69),Vector3(12.64,.18,.28),trim)
-		3:
-			art.gable(world,world,p+Vector3(0,4.40,0),Vector3(8.34,1.92,12.72),roof_tint).rotation.y = PI*.5
-			world.box(p+Vector3(0,3.48,3.72),Vector3(12.65,.18,.31),trim)
-	world.box(p+Vector3(0,.12,4.22),Vector3(12,.23,.94),Color("#d9c8a5"))
-	world.box(p+Vector3(0,1.16,3.65),Vector3(1.91,2.32,.13),trim.darkened(.47))
-	world.box(p+Vector3(0,.135,3.84),Vector3(1.86,.24,.52),Color("#cab08c"))
-	var door: MeshInstance3D = world.box(p+Vector3(-.71,1.17,4.06),Vector3(.61,2.19,.12),trim)
-	door.rotation.y = -.96
-	world.ball(p+Vector3(-.54,1.04,4.33),Vector3(.10,.10,.10),Color("#f1c070"))
+		var front := Vector3(DOOR.x+side*17.3,0,DOOR.z-.65)
+		world.box(front+Vector3(0,1.83,0),Vector3(31.4,3.66,2.1),brick)
+		for i in range(8):
+			var x := front.x-13.2+float(i)*3.76
+			world.box(Vector3(x,1.74,DOOR.z+.44),Vector3(3.14,2.24,.11),trim)
+			world.box(Vector3(x,1.76,DOOR.z+.514),Vector3(2.91,2.04,.08),glass.lightened(.035*float(i%3)))
+			world.box(Vector3(x,1.74,DOOR.z+.572),Vector3(.108,2.03,.045),trim.darkened(.2))
+			world.box(Vector3(x,.66,DOOR.z+.65),Vector3(3.12,.14,.25),Color("#d9b98c"))
+		var pillar := DOOR+Vector3(side*1.60,1.94,1.15)
+		world.box(pillar,Vector3(.33,3.88,.35),trim.darkened(.12))
+		world.register_world_solid(Rect2(pillar.x-.17,pillar.z-.18,.34,.36),false)
+	world.box(DOOR+Vector3(0,.107,.83),Vector3(5.4,.18,3.05),Color("#c6b59b"))
+	world.box(DOOR+Vector3(0,3.58,.57),Vector3(11.7,.37,2.45),trim)
+	world.box(DOOR+Vector3(0,4.13,-.53),Vector3(11.9,1.27,.27),trim.darkened(.19))
+	world.district_art.paint_sign(world,"WESTWOOD MALL",DOOR+Vector3(0,4.14,-.365),62,Color("#fff2c3"))
+	world.destination_sign("SHOES   •   BANK   •   HOUSE CO   •   OUTFITTERS",DOOR+Vector3(0,2.99,1.74),31)
+
+static func decorate_hall(world: Node3D, room: Node3D):
+	var stone := Color("#b9b2a2")
+	var teal := Color("#567e77")
+	world.room_piece(room,Vector3(0,-.075,0),Vector3(WIDTH,.15,DEPTH),stone).material_override = world.district_art.surface("concrete",stone)
+	world.room_piece(room,Vector3(0,1.5,-DEPTH*.5),Vector3(WIDTH,3,.19),teal.darkened(.21))
 	for side in [-1.0,1.0]:
-		world.box(p+Vector3(side*3.55,1.56,3.80),Vector3(2.83,1.56,.12),trim)
-		world.box(p+Vector3(side*3.55,1.56,3.88),Vector3(2.65,1.39,.06),Color("#7faaa3"))
-		world.box(p+Vector3(side*3.55,1.56,3.92),Vector3(.092,1.39,.05),wall)
-		for i in range(5):
-			var strip: MeshInstance3D = world.box(p+Vector3(side*3.55+(i-2)*.55,2.52,4.16),Vector3(.53,.11,1.27),trim if i%2==0 else wall.lightened(.29))
-			strip.rotation.x = .17
-	world.box(p+Vector3(0,3.15,3.81),Vector3(4.5,.60,.16),trim)
-	world.destination_sign(shop[0].to_upper(),p+Vector3(0,3.19,4.11),43)
+		world.room_piece(room,Vector3(side*WIDTH*.5,1.45,0),Vector3(.19,2.9,DEPTH),teal)
+	for x in range(-19,21,2):
+		world.room_piece(room,Vector3(x,.010,2.1),Vector3(1.96,.024,2.15),teal.lightened(.30) if x%4==1 else Color("#d0c5ad"))
+	for i in range(DEPARTMENTS.size()):
+		var offset := department_offset(DEPARTMENTS[i])
+		world.room_piece(room,offset+Vector3(0,.018,-.12),Vector3(8.85,.029,7.2),ACCENTS[i].lerp(stone,.68))
+		var trim: Color = ACCENTS[i]
+		for side in [-1.0,1.0]:
+			world.room_piece(room,offset+Vector3(side*4.45,1.18,-.08),Vector3(.25,2.36,.27),trim)
+	for x in [-16.0,-8.0,8.0,16.0]:
+		world.room_piece(room,Vector3(x,.30,4.24),Vector3(2.7,.36,.68),teal)
+		world.room_piece(room,Vector3(x,.49,4.24),Vector3(2.66,.12,.67),Color("#bd8964"))
+	world.fishing_shop_sign(room,"EXIT",Vector3(0,.75,4.85))
+
+static func clear_hall_step(from: Vector3, to: Vector3) -> Vector3:
+	for venue in DEPARTMENTS:
+		var center := department_offset(venue)+Vector3(0,0,-1.94)
+		var counter := Rect2(center.x-2.43,center.z-.61,4.86,1.22)
+		if counter.has_point(Vector2(to.x,to.z)) and not counter.has_point(Vector2(from.x,from.z)): return from
+	return to
 
 static func decorate_room(world: Node3D, room: Node3D, shoe_shop: bool):
 	var wood := Color("#8b6147")
