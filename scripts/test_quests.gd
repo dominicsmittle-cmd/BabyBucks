@@ -7,6 +7,8 @@ const Districts := preload("res://WestDistricts.gd")
 const South := preload("res://Southside.gd")
 const Pod := preload("res://EscapePod.gd")
 const Cliffs := preload("res://NorthsideCliffs.gd")
+const Market := preload("res://WeeklyMarket.gd")
+const Fish := preload("res://FishingCatch.gd")
 
 var failures := 0
 var town: Node3D
@@ -66,7 +68,8 @@ func run():
 	town.leave_home_mode()
 	await check_wick()
 	check_weather()
-	if failures==0: print("Quest and save tests passed, including Wick’s button and the Northside storm route.")
+	check_weekly_market()
+	if failures==0: print("Quest and save tests passed, including the Community Market, Wick and the Northside storm route.")
 	quit(0 if failures==0 else 1)
 
 func check_west():
@@ -330,3 +333,99 @@ func check_weather():
 		close()
 	check(notes.stage[Technology.Project.WEATHER]==Technology.FINISH[Technology.Project.WEATHER],"Could not finish the storm quest")
 	check(town.valid_saved_progress(town.capture_progress()),"The weather objective did not validate in a save")
+
+func check_weekly_market():
+	var market = town.weekly_market
+	var legacy: Dictionary = town.capture_progress()
+	legacy.erase("weekly_market")
+	check(town.valid_saved_progress(legacy),"Build 191 saves must load without a market record")
+	town.restore_progress(legacy)
+	var due: int = market.listed_day()
+	check(Market.market_date(Market.FIRST_DAY) and due==18,"Weekly market scheduled the wrong day")
+	town.teleport_player(town.alien_home+Vector3(7,0,1))
+	notes.show_journal()
+	choose("Community Market")
+	check(notes.title.text.contains("Day 18"),"The journal did not advertise the next market")
+	choose("Pin objective")
+	close()
+	check(notes.tracked_quest=="market","The market could not be pinned from the journal")
+	var offers: Array[Dictionary] = market.orders(due)
+	var fish_id: int = offers[0].item
+	var first := fish_id*Fish.SPECIES_STRIDE+450
+	var large := fish_id*Fish.SPECIES_STRIDE+1500
+	town.fish_catch.clear()
+	town.fish_catch.append_array([large,first])
+	town.crate_goods = [0,0,0]
+	town.crate_stock_cost_cents = [0,0,0]
+	var item: int = offers[1].item
+	town.add_crate_stock(item,3,1.0)
+	town.add_crate_stock(int(offers[2].item),1,0.0)
+	var before: int = town.cash_cents()
+	town.teleport_player(Market.BOARD)
+	market.deliver(0,false)
+	check(town.cash_cents()==before and town.fish_catch.size()==2,"An order paid before market day")
+	town.day = due
+	town.day_time = Market.OPEN-.1
+	check(not market.is_open() and not notes.field_ready("market_booth"),"Booth opened before setup")
+	town.day_time = Market.OPEN
+	market.update(0.0)
+	check(market.is_open() and market.stalls.visible,"Market stalls were missing at the start of trading")
+	check(town.world_blocked(Market.BOOTH,Vector3.INF),"Market counter had no collision")
+	town.teleport_player(town.alien_home)
+	market.deliver(0,true)
+	check(town.cash_cents()==before,"Journal delivered an order away from the board")
+	use_site("market_board",Vector3(0,0,-.42))
+	choose(market.label_for_order(offers[0]))
+	var fish_pay := Fish.value_cents(first)+Market.FISH_BONUS
+	choose("Deliver • $%.2f" % (fish_pay/100.0))
+	check(town.fish_catch==[large] and town.cash_cents()==before+fish_pay,"Fish order used the wrong catch or paid the wrong premium")
+	close()
+	use_site("market_board")
+	choose(market.label_for_order(offers[1]))
+	choose("Deliver • $%.2f" % (Market.ORDER_PAY[item]/100.0))
+	close()
+	check(town.crate_goods[item]==2 and market.fulfilled(1),"Stock order did not consume one item or mark delivery")
+	var stock_order_pay: int = Market.ORDER_PAY[item]
+	var third_item: int = offers[2].item
+	use_site("market_board")
+	choose(market.label_for_order(offers[2]))
+	choose("Deliver • $%.2f" % (Market.ORDER_PAY[third_item]/100.0))
+	close()
+	check(market.order_mask==Market.ORDER_MASK and town.cash_cents()==before+fish_pay+stock_order_pay+Market.ORDER_PAY[third_item],
+		"The three market orders did not close out correctly")
+	var saved: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(saved),"A market-day save was invalid")
+	town.restore_progress(saved)
+	check(market.fulfilled(0) and market.fulfilled(1) and market.fulfilled(2),"Reloading reopened a completed order")
+	var payout: int = town.cash_cents()
+	market.deliver(1,false)
+	check(town.cash_cents()==payout,"A completed order paid again after reload")
+	market.update(4.0)
+	check(market.buyer_ready(),"The first walk-up shopper did not reach the booth")
+	use_site("market_booth",Vector3(0,0,-1.4))
+	choose("%s (2) • $%.2f" % [town.crate_names[item],Market.BOOTH_PAY[item]/100.0])
+	close()
+	check(market.sold_today()==1 and town.crate_goods[item]==1 and town.cash_cents()==payout+Market.BOOTH_PAY[item],
+		"The booth sale did not consume one item or pay the listed price")
+	check(town.crate_stock_cost_cents[item]==100,"The booth sale did not preserve stock cost")
+	saved = town.capture_progress()
+	town.restore_progress(saved)
+	check(market.sold_today()==1 and not market.shoppers[0].visible,"The same shopper could buy again after reload")
+	town.add_crate_stock(item,2,1.0)
+	for count in [3,2]:
+		market.update(4.0)
+		use_site("market_booth",Vector3(0,0,-1.4))
+		choose("%s (%d) • $%.2f" % [town.crate_names[item],count,Market.BOOTH_PAY[item]/100.0])
+		close()
+	check(market.sold_today()==3 and town.crate_goods[item]==1,"The booth ran out of buyers or used the wrong stock")
+	check(not market.buyer_ready(),"Walk-up buyers exceeded the three-visit market limit")
+	town.day_time = Market.CLOSE
+	market.update(0.0)
+	check(not market.stalls.visible and market.listed_day()==due+Market.INTERVAL,"Market failed to close or list next week")
+	check(not town.world_blocked(Market.BOOTH,Vector3.INF),"The closed booth left an invisible obstacle")
+	town.day += Market.INTERVAL
+	town.day_time = Market.OPEN
+	market.update(0.0)
+	check(market.orders(town.day)!=offers and not market.fulfilled(0) and market.sold_today()==0,"Market orders or customers failed to rotate")
+	town.day = 30
+	check(market.listed_day()==32,"A later save lost the predictable weekly schedule")

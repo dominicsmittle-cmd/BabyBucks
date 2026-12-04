@@ -38,6 +38,8 @@ const TownSocial := preload("res://TownSocial.gd")
 var social := TownSocial.new()
 const AlienTechnology := preload("res://AlienTechnology.gd")
 var technology := AlienTechnology.new()
+const WeeklyMarket := preload("res://WeeklyMarket.gd")
+var weekly_market := WeeklyMarket.new()
 const HomeLot := preload("res://HomeLot.gd")
 var lot: HomeLot
 var indoor_contacts: Array[Dictionary] = []
@@ -3666,6 +3668,7 @@ func update_alien(delta: float):
 	refresh_day_hud()
 	update_daylight()
 	update_community()
+	weekly_market.update(delta)
 	update_fishing(delta)
 	social.update(delta)
 	update_market_kiosks()
@@ -5778,7 +5781,7 @@ func build_community_center():
 		var p := Vector3(4+cos(angle)*5,0,65+sin(angle)*5)
 		box(p+Vector3(0,.4,0),Vector3(1.4,.35,.6),Color("#a77b50"))
 	box(Vector3(4,1,65),Vector3(2,2,.2),Color("#876c4e"))
-	destination_sign("DAILY NEWS",Vector3(4,2.2,65),42)
+	destination_sign("MARKET BOARD",Vector3(4,2.2,65),42)
 	destination_sign("TOWN PLAZA",Vector3(4,1.6,59),42)
 
 func build_fishing_shop():
@@ -6475,6 +6478,7 @@ func register_world_solid(rect: Rect2, blocks_sight: bool):
 func world_blocked(p: Vector3, previous: Vector3) -> bool:
 	var point := Vector2(p.x,p.z)
 	var old := Vector2(previous.x,previous.z)
+	if weekly_market.blocks_step(point,old): return true
 	if starter_home and is_instance_valid(lot):
 		var footprint := lot.footprint().grow(.23)
 		if footprint.has_point(point) and not footprint.has_point(old): return true
@@ -7161,6 +7165,7 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","crat
 func capture_progress() -> Dictionary:
 	var progress := {"town_social":social.snapshot(),"alien_technology":technology.snapshot(),"shop_life":shop_life.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
 		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
+		"weekly_market":weekly_market.snapshot(),
 		"southside_job_day":southside.job_day,"southside_job_stage":southside.job_stage,
 		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
 		"house_co_intro":house_co_owner.introduction,"pod_storage":escape_pod.snapshot()}
@@ -7253,6 +7258,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 		if progress.get("lot_level",0)!=0 or progress.get("lot_fixtures",0)!=0: return false
 	if not social.valid_snapshot(progress.get("town_social",{}),progress.day) or not valid_house_account(progress): return false
 	if not technology.valid_snapshot(progress.get("alien_technology",{}),progress.day): return false
+	if not weekly_market.valid_snapshot(progress.get("weekly_market",{}),progress.day): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	for field in ["lot_level","lot_fixtures"]:
 		var value: Variant = progress.get(field,0)
@@ -7436,6 +7442,7 @@ func restore_progress(progress: Dictionary):
 		introduction = HouseCoOwner.Introduction.WAITING
 	house_co_owner.restore(introduction)
 	social.restore(progress.get("town_social",{}))
+	weekly_market.restore(progress.get("weekly_market",{}))
 	technology.restore(progress.get("alien_technology",{}))
 	shop_life.restore(progress.get("shop_life",{}))
 	southside.job_day = progress.get("southside_job_day",0)

@@ -144,6 +144,7 @@ func setup(game: Node3D, root: Control):
 		lifted_parts.append(hatch.get_node("Lid"))
 	add_site("investigator", INQUIRY, "Speak to the investigator")
 	west.setup(world)
+	world.weekly_market.setup(world)
 
 	use_button = Button.new()
 	root.add_child(use_button)
@@ -335,6 +336,8 @@ func quiet_laundry() -> bool:
 	return (stage[Project.QUANTUM]==0 and world.day_time>=LARRY_START) or stage[Project.QUANTUM]==2
 
 func field_ready(id: String) -> bool:
+	if id=="market_board": return true
+	if id=="market_booth": return world.weekly_market.is_open()
 	if west.owns(id): return west.ready(id)
 	if not found: return false
 	match id:
@@ -410,6 +413,7 @@ func tick(delta: float):
 
 func quest_objective() -> String:
 	match tracked_quest:
+		"market": return world.weekly_market.objective()
 		"quarry":
 			if west.quarry_step>0: return west.objective(true)
 		"ruins":
@@ -452,7 +456,7 @@ func activate():
 
 func tap_site(screen: Vector2) -> bool:
 	if not use_button.visible or near_action.is_empty() or panel.visible or not outdoor_safe(): return false
-	if near_action not in ["washer","ticket"] and not near_action.begins_with("stash_") and not near_action.begins_with("storm_") and not west.owns(near_action): return false
+	if near_action not in ["washer","ticket","market_board","market_booth"] and not near_action.begins_with("stash_") and not near_action.begins_with("storm_") and not west.owns(near_action): return false
 	var site: Node3D = points[near_action].node
 	if world.view_camera.unproject_position(site.global_position+Vector3.UP*.5).distance_to(screen)>43.0: return false
 	activate()
@@ -476,6 +480,8 @@ func examine(id: String):
 		world.refresh_recycling_hud()
 		return
 	match id:
+		"market_board": world.weekly_market.show_orders(false)
+		"market_booth": world.weekly_market.show_booth()
 		"inez":
 			if world.wet_tires<1:
 				show_story("Inez", "That round thing in the reeds? No, I mean a rubber tire. Bring me one you fish out of this bog and I’ll tell you what I saw.")
@@ -648,6 +654,7 @@ func show_story(heading: String, words: String):
 func show_journal():
 	if not field_safe(): return
 	open_panel("Quest journal","","Choose a lead for directions or to check your next step.")
+	add_choice("Community Market",world.weekly_market.show_orders.bind(true))
 	add_choice("Quarry survey",show_west_quest.bind(true))
 	add_choice("Ruins investigation",show_west_quest.bind(false))
 	add_choice("Southside night work",show_night_work)
@@ -883,7 +890,7 @@ func scanner_reading() -> String:
 	var best := INF
 	var bearing := Vector3.ZERO
 	for id in points:
-		if west.owns(id) or id in ["inez","reed","kit","marnie","larry","ranger","investigator"]: continue
+		if west.owns(id) or id in ["market_board","market_booth","inez","reed","kit","marnie","larry","ranger","investigator"]: continue
 		var candidate := field_ready(id)
 		if id.begins_with("stash_"):
 			candidate = emptied&(1<<int(id.right(1)))==0
@@ -1000,7 +1007,7 @@ func valid_snapshot(data: Variant, day: int) -> bool:
 	if data.is_empty(): return true
 	if not data.get("found") is bool or not data.get("witness") is String: return false
 	if not west.valid_snapshot(data.get("west_fieldwork",{}),day): return false
-	if data.get("tracked_quest","") not in ["","quarry","ruins","night","washer","weather"]: return false
+	if data.get("tracked_quest","") not in ["","quarry","ruins","night","washer","weather","market"]: return false
 	for name in ["inquiry_day","agents_day","copy_day","forced_storm_day","observed_day","pickup_truck_day"]:
 		var value: Variant = data.get(name,0)
 		if not value is int or value<0 or value>day: return false
