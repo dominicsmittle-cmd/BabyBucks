@@ -21,7 +21,7 @@ const LIGHT := Color("#99f6d5")
 const VIOLET := Color("#b0a1ff")
 const IMPACT := 2.3
 const SETTLED := 3.8
-const STORAGE_NAMES := ["Mystery DVDs","Watches","Rare finds","Fishing bait"]
+const STORAGE_NAMES := ["Cardboard","Scrap metal","Fishing bait","Peanut butter bait"]
 
 var world: Node3D
 var room: Node3D
@@ -38,7 +38,6 @@ var station: Button
 var storage: Menu
 var stock_rows: VBoxContainer
 var stored_items := [0,0,0,0]
-var stored_costs := [0,0,0]
 var inside := false
 var crash_time := -1.0
 var hatch_armed := false
@@ -325,10 +324,9 @@ func enter(spawn: Vector3 = HATCH):
 	arrival_tube = spawn if spawn in [RESPAWN_TUBE,TELEPORT_TUBE] else Vector3.INF
 	hide_actions()
 	world.cancel_bus_trip()
-	world.social.hide_actions()
 	world.close_fishing()
 	world.settings_panel.hide()
-	for control in [world.inside_button,world.pickup_button,world.recycle_button,world.yard_buy,world.hat_buy]:
+	for control in [world.inside_button,world.pickup_button,world.recycle_button,world.hat_buy]:
 		control.hide()
 	room.show()
 	world.alien.show()
@@ -494,7 +492,7 @@ func build_storage_rows():
 		stock_rows.remove_child(child)
 		child.queue_free()
 	for i in range(STORAGE_NAMES.size()):
-		var on_hand: int = world.crate_goods[i] if i<3 else world.fishing_bait
+		var on_hand := carry_count(i)
 		var row := HBoxContainer.new()
 		stock_rows.add_child(row)
 		var description := Label.new()
@@ -505,42 +503,45 @@ func build_storage_rows():
 		store_one.disabled = on_hand==0
 		store_one.pressed.connect(move_item.bind(i,true))
 		var retrieve := storage.button(row,"Take 1")
-		retrieve.disabled = stored_items[i]==0
+		retrieve.disabled = stored_items[i]==0 or (i<2 and world.litter_count()>=30)
 		retrieve.pressed.connect(move_item.bind(i,false))
 
+func carry_count(i: int) -> int:
+	match i:
+		0,1: return world.collected_litter[i+2]
+		2: return world.fishing_bait
+		3: return world.peanut_butter_bait
+	return 0
+
 func move_item(i: int, deposit: bool):
-	if not inside or not storage.visible: return
-	var count: int = world.crate_goods[i] if i<3 else world.fishing_bait
-	var source: int = count if deposit else stored_items[i]
-	if source<=0: return
+	if not inside or not storage.visible or i not in range(STORAGE_NAMES.size()): return
+	var source := carry_count(i) if deposit else int(stored_items[i])
+	if source<=0 or (not deposit and i<2 and world.litter_count()>=30): return
 	var movement := 1 if deposit else -1
-	if i<3:
-		var cost: int = world.crate_stock_cost_cents[i] if deposit else stored_costs[i]
-		var unit_cost := roundi(float(cost)/source)
-		world.crate_goods[i] -= movement
-		world.crate_stock_cost_cents[i] -= movement*unit_cost
-		stored_costs[i] += movement*unit_cost
-	else:
-		world.fishing_bait -= movement
+	match i:
+		0,1: world.collected_litter[i+2] -= movement
+		2: world.fishing_bait -= movement
+		3: world.peanut_butter_bait -= movement
 	stored_items[i] += movement
+	world.refresh_recycling_hud()
 	build_storage_rows()
 
 func valid_storage(data: Variant) -> bool:
 	if not data is Dictionary: return false
 	if data.is_empty(): return true
-	var items: Variant = data.get("items")
-	var costs: Variant = data.get("costs")
-	if not items is Array or not costs is Array or items.size()!=STORAGE_NAMES.size() or costs.size()!=3: return false
-	for value in items+costs:
+	var items: Variant = data.get("supplies",data.get("items"))
+	if not items is Array or items.size()!=STORAGE_NAMES.size(): return false
+	for value in items:
 		if not value is int or value<0: return false
-	for i in range(costs.size()):
-		if items[i]==0 and costs[i]>0: return false
 	return true
 
 func snapshot() -> Dictionary:
-	return {"items":stored_items.duplicate(),"costs":stored_costs.duplicate()}
+	return {"supplies":stored_items.duplicate()}
 
 func restore(data: Dictionary):
-	stored_items = data.get("items",[0,0,0,0]).duplicate()
-	stored_costs = data.get("costs",[0,0,0]).duplicate()
+	if data.has("supplies"):
+		stored_items = data.supplies.duplicate()
+	else:
+		var old_items: Array = data.get("items",[0,0,0,0])
+		stored_items = [0,0,old_items[3],0]
 	sync_surface()

@@ -12,7 +12,6 @@ var displays: Array[Node3D] = []
 var actors: Array[Node3D] = []
 var solo_displays: Array[bool] = []
 var solo_actor_transforms: Array[Transform3D] = []
-var solo_board_text := ""
 var hidden_pickups: Array[Node3D] = []
 
 func setup(game: Node3D):
@@ -55,7 +54,6 @@ static func valid_snapshot(data: PackedByteArray) -> bool:
 
 func enter(data: PackedByteArray):
 	var market: Market = world.weekly_market
-	solo_board_text = market.board_status.text
 	for i in range(displays.size()):
 		solo_displays.append(displays[i].visible)
 		displays[i].visible = (data[8] & (1<<i)) != 0
@@ -65,9 +63,7 @@ func enter(data: PackedByteArray):
 		var offset := HEADER_SIZE+i*ACTOR_SIZE
 		actor.position = Vector3(data.decode_float(offset),0.0,data.decode_float(offset+4))
 		actor.rotation.y = data.decode_float(offset+8)
-	market.board_status.text = Market.schedule_at(data.decode_u32(0),data.decode_float(4))
 	market.coop_display = true
-	market.refresh_vendor_sign()
 	world.rain_mesh.visible = (data[8] & RAIN_FLAG) != 0
 	world.update_daylight(data.decode_float(4))
 	var plaza_and_sidewalk := Plaza.AREA.grow(2.0)
@@ -80,8 +76,6 @@ func enter(data: PackedByteArray):
 func leave():
 	var market: Market = world.weekly_market
 	market.coop_display = false
-	market.refresh_vendor_sign()
-	market.board_status.text = solo_board_text
 	for i in range(displays.size()):
 		displays[i].visible = solo_displays[i]
 	for i in range(actors.size()):

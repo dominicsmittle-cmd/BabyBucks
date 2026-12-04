@@ -46,7 +46,7 @@ func upgrade(use_salvage: bool):
 	if not spend(material_kind(),MATERIAL[level] if use_salvage else 0,SALVAGE_CASH[level] if use_salvage else CASH[level]): return
 	level += 1
 	rebuild()
-	world.social.notice("Your %s is ready." % NAMES[level].to_lower())
+	world.show_notice("Your %s is ready." % NAMES[level].to_lower())
 
 func add_path():
 	if not world.starter_home or fixtures&PATH: return

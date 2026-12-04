@@ -43,13 +43,13 @@ func run():
 	host.day = 4
 	host.day_time = 37.5
 	host.rain_today = true
-	host.weekly_market.update(0.0)
+	host.weekly_market.update()
 	host.plaza_merchant.update()
 	host.weekly_market.shoppers[0].hide()
 	host.weekly_market.shoppers[1].position.z += .54
 	guest.day = 2
 	guest.day_time = 101.0
-	guest.weekly_market.update(0.0)
+	guest.weekly_market.update()
 	guest.plaza_merchant.update()
 	var solo_guest_plaza: PackedByteArray = guest.lan_coop.plaza.snapshot()
 	var solo_guest_board: String = guest.weekly_market.board_status.text

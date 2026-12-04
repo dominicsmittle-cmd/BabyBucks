@@ -10,16 +10,9 @@ const FRONT_GATE := Vector3(-119,0,-86)+OFFSET
 const SIDE_GAP := Vector3(-184,0,-108.5)+OFFSET
 const GATE_HALF_WIDTH := 2.2
 const HOST_ROUTE := [FRONT_GATE+Vector3(4.6,0,2.5),FRONT_GATE+Vector3(7.6,0,2.5)]
-const CACHE_MASK := 15
 const WALK_RANGE := 9.5
 const SNEAK_RANGE := 4.8
 const CONE_HALF_ANGLE := .73
-const CACHES := [
-	{"position":Vector3(-174,0,-109)+OFFSET,"title":"Watch case","item":1,"count":2},
-	{"position":Vector3(-158,0,-105)+OFFSET,"title":"Sealed DVD set","item":0,"count":4},
-	{"position":Vector3(-132,0,-97)+OFFSET,"title":"Designer collectibles","item":2,"count":2},
-	{"position":Vector3(-102,0,-110)+OFFSET,"title":"Estate gift box","item":2,"count":2},
-]
 const PATROLS := [
 	[Vector3(-169,0,-95)+OFFSET,Vector3(-148,0,-95)+OFFSET,Vector3(-148,0,-98.8)+OFFSET,Vector3(-165,0,-98.8)+OFFSET],
 	[Vector3(-128,0,-94)+OFFSET,Vector3(-108,0,-94)+OFFSET,Vector3(-106,0,-103.5)+OFFSET,Vector3(-127,0,-103.5)+OFFSET],
@@ -28,16 +21,12 @@ const PATROLS := [
 
 var world: Node3D
 var guards: Array[Dictionary] = []
-var gates: Array[Node3D] = []
 var host: Node3D
 var host_stop := 1
 var host_pause := 3.5
-var finds: Array[Node3D] = []
 var cones: Array[MeshInstance3D] = []
 var sneak_button: Button
-var loot_button: Button
 var sneaking := false
-var nearby_cache := -1
 var detection_mesh: Mesh
 
 static func inside(p: Vector3) -> bool:
@@ -233,26 +222,8 @@ func setup(game: Node3D, root: Control):
 		guard.add_child(marker)
 		marker.hide()
 		cones.append(marker)
-	for i in range(CACHES.size()):
-		var cache := Node3D.new()
-		world.add_child(cache)
-		cache.position = CACHES[i].position
-		world.room_piece(cache,Vector3(0,.29,0),Vector3(.79,.57,.54),Color("#776953"))
-		world.room_piece(cache,Vector3(0,.59,0),Vector3(.84,.13,.58),Color("#bd9f64"))
-		var sparkle := Label3D.new()
-		cache.add_child(sparkle)
-		sparkle.text = "◆"
-		sparkle.modulate = Color("#f6d18a")
-		sparkle.position.y = 1.15
-		sparkle.font_size = 40
-		sparkle.pixel_size = .013
-		sparkle.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		finds.append(cache)
 	sneak_button = action_button(root,-192.0)
 	sneak_button.pressed.connect(toggle_sneak)
-	loot_button = action_button(root,-254.0)
-	loot_button.pressed.connect(collect_cache)
-	refresh_cache()
 
 func build_guest_gate():
 	for direction in [1.0,-1.0]:
@@ -264,22 +235,18 @@ func build_guest_gate():
 			world.room_piece(gate,Vector3(direction*1.06,height,0),Vector3(2.12,.11,.17),tint)
 		for step in range(6):
 			world.room_piece(gate,Vector3(direction*(.14+step*.36),1.1,0),Vector3(.095,2.10,.12),tint)
-		gates.append(gate)
-
-func guest_access() -> bool:
-	return is_instance_valid(world) and world.social.relationships.guest_day==world.day
 
 func gate_blocks(from: Vector3, to: Vector3) -> bool:
 	if (from.z<FRONT_GATE.z)==(to.z<FRONT_GATE.z): return false
 	var crossing := lerpf(from.x,to.x,(FRONT_GATE.z-from.z)/(to.z-from.z))
-	return absf(crossing-FRONT_GATE.x)<=GATE_HALF_WIDTH+.25 and not guest_access()
+	return absf(crossing-FRONT_GATE.x)<=GATE_HALF_WIDTH+.25
 
 func update_host(delta: float):
 	host.visible = world.day_time<93.75
-	if not host.visible or world.social.pose_held(host): return
+	if not host.visible: return
 	host_pause = maxf(0,host_pause-delta)
 	if host_pause>0.0: return
-	if world.walk_crate_customer(host,HOST_ROUTE[host_stop],delta,1.75):
+	if world.walk_npc(host,HOST_ROUTE[host_stop],delta,1.75):
 		host_stop = 1-host_stop
 		host_pause = 5.0
 
@@ -327,21 +294,16 @@ func step(delta: float):
 		reset_controls()
 		return
 	update_host(delta)
-	var invited := guest_access()
-	for i in range(gates.size()):
-		var target := (1.52 if i==0 else -1.52) if invited else 0.0
-		gates[i].rotation.y = move_toward(gates[i].rotation.y,target,delta*3.0)
-	if world.westwood_cache_day!=world.day: refresh_cache()
 	for i in range(guards.size()):
 		var patrol := guards[i]
 		var guard: Node3D = patrol.person
 		var target: Vector3 = patrol.waypoints[patrol.target]
-		if world.walk_crate_customer(guard,target,delta,2.22):
+		if world.walk_npc(guard,target,delta,2.22):
 			patrol.target = (int(patrol.target)+1)%patrol.waypoints.size()
 		var reach := SNEAK_RANGE if sneaking else WALK_RANGE
 		cones[i].scale = Vector3(reach,1.0,reach)
-		cones[i].visible = not invited
-		if not invited and inside(p) and guard_sees(guard,p,reach):
+		cones[i].show()
+		if inside(p) and guard_sees(guard,p,reach):
 			world.detain_at_westwood()
 			return
 	refresh_actions()
@@ -357,42 +319,8 @@ func refresh_actions():
 	var p: Vector3 = world.alien.position
 	sneak_button.visible = nearby(p) and can_interact()
 	sneak_button.text = "SNEAKING  •  Tap to walk" if sneaking else "Sneak"
-	nearby_cache = -1
-	if inside(p) and can_interact():
-		for i in range(CACHES.size()):
-			if finds[i].visible and p.distance_to(CACHES[i].position)<1.95:
-				nearby_cache = i
-				loot_button.text = "Take "+CACHES[i].title
-				break
-	loot_button.visible = nearby_cache>=0
-
-func collect_cache():
-	if world.westwood_cache_day!=world.day: refresh_cache()
-	refresh_actions()
-	if nearby_cache<0: return
-	var cache: Dictionary = CACHES[nearby_cache]
-	var caught_stealing := guest_access()
-	if caught_stealing:
-		world.social.relationships.guest_day = 0
-		world.social.remember("estate_host","stole",-4)
-	world.westwood_cache_mask |= 1<<nearby_cache
-	world.add_crate_stock(cache.item,cache.count,0.0)
-	world.recycle_notice = "%s • %d added to resale stock" % [cache.title,cache.count]
-	if caught_stealing: world.recycle_notice = "Guest pass revoked · "+str(cache.title)+" taken"
-	world.recycle_notice_time = 5.0
-	refresh_cache()
-	refresh_actions()
-
-func refresh_cache():
-	if world.westwood_cache_day!=world.day:
-		world.westwood_cache_day = world.day
-		world.westwood_cache_mask = 0
-	for i in range(finds.size()):
-		finds[i].visible = (int(world.westwood_cache_mask)&(1<<i))==0
 
 func reset_controls():
 	sneaking = false
-	nearby_cache = -1
 	sneak_button.hide()
-	loot_button.hide()
 	for cone in cones: cone.hide()

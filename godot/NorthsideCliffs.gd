@@ -17,22 +17,11 @@ const LIGHTNING_PATH := [Vector3(22,0,-177.8), LIGHTNING_MARKS[0], Vector3(33,0,
 	LIGHTNING_MARKS[1], Vector3(43.6,0,-184.0), LIGHTNING_MARKS[2]]
 const LEAVE_TIME := 100.5
 const PICNICS := [Vector3(-5,0,-180.5),Vector3(-3.4,0,-181.5),Vector3(6,0,-180.5),Vector3(7.65,0,-181.3)]
-const OPENING_LINES := [
-	"Kit: I packed sandwiches. A crow packed the same sandwiches.",
-	"Kit: I tell everyone this is a private overlook. So does everyone else.",
-	"Kit: See that light in Eastbank? Let's agree that's a porch.",
-]
-
 var world: Node3D
 var wildlife := preload("res://CliffWildlife.gd").new()
 var visitors: Array[Node3D] = []
 var departure_steps: Array[int] = []
-var host: Node3D
-var action: Button
 var visitor_day := -1
-var date_day := -1
-var date_time := 0.0
-var showing_view := false
 
 static func height(p: Vector3) -> float:
 	if not AREA.has_point(Vector2(p.x,p.z)): return 0.0
@@ -189,20 +178,12 @@ static func build_drop_sign(world: Node3D, at: Vector3):
 	text.position = Vector3(0,1.45,.118)
 	sign.add_child(text)
 
-func setup(game: Node3D, root: Control):
+func setup(game: Node3D):
 	world = game
 	wildlife.setup(game)
-	host = visitor("Kit",HOST,Color("#9f6b79"))
-	visitors.append(host)
+	visitors.append(visitor("Kit",HOST,Color("#9f6b79")))
 	for i in range(PICNICS.size()):
 		visitors.append(visitor(["Jules","Rin","Avery","Basil"][i],PICNICS[i],[Color("#766c91"),Color("#b28b59"),Color("#58877e"),Color("#7987ab")][i]))
-	action = Button.new()
-	root.add_child(action)
-	action.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	action.position += Vector2(-299,-194)
-	action.size = Vector2(278,57)
-	action.add_theme_font_size_override("font_size",18)
-	action.pressed.connect(ask_kit)
 	reset()
 
 func visitor(title: String, site: Vector3, tint: Color) -> Node3D:
@@ -222,68 +203,23 @@ func updates(delta: float):
 	wildlife.update(delta)
 	if visitor_day!=world.day: reset_visitors()
 	if world.day_time>=LEAVE_TIME:
-		end_date()
 		for i in range(visitors.size()):
 			var person := visitors[i]
 			if not person.visible: continue
 			var step := departure_steps[i]
 			var trail_point: Vector3 = TRAIL[step]
 			trail_point.x += (float(i)-2.0)*.58
-			if world.walk_crate_customer(person,on_ground(trail_point),delta,3.6):
+			if world.walk_npc(person,on_ground(trail_point),delta,3.6):
 				if step==0:
 					person.hide()
 				else:
 					departure_steps[i] -= 1
 			person.position.y = height(person.position)
-	if date_time>0.0:
-		date_time = maxf(0.0,date_time-delta)
-		if date_time==0.0 or world.alien.position.distance_to(host.position)>4.4:
-			end_date()
-	refresh_action()
-
-func refresh_action():
-	var can_talk: bool = not world.at_home_mode and not world.emergency_active and not world.police_escort and not world.jailed
-	var close: bool = world.alien.position.distance_to(host.position)<3.0
-	action.visible = can_talk and close and world.day_time<LEAVE_TIME and date_day!=world.day
-	action.text = "Watch the lights with Kit" if world.day_time>=world.CIVILIAN_EVENING else "Share the view with Kit"
-
-func ask_kit():
-	refresh_action()
-	if not action.visible: return
-	date_day = world.day
-	date_time = 4.5
-	host.rotation.y = .1
-	world.alien.rotation.y = .1
-	world.stop_player_input()
-	world.recycle_notice = OPENING_LINES[posmod(world.day-1,OPENING_LINES.size())]
-	world.recycle_notice_time = 7.0
-	refresh_action()
-
-func frame_date_view() -> bool:
-	if date_time<=0.0: return false
-	var at: Vector3 = world.alien.position
-	world.view_camera.size = 25.0
-	world.view_camera.position = at+Vector3(-9,13,-24)
-	world.view_camera.look_at(at+Vector3(0,.8,5.5))
-	showing_view = true
-	return true
-
-func end_date():
-	date_time = 0.0
-	if showing_view:
-		world.view_camera.size = 17.0
-		showing_view = false
-
-func hide_action():
-	action.hide()
 
 func reset():
-	date_day = -1
-	end_date()
 	reset_visitors()
 	if world.night_patrol_active():
 		for guest in visitors: guest.hide()
-	hide_action()
 
 func reset_visitors():
 	visitor_day = world.day

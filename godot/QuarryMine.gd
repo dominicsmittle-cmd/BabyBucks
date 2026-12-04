@@ -4,8 +4,6 @@ const WIDTH := 16.0
 const BACK := 17.0
 const EXIT := 4.8
 const VEINS := [Vector3(-5.8,0,-4.2),Vector3(5.5,0,-9.0),Vector3(-4.4,0,-14.35)]
-const NAMES := ["Copper","Amethyst","Quartz"]
-const VALUES := [160,290,220]
 const ORE := [Color("#d18f5f"),Color("#b18bd1"),Color("#accfd0")]
 const ROCK := Color("#665c58")
 const WOOD := Color("#805e47")
@@ -16,9 +14,6 @@ var room: Node3D
 var environment := Environment.new()
 var previous_environment: Environment
 var previous_sun := true
-var clusters: Array[Node3D] = []
-var mine_day := 0
-var ore_mask := 0
 
 func build(game: Node3D, interior: Node3D):
 	world = game
@@ -54,7 +49,6 @@ func build(game: Node3D, interior: Node3D):
 		var cluster := Node3D.new()
 		room.add_child(cluster)
 		cluster.position = at
-		clusters.append(cluster)
 		for j in range(5):
 			var crystal := world.room_piece(cluster,Vector3((j-2)*.24,.83+.12*float(j%3),sin(float(j))*.27),Vector3(.20,.32+float(j%3)*.10,.19),ORE[i]) as MeshInstance3D
 			crystal.rotation = Vector3(.16*float(j),float(j)*.81,.17*float(j-2))
@@ -114,36 +108,5 @@ func leave():
 	world.view_camera.environment = previous_environment
 	world.sunlight.visible = previous_sun
 
-func mined() -> int:
-	return ore_mask if mine_day==world.day else 0
-
-func nearest_vein() -> int:
-	for i in range(VEINS.size()):
-		if not (mined()&(1<<i)) and world.alien.position.distance_to(room.position+VEINS[i])<2.05:
-			return i
-	return -1
-
 func update_controls():
-	var mask := mined()
-	for i in range(clusters.size()):
-		clusters[i].visible = not (mask&(1<<i))
-	var index := nearest_vein()
-	world.apply_home_actions(["Chip out "+NAMES[index].to_lower() if index>=0 else "","","Leave the mine"])
-
-func collect_vein():
-	var index := nearest_vein()
-	if index<0: return
-	ore_mask = mined()|(1<<index)
-	mine_day = world.day
-	var pieces := 2 if world.town_economy.has_gear(world.TownEconomy.Upgrade.PICKAXE) else 1
-	world.add_crate_stock(2,pieces,0.0)
-	world.recycling_cash = (world.cash_cents()+VALUES[index])/100.0
-	world.recycle_notice = "%s sample • +$%.2f and %d collectible%s" % [NAMES[index],VALUES[index]/100.0,pieces,"s" if pieces>1 else ""]
-	world.recycle_notice_time = 4.5
-	update_controls()
-	world.refresh_recycling_hud()
-
-func valid_snapshot(data: Dictionary, day: int) -> bool:
-	var date: Variant = data.get("mine_day",0)
-	var mask: Variant = data.get("ore_mask",0)
-	return date is int and mask is int and date>=0 and date<=day and mask in range(8) and (date>0 or mask==0)
+	world.apply_home_actions(["","","Leave the mine"])

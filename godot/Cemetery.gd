@@ -5,7 +5,6 @@ const KEEPER_WARNING := 1.5
 const KEEPER_CHASE := 3.8
 const GHOST_WAIT := 12.0
 const POSSESSION_TIME := 5.0
-const LANTERN_REPRIEVE := 7.0
 const GRID_STEP := 1.2
 
 var world: Node3D
@@ -120,7 +119,7 @@ func step_keeper(delta: float):
 	if exposure<KEEPER_WARNING: return
 	if not warned:
 		warned = true
-		notice("Groundskeeper: Out of my cemetery! Use the gate!")
+		notice("The groundskeeper is chasing you. Head for the gate.")
 	var chase := exposure>=KEEPER_CHASE
 	walk_keeper(delta,world.alien.position,5.15 if chase else 2.45)
 	if chase and keeper.position.distance_to(world.alien.position)<1.06:
@@ -193,11 +192,6 @@ func can_step_direct(from: Vector3, move: Vector3) -> bool:
 	var to := from+offset
 	var reached: Vector3 = world.solid_walk(from,offset)
 	return reached.distance_squared_to(to)<.06
-
-func banish_ghost():
-	haunted = false
-	ghost.hide()
-	exposure = GHOST_WAIT-LANTERN_REPRIEVE
 
 func step_ghost(delta: float):
 	if exposure<GHOST_WAIT: return

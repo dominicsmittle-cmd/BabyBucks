@@ -1,0 +1,416 @@
+extends SceneTree
+
+const GAME := preload("res://Main.tscn")
+const Districts := preload("res://WestDistricts.gd")
+const Pod := preload("res://EscapePod.gd")
+const Mirror := preload("res://AppearanceMenu.gd")
+const Shop := preload("res://ShopLife.gd")
+
+var failures := 0
+var town: Node3D
+
+func _initialize():
+	call_deferred("run")
+
+func check(value: bool, message: String) -> bool:
+	if not value:
+		failures += 1
+		printerr(message)
+	return value
+
+func run():
+	town = GAME.instantiate()
+	root.add_child(town)
+	town.set_process(false)
+	town.save_ready = false
+	check_house_co_intro()
+	check_income()
+	check_legacy_progress()
+	check_district_upgrade()
+	check_pod()
+	town.leave_home_mode()
+	check_mirror()
+	check_slots_and_bus()
+	check_cemetery_and_impacts()
+	check_bed_sleep()
+	if failures==0: print("Survival reset, income, House Co, and town regression checks passed.")
+	quit(0 if failures==0 else 1)
+
+func check_house_co_intro():
+	town.escape_pod.finish_crash()
+	check(town.escape_pod.inside,"Crash did not end inside the pod")
+	town.escape_pod.use_door()
+	check(town.house_co_owner.panel.visible and town.house_co_owner.greeting.text.contains("free tent"),"Ellis did not greet the player")
+	town.house_co_owner.close_greeting()
+	var mall = town.WestwoodMarket
+	town.door_delay = 0.0
+	town.teleport_player(mall.DOOR+Vector3(0,0,.55))
+	town.check_business_door(.03,Vector3.FORWARD)
+	town.teleport_player(town.business_rooms[Shop.Venue.HOUSE_CO].global_position+Vector3(0,0,-.5))
+	town.update_business_room(0.0)
+	town.shop_life.counter_button.pressed.emit()
+	check(town.home_computer_open and town.home_controls.visible,"The House Co counter did not open its catalog")
+	town.home_controls.claim_starter_package()
+	check(town.starter_home and town.tent.visible and town.cash_cents()==0,"Ellis did not provide the free tent and computer")
+	town.recycling_cash = 25.0
+	check(town.buy_house_product(1) and town.house_installed[0]==1,"Furniture purchase did not install the item")
+	town.lot.upgrade(false)
+	check(town.lot.level==1 and town.cash_cents()==575,"Property upgrade failed")
+	town.close_shop_computer()
+	town.leave_business_room()
+
+func check_income():
+	town.day_time = 28.0
+	town.teleport_player(Vector3(-24,0,1.72))
+	town.technology.show_pda()
+	check(town.technology.description.text.contains("Recycling Center") and town.technology.description.text.contains("tackle shop"),
+		"The PDA omitted one of the two income sources")
+	check(town.technology.actions.get_child_count()==1,"The PDA still offers old progression")
+	town.technology.close_panel()
+
+	if town.litter.is_empty(): town.spawn_litter()
+	if not check(not town.litter.is_empty(),"No litter spawned"): return
+	var ground_pickup: Node3D = town.litter[0]
+	var kind: int = ground_pickup.get_meta("kind")
+	town.teleport_player(ground_pickup.position)
+	town.update_recycling(0.0)
+	check(town.pickup_button.visible,"Litter did not appear in pickup range")
+	town.pickup_button.pressed.emit()
+	var cash: int = town.cash_cents()
+	town.teleport_player(town.recycler_location)
+	town.update_recycling(0.0)
+	town.recycle_button.pressed.emit()
+	check(town.cash_cents()==cash+roundi(float(town.litter_prices[kind])*100) and town.litter_count()==0,
+		"The Recycling Center did not pay for litter picked up in town")
+
+	town.recycling_cash = 10.0
+	town.enter_business_room(Shop.Venue.TACKLE)
+	town.teleport_player(town.business_rooms[Shop.Venue.TACKLE].position+town.BAIT_COUNTER)
+	town.update_fishing_shop(0.0)
+	town.fishing_buttons[town.FishingAction.BUY_ROD].pressed.emit()
+	town.fishing_buttons[town.FishingAction.BUY_BAIT].pressed.emit()
+	check(town.fishing_pole and town.fishing_bait==1 and town.cash_cents()==450,"The tackle shop did not sell a rod and bait")
+	town.leave_business_room()
+	town.teleport_player(town.dock_positions[0])
+	town.start_fishing_cast(false)
+	check(town.cast_phase==town.CastPhase.CASTING and town.fishing_bait==0,"Casting at a dock did not consume the bait")
+	town.dock_odds[town.cast_dock] = [0,0,100,0,0,0,0,0]
+	town.set_cast_phase(town.CastPhase.BITE,2.0)
+	town.fishing_action(town.FishingAction.CAST)
+	check(town.fish_catch.size()==1,"The timed fishing input did not land the catch")
+	town.enter_business_room(Shop.Venue.TACKLE)
+	town.teleport_player(town.business_rooms[Shop.Venue.TACKLE].position+town.SCALE_COUNTER)
+	var expected: int = town.fish_offer_cents(town.fish_catch[0])
+	town.fishing_action(town.FishingAction.WEIGH)
+	town.animate_fish_scale(10.0)
+	town.fishing_action(town.FishingAction.WEIGH)
+	check(town.cash_cents()==450+expected and town.fish_catch.is_empty(),"Selling a catch did not pay its listed value")
+	town.leave_business_room()
+	for offers in Shop.GOODS:
+		for row in offers:
+			if row[2] in ["scrap","cardboard"]:
+				var kind_index := 3 if row[2]=="scrap" else 2
+				check(int(row[1])>=roundi(300*float(town.litter_prices[kind_index])),"Shop supplies can be flipped for a recycling profit")
+
+func check_legacy_progress():
+	var old: Dictionary = town.capture_progress()
+	old.town_social = {"job":{"kind":2,"pay":800}}
+	old.alien_technology = {"tracked_quest":"washer"}
+	old.weekly_market = {"orders":3,"sales":2}
+	old.pda = {"first_sale":1}
+	old.southside_job_day = town.day
+	old.southside_job_stage = 1
+	old.town_economy.rent_dates = [1,1]
+	old.dvd_owned = true
+	old.crate_orders = [7,0,0]
+	old.collected_litter = [1,2,3,4,5,6]
+	old.pod_storage = {"items":[3,2,1,9],"costs":[0,0,0]}
+	old.bank_cents = 625
+	check(town.valid_saved_progress(old),"An older quest-bearing save was rejected")
+	var wallet: int = town.cash_cents()
+	town.restore_progress(old)
+	var restored: Dictionary = town.capture_progress()
+	check(town.cash_cents()==wallet and town.bank_cents==625 and town.lot.level==1 and town.house_installed[0]==1,
+		"The reset changed cash, savings, or home upgrades")
+	check(town.collected_litter==[1,2,3,4] and town.escape_pod.stored_items==[0,0,9,0],
+		"The reset did not preserve ordinary litter and stored bait")
+	for field in ["town_social","alien_technology","weekly_market","pda","southside_job_stage","crate_goods"]:
+		check(not restored.has(field),"Old progression was saved again: "+field)
+	check(not restored.town_economy.has("rent_dates"),"Former properties retained a rent payout")
+	check(town.valid_saved_progress(restored),"The migrated snapshot did not validate")
+
+func check_district_upgrade():
+	var ramp := Districts.spiral_route()
+	var anchors := Array(ramp)
+	anchors.append_array([Vector3(-75,0,135.2),Vector3(Districts.MINE_EXIT.x,0,Districts.MINE_EXIT.z)])
+	for side in [-.65,0.0,.65]:
+		for reverse in [false,true]:
+			check_walk("Quarry ramp edge and mine approach",Districts.craft_street(anchors),side,reverse)
+
+	town.door_delay = 0.0
+	town.teleport_player(Districts.MINE_DOOR+Vector3(0,0,.36))
+	town.check_business_door(0.1,Vector3.FORWARD)
+	check(town.active_business==town.QUARRY_MINE and town.view_camera.environment==town.quarry_mine.environment,"Walking through the mine entrance did not load the mine")
+	var mine: RefCounted = town.quarry_mine
+	town.teleport_player(mine.room.position+mine.VEINS[0]+Vector3(1,0,0))
+	var cash: int = town.cash_cents()
+	town.object_action(0)
+	town.object_action(0)
+	check(town.cash_cents()==cash and not town.object_buttons[0].visible,"The cave still exposes a mining reward")
+	var checkpoint: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(checkpoint) and checkpoint.position==Districts.MINE_EXIT,"Mine save does not restore at the quarry exit")
+	town.object_action(2)
+	check(town.active_business==-1 and town.alien.position==Districts.MINE_EXIT and town.sunlight.visible,"Leaving the mine did not restore the outdoors")
+	var mall := preload("res://WestwoodMarket.gd")
+	check_walk("Mall entrance",Districts.craft_street([Vector3(-115,0,-101.5),mall.EXIT_AT,mall.DOOR]),0.0,false)
+	town.door_delay = 0.0
+	town.teleport_player(mall.DOOR+Vector3(0,0,.55))
+	town.check_business_door(.03,Vector3.FORWARD)
+	check(town.mall_room.visible and town.active_business==town.ShopLife.Venue.HOUSE_CO,"The mall's single entrance did not open")
+	for venue: int in mall.DEPARTMENTS:
+		town.teleport_player(town.mall_room.position+mall.department_offset(venue)+Vector3(0,0,.08))
+		town.update_business_room(0.0)
+		check(town.active_business==venue and town.shop_life.counter_button.visible,"Mall department is not reachable in the shared hall")
+	town.leave_business_room()
+	check(not town.mall_room.visible and town.alien.position==mall.EXIT_AT,"Mall department did not use the common exit")
+
+	var wildlife: RefCounted = town.northside.wildlife
+	var lion_start: Vector3 = wildlife.lion.position
+	town.teleport_player(wildlife.ground(wildlife.TUMBLE_START))
+	wildlife.update(.3)
+	check(lion_start.distance_to(wildlife.lion.position)>.1,"The mountain lion did not wander")
+	wildlife.event_day = town.day
+	wildlife.tumble_state = 0
+	wildlife.update(.1)
+	check(wildlife.hiker.visible and wildlife.tumble_state==1,"The rare hiker event did not start near the trail")
+	for i in range(42): wildlife.update(.22)
+	check(not wildlife.hiker.visible,"The hiker did not recover and clear the trail")
+
+func check_walk(label: String, route: Curve3D, side: float, reverse: bool):
+	var length := route.get_baked_length()
+	var previous := Vector3.INF
+	for i in range(ceili(length/.28)+1):
+		var distance := minf(i*.28,length)
+		if reverse: distance = length-distance
+		var at := route.sample_baked(distance)
+		var tangent := route.sample_baked(minf(distance+.3,length))-route.sample_baked(maxf(distance-.3,0.0))
+		at += Vector3(-tangent.z,0,tangent.x).normalized()*side
+		if previous.is_finite():
+			var target := Vector3(at.x,previous.y,at.z)
+			var reached: Vector3 = town.solid_walk(previous,target-previous)
+			if not check(reached.distance_to(target)<.075,"Walking blocked on "+label+" near "+str(at)):
+				return
+		previous = Vector3(at.x,town.ground_height(at),at.z)
+
+func check_pod():
+	town.open_interior()
+	town.teleport_player(town.interior_origin+Pod.HOME_HATCH)
+	town.update_walkable_home(0.0)
+	check(town.object_buttons[0].visible,"Home hatch prompt missing in range")
+	town.object_buttons[0].pressed.emit()
+	check(town.escape_pod.inside and not town.inside_mode,"The home hatch did not open the pod")
+	town.escape_pod.update_room(0.0)
+	var hatch := town.view_camera.unproject_position(Pod.ORIGIN+Pod.HATCH) as Vector2
+	check(town.escape_pod.tap_hatch(hatch),"The pod hatch did not respond to a tap")
+	check(not town.escape_pod.inside and town.inside_mode,"Pod hatch did not return to the home")
+
+func check_mirror():
+	town.open_interior()
+	town.teleport_player(town.interior_origin+town.MIRROR_STAND)
+	town.hat_owned.assign([0])
+	town.equip_hat(0)
+	town.open_appearance_menu()
+	var menu = town.appearance_menu
+	check(menu.visible and Mirror.PRESETS.size()==10,"The new mirror presets were unavailable")
+	var models: Array[String] = []
+	for i in range(Mirror.PRESETS.size()):
+		menu.preset_selected.emit(i)
+		var model: String = town.alien.get_meta("gobkit_model")
+		check(not models.has(model) and menu.preview_model!=null and menu.shown_preset==i,"A preset duplicated a model or broke its preview")
+		models.append(model)
+	menu.show_page(1)
+	menu.show_color_page(1)
+	menu.color_selected.emit(4,7)
+	check(town.shoe_color_index==7,"Expanded palette did not apply its new swatch")
+	menu.show_page(2)
+	check(menu.hat_preview!=null and town.hat_equipped==0,"Owned hat was missing from the live preview")
+	menu.hat_selected.emit(-1)
+	check(menu.hat_preview==null and town.hat_equipped==-1,"Turning off a hat did not update the preview")
+	menu.hide()
+	var look: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(look),"Expanded preset or color made a save invalid")
+	town.restore_progress(look)
+	check(town.appearance_preset==9 and town.shoe_color_index==7,"Expanded look did not survive restoring a save")
+
+func check_slots_and_bus():
+	town.reset_for_load()
+	var slots := preload("res://SaveSlots.gd").new()
+	var fixture: Dictionary = town.capture_progress()
+	var history: Array[Dictionary] = []
+	for i in range(5):
+		var progress := fixture.duplicate(true)
+		progress.recycling_cash = float(i)
+		history.append({"kind":"Manual save","progress":progress})
+	var migrated: Dictionary = slots.migrate(history)
+	check(migrated.slots[0].is_empty() and migrated.latest==1,"The first manual save occupied autosave")
+	check(migrated.archive.size()==1 and migrated.archive[0].progress.recycling_cash==4.0,"The fifth older manual save was lost")
+	slots.path = "user://save_slots_test_%d.cfg" % Time.get_ticks_usec()
+	var config := ConfigFile.new()
+	config.set_value("saves","slots",migrated.slots)
+	config.set_value("saves","archive",migrated.archive)
+	config.set_value("saves","latest",migrated.latest)
+	check(config.save(slots.path)==OK,"Could not set up the save-slot example")
+	for i in range(6):
+		var next := fixture.duplicate(true)
+		next.recycling_cash = 20.0+float(i)
+		check(slots.write(0,next,town.valid_saved_progress),"Autosave write failed")
+	var saved: Dictionary = slots.read(town.valid_saved_progress)
+	check(slots.newest(saved).progress.recycling_cash==25.0,"The latest autosave did not reload")
+	check(saved.slots.slice(1)==migrated.slots.slice(1) and saved.archive==migrated.archive,"Autosaves changed a manual or older save")
+	town.load_menu.open_saves(saved,true)
+	town.load_menu.select(2,saved.slots[2])
+	check(town.load_menu.confirm_view.visible and town.load_menu.pending_slot==2,"Replacing a manual slot did not ask for confirmation")
+	town.load_menu.hide()
+	var next := fixture.duplicate(true)
+	next.recycling_cash = 10.0
+	check(slots.write(2,next,town.valid_saved_progress),"Manual save write failed")
+	var after_manual: Dictionary = slots.read(town.valid_saved_progress)
+	check(after_manual.slots[0]==saved.slots[0] and slots.newest(after_manual).progress.recycling_cash==10.0,"A manual save changed the autosave")
+	DirAccess.remove_absolute(slots.path)
+
+	town.cancel_bus_trip()
+	town.discovered_bus_stops = town.STARTER_BUS_STOPS
+	town.teleport_player(town.BUS_STOPS[0].shelter)
+	town.update_bus(0.0)
+	check(town.bus_picker.visible and town.bus_picker.stops[0].visible and town.bus_picker.stops[11].visible,"The starter bus stops were not available")
+	check(not town.bus_picker.stops[1].visible,"An undiscovered bus stop appeared on the list")
+	town.request_bus(1)
+	check(town.bus_state==town.BusState.IDLE,"An undiscovered stop could be requested")
+	town.teleport_player(town.BUS_STOPS[1].shelter)
+	town.update_bus(0.0)
+	check(town.bus_picker.stops[1].visible and town.recycle_notice.contains("Bus map updated"),"Physical bus discovery did not update the menu")
+	var trip: Dictionary = town.capture_progress()
+	town.cancel_bus_trip()
+	town.restore_progress(trip)
+	check((town.discovered_bus_stops&(1<<1))!=0,"A discovered stop did not survive a save and reload")
+
+
+func check_cemetery_and_impacts():
+	town.reset_for_load()
+	var cemetery: RefCounted = town.cemetery
+	var gate: Vector3 = Districts.GRAVE_GATE
+	check_walk("Cemetery front gate",Districts.craft_street([gate+Vector3(0,0,-3),gate,gate+Vector3(0,0,5)]),.7,false)
+	check_walk("Cemetery side gate",Districts.craft_street([Districts.CEMETERY_SIDE_GATE-Vector3(5,0,0),Districts.CEMETERY_SIDE_GATE,Districts.CEMETERY_SIDE_GATE+Vector3(3,0,0)]),0.0,true)
+	check(town.world_blocked(Vector3(-245.98,0,36),Vector3.INF),"The cemetery side fence did not block walking")
+	cemetery.reset()
+	town.day_time = 26.0
+	town.teleport_player(gate+Vector3(0,0,9))
+	var post: Vector3 = cemetery.keeper.position
+	for i in range(20): cemetery.tick(.20)
+	check(cemetery.keeper.visible and cemetery.warned and cemetery.keeper.position.distance_to(post)>1.0,"The groundskeeper did not chase daytime trespassers")
+	town.teleport_player(gate-Vector3(0,0,2))
+	cemetery.tick(.2)
+	check(not cemetery.player_locked() and cemetery.exposure==0.0,"Leaving the gate did not end the chase")
+	town.teleport_player(gate+Vector3(0,0,4.6))
+	cemetery.keeper.position = town.alien.position+Vector3(.7,0,0)
+	cemetery.exposure = cemetery.KEEPER_CHASE
+	cemetery.tick(.05)
+	check(cemetery.blackout>=0.0,"The groundskeeper did not knock out a trespasser when caught")
+	cemetery.reset()
+	town.day_time = town.CIVILIAN_EVENING+4.0
+	town.teleport_player(Districts.GHOST_MONUMENT-Vector3(0,0,2.5))
+	for i in range(25): cemetery.tick(.20)
+	check(not cemetery.ghost.visible and not cemetery.player_locked(),"The ghost came before the player lingered")
+	for i in range(40):
+		if not cemetery.player_locked(): cemetery.tick(.20)
+	check(cemetery.possession>=0.0 and not town.stick_base.visible,"The ghost did not take control after lingering")
+	var start_day: int = town.day
+	for i in range(32):
+		if cemetery.player_locked(): cemetery.step_player(.20)
+	check(town.escape_pod.inside and town.day==start_day+1 and not cemetery.veil.visible,"The ghost did not cause a clean blackout and recovery")
+
+	town.reset_for_load()
+	var crossing := Vector3(18,0,4.7)
+	town.teleport_player(crossing)
+	town.shop_life.kit = false
+	town.traffic_impact.begin(crossing-Vector3(0,0,1),false)
+	town.traffic_impact.step(.27)
+	check(town.alien.position.z>crossing.z+1.0 and town.alien.position.y>.4,"Cars did not throw the player backwards")
+	for i in range(12):
+		if town.traffic_impact.active(): town.traffic_impact.step(.22)
+	check(not town.emergency_active and town.stick_base.visible and not town.traffic_impact.active(),"The walk-off outcome did not restore the player")
+	town.collision_cooldown = 0.0
+	town.teleport_player(crossing)
+	town.traffic_impact.begin(crossing-Vector3(0,0,1),true)
+	for i in range(14):
+		if town.traffic_impact.active(): town.traffic_impact.step(.22)
+	check(town.emergency_active and town.emergency_vehicle==town.parked_ambulance,"The other car crash outcome did not dispatch the ambulance")
+
+
+func choose_counter(label: String):
+	for button in town.shop_life.choices.get_children():
+		if button.text==label and not button.disabled:
+			button.pressed.emit()
+			return
+	check(false,"Missing or disabled counter option: "+label)
+
+func open_counter(venue: int):
+	town.enter_business_room(venue)
+	town.teleport_player(town.business_rooms[venue].global_position+Vector3(0,0,-.5))
+	town.update_business_room(0.0)
+	town.shop_life.counter_button.pressed.emit()
+
+func check_bed_pose(pillow: Vector3, label: String, step: float = 1.9):
+	town.update_sleep_transition(step)
+	check(absf(town.alien.position.x-pillow.x)<.01 and town.alien.position.y>pillow.y
+		and town.alien.position.z-pillow.z>1.0 and is_equal_approx(town.alien.rotation.x,-PI/2),
+		"Player pose did not line up with the "+label)
+	check(town.sleep_overlay.color.a<.01 and not town.stick_base.visible and not town.inside_button.visible,
+		"The sleeping pose was obscured or the player could act during the animation")
+
+func check_bed_sleep():
+	town.reset_for_load()
+	town.restore_progress(town.save_defaults)
+	town.escape_pod.reset()
+	town.starter_home = true
+	town.lot.rebuild()
+	for id in [-1,0,1,2,3,4]:
+		if id>=0:
+			town.house_owned[id] = true
+			town.house_installed[0] = id
+			town.lot.rebuild()
+		town.open_interior()
+		town.teleport_player(town.home_bed_approach())
+		town.update_walkable_home(0.0)
+		check(town.object_buttons[0].text=="Sleep" and town.object_buttons[0].visible,"Reachable bed has no sleep action: %d" % id)
+		var morning: int = town.day+1
+		var pillow: Vector3 = town.home_bed_pillow()
+		town.object_buttons[0].pressed.emit()
+		check_bed_pose(pillow,"home bed %d" % id)
+		if id==3: check(not town.lot.room_trim.find_child("BedCanopy",true,false).visible,"Four-poster canopy obscured the sleep pose")
+		town.update_sleep_transition(1.3)
+		check(town.day==morning and town.day_time==0 and town.sleep_overlay.color.a==1.0,"Home sleep did not advance dawn under the fade")
+		town.update_sleep_transition(1.6)
+		check(town.alien.position.is_equal_approx(town.home_bed_approach()) and is_zero_approx(town.alien.rotation.x)
+			and not town.sleeping_transition and town.stick_base.visible,"Player did not stand beside the selected bed")
+		if id==3: check(town.lot.room_trim.find_child("BedCanopy",true,false).visible,"Four-poster canopy did not return in the morning")
+		town.leave_home_mode()
+	town.recycling_cash = 6.5
+	open_counter(Shop.Venue.MOTEL)
+	var pillow: Vector3 = town.business_rooms[Shop.Venue.MOTEL].position+town.MOTEL_PILLOW
+	var morning: int = town.day+1
+	choose_counter("Rent a room until morning · $6.50")
+	check_bed_pose(pillow,"motel mattress")
+	town.update_sleep_transition(3.0)
+	check(town.day==morning and town.cash_cents()==0 and not town.sleeping_transition
+		and town.active_business==Shop.Venue.MOTEL,"Motel sleep charged or advanced incorrectly")
+	town.leave_business_room()
+	town.book_into_jail()
+	town.jail_losses = town.jail_room.MAX_LOSSES
+	town.teleport_player(town.jail_room.ORIGIN+town.jail_room.BUNK)
+	town.jail_room.refresh_actions()
+	town.jail_room.wait_button.pressed.emit()
+	check_bed_pose(town.jail_room.ORIGIN+town.jail_room.BUNK_PILLOW,"jail bunk")
+	town.update_sleep_transition(3.0)
+	check(not town.jailed and not town.sleeping_transition and town.alien.position==town.alien_home
+		and is_zero_approx(town.alien.rotation.x),"Jail sleep did not release the player at dawn")

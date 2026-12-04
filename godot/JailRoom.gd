@@ -220,7 +220,7 @@ func cell_walk(p: Vector3, step: Vector3) -> Vector3:
 
 func lead_to_gate(delta: float):
 	if guide_step>=GUIDE_ROUTE.size(): return
-	if world.walk_crate_customer(cellmate,GUIDE_ROUTE[guide_step],delta,2.6):
+	if world.walk_npc(cellmate,GUIDE_ROUTE[guide_step],delta,2.6):
 		guide_step += 1
 		if guide_step==GUIDE_ROUTE.size():
 			gate.rotation.y = -PI/2.0

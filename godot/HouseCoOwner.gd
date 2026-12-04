@@ -58,7 +58,7 @@ func run_to_crater(delta: float) -> bool:
 		person.rotation.z = 0
 		arrival_index = 1
 	world.clock += delta
-	if world.walk_crate_customer(person,ARRIVAL[arrival_index],delta,5.8):
+	if world.walk_npc(person,ARRIVAL[arrival_index],delta,5.8):
 		person.position = ARRIVAL[arrival_index]
 		arrival_index += 1
 		if arrival_index==ARRIVAL.size():
@@ -80,7 +80,6 @@ func greet_at_crater():
 	world.stop_player_input()
 	world.stick_base.hide()
 	world.settings_panel.hide()
-	world.social.hide_actions()
 	world.escape_pod.hide_actions()
 	panel.show()
 
@@ -88,7 +87,7 @@ func update_outside(delta: float):
 	if person.get_parent()!=world or panel.visible: return
 	if introduction==Introduction.WAITING and world.alien.position.distance_to(person.position)<3.0 and world.technology.outdoor_safe():
 		greet_at_crater()
-	elif leaving and world.walk_crate_customer(person,ARRIVAL[arrival_index],delta,3.65):
+	elif leaving and world.walk_npc(person,ARRIVAL[arrival_index],delta,3.65):
 		arrival_index -= 1
 		if arrival_index<0: return_to_shop()
 

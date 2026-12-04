@@ -62,11 +62,11 @@ static func build(world: Node3D):
 	world.box(sign+Vector3(0,1.60,-.137),Vector3(2.64,.52,.05),GREEN)
 	for x in [-.83,0.0,.83]:
 		world.box(sign+Vector3(x,1.00,-.142),Vector3(.57,.54,.055),TRIM)
-	world.destination_sign("MARKET BOARD",sign+Vector3(0,2.03,0),32)
+	world.destination_sign("NOTICE BOARD",sign+Vector3(0,2.03,0),32)
 	world.box(BOOTH+Vector3(0,.103,0),Vector3(3.8,.047,2.40),Color("#b5aa8e"))
 	world.box(MERCHANT+Vector3(0,.103,0),Vector3(4.45,.047,3.20),Color("#b5aa8e"))
-	world.destination_sign("VENDOR BOOTH →",Vector3(10.3,1.50,63.3),30)
-	world.destination_sign("← TRAVELING MERCHANT",Vector3(-10.3,1.57,62.6),30)
+	world.destination_sign("PAVILION →",Vector3(10.3,1.50,63.3),30)
+	world.destination_sign("← WEST PLAZA",Vector3(-10.3,1.57,62.6),30)
 
 static func bench(world: Node3D, at: Vector3):
 	world.box(at+Vector3(0,.42,0),Vector3(2.65,.18,.73),Color("#9d7b5a"))
