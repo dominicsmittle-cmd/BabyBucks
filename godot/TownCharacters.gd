@@ -88,12 +88,14 @@ func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: 
 	var skin: Color = SKIN[skin_roll%SKIN.size()]
 	var hair: Color = HAIR[hair_roll%HAIR.size()]
 	var trousers: Color = FABRIC[posmod(skin_roll/4,FABRIC.size())]
+	if flavor=="agent": trousers = Color("#20252d")
 	if flavor=="police": trousers = Color("#303c50")
 	if flavor=="ranger": trousers = Color("#605742")
 	var accent: Color = [Color("#e4b96e"),Color("#9ec7bb"),Color("#d7a58b"),Color("#e0d4b9")][variant%4]
 	var wardrobe := variant%6
 	if flavor=="larry": wardrobe = 4
-	if flavor=="police": wardrobe = 0
+	if flavor in ["police","agent"]: wardrobe = 0
+	if flavor=="agent": accent = Color("#b5bdc4")
 	if flavor=="ranger": wardrobe = 2
 	if flavor=="tom" or flavor=="worker": wardrobe = 1
 	var coat := tint.darkened(.12)
@@ -131,6 +133,9 @@ func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: 
 		trim(body,Vector3(0,.83,.190),Vector3(.165,.064,.029),Color("#ac8867"))
 	elif flavor in ["police","ranger","ellis"]:
 		trim(body,Vector3(.135,.98,.139),Vector3(.086,.09,.046),accent)
+	elif flavor=="agent":
+		trim(body,Vector3(0,1.009,.172),Vector3(.077,.195,.027),Color("#d2dbd8"))
+		trim(body,Vector3(0,1.013,.192),Vector3(.027,.136,.018),Color("#171c24"))
 	elif flavor=="larry":
 		trim(body,Vector3(0,.96,.154),Vector3(.045,.215,.03),Color("#b74c49"))
 	elif variant%5==3 and wardrobe!=3:
@@ -164,6 +169,10 @@ func build(person: Node3D, tint: Color, skin_roll: int, hair_roll: int, flavor: 
 		oval(skull,Vector3(x-.003,.032,.199),Vector3(.009,.009,.010),IVORY)
 		var brow := oval(skull,Vector3(x,.090-side*.007,.174),Vector3(.099,.027,.032),hair.darkened(.22))
 		brow.rotation.z = side*(-.26 if flavor=="larry" else (.16 if variant%3==0 else -.06))
+	if flavor=="agent":
+		for side in [-1.0,1.0]:
+			trim(skull,Vector3(side*eye_gap,.035,.211),Vector3(.129,.075,.035),Color("#171b22"))
+		trim(skull,Vector3(0,.043,.207),Vector3(.078,.018,.024),Color("#242a31"))
 	var nose_width: float = [.100,.077,.121,.136][variant%4]
 	if flavor=="tom": nose_width = .151
 	var nose := oval(skull,Vector3(.009,-.049,.194),Vector3(nose_width,.112,.136),skin.lightened(.035))

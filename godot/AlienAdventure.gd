@@ -630,11 +630,15 @@ func recover_part(index: int, part: int):
 		outcome = "The repair stamp is dated before your crash. E.R. pressure-tested the radiator.\n\n"+outcome
 	story(PARTS[part]+" recovered",outcome)
 
-func witnessed() -> bool:
-	if world.active_business==world.QUARRY_MINE: return false
-	var people: Array = world.local_residents+world.walkers+world.northside.visitors+world.shop_owners
+func civilian_witnesses() -> Array:
+	var people: Array = world.local_residents+world.walkers+world.northside.visitors+world.shop_owners+world.travelers
 	for resident in world.bog_town.residents:
 		people.append(resident.person)
+	return people
+
+func witnessed() -> bool:
+	if world.active_business==world.QUARRY_MINE: return false
+	var people := civilian_witnesses()
 	var player: Vector3 = world.alien.position
 	var radius := 3.2 if shroud else 8.0
 	for person in people:

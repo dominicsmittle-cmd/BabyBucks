@@ -38,6 +38,9 @@ var player_stun := preload("res://PlayerStun.gd").new()
 const AlienTechnology := preload("res://AlienTechnology.gd")
 var technology := AlienTechnology.new()
 var adventure := preload("res://AlienAdventure.gd").new()
+var disguise := preload("res://AlienDisguise.gd").new()
+const Area51 := preload("res://Area51.gd")
+var area51 := Area51.new()
 const CommunityPlaza := preload("res://CommunityPlaza.gd")
 const WeeklyMarket := preload("res://WeeklyMarket.gd")
 var weekly_market := WeeklyMarket.new()
@@ -470,6 +473,8 @@ func _process(delta):
 	lan_coop.tick(delta)
 	if lan_coop.controls_game(): return
 	update_alien(delta)
+	area51.tick(delta)
+	disguise.tick(delta)
 	update_rain(delta)
 	if alien.visible and not player_character:
 		var moving: bool = absf(alien.get_node("LeftLeg").rotation.x)>.025
@@ -708,7 +713,7 @@ func map_offset() -> Vector3:
 	return Vector3(36,90,132)*(3.7 if wall_map_open else 1.0)
 
 func _input(event: InputEvent):
-	if is_instance_valid(adventure.launch) and adventure.launch.visible: return
+	if disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
 	if lan_coop.controls_game():
 		if lan_coop.accepts_movement(): joystick_touch(event)
 		return
@@ -719,7 +724,7 @@ func _input(event: InputEvent):
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
-	if lan_coop.controls_game() or adventure.launch.visible or forced_player_motion(): return
+	if lan_coop.controls_game() or adventure.launch.visible or disguise.charging() or forced_player_motion(): return
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
@@ -2948,6 +2953,8 @@ func setup_alien():
 	technology.setup(self,root)
 	adventure.setup(self,root)
 	escape_pod.setup(self,root)
+	area51.setup(self,root)
+	disguise.setup(self,root)
 	lan_coop.setup(self,root)
 	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
 	camera_focus = alien.position
@@ -2961,7 +2968,11 @@ func can_start_coop() -> bool:
 		or water.wet() or water.in_recovery() or bus_state in [BusState.BOARDING,BusState.RIDING]
 		or player_stun.stun_left>0 or shop_life.panel.visible
 		or technology.panel.visible or adventure.launch.visible or load_menu.visible or options_menu.visible or appearance_menu.visible
-		or bus_picker.visible or forced_player_motion() or not alien.visible)
+		or bus_picker.visible or forced_player_motion() or disguise.charging() or area51.pursuing() or not alien.visible)
+
+func player_motion() -> Vector2:
+	if disguise.charging(): return Vector2.ZERO
+	return stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 
 func walk_direction(motion: Vector2) -> Vector3:
 	var right := view_camera.global_transform.basis.x
@@ -2989,8 +3000,13 @@ func animate_walking_pose(actor: Node3D, swing: float):
 	actor.get_node("RightLeg").rotation.x = -swing
 	sync_cozy_arms(actor)
 
+func can_control_after_recall() -> bool:
+	return alien.visible and not ((at_home_mode and not inside_mode) or jailed or police_escort or emergency_active or sleeping_transition
+		or water.wet() or water.in_recovery() or cliff_fall_elapsed>=0.0 or player_stun.stun_left>0.0
+		or forced_player_motion() or bus_state in [BusState.BOARDING,BusState.RIDING] or area51.detained)
+
 func return_to_escape_pod():
-	if adventure.launch.visible: return
+	if adventure.launch.visible or disguise.charging() or area51.detained: return
 	if escape_pod.crash_time>=0.0 or sleeping_transition or house_co_owner.panel.visible: return
 	if water.in_recovery() or cliff_fall_elapsed>=0.0 or forced_player_motion(): return
 	if wall_map_open: close_wall_map()
@@ -2998,6 +3014,10 @@ func return_to_escape_pod():
 		escape_pod.use_door()
 		return
 	if not technology.field_safe() or technology.panel.visible or shop_life.panel.visible: return
+	if at_home_mode and not inside_mode: leave_home_mode()
+	disguise.start()
+
+func finish_pod_recall():
 	if active_business>=0: leave_business_room()
 	if inside_mode: close_interior()
 	at_home_mode = false
@@ -3107,7 +3127,7 @@ func update_alien(delta: float):
 		return
 	var motion := Vector2.ZERO
 	if not at_home_mode and not emergency_active and not police_escort and not jailed and not bus_picker.visible:
-		motion = stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")
+		motion = player_motion()
 	motion = motion.limit_length()
 	var direction_3d := walk_direction(motion)
 	if water.in_current():
@@ -4090,8 +4110,8 @@ func setup_interior(root: Control):
 		paint_interior())
 	var wall := management_button("Change wall color",interior_controls)
 	wall.pressed.connect(change_tent_canvas)
-	var mirror := management_button("Mirror • Change appearance",interior_controls)
-	mirror.pressed.connect(open_appearance_menu)
+	var morpher := management_button("Skin morpher • Change disguise",interior_controls)
+	morpher.pressed.connect(open_appearance_menu)
 	appearance_menu = AppearanceMenu.new()
 	root.add_child(appearance_menu)
 	appearance_menu.build()
@@ -4124,9 +4144,12 @@ func setup_interior(root: Control):
 	interior_bed = interior_piece(DEFAULT_BED,Vector3(.85,.12,2.0),interior_palette[0])
 	interior_pillow = interior_piece(DEFAULT_PILLOW,Vector3(.65,.12,.36),Color("#d5c8a8"))
 	interior_rug = interior_piece(Vector3(0,-.03,0),Vector3(.01,.01,.01),interior_palette[0])
-	# The mirror hangs flush against the back wall beside the trim.
-	interior_piece(Vector3(2.27,1.04,-2.345),Vector3(.58,1.1,.10),Color("#80684d"))
-	interior_piece(Vector3(2.27,1.04,-2.283),Vector3(.46,.88,.035),Color("#b7d6df"))
+	interior_piece(Vector3(2.27,1.04,-2.345),Vector3(.72,1.25,.16),Color("#263b46"))
+	interior_piece(Vector3(2.27,1.11,-2.244),Vector3(.46,.90,.035),Color("#34666b"))
+	for x in [2.0,2.54]:
+		interior_piece(Vector3(x,1.04,-2.24),Vector3(.05,1.02,.05),Color("#8cdecb"))
+	for y in [.83,1.03,1.23,1.43]:
+		interior_piece(Vector3(2.27,y,-2.215),Vector3(.36,.025,.027),Color("#70c9bc"))
 	# Touchscreen and compact stand on a low camp desk.
 	interior_piece(Vector3(-1.8,.52,-1.83), Vector3(1.45,.13,.8), Color("#87674f"))
 	for x in [-2.35, -1.25]:
@@ -4252,7 +4275,7 @@ func setup_police(root: Control):
 
 func night_patrol_active() -> bool:
 	var start := PATROL_START-6.25 if adventure.attention>=2 else PATROL_START
-	return day_time>=start and day_time<150.0
+	return (day_time>=start or (disguise.report_alert>0.0 and disguise.at_night())) and day_time<150.0
 
 func refresh_day_hud():
 	town_hud.show_day(day,"Night patrol" if night_patrol_active() else community_period(),day_time/150.0)
@@ -4320,7 +4343,7 @@ func patrol_source() -> Node3D:
 	if is_instance_valid(bike_patrol): sources.append(bike_patrol)
 	if is_instance_valid(southside.car): sources.append(southside.car)
 	var nearest: Node3D
-	var best := 17.0
+	var best := 22.0 if disguise.report_alert>0.0 else 17.0
 	for source in sources:
 		var distance := source.position.distance_to(alien.position)
 		if distance<best and police_has_sight(source.position,alien.position):
@@ -4350,7 +4373,7 @@ func update_night_police(delta: float, player_step: Vector3 = Vector3.ZERO):
 		if is_instance_valid(active_officer): end_police_contact()
 		return
 	if not is_instance_valid(active_officer):
-		if police_cooldown>0.0: return
+		if police_cooldown>0.0 or area51.pursuing(): return
 		var source := patrol_source()
 		if not is_instance_valid(source): return
 		var origin := source.position
@@ -4504,7 +4527,7 @@ func release_jail(destination: Vector3 = alien_home):
 	alien_status.text = ("Home • "+lot.home_name() if starter_home else "Crash site") if destination==alien_home else "Behind the police station"
 
 const AppearanceMenu := preload("res://AppearanceMenu.gd")
-const MIRROR_STAND := Vector3(2.22,0,-1.87)
+const SKIN_MORPHER_STAND := Vector3(2.22,0,-1.87)
 const SHOE_SILHOUETTES := [Vector3(.232,.22,.318),Vector3(.239,.25,.326),Vector3(.228,.21,.34),Vector3(.233,.19,.31)]
 var appearance_menu: AppearanceMenu
 var appearance_parts := [[],[],[],[],[]]
@@ -4517,6 +4540,7 @@ const WESTWOOD_SHOES := 10
 const WESTWOOD_OUTFITTERS := 11
 const QUARRY_MINE := 22
 const RUINS_VAULT := 23
+const AREA_51 := 24
 const QuarryMine := preload("res://QuarryMine.gd")
 const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
 var quarry_mine := QuarryMine.new()
@@ -4524,12 +4548,12 @@ var mall_room: Node3D
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
 	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","Westwood Bank","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
-	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault"]
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51"]
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(4,0,69.38),Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
 	Vector3(76,0,13.98),Vector3(48,0,25.58),Vector3(-76,0,13.74),Vector3(-68,0,-59.5),
-	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT]
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH]
 const NORTH_FACING_SHOPS := [ShopLife.Venue.COMMUNITY,ShopLife.Venue.CONVENIENCE,ShopLife.Venue.POST,ShopLife.Venue.FLEA,
 	ShopLife.Venue.BACKLOT,ShopLife.Venue.NO_REFUNDS,ShopLife.Venue.LOST_PROPERTY,ShopLife.Venue.RETURN_DEPOT]
 var business_rooms: Array[Node3D] = []
@@ -4595,7 +4619,8 @@ func set_appearance_preset(index: int):
 
 func open_appearance_menu():
 	if not inside_mode or sleeping_transition or wall_map_open or home_computer_open: return
-	if alien.position.distance_to(interior_origin+MIRROR_STAND)>=1.2: return
+	if alien.position.distance_to(interior_origin+SKIN_MORPHER_STAND)>=1.2: return
+	disguise.calibrate()
 	stop_player_input()
 	alien.rotation.y = 0.16
 	appearance_menu.show_hat_options(hat_names,hat_owned,hat_equipped,make_hat)
@@ -4635,6 +4660,12 @@ func setup_business_rooms():
 		if i==RUINS_VAULT:
 			room.position = Vector3(177,0,294)
 			adventure.ruins.build_vault(self,room)
+			room.hide()
+			business_rooms.append(room)
+			continue
+		if i==AREA_51:
+			room.position = Vector3(246,0,294)
+			Area51.build_room(self,room)
 			room.hide()
 			business_rooms.append(room)
 			continue
@@ -4712,7 +4743,7 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 		direction = view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y
 	if absf(direction.z)<.12: return
 	for i in range(business_doors.size()):
-		if i==RUINS_VAULT: continue
+		if i in [RUINS_VAULT,AREA_51]: continue
 		if i in WestwoodMarket.DEPARTMENTS and i!=ShopLife.Venue.HOUSE_CO: continue
 		if direction.z*business_exit_direction(i)>=-.12: continue
 		var door: Vector3 = business_doors[i]
@@ -4734,7 +4765,7 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	southside.hide_action()
 	active_business = index
 	if index==ShopLife.Venue.HOUSE_CO: house_co_owner.return_to_shop()
-	if index not in [QUARRY_MINE,RUINS_VAULT]: shop_life.enter(index)
+	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51]: shop_life.enter(index)
 	if fishing_scales.has(index):
 		var parts: Array = fishing_scales[index]
 		scale_seller_arm = parts[0]
@@ -4764,12 +4795,17 @@ func update_business_room(delta: float):
 	right.y = 0
 	var forward := -view_camera.global_transform.basis.z
 	forward.y = 0
-	var motion := (stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")).limit_length()
+	var motion := (player_motion()).limit_length()
 	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
 	var step := direction*delta*walking_pace(2.8)
 	if in_mine:
 		alien.position = quarry_mine.clear_step(alien.position,alien.position+Vector3(step.x,0,0))
 		alien.position = quarry_mine.clear_step(alien.position,alien.position+Vector3(0,0,step.z))
+	elif active_business==AREA_51:
+		var local := alien.position-room.position
+		local = area51.room_step(local,local+Vector3(step.x,0,0))
+		local = area51.room_step(local,local+Vector3(0,0,step.z))
+		alien.position = room.position+local
 	elif at_mall:
 		var local := alien.position-room.position
 		local = WestwoodMarket.clear_hall_step(local,local+Vector3(step.x,0,0))
@@ -4822,6 +4858,8 @@ func update_business_room(delta: float):
 	elif active_business==RUINS_VAULT:
 		alien_status.text = "Watchtower vault"
 		apply_home_actions(["","","Leave the vault"])
+	elif active_business==AREA_51:
+		apply_home_actions(area51.room_actions(delta))
 	else:
 		alien_status.text = business_names[active_business]+" • Inside"
 		shop_life.indoors_update()
@@ -4830,7 +4868,7 @@ func update_business_room(delta: float):
 	if at_mall: exit_line = 4.86
 	if in_mine: exit_line = QuarryMine.EXIT
 	if active_business==RUINS_VAULT: exit_line = RuinsInvestigation.EXIT_LINE
-	if door_delay<=0 and absf(alien.position.x-room.position.x)<1.1 and alien.position.z>room.position.z+exit_line:
+	if not area51.detained and door_delay<=0 and absf(alien.position.x-room.position.x)<1.1 and alien.position.z>room.position.z+exit_line:
 		leave_business_room()
 
 func leave_business_room(via_service: bool = false):
@@ -4852,6 +4890,7 @@ func leave_business_room(via_service: bool = false):
 	if index==RUINS_VAULT:
 		adventure.ruins.leave()
 		exit = adventure.vault_surface_exit()
+	if index==AREA_51: exit = area51.surface_exit(via_service)
 	if at_mall: exit = WestwoodMarket.EXIT_AT
 	teleport_player(exit)
 	view_camera.size = 17
@@ -5731,6 +5770,9 @@ func setup_object_controls(root: Control):
 		b.pressed.connect(object_action.bind(i))
 
 func object_action(i: int):
+	if active_business==AREA_51:
+		area51.room_action(i)
+		return
 	if active_business in [QUARRY_MINE,RUINS_VAULT]:
 		if i==2: leave_business_room()
 		return
@@ -5750,7 +5792,7 @@ func object_action(i: int):
 			else:
 				bed_index = (bed_index+1)%interior_palette.size()
 				paint_interior()
-		elif i==0 and p.distance_to(MIRROR_STAND)<1.2:
+		elif i==0 and p.distance_to(SKIN_MORPHER_STAND)<1.2:
 			open_appearance_menu()
 func show_object(i: int, words: String):
 	object_buttons[i].text = words
@@ -5764,7 +5806,7 @@ func update_walkable_home(delta: float):
 	enter_home_button.hide()
 	var desired: Array[String] = ["","",""]
 	stick_base.show()
-	var motion := (stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")).limit_length()
+	var motion := (player_motion()).limit_length()
 	var right := view_camera.global_transform.basis.x
 	right.y = 0
 	var forward := -view_camera.global_transform.basis.z
@@ -5793,8 +5835,8 @@ func update_walkable_home(delta: float):
 	elif near_home_bed():
 		desired[0] = "Sleep"
 		desired[1] = "Change sleeping roll"
-	elif p.distance_to(MIRROR_STAND)<1.2:
-		desired[0] = "Customize appearance"
+	elif p.distance_to(SKIN_MORPHER_STAND)<1.2:
+		desired[0] = "Use skin morpher"
 	apply_home_actions(desired)
 	update_interior_view()
 	if p.z>2.1 and absf(p.x)<1: leave_home_mode()
@@ -6564,7 +6606,7 @@ func buy_daily_hat():
 	if not hat_buy.visible or hat_owned.has(hat_offer) or recycling_cash<hat_price: return
 	recycling_cash -= hat_price
 	hat_owned.append(hat_offer)
-	recycle_notice = "Hat purchased! Equip it at your mirror."
+	recycle_notice = "Hat purchased! Equip it at your skin morpher."
 	recycle_notice_time = 8
 
 func cycle_owned_hat():
@@ -6696,6 +6738,7 @@ func capture_progress() -> Dictionary:
 	if active_business==QUARRY_MINE:
 		progress.position = adventure.quarry.hatch_exit() if adventure.quarry.service_arrival else WestDistricts.MINE_EXIT
 	if active_business==RUINS_VAULT: progress.position = adventure.vault_surface_exit()
+	if active_business==AREA_51: progress.position = Area51.HATCH+Vector3(0,0,1.05)
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
 	progress.land_layout = 6
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:
@@ -6703,7 +6746,7 @@ func capture_progress() -> Dictionary:
 	return progress.duplicate(true)
 
 func save_progress(autosave: bool = false, slot: int = -1) -> bool:
-	if not save_ready or lan_coop.controls_game(): return false
+	if not save_ready or lan_coop.controls_game() or area51.detained: return false
 	if not autosave and slot not in range(SaveSlots.FIRST_MANUAL,SaveSlots.COUNT): return false
 	return save_slots.write(SaveSlots.AUTOSAVE if autosave else slot,capture_progress(),valid_saved_progress)
 
@@ -6871,6 +6914,8 @@ func load_progress() -> bool:
 
 # Leave active gameplay modes without replacing the neighborhood scene.
 func reset_for_load():
+	disguise.reset()
+	area51.reset()
 	escape_pod.reset()
 	technology.close_panel()
 	close_shop_computer()

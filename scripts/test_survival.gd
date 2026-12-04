@@ -29,10 +29,11 @@ func run():
 	check_district_upgrade()
 	check_pod()
 	town.leave_home_mode()
-	check_mirror()
+	check_skin_morpher()
 	check_slots_and_bus()
 	check_cemetery_and_impacts()
 	check_bed_sleep()
+	check_alien_disguise_and_bunker()
 	if failures==0: print("Survival reset, income, House Co, and town regression checks passed.")
 	quit(0 if failures==0 else 1)
 
@@ -214,14 +215,14 @@ func check_pod():
 	check(town.escape_pod.tap_hatch(hatch),"The pod hatch did not respond to a tap")
 	check(not town.escape_pod.inside and town.inside_mode,"Pod hatch did not return to the home")
 
-func check_mirror():
+func check_skin_morpher():
 	town.open_interior()
-	town.teleport_player(town.interior_origin+town.MIRROR_STAND)
+	town.teleport_player(town.interior_origin+town.SKIN_MORPHER_STAND)
 	town.hat_owned.assign([0])
 	town.equip_hat(0)
 	town.open_appearance_menu()
 	var menu = town.appearance_menu
-	check(menu.visible and Mirror.PRESETS.size()==10,"The new mirror presets were unavailable")
+	check(menu.visible and town.disguise.calibration>0.0 and Mirror.PRESETS.size()==10,"The skin morpher presets were unavailable")
 	var models: Array[String] = []
 	for i in range(Mirror.PRESETS.size()):
 		menu.preset_selected.emit(i)
@@ -414,3 +415,74 @@ func check_bed_sleep():
 	town.update_sleep_transition(3.0)
 	check(not town.jailed and not town.sleeping_transition and town.alien.position==town.alien_home
 		and is_zero_approx(town.alien.rotation.x),"Jail sleep did not release the player at dawn")
+
+
+func check_alien_disguise_and_bunker():
+	town.reset_for_load()
+	town.day_time = 30.0
+	town.adventure.attention = 0
+	var cover_site := Vector3(0,0,25)
+	town.teleport_player(cover_site)
+	for person in town.adventure.civilian_witnesses(): person.hide()
+	var observer: Node3D = town.local_residents.front()
+	observer.position = cover_site+Vector3(0,0,4)
+	observer.show()
+	town.disguise.tick(2.0)
+	check(town.adventure.attention==0,"Civilian saw through the daytime disguise")
+	town.day_time = 95.0
+	var wall := Rect2(-2,26.5,4,1.0)
+	town.sight_solids.append(wall)
+	town.disguise.tick(2.0)
+	check(town.adventure.attention==0,"Civilian reported the player through a wall")
+	town.sight_solids.erase(wall)
+	town.disguise.tick(1.5)
+	check(town.adventure.attention==1 and town.night_patrol_active(),"Night witness failed to report the player or alert police")
+
+	town.return_to_escape_pod()
+	check(town.disguise.charging() and town.disguise.ring_effect.visible and not town.escape_pod.inside,"Recall did not start with a visible charge")
+	town.disguise.tick(.8)
+	check(not town.disguise.charging() and not town.escape_pod.inside and town.stick_base.visible,"Visible witness did not interrupt recall")
+	observer.hide()
+	town.disguise.tick(5.1)
+	town.return_to_escape_pod()
+	town.disguise.tick(2.0)
+	check(town.disguise.charging() and not town.escape_pod.inside,"Recall completed before the charge finished")
+	town.disguise.tick(3.0)
+	check(town.escape_pod.inside and not town.disguise.ring_effect.visible,"Unseen recall failed to put the player in the pod")
+	town.escape_pod.close()
+
+	var at: Vector3 = town.Area51.HATCH
+	town.day_time = 46.0
+	town.door_delay = 0.0
+	var front_walk := at+Vector3(0,0,5.0)
+	var approach: Vector3 = town.solid_walk(front_walk,Vector3(0,0,-4.0))
+	check(approach.distance_to(at+Vector3.FORWARD*-1.0)<.3,"Mall service path to the hatch is blocked")
+	town.teleport_player(approach)
+	town.area51.tick(0.0)
+	check(town.area51.hatch_button.visible,"Hidden bunker hatch cannot be reached")
+	town.area51.hatch_button.pressed.emit()
+	check(town.active_business==town.AREA_51,"Utility hatch did not open the bunker")
+	town.leave_business_room()
+	check(town.active_business<0 and town.item_ground_is_clear(town.alien.position),"Bunker ladder put the player in scenery")
+
+	town.teleport_player(cover_site)
+	town.area51.reset()
+	town.area51.report(cover_site)
+	for count in [1,2,3]:
+		town.adventure.attention = count
+		town.area51.dispatch_delay = 0.0
+		town.area51.tick(.03)
+		check(town.area51.agents.size()==count,"Task force deployment did not match suspicion %d" % count)
+	if town.area51.agents.is_empty(): return
+	town.area51.agents[0].position = cover_site+Vector3(.6,0,0)
+	town.area51.tick(.03)
+	check(town.area51.detained and town.active_business==town.AREA_51 and not town.recall_button.visible,
+		"Task force did not capture the player in containment")
+	town.object_action(2)
+	check(town.area51.detained,"Containment vent opened before its lock timed out")
+	town.teleport_player(town.business_rooms[town.AREA_51].position+town.Area51.VENT)
+	town.update_business_room(8.2)
+	town.object_buttons[2].pressed.emit()
+	check(not town.area51.detained and town.active_business<0 and town.area51.grace>0.0,
+		"Containment vent failed to release the player with a pursuit grace period")
+	check(town.item_ground_is_clear(town.alien.position),"Containment vent put the player in scenery")

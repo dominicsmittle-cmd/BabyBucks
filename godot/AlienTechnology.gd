@@ -39,7 +39,7 @@ func setup(game: Node3D, root: Control):
 
 func field_safe() -> bool:
 	return (
-		not world.adventure.launch.visible and not world.wall_map_open and not world.home_computer_open and not world.sleeping_transition and not world.forced_player_motion()
+		not world.adventure.launch.visible and not world.disguise.charging() and not world.area51.detained and not world.wall_map_open and not world.home_computer_open and not world.sleeping_transition and not world.forced_player_motion()
 		and not world.jailed and not world.police_escort and not world.emergency_active
 		and not world.water.wet() and not world.water.in_recovery() and world.cliff_fall_elapsed<0.0
 		and world.player_stun.stun_left<=0.0
@@ -68,8 +68,8 @@ func show_pda():
 
 func show_pda_home():
 	if not field_safe(): return
-	open_panel("PDA","Supplies","Cash $%.2f\nFish %d  •  Bait %d\nTrash %d/30\n\nSell your catch at a tackle shop. Take litter to the Recycling Center." %
-		[world.recycling_cash,world.fish_catch.size(),world.fishing_bait,world.litter_count()])
+	open_panel("PDA","Supplies","Cash $%.2f\nFish %d  •  Bait %d\nTrash %d/30\nSuspicion %d/3\n\nSell your catch at a tackle shop. Take litter to the Recycling Center." %
+		[world.recycling_cash,world.fish_catch.size(),world.fishing_bait,world.litter_count(),world.adventure.attention])
 	add_choice("Ship investigation",world.adventure.show_investigation)
 	if world.adventure.orbit_complete:
 		add_choice("Relay Nine message" if world.adventure.signals.message_read else "New message from Relay Nine",world.adventure.show_relay_message)

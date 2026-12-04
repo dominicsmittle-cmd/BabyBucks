@@ -47,7 +47,7 @@ var hat_builder: Callable
 var look_angle := .13
 
 func build():
-	var body := build_card("Appearance",Vector2(820,0))
+	var body := build_card("Skin Morpher",Vector2(820,0))
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation",16)
 	body.add_child(columns)
@@ -201,7 +201,7 @@ func build_preview(columns: HBoxContainer):
 		look_angle = fposmod(look_angle+PI*.5,TAU)
 		if is_instance_valid(preview_actor): preview_actor.rotation.y = look_angle)
 	preview = SubViewport.new()
-	preview.name = "MirrorPreview"
+	preview.name = "DisguisePreview"
 	preview.own_world_3d = true
 	preview.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	frame.add_child(preview)

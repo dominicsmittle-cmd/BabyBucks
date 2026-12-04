@@ -6,6 +6,7 @@ uniform vec4 color_2 : source_color;
 uniform vec4 color_3 : source_color;
 uniform vec4 color_4 : source_color;
 uniform vec4 color_5 : source_color;
+uniform float morph_fault : hint_range(0.0, 1.0) = 0.0;
 varying flat int clothing_region;
 
 void vertex() {
@@ -22,7 +23,8 @@ void fragment() {
 	} else if (clothing_region == 2) {
 		tint = color_2.rgb * shade;
 	} else if (clothing_region == 3) {
-		tint = color_3.rgb * shade;
+		tint = mix(color_3.rgb, vec3(0.19, 0.80, 0.56), morph_fault) * shade;
+		EMISSION = vec3(0.04, 0.16, 0.10) * morph_fault;
 	} else if (clothing_region == 4 && value < 0.30) {
 		tint = mix(original, color_4.rgb, 0.68);
 	} else if (clothing_region == 5) {
