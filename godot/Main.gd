@@ -3044,6 +3044,7 @@ func update_alien(delta: float):
 	if cemetery.player_locked():
 		cemetery.step_player(delta)
 		return
+	adventure.quarry.tick(delta)
 	if house_co_owner.panel.visible or escape_pod.storage.visible: return
 	technology.tick()
 	adventure.tick()
@@ -4707,6 +4708,10 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 		var door: Vector3 = business_doors[i]
 		var offset := alien.position-door
 		if absf(offset.x)<.91 and absf(offset.z)<.90:
+			if i==QUARRY_MINE and adventure.quarry.after_hours():
+				adventure.quarry.notice("Mine closed • Take the east service ladder")
+				door_delay = 1.0
+				return
 			enter_business_room(i)
 			return
 
@@ -4795,7 +4800,7 @@ func update_business_room(delta: float):
 		alien_status.text = "Westwood Mall • "+business_names[active_business]
 		shop_life.indoors_update()
 	elif in_mine:
-		alien_status.text = "Quarry Mine • Ore veins"
+		alien_status.text = "Quarry Mine • After closing" if adventure.quarry.after_hours() else "Quarry Mine • Day shift"
 		quarry_mine.update_controls()
 	else:
 		alien_status.text = business_names[active_business]+" • Inside"
@@ -4807,7 +4812,7 @@ func update_business_room(delta: float):
 	if door_delay<=0 and absf(alien.position.x-room.position.x)<1.1 and alien.position.z>room.position.z+exit_line:
 		leave_business_room()
 
-func leave_business_room():
+func leave_business_room(via_service: bool = false):
 	if active_business<0: return
 	var index := active_business
 	if home_computer_open: close_shop_computer()
@@ -4821,7 +4826,8 @@ func leave_business_room():
 	var exit: Vector3 = business_doors[index]+Vector3(0,0,1.8*business_exit_direction(index))
 	if index==QUARRY_MINE:
 		quarry_mine.leave()
-		exit = WestDistricts.MINE_EXIT
+		exit = adventure.quarry.hatch_exit() if via_service else WestDistricts.MINE_EXIT
+		adventure.quarry.leave()
 	if at_mall: exit = WestwoodMarket.EXIT_AT
 	teleport_player(exit)
 	view_camera.size = 17
@@ -6012,6 +6018,7 @@ func solid_walk(p: Vector3, step: Vector3, allow_water: bool = false) -> Vector3
 
 func can_step_on_land(from: Vector3, to: Vector3, allow_water: bool = false) -> bool:
 	if world_blocked(to,from) or bridge_edge_blocked(from,to) or westwood.gate_blocks(from,to): return false
+	if is_instance_valid(adventure.quarry.mine_gate) and adventure.quarry.gate_blocks(from,to): return false
 	if not NorthsideCliffs.walkable(from,to): return false
 	if WestDistricts.in_quarry_cut(from) or WestDistricts.in_quarry_cut(to):
 		if absf(ground_height(from)-ground_height(to))>Vector2(to.x-from.x,to.z-from.z).length()*.94: return false
@@ -6662,7 +6669,8 @@ func capture_progress() -> Dictionary:
 	if active_business==ShopLife.Venue.MOTEL:
 		progress.position = business_doors[active_business]+Vector3(0,0,1.8)
 	if active_business in WestwoodMarket.DEPARTMENTS: progress.position = WestwoodMarket.EXIT_AT
-	if active_business==QUARRY_MINE: progress.position = WestDistricts.MINE_EXIT
+	if active_business==QUARRY_MINE:
+		progress.position = adventure.quarry.hatch_exit() if adventure.quarry.service_arrival else WestDistricts.MINE_EXIT
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
 	progress.land_layout = 6
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:

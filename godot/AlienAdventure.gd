@@ -5,6 +5,8 @@ const District := preload("res://WestDistricts.gd")
 const Areas := preload("res://OuterAreas.gd")
 const Cliffs := preload("res://NorthsideCliffs.gd")
 const Pod := preload("res://EscapePod.gd")
+const Mine := preload("res://QuarryMine.gd")
+const QuarryInvestigation := preload("res://QuarryInvestigation.gd")
 
 enum Part { REGULATOR, COMPUTER, ANTENNA, RADIATOR }
 enum Site {
@@ -13,12 +15,13 @@ enum Site {
 	CLIFF_SURVEY, CLIFF_RELAY, BOG_PILINGS,
 	RANGER_STATION, RANGER_POST, RANGER_RELAY,
 	GRAVE_LEDGER, GRAVE_STONE, GRAVE_RECORDER,
+	MINE_SCHEDULE, MINE_HATCH, MINE_BYPASS,
 }
 
 const PARTS := ["Fuel regulator","Flight computer","High-gain antenna","Radiator"]
 const REGIONS := ["Quarry","Overgrown Ruins","Northside Cliffs","Eastbank Forgotten Town"]
 const HINTS := [
-	"Take the road down to the bottom of the Quarry and enter the mine. The two control valves isolate a sealed regulator at the back.",
+	"Read the shift board at the Quarry trailhead. Follow the spiral ramp to the main entrance by day, or take the east service ladder after 9 PM.",
 	"A vault under the Watchtower Foundations takes two symbols. The Old Pump Court and Sunken Garden each hold part of the inscription.",
 	"Follow the trail from the Northside Cliffs bus stop. The survey post near the lookout records the relay band. The antenna is down the east trail.",
 	"Follow the Eastbank boardwalk to the eastern arm of the big pool. Check the salvage rack beside the pilings. Keep to the boards.",
@@ -28,6 +31,7 @@ const SITE_LABELS := [
 	"Fuel feed valve","Coolant vent","Sealed regulator","Pump inscription","Garden inscription",
 	"Watchtower vault","Survey post","Relay cabinet","Salvage rack","Ranger logbook",
 	"Pinewatch marker","Forest relay","Cemetery ledger","Ferry crew memorial","Old ferry recorder",
+	"Quarry shift board","Service hatch","Service controls",
 ]
 const SITE_POINTS := [
 	Vector3(-4.4,0,-8.15),Vector3(4.1,0,-11.8),Vector3(0,0,-15.1),
@@ -37,6 +41,7 @@ const SITE_POINTS := [
 	Areas.FOREST_DESK+Vector3(-2.1,0,1.7),Vector3(121.3,0,88.8),Vector3(108.7,0,104.2),
 	District.GRAVE_GATE+Vector3(1.4,0,-3.0),District.GRAVE_GATE+Vector3(-1.7,0,4.9),
 	District.GRAVE_GATE+Vector3(3.6,0,5.9),
+	District.QUARRY_GATE+Vector3(1.9,0,-2.15),District.SERVICE_HATCH,Mine.SERVICE_TERMINAL,
 ]
 const PART_MASK := (1<<(Part.RADIATOR+1))-1
 const READ_MASK := (1<<Site.MINE_FEED)|(1<<Site.MINE_COOLANT)|(1<<Site.RUINS_PUMP)|(1<<Site.RUINS_GARDEN) \
@@ -61,11 +66,13 @@ var action: Button
 var launch: Orbit
 var lights: Array[MeshInstance3D] = []
 var ferry_lamp: MeshInstance3D
+var quarry := QuarryInvestigation.new()
 
 func setup(game: Node3D, root: Control):
 	world = game
 	for i in range(SITE_POINTS.size()):
 		build_site(i)
+	quarry.setup(world)
 	action = Button.new()
 	root.add_child(action)
 	action.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -86,7 +93,7 @@ func setup(game: Node3D, root: Control):
 func build_site(index: int):
 	var marker := Node3D.new()
 	marker.name = SITE_LABELS[index].replace(" ","")
-	var underground := index<=Site.MINE_CORE
+	var underground := underground_site(index)
 	var at: Vector3 = SITE_POINTS[index]
 	if underground:
 		world.quarry_mine.room.add_child(marker)
@@ -99,7 +106,13 @@ func build_site(index: int):
 	sites.append(marker)
 	var metal := Color("#4b6263")
 	var glow := Color("#81dcca")
-	if index in [Site.MINE_FEED,Site.MINE_COOLANT]:
+	if index==Site.MINE_HATCH:
+		quarry.build_hatch(world,marker)
+	elif index==Site.MINE_SCHEDULE:
+		world.room_piece(marker,Vector3(0,.56,0),Vector3(.13,1.12,.17),metal)
+		world.room_piece(marker,Vector3(0,1.1,0),Vector3(.93,.69,.14),Color("#896447"))
+		world.room_piece(marker,Vector3(0,1.1,.079),Vector3(.67,.48,.022),Color("#e5d7ae"))
+	elif index in [Site.MINE_FEED,Site.MINE_COOLANT]:
 		var valve := TorusMesh.new()
 		valve.inner_radius = .15
 		valve.outer_radius = .22
@@ -122,12 +135,13 @@ func build_site(index: int):
 		lamp.material_override.emission_enabled = true
 		lamp.material_override.emission = glow
 		lamp.material_override.emission_energy_multiplier = .46
+		if index==Site.MINE_BYPASS: quarry.bypass_lamp = lamp.material_override
 		if index in [Site.CLIFF_RELAY,Site.RANGER_RELAY]:
 			world.room_piece(marker,Vector3(-.24,.99,-.05),Vector3(.053,.76,.05),metal)
 			world.room_piece(marker,Vector3(-.24,1.27,-.05),Vector3(.61,.038,.07),glow)
 	var label := Label3D.new()
 	marker.add_child(label)
-	label.position.y = 1.02
+	label.position.y = 1.65 if index==Site.MINE_SCHEDULE else 1.02
 	label.text = SITE_LABELS[index]
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 36
@@ -163,8 +177,11 @@ func sync_parts():
 	for i in range(lights.size()):
 		lights[i].visible = (installed&bit(i))!=0
 
+func underground_site(index: int) -> bool:
+	return index<=Site.MINE_CORE or index==Site.MINE_BYPASS
+
 func site_context(index: int) -> bool:
-	if index<=Site.MINE_CORE: return world.active_business==world.QUARRY_MINE
+	if underground_site(index): return world.active_business==world.QUARRY_MINE
 	return not world.escape_pod.inside and not world.at_home_mode and not world.inside_mode and world.active_business<0
 
 func can_inspect(index: int) -> bool:
@@ -210,14 +227,20 @@ func show_site(index: int):
 	var notes = world.technology
 	match index:
 		Site.MINE_FEED:
-			notes.open_panel("Fuel feed valve","Quarry mine","The regulator is still drawing pressure from the old feed line.")
+			notes.open_panel("Fuel feed valve","Quarry mine","The regulator draws pressure from the old feed line."+mine_warning())
 			notes.add_choice("Shut off feed" if not saw(index) else "Feed isolated",set_valve.bind(index),saw(index))
 		Site.MINE_COOLANT:
-			notes.open_panel("Coolant vent","Quarry mine","The pressure gauge shares a line with the regulator's coolant jacket.")
+			notes.open_panel("Coolant vent","Quarry mine","The pressure gauge shares a line with the coolant jacket."+mine_warning())
 			notes.add_choice("Open vent" if not saw(index) else "Coolant vented",set_valve.bind(index),saw(index))
 		Site.MINE_CORE:
-			show_part(index,Part.REGULATOR,"The housing can slide out once both gauges fall. Isolate the fuel feed and open the coolant vent. Either can be done first.")
-			if saw(Site.MINE_FEED) and saw(Site.MINE_COOLANT): offer_part(index,Part.REGULATOR,"Slide out fuel regulator")
+			show_part(index,Part.REGULATOR,"Two valves isolate the housing. The service bypass can also depressurize it after closing.")
+			if regulator_ready(): offer_part(index,Part.REGULATOR,"Slide out fuel regulator")
+		Site.MINE_SCHEDULE:
+			show_shift_board()
+		Site.MINE_HATCH:
+			show_service_hatch()
+		Site.MINE_BYPASS:
+			show_service_controls()
 		Site.RUINS_PUMP:
 			reveal(index,"The pump stone shows a wave carved deep into the first socket. Someone etched a small spacecraft under the waterline.")
 		Site.RUINS_GARDEN:
@@ -265,17 +288,80 @@ func show_site(index: int):
 		notes.add_choice("Close",notes.close_panel)
 
 func set_valve(index: int):
-	if not can_inspect(index): return
+	if not can_inspect(index) or saw(index): return
 	clues |= bit(index)
-	show_site(index)
+	if quarry.use_tools(index):
+		story("Mara saw your tools",quarry.status())
+	else:
+		show_site(index)
+
+func regulator_ready() -> bool:
+	return quarry.bypass==2 or (saw(Site.MINE_FEED) and saw(Site.MINE_COOLANT))
+
+func mine_warning() -> String:
+	return " Mara is facing this station. Wait for her to turn away." if quarry.can_see_tools() else ""
+
+func has_uninstalled_regulator() -> bool:
+	return bool((recovered&~installed)&bit(Part.REGULATOR))
+
+func show_shift_board():
+	var notes = world.technology
+	notes.open_panel("Quarry shift board","Main entrance • 6 AM to 9 PM",
+		"Day shift: isolate the fuel feed on the left and vent the coolant on the right. The regulator is at the back. After closing, the service ladder opens on the east rim.")
+	if not quarry.after_hours(): notes.add_choice("Wait here until 9 PM",wait_at_quarry)
+	notes.add_choice("Show service hatch on map",focus_map.bind(sites[Site.MINE_HATCH].global_position))
+	notes.add_choice("Close",notes.close_panel)
+
+func wait_at_quarry():
+	if not can_inspect(Site.MINE_SCHEDULE) or quarry.after_hours(): return
+	quarry.wait_for_closing()
+	show_shift_board()
+
+func show_service_hatch():
+	var notes = world.technology
+	var available := quarry.after_hours()
+	notes.open_panel("Quarry service hatch","Ladder open" if available else "Opens at 9 PM",
+		"A tag on the hatch reads: VENT before FEED. The service ladder leads to the bypass controls at the back of the mine.")
+	if available: notes.add_choice("Climb down the service ladder",enter_service_hatch)
+	notes.add_choice("Close",notes.close_panel)
+
+func enter_service_hatch():
+	if can_inspect(Site.MINE_HATCH): quarry.enter_service()
+
+func show_service_controls(message: String = ""):
+	var notes = world.technology
+	var available := quarry.after_hours()
+	var words := "The overnight bypass is online. The panel can also send a test signal down the east shaft." if available else \
+		"The bypass powers on at 9 PM. The test signal works during either shift."
+	if quarry.bypass==2: words = "The bypass has depressurized the regulator housing."
+	if not message.is_empty(): words = message
+	notes.open_panel("Quarry service controls","Service ladder",words)
+	if available and quarry.bypass<2:
+		notes.add_choice("Vent pressure",use_bypass.bind(true),quarry.bypass==1)
+		notes.add_choice("Bypass feed",use_bypass.bind(false))
+	if quarry.report==QuarryInvestigation.Report.SEARCHING: notes.add_choice("Send decoy signal",send_quarry_decoy)
+	if available: notes.add_choice("Climb out the service ladder",leave_service_hatch)
+	notes.add_choice("Close",notes.close_panel)
+
+func use_bypass(vent: bool):
+	if can_inspect(Site.MINE_BYPASS) and quarry.after_hours(): show_service_controls(quarry.advance_bypass(vent))
+
+func send_quarry_decoy():
+	if not can_inspect(Site.MINE_BYPASS): return
+	quarry.decoy()
+	show_service_controls(quarry.status())
+
+func leave_service_hatch():
+	if not can_inspect(Site.MINE_BYPASS) or not quarry.after_hours(): return
+	world.technology.close_panel()
+	world.leave_business_room(true)
 
 func show_part(index: int, part: int, text: String):
 	var notes = world.technology
 	if (recovered&bit(part))!=0:
 		notes.open_panel(SITE_LABELS[index],PARTS[part]+" recovered","The ship component is safe.")
 		return
-	var exposed := witnessed()
-	var warning := " Someone nearby can see you work." if exposed else ""
+	var warning := mine_warning() if part==Part.REGULATOR else (" Someone nearby can see you work." if witnessed() else "")
 	notes.open_panel(SITE_LABELS[index],PARTS[part],text+warning)
 
 func offer_part(index: int, part: int, caption: String):
@@ -306,10 +392,12 @@ func choose_riddle(index: int, answer: String):
 
 func recover_part(index: int, part: int):
 	if part not in range(PARTS.size()) or index!=TARGETS[part] or not can_inspect(index) or (recovered&bit(part))!=0: return
-	if part==Part.REGULATOR and not (saw(Site.MINE_FEED) and saw(Site.MINE_COOLANT)): return
+	if part==Part.REGULATOR and not regulator_ready(): return
 	recovered |= bit(part)
 	var outcome := "Bring it to the pod workstation whenever you’re ready. The other leads are still open."
-	if witnessed():
+	if part==Part.REGULATOR and quarry.use_tools(index):
+		outcome += " Mara saw you. Check her search in your PDA, or hide the regulator in the pod lockbox."
+	elif witnessed():
 		attention = mini(MAX_ATTENTION,attention+1)
 		outcome = "Someone noticed your tools. The town’s attention rose. Keeping a low profile until tomorrow will help it fade. At 2 or more, night patrol starts at 11 PM and launch is delayed."
 	story(PARTS[part]+" recovered",outcome)
@@ -339,6 +427,7 @@ func read_ferry_recording():
 
 func next_day():
 	attention = maxi(0,attention-1)
+	quarry.next_day()
 
 func show_investigation():
 	var notes = world.technology
@@ -358,14 +447,24 @@ func show_lead(part: int):
 	var notes = world.technology
 	var words: String = HINTS[part]
 	if recovered&bit(part)!=0: words = "Recovered. Install it at the pod workstation." if installed&bit(part)==0 else "You installed this component."
+	if part==Part.REGULATOR and quarry.regulator_stowed: words = "The regulator is in the pod lockbox. Take it out when you’re ready to install it."
 	notes.open_panel(PARTS[part],REGIONS[part],words)
 	if recovered&bit(part)==0 and world.active_business<0:
 		notes.add_choice("Show area on map",show_on_map.bind(part))
+		if part==Part.REGULATOR: notes.add_choice("Show service hatch on map",focus_map.bind(sites[Site.MINE_HATCH].global_position))
+	if part==Part.REGULATOR: notes.add_choice("Quarry witness log",show_quarry_report)
 	notes.add_choice("Back to investigation",show_investigation)
 
+func show_quarry_report():
+	var notes = world.technology
+	notes.open_panel("Quarry witness log","Mara Vale • Quarry foreperson",quarry.status())
+	notes.add_choice("Back to fuel regulator",show_lead.bind(Part.REGULATOR))
+
 func show_on_map(part: int):
+	focus_map(District.QUARRY_GATE if part==Part.REGULATOR else sites[TARGETS[part]].global_position)
+
+func focus_map(map_target: Vector3):
 	if not world.technology.field_safe() or world.active_business>=0: return
-	var map_target := District.QUARRY_GATE if part==Part.REGULATOR else sites[TARGETS[part]].global_position
 	world.technology.close_panel()
 	world.open_wall_map()
 	if not world.wall_map_open: return
@@ -404,10 +503,12 @@ func show_workstation():
 	var notes = world.technology
 	var pending := recovered & ~installed
 	var words := "Recovered parts fit into the four sockets. Install them in any order. Work here keeps the ship hidden."
+	if quarry.regulator_stowed: words = "Take the fuel regulator out of the pod lockbox when you’re ready to install it."
 	if installed==PART_MASK: words = "All systems online. Check the launch panel when you’re ready to leave."
 	notes.open_panel("Alien workstation","%d/%d installed" % [seen_count(installed),PARTS.size()],words)
 	for part in range(PARTS.size()):
-		if pending&bit(part)!=0: notes.add_choice("Install "+PARTS[part].to_lower(),install.bind(part))
+		if pending&bit(part)!=0 and (part!=Part.REGULATOR or not quarry.regulator_stowed):
+			notes.add_choice("Install "+PARTS[part].to_lower(),install.bind(part))
 	if installed==PART_MASK: notes.add_choice("Launch controls",show_launch_controls)
 	if ranger_done and not shroud: notes.add_choice("Craft signal shroud · 2 scrap metal",craft_shroud,world.collected_litter[3]<SHROUD_COST)
 	notes.add_choice("Ship investigation",show_investigation)
@@ -415,6 +516,7 @@ func show_workstation():
 
 func install(part: int):
 	if not at_workstation() or part not in range(PARTS.size()) or not recovered&bit(part) or installed&bit(part): return
+	if part==Part.REGULATOR and quarry.regulator_stowed: return
 	installed |= bit(part)
 	sync_parts()
 	show_workstation()
@@ -459,7 +561,7 @@ func return_to_pod():
 
 func snapshot() -> Dictionary:
 	return {"recovered":recovered,"installed":installed,"clues":clues,"attention":attention,
-		"orbit":orbit_complete,"ranger":ranger_done,"ferry":ferry_ending,"shroud":shroud}
+		"orbit":orbit_complete,"ranger":ranger_done,"ferry":ferry_ending,"shroud":shroud,"quarry":quarry.snapshot()}
 
 func valid_snapshot(data: Variant) -> bool:
 	if not data is Dictionary: return false
@@ -473,7 +575,8 @@ func valid_snapshot(data: Variant) -> bool:
 	return found in range(PART_MASK+1) and built in range(PART_MASK+1) and (built&~found)==0 \
 		and read>=0 and (read&~READ_MASK)==0 and data.get("attention",0) in range(MAX_ATTENTION+1) \
 		and data.get("ferry",0) in range(3) and (not data.get("orbit",false) or built==PART_MASK) \
-		and (not data.get("shroud",false) or data.get("ranger",false))
+		and (not data.get("shroud",false) or data.get("ranger",false)) \
+		and quarry.valid_snapshot(data.get("quarry",{}),bool((found&~built)&bit(Part.REGULATOR)),data.get("attention",0))
 
 func restore(data: Dictionary):
 	recovered = data.get("recovered",0)
@@ -485,6 +588,7 @@ func restore(data: Dictionary):
 	ferry_ending = data.get("ferry",0)
 	ferry_lamp.visible = ferry_ending==1
 	shroud = data.get("shroud",false)
+	quarry.restore(data.get("quarry",{}))
 	launch.hide()
 	world.town_hud.show()
 	hide_action()

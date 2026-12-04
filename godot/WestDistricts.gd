@@ -14,6 +14,7 @@ const GHOST_MONUMENT := Vector3(-213,0,63)
 const QUARRY_GATE := Vector3(-77,0,95.0)
 const MINE_DOOR := Vector3(-72.5,-9.6,131.8)
 const MINE_EXIT := MINE_DOOR+Vector3(0,0,2.1)
+const SERVICE_HATCH := Vector3(-43.6,0,113.6)
 const HISTORY_DESK := Vector3(-227,0,-56.6)
 const HISTORY_STOPS := [Vector3(-233,0,-58.0),Vector3(-213.4,0,-61.8),Vector3(-201.0,0,-47.0)]
 const RUIN_COURTS := [Vector3(-131,0,-150),Vector3(-120,0,-173),Vector3(-82,0,-157)]
@@ -431,6 +432,7 @@ func quarry(world: Node3D):
 	world.landscape.walk(world,craft_street(QUARRY_APPROACH).get_baked_points(),1.17,.088)
 	world.destination_sign("QUARRY TRAIL",Vector3(-82.2,1.44,88.4),29)
 	world.landscape.walk(world,craft_street([Vector3(-46,0,105),Vector3(-38,0,106),Vector3(-27,0,111),Vector3(-16,0,113),Vector3(-5,0,110)]).get_baked_points(),1.01,.086)
+	world.town_strip(PackedVector3Array([Vector3(-44,0,105.6),Vector3(-43.3,0,109.5),SERVICE_HATCH]),.82,.062,EARTH,quarry_height)
 	for side in [-1.0,1.0]:
 		world.box(Vector3(-77+side*1.6,.61,95.8),Vector3(.22,1.22,.25),IRON)
 		for i in range(7):

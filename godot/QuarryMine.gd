@@ -8,6 +8,11 @@ const ORE := [Color("#d18f5f"),Color("#b18bd1"),Color("#accfd0")]
 const ROCK := Color("#665c58")
 const WOOD := Color("#805e47")
 const STEEL := Color("#636977")
+const SERVICE_TERMINAL := Vector3(5.65,0,-14.95)
+const SERVICE_SPAWN := Vector3(4.38,0,-14.1)
+const COVER := [Rect2(-1.84,-11.86,1.48,2.02),Rect2(.18,-8.45,1.32,1.26)]
+const OBSTACLES := COVER+[Rect2(2.9,-1.9,2.5,1.0),Rect2(-6.55,-4.95,1.5,1.5),
+	Rect2(4.75,-9.75,1.5,1.5),Rect2(-5.15,-15.1,1.5,1.5)]
 
 var world: Node3D
 var room: Node3D
@@ -32,13 +37,24 @@ func build(game: Node3D, interior: Node3D):
 			piece(Vector3(side*7.18,1.45,z),Vector3(.32,2.9,.35),WOOD)
 			piece(Vector3(side*7.02,.15,z),Vector3(.45,.3,.49),ROCK.darkened(.14))
 			world.imported_prop("survival-rock-a",Vector3(side*(7.5-float(i%2)*.43),.12,z+.94),1.75,room)
-		piece(Vector3(0,2.9,z),Vector3(14.7,.32,.40),WOOD.darkened(.13))
+			# Cut away the ceiling over the playable floor so the camera can see the crew.
+			piece(Vector3(side*6.43,2.88,z),Vector3(1.83,.32,.40),WOOD.darkened(.13))
+			var brace := piece(Vector3(side*6.61,2.28,z),Vector3(.23,1.66,.29),WOOD)
+			brace.rotation.z = side*.81
 	piece(Vector3(0,1.3,-17.1),Vector3(WIDTH,2.6,.4),ROCK)
 	for i in range(49):
 		piece(Vector3(-1.1,.036,4.1-float(i)*.42),Vector3(1.42,.072,.17),WOOD.darkened(.16))
 	for side in [-1.0,1.0]:
 		piece(Vector3(-1.1+side*.44,.08,-5.98),Vector3(.063,.082,20.75),STEEL)
 	build_cart(Vector3(-1.1,0,-10.85))
+	piece(Vector3(.84,.63,-7.82),Vector3(1.32,1.26,1.26),WOOD)
+	for x in [.35,1.33]:
+		piece(Vector3(x,.64,-7.17),Vector3(.11,1.28,.048),STEEL)
+	for side in [-1.0,1.0]:
+		piece(Vector3(5.65+side*.31,1.28,-16.52),Vector3(.075,2.56,.08),STEEL)
+	for i in range(8):
+		piece(Vector3(5.65,.28+float(i)*.30,-16.52),Vector3(.61,.057,.08),STEEL)
+	world.fishing_shop_sign(room,"SERVICE LADDER",Vector3(5.65,2.72,-16.22))
 	piece(Vector3(4.15,.58,-1.4),Vector3(2.3,1.15,.75),WOOD)
 	world.imported_prop("survival-tool-pickaxe",Vector3(4.1,1.19,-1.4),.96,room)
 	for at in [Vector3(5.8,0,1.6),Vector3(5.7,0,2.7),Vector3(5.96,0,-12.6)]:
@@ -92,10 +108,19 @@ func build_cart(at: Vector3):
 func clear_step(from: Vector3, to: Vector3) -> Vector3:
 	var at := to-room.position
 	var old := from-room.position
-	for obstacle in [Rect2(-1.84,-11.86,1.48,2.02),Rect2(2.9,-1.9,2.5,1.0),
-		Rect2(-6.55,-4.95,1.5,1.5),Rect2(4.75,-9.75,1.5,1.5),Rect2(-5.15,-15.1,1.5,1.5)]:
+	for obstacle in OBSTACLES:
 		if obstacle.has_point(Vector2(at.x,at.z)) and not obstacle.has_point(Vector2(old.x,old.z)): return from
 	return to
+
+func has_sight(from: Vector3, to: Vector3) -> bool:
+	var start := Vector2(from.x,from.z)
+	var finish := Vector2(to.x,to.z)
+	for rect: Rect2 in COVER:
+		if rect.has_point(start) or rect.has_point(finish): return false
+		var corners := [rect.position,Vector2(rect.end.x,rect.position.y),rect.end,Vector2(rect.position.x,rect.end.y)]
+		for i in range(corners.size()):
+			if Geometry2D.segment_intersects_segment(start,finish,corners[i],corners[(i+1)%corners.size()])!=null: return false
+	return true
 
 func enter():
 	previous_environment = world.view_camera.environment

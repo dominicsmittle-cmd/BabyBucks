@@ -505,6 +505,16 @@ func build_storage_rows():
 		var retrieve := storage.button(row,"Take 1")
 		retrieve.disabled = stored_items[i]==0 or (i<2 and world.litter_count()>=30)
 		retrieve.pressed.connect(move_item.bind(i,false))
+	if world.adventure.has_uninstalled_regulator():
+		var stowed: bool = world.adventure.quarry.regulator_stowed
+		var regulator := storage.button(stock_rows,"Take fuel regulator" if stowed else "Hide fuel regulator")
+		regulator.pressed.connect(move_regulator.bind(not stowed))
+
+func move_regulator(deposit: bool):
+	if not inside or not storage.visible or not near_lockbox(world.alien.position-ORIGIN): return
+	if not world.adventure.has_uninstalled_regulator() or world.adventure.quarry.regulator_stowed==deposit: return
+	world.adventure.quarry.stash(deposit)
+	build_storage_rows()
 
 func carry_count(i: int) -> int:
 	match i:
