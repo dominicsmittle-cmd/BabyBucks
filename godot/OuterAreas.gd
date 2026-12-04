@@ -51,7 +51,8 @@ const BOG_BOARDING_ROUTES := [
 const BOG_SHACKS := [Vector3(76,0,-103),Vector3(130,0,-104),Vector3(187,0,-124),Vector3(81,0,-155),
 	Vector3(133,0,-182),Vector3(145,0,-154),Vector3(248,0,-178)]
 const BOG_POOLS := [Vector4(115,-116,17,11),Vector4(159,-120,21,12),Vector4(180,-108,10,8),Vector4(190,-156,40,24),Vector4(104,-162,15,12),Vector4(244,-149,8,13)]
-const BOG_BOARDWALKS := [Rect2(108,-114,70,2.7),Rect2(137,-132,2.7,42),Rect2(174,-113,2.5,26),Rect2(174,-155,2.7,44),Rect2(174,-155,42,2.9),Rect2(212,-155,3.0,57.3),Rect2(112,-183,2.65,71),Rect2(112,-173,31,2.68),Rect2(213,-153,32,2.72),Rect2(241,-163,2.80,34)]
+const BOG_MAINTENANCE_DOCK := Rect2(213.45,-149.1,6.2,3.05)
+const BOG_BOARDWALKS := [Rect2(108,-114,70,2.7),Rect2(137,-132,2.7,42),Rect2(174,-113,2.5,26),Rect2(174,-155,2.7,44),Rect2(174,-155,42,2.9),Rect2(212,-155,3.0,57.3),Rect2(112,-183,2.65,71),Rect2(112,-173,31,2.68),Rect2(213,-153,32,2.72),Rect2(241,-163,2.80,34),BOG_MAINTENANCE_DOCK]
 const BOG_DOCKS := [Vector3(175.35,0,-150),Vector3(213.5,0,-150)]
 const BOG_TACKLE_DOOR := Vector3(215,0,-89.6)
 const BOG_BELL := Vector3(168,0,-113)

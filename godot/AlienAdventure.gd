@@ -8,6 +8,7 @@ const Pod := preload("res://EscapePod.gd")
 const Mine := preload("res://QuarryMine.gd")
 const QuarryInvestigation := preload("res://QuarryInvestigation.gd")
 const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
+const SignalInvestigations := preload("res://SignalInvestigations.gd")
 
 enum Part { REGULATOR, COMPUTER, ANTENNA, RADIATOR }
 enum Site {
@@ -18,6 +19,7 @@ enum Site {
 	GRAVE_LEDGER, GRAVE_STONE, GRAVE_RECORDER,
 	MINE_SCHEDULE, MINE_HATCH, MINE_BYPASS,
 	RUINS_CISTERN, RUINS_HATCH, RUINS_COMPUTER,
+	BOG_LANDING, BOG_FIRST_TAG, BOG_SECOND_TAG, BOG_MAINTENANCE, CLIFF_VALLEY, CLIFF_WINCH,
 }
 
 const PARTS := ["Fuel regulator","Flight computer","High-gain antenna","Radiator"]
@@ -25,8 +27,8 @@ const REGIONS := ["Quarry","Overgrown Ruins","Northside Cliffs","Eastbank Forgot
 const HINTS := [
 	"Read the shift board at the Quarry trailhead. Follow the spiral ramp to the main entrance by day, or take the east service ladder after 9 PM.",
 	"Find the carvings at the Old Pump Court and Sunken Garden, or scan for footprints at the old cistern after dark. Both paths lead beneath the watchtower.",
-	"Follow the trail from the Northside Cliffs bus stop. The survey post near the lookout records the relay band. The antenna is down the east trail.",
-	"Follow the Eastbank boardwalk to the eastern arm of the big pool. Check the salvage rack beside the pilings. Keep to the boards.",
+	"Take receiver readings at Valley View and the summit lookout to use the sheltered winch, or head straight to the exposed east-ridge relay and tune it yourself.",
+	"Start at the abandoned ferry landing. Follow cargo tags on the east boardwalk, or listen for a repeating knock and follow it to a maintenance dock.",
 ]
 const TARGETS := [Site.MINE_CORE,Site.RUINS_COMPUTER,Site.CLIFF_RELAY,Site.BOG_PILINGS]
 const SITE_LABELS := [
@@ -35,21 +37,24 @@ const SITE_LABELS := [
 	"Pinewatch marker","Forest relay","Cemetery ledger","Ferry crew memorial","Old ferry recorder",
 	"Quarry shift board","Service hatch","Service controls",
 	"Old cistern","Cistern hatch","Flight computer cradle",
+	"Abandoned ferry landing","Cargo tag 27","Cargo tag 31","Hidden maintenance dock","Valley View receiver post","Sheltered antenna winch",
 ]
 const SITE_POINTS := [
 	Vector3(-4.4,0,-8.15),Vector3(4.1,0,-11.8),Vector3(0,0,-15.1),
 	District.RUIN_COURTS[0]+Vector3(-.8,0,.5),District.RUIN_COURTS[1]+Vector3(-.9,0,.4),
 	RuinsInvestigation.FRONT,
-	Cliffs.LOOKOUT+Vector3(2.3,0,4.1),Vector3(31.4,0,-171.5),Vector3(212.85,0,-142.8),
+	Cliffs.LOOKOUT+Vector3(2.3,0,4.1),SignalInvestigations.RELAY,Vector3(212.85,0,-142.8),
 	Areas.FOREST_DESK+Vector3(-2.1,0,1.7),Vector3(121.3,0,88.8),Vector3(108.7,0,104.2),
 	District.GRAVE_GATE+Vector3(1.4,0,-3.0),District.GRAVE_GATE+Vector3(-1.7,0,4.9),
 	District.GRAVE_GATE+Vector3(3.6,0,5.9),
 	District.QUARRY_GATE+Vector3(1.9,0,-2.15),District.SERVICE_HATCH,Mine.SERVICE_TERMINAL,
 	RuinsInvestigation.CISTERN,RuinsInvestigation.HATCH,RuinsInvestigation.COMPUTER,
+	SignalInvestigations.LANDING,SignalInvestigations.TAGS[0],SignalInvestigations.TAGS[1],SignalInvestigations.DOCK,SignalInvestigations.VALLEY,SignalInvestigations.WINCH,
 ]
 const PART_MASK := (1<<(Part.RADIATOR+1))-1
 const READ_MASK := (1<<Site.MINE_FEED)|(1<<Site.MINE_COOLANT)|(1<<Site.RUINS_PUMP)|(1<<Site.RUINS_GARDEN) \
-	|(1<<Site.CLIFF_SURVEY)|(1<<Site.RANGER_POST)|(1<<Site.GRAVE_LEDGER)|(1<<Site.GRAVE_STONE)
+	|(1<<Site.CLIFF_SURVEY)|(1<<Site.RANGER_POST)|(1<<Site.GRAVE_LEDGER)|(1<<Site.GRAVE_STONE) \
+	|(1<<Site.BOG_FIRST_TAG)|(1<<Site.BOG_SECOND_TAG)|(1<<Site.CLIFF_VALLEY)
 const MAX_ATTENTION := 3
 const SHROUD_COST := 2
 const FERRY_OUTFIT := preload("res://TownEconomy.gd").RETAIL_OUTFITS
@@ -72,9 +77,11 @@ var lights: Array[MeshInstance3D] = []
 var ferry_lamp: MeshInstance3D
 var quarry := QuarryInvestigation.new()
 var ruins := RuinsInvestigation.new()
+var signals := SignalInvestigations.new()
 
 func setup(game: Node3D, root: Control):
 	world = game
+	signals.setup(world)
 	for i in range(SITE_POINTS.size()):
 		build_site(i)
 	quarry.setup(world)
@@ -110,13 +117,24 @@ func build_site(index: int):
 		world.add_child(marker)
 		var clear: Vector3 = world.clear_item_position(at)
 		if clear.is_finite(): at = clear
-		at.y = world.ground_height(at)+(.14 if index==Site.BOG_PILINGS else .0)
+		at.y = world.ground_height(at)+(.285 if index in [Site.BOG_PILINGS,Site.BOG_FIRST_TAG,Site.BOG_SECOND_TAG,Site.BOG_MAINTENANCE] else .0)
 	marker.position = at
 	sites.append(marker)
 	var metal := Color("#4b6263")
 	var glow := Color("#81dcca")
 	if index==Site.MINE_HATCH:
 		quarry.build_hatch(world,marker)
+	elif index==Site.BOG_LANDING:
+		signals.decorate_landing(marker)
+	elif index==Site.BOG_MAINTENANCE:
+		signals.decorate_dock(marker)
+	elif index==Site.CLIFF_RELAY:
+		signals.decorate_relay(marker)
+	elif index==Site.CLIFF_WINCH:
+		signals.decorate_winch(marker)
+	elif index in [Site.BOG_FIRST_TAG,Site.BOG_SECOND_TAG]:
+		world.room_piece(marker,Vector3(0,.34,0),Vector3(.14,.67,.14),Color("#795f4c"))
+		world.room_piece(marker,Vector3(0,.54,.084),Vector3(.49,.28,.05),Color("#d6b883"))
 	elif index==Site.RUINS_HATCH:
 		ruins.decorate_hatch(marker)
 	elif index==Site.RUINS_CISTERN:
@@ -136,6 +154,8 @@ func build_site(index: int):
 		world.room_piece(marker,Vector3(0,.26,0),Vector3(.59,.52,.33),Color("#928d7c"))
 		for j in range(3):
 			world.room_piece(marker,Vector3((j-1)*.145,.30+.045*(j%2),.17),Vector3(.095,.10,.023),metal)
+		if index==Site.RUINS_PUMP:
+			world.room_piece(marker,Vector3(.01,.15,.18),Vector3(.39,.085,.043),Color("#a5875e"))
 		if index==Site.GRAVE_STONE:
 			world.room_piece(marker,Vector3(0,.58,0),Vector3(.27,.13,.26),metal)
 			ferry_lamp = world.room_piece(marker,Vector3(0,.72,0),Vector3(.18,.19,.18),Color("#efab59"))
@@ -150,12 +170,12 @@ func build_site(index: int):
 		lamp.material_override.emission = glow
 		lamp.material_override.emission_energy_multiplier = .46
 		if index==Site.MINE_BYPASS: quarry.bypass_lamp = lamp.material_override
-		if index in [Site.CLIFF_RELAY,Site.RANGER_RELAY]:
+		if index==Site.RANGER_RELAY:
 			world.room_piece(marker,Vector3(-.24,.99,-.05),Vector3(.053,.76,.05),metal)
 			world.room_piece(marker,Vector3(-.24,1.27,-.05),Vector3(.61,.038,.07),glow)
 	var label := Label3D.new()
 	marker.add_child(label)
-	label.position.y = 1.65 if index==Site.MINE_SCHEDULE else 1.02
+	label.position.y = 1.65 if index in [Site.MINE_SCHEDULE,Site.BOG_LANDING,Site.BOG_MAINTENANCE,Site.CLIFF_RELAY] else 1.02
 	label.text = SITE_LABELS[index]
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 36
@@ -198,15 +218,17 @@ func site_context(index: int) -> bool:
 	if index==Site.RUINS_COMPUTER: return world.active_business==world.RUINS_VAULT
 	if underground_site(index): return world.active_business==world.QUARRY_MINE
 	if index==Site.RUINS_HATCH and not ruins.hatch_available(): return false
+	if index==Site.BOG_MAINTENANCE and not signals.dock_found(): return false
 	return not world.escape_pod.inside and not world.at_home_mode and not world.inside_mode and world.active_business<0
 
 func can_inspect(index: int) -> bool:
 	return world.technology.field_safe() and site_context(index) \
 		and world.alien.position.distance_to(sites[index].global_position)<REACH
 
-func tick():
+func tick(delta: float = 0.0):
 	var ready: bool = not world.technology.panel.visible and not world.shop_life.panel.visible and world.technology.field_safe()
 	ruins.tick(ready)
+	signals.tick(delta,ready)
 	if not ready:
 		hide_action()
 		return
@@ -261,6 +283,7 @@ func show_site(index: int):
 			show_service_controls()
 		Site.RUINS_PUMP:
 			reveal(index,"A wave marks the first dial. Beneath it is a survey sketch of the watchtower with a channel running into the hill. The sketch is initialed E.R.")
+			if orbit_complete: notes.add_choice("Open the surveyor’s log",show_survey_log)
 		Site.RUINS_GARDEN:
 			reveal(index,"The garden carving shows a star above a second socket. Its inscription reads: 'Water below. Home above.'")
 		Site.RUINS_VAULT:
@@ -278,16 +301,25 @@ func show_site(index: int):
 				notes.open_panel("Flight computer cradle","Emergency power","An old flight computer is still drawing power. One transmission is queued for Pilot Seven.")
 				offer_part(index,Part.COMPUTER,"Recover computer and play recording")
 				notes.add_choice("Close",notes.close_panel)
-		Site.CLIFF_SURVEY:
-			reveal(index,"The surveyor matched the unknown beacon to the middle band. Its carrier swells twice, then cuts out.")
+		Site.CLIFF_SURVEY, Site.CLIFF_VALLEY:
+			show_receiver_post(index)
 		Site.CLIFF_RELAY:
-			show_part(index,Part.ANTENNA,"The relay will retract its antenna when tuned to the right band. The survey post by the lookout records the signal.")
-			if (recovered&bit(Part.ANTENNA))==0:
-				for option in ["Low band","Middle band","High band"]:
-					notes.add_choice(option,choose_riddle.bind(index,option))
+			show_receiver_relay()
+		Site.CLIFF_WINCH:
+			show_part(index,Part.ANTENNA,"The service cable reaches the exposed relay. Bring matching readings from Valley View and the summit to tune the relay remotely and reel in the antenna.")
+			if both_cliff_readings(): offer_part(index,Part.ANTENNA,"Tune relay and reel in antenna")
+		Site.BOG_LANDING:
+			show_ferry_landing()
+		Site.BOG_FIRST_TAG:
+			reveal(index,"Tag 27. Rook picked up a heat exchanger from the night ferry. The tag was transferred to a rack farther north along the east arm.")
+		Site.BOG_SECOND_TAG:
+			reveal(index,"Tag 31. Rack 27 carries a false front. Lift the spare planks to find the heat exchanger in the channel beneath the rack.")
 		Site.BOG_PILINGS:
-			show_part(index,Part.RADIATOR,"Flood marks run across a ship radiator strapped to the salvage rack. A faded tag reads: 'Keep this under the planks. They came asking about the lights.'")
-			offer_part(index,Part.RADIATOR,"Unstrap radiator")
+			show_part(index,Part.RADIATOR,"Salt marks outline a hidden compartment. Two cargo tags on the east boardwalk say how to open the rack.")
+			if saw(Site.BOG_FIRST_TAG) and saw(Site.BOG_SECOND_TAG): offer_part(index,Part.RADIATOR,"Lift the false front")
+		Site.BOG_MAINTENANCE:
+			show_part(index,Part.RADIATOR,"The knock comes from a loose return valve. Beneath the workbench, a service hatch opens into the same compartment as the salvage rack.")
+			offer_part(index,Part.RADIATOR,"Open the service compartment")
 		Site.RANGER_STATION:
 			story("The Empty Lookout","A ranger logged radio calls coming from an empty lookout. The entry names a trail marker at the first bend and a relay farther uphill. She left instructions for a shield in the relay housing.")
 		Site.RANGER_POST:
@@ -312,8 +344,91 @@ func show_site(index: int):
 					var ready := saw(Site.GRAVE_LEDGER) and saw(Site.GRAVE_STONE)
 					notes.add_choice("Play it at the memorial",finish_ferry.bind(1),not ready)
 					notes.add_choice("Keep the recording private",finish_ferry.bind(2),not ready)
-	if index in [Site.MINE_FEED,Site.MINE_COOLANT,Site.MINE_CORE,Site.CLIFF_RELAY,Site.BOG_PILINGS,Site.RANGER_RELAY] or (index==Site.GRAVE_RECORDER and ferry_ending==0):
+	if index in [Site.MINE_FEED,Site.MINE_COOLANT,Site.MINE_CORE,Site.BOG_PILINGS,Site.BOG_MAINTENANCE,Site.CLIFF_WINCH,Site.RANGER_RELAY] or (index==Site.GRAVE_RECORDER and ferry_ending==0):
 		notes.add_choice("Close",notes.close_panel)
+
+func show_ferry_landing():
+	var notes = world.technology
+	var words := "Cargo for the east arm went past the tackle shop. Follow tags 27 and 31. The ferry crew also noted three knocks somewhere beyond the south boardwalk."
+	if signals.dock_found(): words = "The knocks led to the maintenance dock. The deck branches off the east boardwalk near the old salvage rack."
+	notes.open_panel("Abandoned ferry landing","Eastbank",words)
+	if not signals.dock_found(): notes.add_choice("Listen for the knocks",listen_at_landing)
+	notes.add_choice("Show cargo route on map",focus_map.bind(sites[Site.BOG_FIRST_TAG].global_position))
+	notes.add_choice("Close",notes.close_panel)
+
+func listen_at_landing():
+	if not can_inspect(Site.BOG_LANDING): return
+	signals.start_listening()
+	world.technology.close_panel()
+	signals.notify("Follow the knocks to the next boardwalk post. Watch for ripples.")
+
+func show_receiver_post(index: int):
+	var notes = world.technology
+	var valley := index==Site.CLIFF_VALLEY
+	var words := "The pod paired a handheld receiver with your PDA. Take a reading here, then compare it with the other overlook."
+	if saw(index):
+		words = "One low-band beat is a valley echo. The middle band has two sharp pulses." if valley else "Three high-band beats reflect off the ridge. The same two sharp middle-band pulses come from east of the lookout."
+	notes.open_panel("Receiver • Valley View" if valley else "Receiver • Summit lookout","Handheld receiver",words)
+	notes.add_choice("Sample with handheld receiver",sample_receiver.bind(index))
+	notes.add_choice("Close",notes.close_panel)
+
+func sample_receiver(index: int):
+	if not can_inspect(index): return
+	clues |= bit(index)
+	show_receiver_post(index)
+	signals.play_band(SignalInvestigations.CARRIER)
+
+func both_cliff_readings() -> bool:
+	return saw(Site.CLIFF_SURVEY) and saw(Site.CLIFF_VALLEY)
+
+func show_receiver_relay(band: int = -1):
+	var notes = world.technology
+	var words := "The antenna interlock accepts a two-pulse carrier. Test a band here, or use both overlook readings to tune it."
+	if (recovered&bit(Part.ANTENNA))!=0:
+		story("Relay cabinet","The high-gain antenna has already been recovered.")
+		return
+	if witnessed(): words += " Someone nearby can see you work."
+	if band>=0:
+		var count: int = SignalInvestigations.PULSE_COUNTS[band]
+		words = "%s · %s\n%s" % [SignalInvestigations.BANDS[band],"● ".repeat(count).strip_edges(),
+			"Two clear pulses. Lock this carrier to release the antenna." if band==SignalInvestigations.CARRIER else "Try a band with two pulses."]
+	notes.open_panel("Receiver • Exposed relay","East ridge",words)
+	if band==SignalInvestigations.CARRIER:
+		notes.add_choice("Lock signal and detach antenna",detach_antenna.bind(band))
+		notes.add_choice("Choose a different band",show_receiver_relay)
+	elif band>=0:
+		notes.add_choice("Choose a different band",show_receiver_relay)
+	else:
+		if both_cliff_readings():
+			notes.add_choice("Use saved middle-band readings",sample_relay.bind(SignalInvestigations.CARRIER))
+		else:
+			for option in range(SignalInvestigations.BANDS.size()):
+				notes.add_choice("Test "+SignalInvestigations.BANDS[option].to_lower(),sample_relay.bind(option))
+	notes.add_choice("Close",notes.close_panel)
+
+func sample_relay(band: int):
+	if not can_inspect(Site.CLIFF_RELAY): return
+	show_receiver_relay(band)
+	signals.play_band(band)
+
+func detach_antenna(band: int):
+	if band==SignalInvestigations.CARRIER: recover_part(Site.CLIFF_RELAY,Part.ANTENNA)
+
+func show_relay_message():
+	if not orbit_complete: return
+	signals.message_read = true
+	var words := "Pilot Seven, go back to the Old Pump Court. Lift the brass flange on the survey stone. The person who left your computer kept a log there."
+	if signals.answer_found: words = "You found Elin Rook’s survey log beneath the brass flange at the Old Pump Court. Her entry traces the warning to a signal she received two days early."
+	var notes = world.technology
+	notes.open_panel("Relay Nine message","Received after landing",words)
+	if world.active_business<0: notes.add_choice("Show pump court on map",focus_map.bind(sites[Site.RUINS_PUMP].global_position))
+	notes.add_choice("Back to PDA",notes.show_pda_home)
+
+func show_survey_log():
+	if not orbit_complete or not can_inspect(Site.RUINS_PUMP): return
+	signals.message_read = true
+	signals.answer_found = true
+	story("Elin Rook’s survey log","I’m Elin Rook, the Eastbank ferry mechanic. Your distress call came through two days before the crash. I heard the coordinates, hid the computer, and repaired the radiator while I waited. The call carried your voice, Pilot Seven. I still have the original tape.")
 
 func show_watchtower():
 	var notes = world.technology
@@ -461,10 +576,6 @@ func choose_riddle(index: int, answer: String):
 			if answer=="Wave, then star" and saw(Site.RUINS_PUMP) and saw(Site.RUINS_GARDEN):
 				enter_ruins(index,false)
 				return
-		Site.CLIFF_RELAY:
-			if answer=="Middle band":
-				recover_part(index,Part.ANTENNA)
-				return
 		Site.RANGER_RELAY:
 			if answer=="Red wire" and not ranger_done:
 				ranger_done = true
@@ -477,7 +588,12 @@ func choose_riddle(index: int, answer: String):
 		if button.text==answer: button.disabled = true
 
 func recover_part(index: int, part: int):
-	if part not in range(PARTS.size()) or index!=TARGETS[part] or not can_inspect(index) or (recovered&bit(part))!=0: return
+	if part not in range(PARTS.size()) or (recovered&bit(part))!=0: return
+	var at_dock := part==Part.RADIATOR and index==Site.BOG_MAINTENANCE
+	var at_winch := part==Part.ANTENNA and index==Site.CLIFF_WINCH and both_cliff_readings()
+	if index!=TARGETS[part] and not at_dock and not at_winch: return
+	if not can_inspect(index): return
+	if part==Part.RADIATOR and index==Site.BOG_PILINGS and not (saw(Site.BOG_FIRST_TAG) and saw(Site.BOG_SECOND_TAG)): return
 	if part==Part.REGULATOR and not regulator_ready(): return
 	recovered |= bit(part)
 	if part==Part.COMPUTER:
@@ -489,6 +605,8 @@ func recover_part(index: int, part: int):
 	elif witnessed():
 		attention = mini(MAX_ATTENTION,attention+1)
 		outcome = "Someone noticed your tools. The town’s attention rose. Keeping a low profile until tomorrow will help it fade. At 2 or more, night patrol starts at 11 PM and launch is delayed."
+	if part==Part.RADIATOR:
+		outcome = "The repair stamp is dated before your crash. E.R. pressure-tested the radiator.\n\n"+outcome
 	story(PARTS[part]+" recovered",outcome)
 
 func witnessed() -> bool:
@@ -537,11 +655,23 @@ func show_lead(part: int):
 	var words: String = HINTS[part]
 	if recovered&bit(part)!=0: words = "Recovered. Install it at the pod workstation." if installed&bit(part)==0 else "You installed this component."
 	if part==Part.REGULATOR and quarry.regulator_stowed: words = "The regulator is in the pod lockbox. Take it out when you’re ready to install it."
+	if part==Part.RADIATOR and not (recovered&bit(part)) and signals.listening():
+		words = "Tracing the Eastbank knocks. Follow the next ripple or mark it on the map. Stay on the boards."
+	if part==Part.RADIATOR and (recovered&bit(part))!=0:
+		words += " The repair stamp shows E.R. pressure-tested it before your crash."
+	if part==Part.ANTENNA and both_cliff_readings() and not (recovered&bit(part)):
+		words = "Both overlooks picked up the same two-pulse carrier. The sheltered winch below the ridge can reel in the antenna."
 	notes.open_panel(PARTS[part],REGIONS[part],words)
 	if world.active_business<0 and (recovered&bit(part)==0 or part==Part.COMPUTER):
 		notes.add_choice("Show area on map",show_on_map.bind(part))
 		if part==Part.REGULATOR: notes.add_choice("Show service hatch on map",focus_map.bind(sites[Site.MINE_HATCH].global_position))
 		if part==Part.COMPUTER: notes.add_choice("Show cistern on map",focus_map.bind(sites[Site.RUINS_CISTERN].global_position))
+		if part==Part.ANTENNA:
+			notes.add_choice("Show exposed relay on map",focus_map.bind(sites[Site.CLIFF_RELAY].global_position))
+			if both_cliff_readings(): notes.add_choice("Show winch on map",focus_map.bind(sites[Site.CLIFF_WINCH].global_position))
+			else: notes.add_choice("Show summit on map",focus_map.bind(sites[Site.CLIFF_SURVEY].global_position))
+		if part==Part.RADIATOR and signals.listening(): notes.add_choice("Show next knock on map",focus_map.bind(signals.next_knock()))
+		if part==Part.RADIATOR and signals.dock_found(): notes.add_choice("Show maintenance dock on map",focus_map.bind(sites[Site.BOG_MAINTENANCE].global_position))
 	if part==Part.COMPUTER and recovered&bit(part)!=0:
 		notes.add_choice("Flight computer recording",show_flight_recording.bind(true))
 	if part==Part.REGULATOR: notes.add_choice("Quarry witness log",show_quarry_report)
@@ -556,6 +686,8 @@ func show_on_map(part: int):
 	var target := sites[TARGETS[part]].global_position
 	if part==Part.REGULATOR: target = District.QUARRY_GATE
 	if part==Part.COMPUTER: target = sites[Site.RUINS_VAULT].global_position
+	if part==Part.ANTENNA: target = sites[Site.CLIFF_VALLEY].global_position
+	if part==Part.RADIATOR: target = sites[Site.BOG_LANDING].global_position
 	focus_map(target)
 
 func focus_map(map_target: Vector3):
@@ -653,10 +785,11 @@ func return_to_pod():
 	world.town_hud.show()
 	world.stick_base.show()
 	world.escape_pod.update_view()
+	if launch.phase==Orbit.Phase.ORBIT and not signals.message_read: signals.notify("New PDA message from Relay Nine")
 
 func snapshot() -> Dictionary:
 	return {"recovered":recovered,"installed":installed,"clues":clues,"attention":attention,
-		"orbit":orbit_complete,"ranger":ranger_done,"ferry":ferry_ending,"shroud":shroud,"quarry":quarry.snapshot(),"ruins":ruins.snapshot()}
+		"orbit":orbit_complete,"ranger":ranger_done,"ferry":ferry_ending,"shroud":shroud,"quarry":quarry.snapshot(),"ruins":ruins.snapshot(),"signals":signals.snapshot()}
 
 func valid_snapshot(data: Variant) -> bool:
 	if not data is Dictionary: return false
@@ -672,7 +805,7 @@ func valid_snapshot(data: Variant) -> bool:
 		and data.get("ferry",0) in range(3) and (not data.get("orbit",false) or built==PART_MASK) \
 		and (not data.get("shroud",false) or data.get("ranger",false)) \
 		and quarry.valid_snapshot(data.get("quarry",{}),bool((found&~built)&bit(Part.REGULATOR)),data.get("attention",0)) \
-		and ruins.valid_snapshot(data.get("ruins",{}))
+		and ruins.valid_snapshot(data.get("ruins",{})) and signals.valid_snapshot(data.get("signals",{}),data.get("orbit",false))
 
 func restore(data: Dictionary):
 	recovered = data.get("recovered",0)
@@ -686,6 +819,7 @@ func restore(data: Dictionary):
 	shroud = data.get("shroud",false)
 	quarry.restore(data.get("quarry",{}))
 	ruins.restore(data.get("ruins",{}))
+	signals.restore(data.get("signals",{}))
 	launch.hide()
 	world.town_hud.show()
 	hide_action()

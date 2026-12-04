@@ -3048,7 +3048,7 @@ func update_alien(delta: float):
 	adventure.quarry.tick(delta)
 	if house_co_owner.panel.visible or escape_pod.storage.visible: return
 	technology.tick()
-	adventure.tick()
+	adventure.tick(delta)
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible:
 		escape_pod.hide_actions()
 		return

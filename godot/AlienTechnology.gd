@@ -71,6 +71,8 @@ func show_pda_home():
 	open_panel("PDA","Supplies","Cash $%.2f\nFish %d  •  Bait %d\nTrash %d/30\n\nSell your catch at a tackle shop. Take litter to the Recycling Center." %
 		[world.recycling_cash,world.fish_catch.size(),world.fishing_bait,world.litter_count()])
 	add_choice("Ship investigation",world.adventure.show_investigation)
+	if world.adventure.orbit_complete:
+		add_choice("Relay Nine message" if world.adventure.signals.message_read else "New message from Relay Nine",world.adventure.show_relay_message)
 	add_choice("Side stories",world.adventure.show_side_stories)
 	if world.town_economy.outfits>0: add_choice("Owned outfits",world.town_economy.show_wardrobe)
 	add_choice("Close",close_panel)
