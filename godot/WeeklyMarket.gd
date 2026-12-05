@@ -16,7 +16,6 @@ var stalls: Node3D
 var order_stall: Node3D
 var board_status: Label3D
 var shoppers: Array[Node3D] = []
-var coop_display := false
 
 func setup(game: Node3D):
 	world = game
@@ -81,8 +80,8 @@ func booth_open() -> bool:
 
 func blocks_step(point: Vector2, previous: Vector2) -> bool:
 	if world==null or point.y<65.05 or point.y>66.65: return false
-	if not (stalls.visible if coop_display else booth_open()): return false
-	var has_order_stall := order_stall.visible if coop_display else is_open()
+	if not booth_open(): return false
+	var has_order_stall := is_open()
 	for at: Vector3 in [BOOTH,ORDER_STALL]:
 		if at==ORDER_STALL and not has_order_stall: continue
 		var center := Vector2(at.x,at.z+.06)

@@ -1,6 +1,5 @@
 extends RefCounted
 
-const Pod := preload("res://EscapePod.gd")
 const Hall := preload("res://HistoryHall.gd")
 const Cases := preload("res://FieldCaseCatalog.gd")
 const NONE := -1
@@ -88,7 +87,7 @@ func archive_location(id: int) -> Vector3:
 	var story = world.adventure
 	match id:
 		GRAYWATER: return world.Area51.FOG_REPORT
-		LOST_FOUND: return Pod.HOLE
+		LOST_FOUND: return world.escape_pod.hole()
 		RANGER: return story.sites[story.Site.RANGER_STATION].global_position
 		FERRY: return story.sites[story.Site.GRAVE_LEDGER].global_position
 		RELAY: return story.sites[story.Site.RUINS_PUMP].global_position
@@ -119,7 +118,7 @@ func objective_details(next: int) -> Dictionary:
 		if story.installed&story.bit(next): return {"label":part+" installed"}
 		if story.recovered&story.bit(next):
 			return {"label":"Install the "+part.to_lower(),
-				"bring":"Fit the part at the ship repair console.","at":Pod.HOLE}
+				"bring":"Fit the part at the ship repair console.","at":world.escape_pod.hole()}
 		var site: int = story.casebook.next_station(next)
 		if site>=0: return station_details(site)
 		return story.recovery_step(next)
@@ -142,12 +141,12 @@ func objective_details(next: int) -> Dictionary:
 		if site>=0: return station_details(site)
 		return {"label":Cases.CASES[index].title+" complete"}
 	if world.neith.job<0:
-		return {"label":"Check for new jobs","bring":"Use the Lost & Found at your pod.","at":Pod.HOLE}
+		return {"label":"Check for new jobs","bring":"Use the Lost & Found at your pod.","at":world.escape_pod.hole()}
 	if world.neith.finished():
 		var delivery: bool = world.neith.job==world.neith.DELIVERY
 		return {"label":"Deliver the sealed parcel" if delivery else "Pick up your reward",
 			"bring":"Take the rear hatch in History Hall to reach Iven." if delivery else "Use the Lost & Found at your pod.",
-			"at":Hall.DOOR if delivery else Pod.HOLE}
+			"at":Hall.DOOR if delivery else world.escape_pod.hole()}
 	var active: Dictionary = world.neith.JOBS[world.neith.job]
 	var stop: Array = active.steps[world.neith.step]
 	return {"label":str(stop[1]),"bring":str(stop[2]),"at":world.neith.target()}

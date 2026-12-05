@@ -252,7 +252,8 @@ func update_actors(delta: float, outdoors: bool):
 	neighbor.visible = outdoors and state.borrow!=Borrow.BORROWER
 	borrower.visible = outdoors and state.borrow==Borrow.BORROWER
 	dog.visible = outdoors and state.dog in [Dog.SEARCH,Dog.FOLLOW,Dog.REUNITE]
-	if dog.visible and state.dog in [Dog.FOLLOW,Dog.REUNITE]: follow_dog(delta)
+	if dog.visible and state.dog in [Dog.FOLLOW,Dog.REUNITE] and world.lan_coop.follows_local_dog():
+		follow_dog(delta)
 	elif state.dog==Dog.SEARCH:
 		dog.position = DOG_BANK
 	relay_led.visible = state.dog>=Dog.ECHO
@@ -311,7 +312,7 @@ func talk_to_owner():
 			close())
 	elif state.dog==Dog.REUNITE and dog.position.distance_to(OWNER)<4.6:
 		state.dog = Dog.ECHO
-		world.recycling_cash += 4.0
+		if not world.lan_coop.is_guest(): world.recycling_cash += 4.0
 		note("Biscuit is home","Nora • +$4.00","Thank you! He’s been barking at that drain all week. Someone heard it bark back last night, too.")
 		choice("Check the drain after dusk",func():
 			state.echo_follow = true
@@ -456,7 +457,7 @@ func finish_shift(tab: bool):
 	state.shift = Shift.PAID
 	state.shift_day = world.day
 	var pay: float = (500+int(state.coffee_tip))/100.0
-	world.recycling_cash += pay
+	if not world.lan_coop.is_guest(): world.recycling_cash += pay
 	note("Tom","Shift complete • +$%.2f" % pay,"I’m back. Thanks for handling the counter. Here’s your pay and Ada’s tip." if state.coffee_tip>0 else "I’m back. Thanks for handling the counter. Here’s your pay.")
 	close_choice()
 
@@ -492,7 +493,7 @@ func finish_borrow(clear_up: bool):
 	if state.borrow!=Borrow.RETURN: return
 	state.borrow = Borrow.DONE
 	state.borrow_truth = clear_up
-	world.recycling_cash += 2.0
+	if not world.lan_coop.is_guest(): world.recycling_cash += 2.0
 	note("Mae","Compass returned • +$2.00","I’ll tell Casey I got it back. Now I know whose hello I missed, too." if clear_up else "I’m just glad it found its way home. I’ll put this toward your next bus fare.")
 	close_choice()
 
@@ -760,8 +761,9 @@ func match_photo():
 	if state.hunt_step<3:
 		show_hunt()
 		return
-	state.hunt_prizes += 1
-	state.hunt_display = true
+	if not world.lan_coop.is_guest():
+		state.hunt_prizes += 1
+		state.hunt_display = true
 	world.lot.rebuild()
 	note("Photo set complete","Souvenir earned","Your robot made a little landmark plaque from this week’s photos. It’s on display inside your tent.")
 	close_choice()

@@ -758,7 +758,7 @@ func finish_ferry(choice: int):
 	if ferry_ending!=0 or not can_inspect(Site.GRAVE_RECORDER) or not (saw(Site.GRAVE_LEDGER) and saw(Site.GRAVE_STONE)): return
 	ferry_ending = choice
 	ferry_lamp.visible = ferry_ending==1
-	world.town_economy.outfits |= bit(FERRY_OUTFIT)
+	if not world.lan_coop.is_guest(): world.town_economy.outfits |= bit(FERRY_OUTFIT)
 	var words := "The captain's voice plays for the first time in years." if choice==1 else "You sealed the recording so the crew's families can hear it in private."
 	story("The Last Ferry complete",words+" A Harbor Signal Jacket is yours. Equip it in your PDA wardrobe.")
 
@@ -909,7 +909,9 @@ func show_ferry_lead():
 		words = "Read the ferry crew’s memorial."
 	if saw(Site.GRAVE_LEDGER) and saw(Site.GRAVE_STONE):
 		words = "Listen to the old ferry recorder."
-	if ferry_ending!=0: words = "The captain’s recording is safe. Your Harbor Signal Jacket is in the PDA wardrobe."
+	if ferry_ending!=0:
+		words = "The captain’s recording is safe."
+		if world.town_economy.outfits&bit(FERRY_OUTFIT): words += " Your Harbor Signal Jacket is in the PDA wardrobe."
 	notes.open_panel("The Last Ferry","Old cemetery",words)
 	if ferry_ending==0 and world.active_business<0:
 		notes.add_choice("Show on map",notes.goals.map_objective.bind(notes.goals.FERRY))

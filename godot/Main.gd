@@ -375,6 +375,7 @@ func _ready():
 	var old_tent := tent.get_children()
 	if imported_prop("tent-detailedopen",Vector3(-2,0,-4),3.2,tent):
 		for child in old_tent:
+			child.hide()
 			child.queue_free()
 		var model := tent.get_child(-1)
 		exterior_canvas = model.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
@@ -503,7 +504,7 @@ func prop_scene(path: String) -> PackedScene:
 func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -> bool:
 	var tree := asset.begins_with("tree")
 	var site := parent.to_global(pos) if tree else pos
-	if tree and park_road_clearance(site): return false
+	if tree and (park_road_clearance(site) or LanCoop.Lots.reserves_tree(site,extent*.5)): return false
 	if tree and OuterAreas.EAST_FOREST.grow(7.0).has_point(Vector2(site.x,site.z)) and not cover_is_clear(site,extent*.4):
 		return false
 	var path := "res://visuals/" + asset + ".glb"
@@ -727,7 +728,6 @@ func map_offset() -> Vector3:
 func _input(event: InputEvent):
 	if area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
 	if lan_coop.controls_game():
-		if lan_coop.accepts_movement(): joystick_touch(event)
 		return
 	if not wall_map_open and is_instance_valid(alien) and (not at_home_mode or inside_mode):
 		alien_touch(event)
@@ -2922,17 +2922,21 @@ func setup_alien():
 	save_menu.add_child(coop_button)
 	coop_button.pressed.connect(func():
 		settings_panel.hide()
-		lan_coop.open(can_start_coop()))
+		lan_coop.open(can_join_coop()))
 	var quit_button := Button.new()
 	quit_button.text = "Quit"
 	save_menu.add_child(quit_button)
 	quit_button.pressed.connect(func():
 		var confirm := ConfirmationDialog.new()
 		confirm.title = "Quit game?"
-		confirm.dialog_text = "Unsaved progress will be lost."
-		confirm.ok_button_text = "Quit without saving"
+		confirm.dialog_text = "Save both characters to the host’s world and quit?" if lan_coop.playing() else "Unsaved progress will be lost."
+		confirm.ok_button_text = "Save and quit" if lan_coop.playing() else "Quit without saving"
 		settings_panel.add_child(confirm)
 		confirm.confirmed.connect(func():
+			if lan_coop.playing():
+				lan_coop.quit_after_leaving = true
+				lan_coop.leave_room()
+				return
 			save_ready = false
 			get_tree().quit())
 		confirm.canceled.connect(confirm.queue_free)
@@ -2988,6 +2992,9 @@ func can_start_coop() -> bool:
 		or player_stun.stun_left>0 or shop_life.panel.visible
 		or technology.panel.visible or adventure.launch.visible or load_menu.visible or options_menu.visible or appearance_menu.visible
 		or bus_picker.visible or forced_player_motion() or disguise.charging() or area51.cutscene.active() or area51.emergence>0.0 or area51.pursuing() or not alien.visible)
+
+func can_join_coop() -> bool:
+	return can_start_coop() or (not starter_home and (escape_pod.crash_time>=0.0 or escape_pod.inside))
 
 func player_motion() -> Vector2:
 	if disguise.charging() or area51.cutscene.active(): return Vector2.ZERO
@@ -3124,9 +3131,9 @@ func update_alien(delta: float):
 		update_business_room(delta)
 		return
 	clock += delta
-	day_time += delta*DAY_CLOCK_RATE
-	if day_time >= 150:
-		advance_alien_day()
+	if not lan_coop.is_guest():
+		day_time += delta*DAY_CLOCK_RATE
+		if day_time >= 150: advance_alien_day()
 	update_wild_edges(delta)
 	update_civilian_traffic(delta)
 	update_sanitation(delta)
@@ -4398,7 +4405,7 @@ func update_night_police(delta: float, player_step: Vector3 = Vector3.ZERO):
 		else:
 			alien.position = escort_vehicle.position
 		return
-	if not on_duty or at_home_mode or emergency_active or recovery_time>0 or alien.position.distance_to(alien_home)<4.0 or alien.position.distance_to(EscapePod.EXIT)<2.2:
+	if not on_duty or at_home_mode or emergency_active or recovery_time>0 or alien.position.distance_to(alien_home)<4.0 or alien.position.distance_to(escape_pod.surface_exit())<2.2:
 		if is_instance_valid(active_officer): end_police_contact()
 		return
 	if not is_instance_valid(active_officer):
@@ -5090,6 +5097,12 @@ func wake_in_respawn_tube(message: String):
 	refresh_recycling_hud()
 
 func advance_alien_day():
+	if lan_coop.is_guest():
+		lan_coop.requested_day = day
+		return
+	apply_day_advance()
+
+func apply_day_advance():
 	var interrupted_day := day_time<CIVILIAN_EVENING
 	day_time = 0
 	day += 1
@@ -5130,8 +5143,11 @@ func setup_sleep_overlay(root: Control):
 	sleep_caption.add_theme_color_override("font_shadow_color",Color("#211c19"))
 	sleep_overlay.hide()
 
+var sleep_start_day := 0
+
 func begin_sleep(room: SleepRoom, pillow: Vector3, approach: Vector3):
 	sleep_room = room
+	sleep_start_day = day
 	if room==SleepRoom.HOME: lot.show_bed_canopy(false)
 	sleeping_transition = true
 	sleep_elapsed = 0.0
@@ -5196,7 +5212,7 @@ func update_sleep_transition(delta: float):
 		if sleep_elapsed<SLEEP_DAWN: return
 	if not sleep_advanced:
 		sleep_advanced = true
-		advance_alien_day()
+		if day==sleep_start_day: advance_alien_day()
 		if sleep_room==SleepRoom.HOME and house_installed.get(HouseCatalog.slot(HouseCatalog.TACKLE_TIN),-1)==HouseCatalog.TACKLE_TIN:
 			fishing_bait += 2
 		stick_base.hide()
@@ -6062,7 +6078,7 @@ func register_cover(at: Vector3, crown: float, collision: float):
 
 func cover_is_clear(at: Vector3, radius: float) -> bool:
 	var point := Vector2(at.x,at.z)
-	if at.distance_to(EscapePod.HOLE)<radius+2.1: return false
+	if at.distance_to(EscapePod.HOLE)<radius+2.1 or LanCoop.Lots.reserves_tree(at,radius): return false
 	for spot: Vector3 in OuterAreas.FIND_CLEARINGS:
 		if point.distance_to(Vector2(spot.x,spot.z))<radius+1.85: return false
 	for spot: Vector3 in OuterAreas.FOREST_SIGN_SPOTS:
@@ -6087,7 +6103,7 @@ func clear_item_position(at: Vector3) -> Vector3:
 
 func item_ground_is_clear(at: Vector3) -> bool:
 	if absf(at.x)>MAP_HALF_WIDTH or absf(at.z)>MAP_HALF_DEPTH: return false
-	if at.distance_to(EscapePod.HOLE)<2.0 or OuterAreas.in_district_water(at) or absf(at.z-river_z(at.x))<3.5: return false
+	if at.distance_to(escape_pod.hole())<2.0 or OuterAreas.in_district_water(at) or absf(at.z-river_z(at.x))<3.5: return false
 	if world_blocked(at,Vector3.INF): return false
 	var point := Vector2(at.x,at.z)
 	for cover: Vector4 in cover_cells.get(solid_cell(point),[]):
@@ -6153,6 +6169,9 @@ func world_blocked(p: Vector3, previous: Vector3) -> bool:
 	var point := Vector2(p.x,p.z)
 	var old := Vector2(previous.x,previous.z)
 	if weekly_market.blocks_step(point,old): return true
+	if is_instance_valid(escape_pod.crater) and escape_pod.blocks_surface(point,old): return true
+	var partner_lot: Rect2 = lan_coop.lots.other_bounds
+	if partner_lot.has_point(point) and not partner_lot.has_point(old): return true
 	if starter_home and is_instance_valid(lot):
 		var footprint := lot.footprint().grow(.23)
 		if footprint.has_point(point) and not footprint.has_point(old): return true
@@ -6837,6 +6856,7 @@ var save_slots := SaveSlots.new()
 var autosave_enabled := true
 var save_ready := false
 var save_defaults := {}
+var coop_player_two := {}
 const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","appearance_preset","disguise_indices","eye_color_index","shoe_color_index","bed_index","rug_index","canvas_index","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
 	"jail_release_day","jail_losses","jail_cellmate","jail_escape_ready",
 	"wet_tires","peanut_butter_bait","discovered_bus_stops"]
@@ -6858,7 +6878,7 @@ func capture_progress() -> Dictionary:
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
 	if forced_player_motion():
 		progress.position.y = ground_height(progress.position)
-	if progress.inside_escape_pod: progress.position = EscapePod.EXIT
+	if progress.inside_escape_pod: progress.position = escape_pod.surface_exit()
 	if active_business>=0: progress.position = business_doorstep(active_business)
 	if active_business in WestwoodMarket.DEPARTMENTS: progress.position = WestwoodMarket.EXIT_AT
 	if active_business==QUARRY_MINE:
@@ -6870,14 +6890,17 @@ func capture_progress() -> Dictionary:
 	progress.land_layout = LAND_LAYOUT
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:
 		progress.position = BUS_STOPS[bus_departure].shelter
+	if not coop_player_two.is_empty() and not lan_coop.is_guest():
+		progress.coop_player_two = coop_player_two
 	return progress.duplicate(true)
 
 func save_progress(autosave: bool = false, slot: int = -1) -> bool:
-	if not save_ready or lan_coop.controls_game() or area51.cutscene.active(): return false
+	if not save_ready or area51.cutscene.active(): return false
+	if lan_coop.is_guest(): return lan_coop.request_save()
 	if not autosave and slot not in range(SaveSlots.FIRST_MANUAL,SaveSlots.COUNT): return false
 	return save_slots.write(SaveSlots.AUTOSAVE if autosave else slot,capture_progress(),valid_saved_progress)
 
-func valid_saved_progress(progress: Variant) -> bool:
+func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool:
 	if not progress is Dictionary or not progress.get("day") is int or progress.day < 1:
 		return false
 	var position: Variant = progress.get("position", alien_home)
@@ -6955,6 +6978,13 @@ func valid_saved_progress(progress: Variant) -> bool:
 	for field in ["bed_index", "rug_index", "canvas_index"]:
 		if progress.get(field, 0) < 0 or progress.get(field, 0) >= interior_palette.size():
 			return false
+	if progress.has("coop_player_two"):
+		var partner: Variant = progress.coop_player_two
+		if not allow_partner or not partner is Dictionary or not partner.get("lot") is int \
+			or partner.lot not in range(LanCoop.Lots.SITES.size()) or not partner.get("landed") is bool:
+			return false
+		if not valid_saved_progress(partner.get("character"),false) or partner.character.day>progress.day:
+			return false
 	var offer_index: int = progress.get("hat_offer", 0)
 	return offer_index >= 0 and offer_index < hat_names.size()
 
@@ -7016,9 +7046,17 @@ func setup_load_menu(root: Control):
 	load_menu.new_game_requested.connect(start_new_game)
 
 func show_load_history():
+	if lan_coop.is_guest():
+		settings_panel.hide()
+		show_notice("Leave co-op to load your solo game")
+		return
 	open_save_menu(false)
 
 func show_manual_save():
+	if lan_coop.is_guest():
+		settings_panel.hide()
+		lan_coop.request_save()
+		return
 	open_save_menu(true)
 
 func open_save_menu(writing: bool):
@@ -7038,6 +7076,8 @@ func apply_manual_save(slot: int):
 		load_menu.save_failed()
 
 func apply_save_menu_choice(progress: Dictionary):
+	if lan_coop.is_guest(): return
+	lan_coop.before_load()
 	load_menu.hide()
 	reset_for_load()
 	restore_progress(progress)
@@ -7108,6 +7148,7 @@ func reset_for_load():
 	door_delay = 1.0
 
 func restore_progress(progress: Dictionary):
+	coop_player_two = progress.get("coop_player_two",{}).duplicate(true)
 	var values := save_defaults.duplicate(true)
 	values.merge(progress.duplicate(true), true)
 	for field in SAVE_FIELDS:
@@ -7175,7 +7216,7 @@ func restore_progress(progress: Dictionary):
 	if position.z<=NorthsideCliffs.DROP_LINE and absf(position.x)<55.0:
 		position.z = NorthsideCliffs.DROP_LINE+2.0
 	var home_bounds := lot.footprint()
-	if not starter_home and position.distance_to(EscapePod.HOLE)<1.5: position = EscapePod.EXIT
+	if not starter_home and position.distance_to(escape_pod.hole())<1.5: position = escape_pod.surface_exit()
 	if starter_home and home_bounds.grow(.15).has_point(Vector2(position.x,position.z)):
 		position = Vector3(home_bounds.get_center().x,0,home_bounds.end.y+1.25)
 	if OuterAreas.in_district_water(position):
@@ -7240,6 +7281,10 @@ func restore_progress(progress: Dictionary):
 	update_daylight()
 	recycle_notice = "Saved game loaded"
 	recycle_notice_time = 5
+	if not coop_player_two.is_empty():
+		lan_coop.lots.show_other(coop_player_two.lot,lan_coop.lots.property(coop_player_two.character))
+	else:
+		lan_coop.lots.hide_other()
 
 func nearest_clear_bog_position(position: Vector3) -> Vector3:
 	for distance in [1.0,2.5,4.0,5.5,7.0]:
@@ -7259,6 +7304,9 @@ func _exit_tree():
 
 func _notification(what: int):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:
+		if save_ready and lan_coop.playing() and not lan_coop.is_guest(): save_progress(true)
 		save_ready = false
 	elif what==NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(stick_knob):
 		stop_player_input()
+	elif what==NOTIFICATION_APPLICATION_PAUSED and save_ready and lan_coop.playing() and not lan_coop.is_guest():
+		save_progress(true)

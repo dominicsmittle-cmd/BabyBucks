@@ -1,20 +1,24 @@
 extends RefCounted
 
-const Plaza := preload("res://LanCoopPlaza.gd")
-
 enum State { IDLE, HOSTING, JOINING, PLAYING }
 
 const PORT := 27866
 const DISCOVERY_PORT := 27867
-const VERSION := 2
+const VERSION := 3
 const HELLO := 1
 const WELCOME := 2
 const WRONG_CODE := 3
 const POSE := 4
+const HOST_SYNC := 5
+const GUEST_UPDATE := 6
+const CLOSE := 7
+const INCOMPATIBLE := 8
+const STATE_LIMIT := 32768
+const POSE_ZONE_OFFSET := 37
 const POSE_SEQUENCE_OFFSET := 25
 const POSE_VELOCITY_OFFSET := 29
-const POSE_SIZE := 37
-const DISCOVERY_QUERY := "BabyBucksLAN2?"
+const POSE_SIZE := 38
+const DISCOVERY_QUERY := "BabyBucksLAN3?"
 const CONNECT_TIMEOUT := 6500
 const PLAY_TIMEOUT := 5000
 
@@ -27,9 +31,9 @@ var rooms: Dictionary = {}
 var remote_pose := PackedByteArray()
 var remote_sequence := -1
 var pose_arrived_at := 0
-var plaza_snapshot := PackedByteArray()
+var messages: Array[Dictionary] = []
 var find_room := DISCOVERY_QUERY.to_ascii_buffer()
-var found_room := "BabyBucksLAN2!".to_ascii_buffer()
+var found_room := "BabyBucksLAN3!".to_ascii_buffer()
 
 var peer: ENetMultiplayerPeer
 var discovery: PacketPeerUDP
@@ -50,18 +54,20 @@ static func is_lan_address(ip: String) -> bool:
 		return false
 	var first := int(parts[0])
 	var second := int(parts[1])
-	return first == 10 or (first == 172 and second in range(16,32)) or (first == 192 and second == 168)
+	return first == 10 or (first == 172 and second in range(16,32)) or (first == 192 and second == 168) or (first == 169 and second == 254)
 
 static func local_address() -> String:
+	var fallback := ""
 	for adapter: Dictionary in IP.get_local_interfaces():
-		if OS.has_feature("android") and not String(adapter.name).begins_with("wlan"):
-			continue
 		for ip: String in adapter.addresses:
-			if ip != "127.0.0.1" and is_lan_address(ip):
-				return ip
-	return ""
+			if ip == "127.0.0.1" or not is_lan_address(ip): continue
+			var interface := String(adapter.name)
+			if interface.begins_with("wlan"): return ip
+			if not OS.has_feature("android") or interface.begins_with("swlan") or interface.begins_with("ap"):
+				fallback = ip
+	return fallback
 
-func host(bind_address: String, scene: PackedByteArray) -> bool:
+func host(bind_address: String) -> bool:
 	stop("")
 	if not is_lan_address(bind_address):
 		notice = "Connect this phone to Wi-Fi to host."
@@ -71,7 +77,6 @@ func host(bind_address: String, scene: PackedByteArray) -> bool:
 	if server.create_server(PORT, 1) != OK:
 		notice = "Couldn't open a room. Check Wi-Fi and try again."
 		return false
-	plaza_snapshot = scene
 	address = bind_address
 	code = "%06d" % (Crypto.new().generate_random_bytes(4).decode_u32(0) % 1000000)
 	peer = server
@@ -127,7 +132,7 @@ func stop(message: String = ""):
 	remote_pose.clear()
 	remote_sequence = -1
 	pose_arrived_at = 0
-	plaza_snapshot.clear()
+	messages.clear()
 	state = State.IDLE
 	hosting = false
 	guest_id = 0
@@ -143,10 +148,6 @@ func tick():
 	if not peer:
 		return
 	peer.poll()
-	# ENet dispatches connection signals inside poll. Close the peer after it returns.
-	if server_disconnected:
-		stop("The host left the room." if state == State.PLAYING else "Couldn't join. Check Wi-Fi and try again.")
-		return
 	if rejected_id:
 		peer.disconnect_peer(rejected_id,true)
 		rejected_id = 0
@@ -155,6 +156,12 @@ func tick():
 			break
 		var sender := peer.get_packet_peer()
 		_read_packet(sender, peer.get_packet(), now)
+	# ENet dispatches connection signals inside poll. Close the peer after it returns.
+	if server_disconnected:
+		var received := messages.duplicate()
+		stop("The host left the room." if state == State.PLAYING else "Couldn't join. Check Wi-Fi and try again.")
+		messages.assign(received)
+		return
 	if not peer or now < deadline:
 		return
 	if hosting and guest_id:
@@ -169,6 +176,13 @@ func send_pose(pose: PackedByteArray):
 	if state == State.PLAYING:
 		# Keep pose traffic independent from reliable room messages.
 		_send(guest_id if hosting else 1, pose, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE)
+
+func send_state(kind: int, state_data: Dictionary):
+	if state != State.PLAYING: return
+	var packet := PackedByteArray([VERSION,kind])
+	packet.append_array(var_to_bytes(state_data))
+	if packet.size() <= STATE_LIMIT:
+		_send(guest_id if hosting else 1,packet)
 
 func _send(target: int, data: PackedByteArray, mode: int = MultiplayerPeer.TRANSFER_MODE_RELIABLE):
 	peer.set_target_peer(target)
@@ -203,7 +217,12 @@ func _send_code(id: int):
 	_send(id, packet)
 
 func _read_packet(sender: int, packet: PackedByteArray, now: int):
-	if sender != (guest_id if hosting else 1) or packet.size() < 2 or packet[0] != VERSION:
+	if sender != (guest_id if hosting else 1) or packet.size() < 2:
+		return
+	if packet[0] != VERSION:
+		if hosting and packet[1] == HELLO:
+			_send(sender,PackedByteArray([packet[0],INCOMPATIBLE]))
+			deadline = now + 750
 		return
 	match packet[1]:
 		HELLO:
@@ -213,21 +232,24 @@ func _read_packet(sender: int, packet: PackedByteArray, now: int):
 				_send(sender, PackedByteArray([VERSION, WRONG_CODE]))
 				deadline = now + 750
 				return
-			var welcome := PackedByteArray([VERSION, WELCOME])
-			welcome.append_array(plaza_snapshot)
-			_send(sender,welcome)
+			_send(sender,PackedByteArray([VERSION,WELCOME]))
 			state = State.PLAYING
 			deadline = now + PLAY_TIMEOUT
 		WELCOME:
-			if state != State.JOINING:
+			if state == State.JOINING and packet.size() == 2:
+				state = State.PLAYING
+				deadline = now + PLAY_TIMEOUT
+		INCOMPATIBLE:
+			if state == State.JOINING and packet.size() == 2:
+				stop("Both phones need the same Baby Bucks build.")
+		HOST_SYNC,GUEST_UPDATE,CLOSE:
+			if state != State.PLAYING or packet.size() > STATE_LIMIT: return
+			if packet[1] != (GUEST_UPDATE if hosting else HOST_SYNC) and not (packet[1] == CLOSE and not hosting):
 				return
-			var scene := packet.slice(2)
-			if not Plaza.valid_snapshot(scene):
-				stop("Couldn't sync Community Plaza. Try joining again.")
-				return
-			plaza_snapshot = scene
-			state = State.PLAYING
-			deadline = now + PLAY_TIMEOUT
+			var data: Variant = bytes_to_var(packet.slice(2))
+			if data is Dictionary:
+				messages.append({"kind":packet[1],"data":data})
+				deadline = now + PLAY_TIMEOUT
 		WRONG_CODE:
 			if state == State.JOINING and packet.size() == 2:
 				stop("That code doesn't match. Check the host's phone.")

@@ -94,6 +94,9 @@ func build_front_walk(front: float):
 	# Match the entrance of every property tier to the existing sidewalk.
 	var start := center+Vector3(0,0,front+.08)
 	var steps := PackedVector3Array([start,Vector3(start.x,0,-5.2),Vector3(-1.0,0,-2.15),Vector3(0,0,.83)])
+	if world.escape_pod.surface_offset!=Vector3.ZERO:
+		var roadside := Vector3(signf(center.x)*111.6,0,start.z+4.8)
+		steps = PackedVector3Array([start,start+Vector3(0,0,4.8),roadside])
 	var stones: bool = world.house_installed.has(9) or bool(fixtures&PATH)
 	var color := Color("#aa9d85") if stones else Color("#c4b498")
 	world.town_strip(steps,.66,.062,color).reparent(extras,true)
