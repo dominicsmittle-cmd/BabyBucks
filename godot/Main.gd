@@ -49,6 +49,8 @@ var area51 := Area51.new()
 const CommunityPlaza := preload("res://CommunityPlaza.gd")
 const WeeklyMarket := preload("res://WeeklyMarket.gd")
 var weekly_market := WeeklyMarket.new()
+const PlazaMarketStory := preload("res://PlazaMarketStory.gd")
+var plaza_market_story := PlazaMarketStory.new()
 const PlazaMerchant := preload("res://PlazaMerchant.gd")
 var plaza_merchant := PlazaMerchant.new()
 const HomeLot := preload("res://HomeLot.gd")
@@ -467,6 +469,7 @@ func _ready():
 			ball(Vector3(0,.86,-.28),Vector3(.48,.58,.28),hat_color,person)
 	setup_alien()
 	resident_life.setup(self)
+	plaza_market_story.setup(self)
 	soundscape = Soundscape.new()
 	add_child(soundscape)
 	soundscape.setup(self)
@@ -500,6 +503,7 @@ func _process(delta):
 	if lan_coop.playing(): lan_coop.restore_plaza_residents()
 	update_alien(delta)
 	if lan_coop.playing(): lan_coop.hide_solo_plaza_residents()
+	plaza_market_story.update_view()
 	town_activities.tick(delta)
 	soundscape.offer_tower()
 	resident_life.offer_dialogue()
@@ -3193,6 +3197,7 @@ func update_alien(delta: float):
 	if not lan_coop.is_guest():
 		day_time += delta*DAY_CLOCK_RATE
 		if day_time >= 150: advance_alien_day()
+		plaza_market_story.advance(day,day_time)
 	update_wild_edges(delta)
 	update_civilian_traffic(delta)
 	update_sanitation(delta)
@@ -5190,6 +5195,7 @@ func apply_day_advance():
 	var interrupted_day := day_time<CIVILIAN_EVENING
 	day_time = 0
 	day += 1
+	plaza_market_story.advance(day,day_time)
 	resident_life.new_day(day)
 	town_legacy.next_day()
 	yard_sales.refresh()
@@ -6272,6 +6278,7 @@ func world_blocked(p: Vector3, previous: Vector3) -> bool:
 	var point := Vector2(p.x,p.z)
 	var old := Vector2(previous.x,previous.z)
 	if weekly_market.blocks_step(point,old): return true
+	if plaza_market_story.extra_counter_open() and WeeklyMarket.enters_counter(PlazaMarketStory.WEST_STALL,point,old): return true
 	if is_instance_valid(escape_pod.crater) and escape_pod.blocks_surface(point,old): return true
 	var partner_lot: Rect2 = lan_coop.lots.other_bounds
 	if partner_lot.has_point(point) and not partner_lot.has_point(old): return true
@@ -6967,6 +6974,7 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fish
 func capture_progress() -> Dictionary:
 	var progress := {"shop_life":shop_life.snapshot(),"lot_fixtures":lot.fixtures,
 		"resident_life":resident_life.snapshot(),
+		"plaza_market_story":plaza_market_story.snapshot(),
 		"town_activities":town_activities.snapshot(),"town_legacy":town_legacy.snapshot(),
 		"odd_jobs":odd_jobs.snapshot(),"yard_sales":yard_sales.snapshot(),
 		"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
@@ -7046,6 +7054,7 @@ func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not town_activities.valid_snapshot(progress.get("town_activities",{}),progress.day): return false
 	if not resident_life.valid_snapshot(progress.get("resident_life",{}),progress.day): return false
+	if not plaza_market_story.valid_snapshot(progress.get("plaza_market_story",{}),progress.day): return false
 	if not town_legacy.valid_snapshot(progress.get("town_legacy",{}),progress.day): return false
 	if not odd_jobs.valid_snapshot(progress.get("odd_jobs",{}),progress.day,progress.get("wet_boots",0)): return false
 	if not yard_sales.valid_snapshot(progress.get("yard_sales",{}),progress.day): return false
@@ -7315,6 +7324,7 @@ func restore_progress(progress: Dictionary):
 	shop_life.restore(progress.get("shop_life",{}))
 	town_activities.restore(progress.get("town_activities",{}))
 	resident_life.restore(progress.get("resident_life",{}))
+	plaza_market_story.restore(progress.get("plaza_market_story",{}))
 	town_legacy.restore(progress.get("town_legacy",{}))
 	odd_jobs.restore(progress.get("odd_jobs",{}))
 	yard_sales.restore(progress.get("yard_sales",{}))
@@ -7322,6 +7332,7 @@ func restore_progress(progress: Dictionary):
 	dock_day = -1
 	restore_house_account(progress)
 	weekly_market.update()
+	plaza_market_story.update_view()
 	plaza_merchant.update()
 	lot.restore(progress.get("lot_fixtures",0))
 	northside.reset()

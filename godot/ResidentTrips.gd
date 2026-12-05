@@ -30,6 +30,7 @@ class Outing:
 	var leave_at := 0.0
 	var stay_seconds := STOP_SECONDS
 	var blocked_time := 0.0
+	var plaza_meeting := false
 
 static func has_plaza_access(route: PackedVector3Array) -> bool:
 	if route.size()<4: return false
@@ -37,9 +38,13 @@ static func has_plaza_access(route: PackedVector3Array) -> bool:
 	return absf(at.z-57.4)<.25 and absf(at.x)<48.0
 
 static func plan(route: PackedVector3Array, destination: int, slot: int) -> Outing:
-	if not has_plaza_access(route) or destination not in range(SITES.size()) or slot not in range(8): return null
-	var cut := route[int(route.size()/2)]
+	if destination not in range(SITES.size()): return null
 	var seat: Vector3 = SITES[destination]+Vector3(float(slot%4)*1.28,0,float(slot/4)*1.18)
+	return plan_to(route,destination,slot,seat)
+
+static func plan_to(route: PackedVector3Array, destination: int, slot: int, seat: Vector3) -> Outing:
+	if not has_plaza_access(route) or slot not in range(8): return null
+	var cut := route[int(route.size()/2)]
 	var outing := Outing.new()
 	var footpath_z := 57.22 if slot%2==0 else 57.45
 	outing.route = PackedVector3Array([cut,Vector3(cut.x,0,footpath_z),Vector3(seat.x,0,footpath_z),

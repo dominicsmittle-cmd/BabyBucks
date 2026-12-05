@@ -385,6 +385,7 @@ func send_host(initial: bool = false, ack: int = 0, award: Dictionary = {}, fina
 	var partner: Dictionary = world.coop_player_two.character
 	lots.show_other(lot_index,lots.property(partner))
 	var data := {"day":world.day,"time":world.day_time,"rain":world.rain_today,"quests":Progress.capture(world),
+		"plaza_market_story":world.plaza_market_story.snapshot(),
 		"home":lots.property(host_home),"ack":ack,"award":award,"final":final,"saved":saved,
 		"dog_leader":dog_leader,"dog_at":world.town_activities.dog.position}
 	if initial:
@@ -451,9 +452,11 @@ func receive_host(data: Dictionary):
 	var rain: Variant = data.get("rain")
 	var quests: Variant = data.get("quests")
 	var home: Variant = data.get("home")
+	var plaza_market: Variant = data.get("plaza_market_story",{})
 	if not day is int or day<1 or not time is float or not is_finite(time) or time<0 or time>=150.0 or not rain is bool:
 		return
-	if not Progress.valid(world,quests,day) or not valid_property(home): return
+	if not Progress.valid(world,quests,day) or not valid_property(home) \
+		or not world.plaza_market_story.valid_snapshot(plaza_market,day): return
 	var initial := not playing()
 	if initial:
 		var index: Variant = data.get("lot")
@@ -477,6 +480,7 @@ func receive_host(data: Dictionary):
 		world.apply_day_advance()
 	world.day_time = time
 	world.rain_today = rain
+	world.plaza_market_story.restore(plaza_market)
 	world.refresh_day_hud()
 	world.update_daylight()
 	lots.show_other(-1,home)

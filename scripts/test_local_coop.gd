@@ -57,12 +57,14 @@ func run():
 	host.fishing_bait = 3
 	host.town_activities.state.dog = Activities.Dog.SEARCH
 	host.technology.goals.discover(host.technology.goals.DOG_CASE)
+	host.plaza_market_story.advance(host.day,host.day_time)
 	guest.day = 23
 	guest.town_activities.state.porch_day = 22
 	guest.neith.trade_day = 22
 	guest.recycling_cash = 71.5
 	guest.hat_owned.append(3)
 	guest.equip_hat(3)
+	guest.plaza_market_story.advance(guest.day,guest.day_time)
 	var guest_solo: Dictionary = guest.capture_progress()
 	check(guest.save_progress(true),"Guest solo save could not be written")
 	var host_lan: Coop = host.lan_coop
@@ -100,6 +102,8 @@ func run():
 	check(guest.cash_cents()==0 and guest.fishing_bait==0 and guest.hat_owned.is_empty(),"Player 2 inherited money or items")
 	check(not guest.starter_home and guest.appearance_preset==1,"Player 2 did not start as a fresh character")
 	check(guest.day==host.day and guest.rain_today==host.rain_today,"Guest did not join the host's calendar and weather")
+	check(not host.plaza_market_story.stances.is_empty() and guest.plaza_market_story.snapshot()==host.plaza_market_story.snapshot(),
+		"The existing town dispute did not reach Player 2")
 	check(guest.technology.goals.known(guest.technology.goals.DOG_CASE),"Existing quest discovery did not reach Player 2")
 	var host_resident: Node3D = host.local_residents[0]
 	var guest_resident: Node3D = guest.local_residents[0]
@@ -212,6 +216,10 @@ func run():
 	guest.advance_alien_day()
 	await cycle(host,guest,28)
 	check(host.day==played_day+1 and guest.day==host.day,"Guest sleep did not advance the shared world once")
+	host.day_time = host.plaza_market_story.DECISION_TIME+.1
+	await cycle(host,guest,30)
+	check(host.plaza_market_story.plan!=host.plaza_market_story.Plan.PENDING
+		and guest.plaza_market_story.snapshot()==host.plaza_market_story.snapshot(),"The market decision did not reach Player 2")
 	var guest_cash: int = guest.cash_cents()
 	guest_lan.leave_room()
 	await cycle(host,guest,50)

@@ -226,6 +226,15 @@ func begin_outing(citizen: Resident) -> bool:
 	if phase in [Day.Phase.AT_HOME,Day.Phase.ASLEEP] or phase==citizen.last_outing_phase: return false
 	var trip: Trips.Outing
 	if citizen.plaza_slot>=0:
+		var meeting: Vector3 = world.plaza_market_story.meeting_site(citizen.plaza_slot,world.day,world.day_time)
+		if meeting.is_finite() and not is_favor_participant(citizen):
+			trip = Trips.plan_to(citizen.home_route,Trips.Destination.MARKET,citizen.plaza_slot,meeting)
+			if Trips.first_leg_clear(world,trip):
+				trip.plaza_meeting = true
+				trip.stay_seconds = 32.0
+				citizen.last_outing_phase = phase
+				citizen.outing = trip
+				return true
 		var destination := Trips.Destination.BOARD
 		if phase==Day.Phase.AFTERNOON and (has_reunion(citizen) or plans_to_meet_friend(citizen)):
 			destination = Trips.Destination.BENCHES
@@ -298,12 +307,17 @@ func update_outing(citizen: Resident, delta: float, head_home: bool) -> bool:
 		return true
 	var here := Trips.at_destination(outing)
 	if here and not was_here:
-		offer_activity_request(citizen)
+		if not outing.plaza_meeting: offer_activity_request(citizen)
 		if outing.destination==Trips.Destination.LUNCH or citizen.purpose==Need.FOOD: citizen.hunger = .12
 		if outing.destination in [Trips.Destination.BENCHES,Trips.Destination.LOCAL_REST]: citizen.fatigue = .22
 	if here:
 		var pose: int = Trips.EXPRESSIONS[outing.destination]
-		if outing.destination==Trips.Destination.VISIT and outing.leave_at-world.clock<outing.stay_seconds-2.0:
+		if outing.plaza_meeting:
+			pose = world.plaza_market_story.meeting_pose(citizen.plaza_slot,world.day)
+			var toward: Vector3 = world.plaza_market_story.meeting_focus(citizen.plaza_slot,world.day)-actor.position
+			if toward.length_squared()>.05:
+				actor.rotation.y = lerp_angle(actor.rotation.y,atan2(toward.x,toward.z),minf(1.0,delta*7.0))
+		elif outing.destination==Trips.Destination.VISIT and outing.leave_at-world.clock<outing.stay_seconds-2.0:
 			pose = Motion.Pose.LISTEN
 		elif outing.destination==Trips.Destination.LOCAL_REST and citizen.phase==Day.Phase.LUNCH:
 			pose = Motion.Pose.EAT
@@ -727,6 +741,9 @@ func talk(citizen: Resident):
 		if citizen.purpose==Need.WORK: text = Day.JOBS[citizen.job][0]
 	if citizen.actor.has_meta("night_step"):
 		text = "I’m heading back inside for a bit."
+	else:
+		var market_opinion: String = world.plaza_market_story.opinion(citizen.plaza_slot,world.day)
+		if not market_opinion.is_empty(): text = market_opinion
 	for pair: String in reunions:
 		var meeting: Dictionary = reunions[pair]
 		if not meeting.met or world.day-int(meeting.day)>1: continue

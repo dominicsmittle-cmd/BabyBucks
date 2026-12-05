@@ -6,6 +6,7 @@ const Bonds := preload("res://ResidentBonds.gd")
 const Day := preload("res://ResidentDay.gd")
 const Trips := preload("res://ResidentTrips.gd")
 const Motion := preload("res://ResidentMotion.gd")
+const MarketStory := preload("res://PlazaMarketStory.gd")
 
 var failures := 0
 var town: Node3D
@@ -42,6 +43,7 @@ func run():
 	check(life.valid_snapshot({},town.day),"Legacy saves need an empty resident state")
 	var old_save: Dictionary = town.capture_progress()
 	old_save.erase("resident_life")
+	old_save.erase("plaza_market_story")
 	check(town.valid_saved_progress(old_save),"A previous build's save needs to load")
 	await check_greetings(life)
 	check_schedules(life)
@@ -51,7 +53,8 @@ func run():
 	check_weekly_bonds(life)
 	check_practical_favors(life)
 	check_gestures()
-	if failures==0: print("Resident tap handling, reputation, schedules, relationships, favors, saves and gestures passed.")
+	check_plaza_market(life)
+	if failures==0: print("Resident tap handling, reputation, schedules, relationships, favors, plaza market story, saves and gestures passed.")
 	quit(0 if failures==0 else 1)
 
 func resident_prompt(life: Life):
@@ -459,3 +462,101 @@ func check_gestures():
 	check(transition.angle_to(wave)<.5 and transition.angle_to(idle)>.35,"Leaving a gesture snapped straight to idle")
 	for i in range(25): costume.animate_at_speed(1.0/60.0,0.0)
 	check(costume.rig.get_bone_pose_rotation(bone).angle_to(idle)<.22,"The rig did not settle back to idle")
+
+func check_plaza_market(life: Life):
+	var market: MarketStory = town.plaza_market_story
+	town.technology.close_panel()
+	town.escape_pod.reset()
+	town.adventure.hide_action()
+	town.reset_civilian_routes()
+	town.teleport_player(Vector3(43,0,-12))
+	life.restore({})
+	market.restore({})
+	town.day = 3
+	town.day_time = 30.0
+	town._process(.016)
+	check(market.market_day==4 and market.stances.is_empty(),"The plaza market did not schedule itself before its opening")
+	var neighbors := market.plaza_neighbors()
+	if not check(neighbors.size()==8 and not neighbors.has(null),"The plaza story did not find all eight nearby residents"): return
+	check(market.pick_stances(4).count(MarketStory.Side.TOGETHER)==4,"The default neighbors did not leave room for a joint stall")
+	for slot in [2,3]:
+		var pair := life.relationship_id(neighbors[slot].id,neighbors[4].id)
+		for day in range(1,4): life.bonds.record_encounter(pair,day,2)
+	town.apply_day_advance()
+	town.day_time = MarketStory.DISPUTE_START+.5
+	town._process(.016)
+	if not check(market.stances.size()==8 and market.vendors[0].visible and market.vendors[1].visible,
+		"The vendors did not start the dispute while the player was across town"): return
+	check(market.stances[2]==MarketStory.Side.OREN and market.stances[3]==MarketStory.Side.OREN
+		and market.opinion(2,4)!=market.opinion(0,4),"A friendship did not change which vendor a neighbor backed")
+	var disputed: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(disputed),"The market dispute could not be saved")
+	var malformed: Dictionary = disputed.duplicate(true)
+	malformed.plaza_market_story.stances[0] = 12
+	check(not town.valid_saved_progress(malformed),"A malformed plaza opinion was accepted")
+	town.apply_save_menu_choice(disputed)
+	check(market.snapshot()==disputed.plaza_market_story,"Loading rerolled the neighbors’ opinions")
+	town.teleport_player(MarketStory.BOARD_FRONT)
+	town._process(.016)
+	check(town.town_activities.button.text=="Read market notice","The plaza notice was missing its button")
+	town.town_activities.button.pressed.emit()
+	check(town.technology.panel.visible and town.technology.panel.heading.text=="Market notice","The notice did not open")
+	choose("What the neighbors said")
+	check(town.technology.panel.heading.text=="Neighbors’ notes" and town.technology.description.text.contains("helping Oren"),
+		"The board did not show different reactions")
+	choose("Close")
+	town.teleport_player(town.town_activities.hunt_board())
+	town._process(.016)
+	check(town.town_activities.button.text=="Weekly photo hunt","The market notice hid the photo hunt")
+	town.apply_day_advance()
+	town.day_time = MarketStory.MEETING_START+3.0
+	town.teleport_player(Vector3(43,0,-12))
+	town.rain_today = false
+	for slot in range(neighbors.size()):
+		var citizen: Life.Resident = neighbors[slot]
+		citizen.actor.position = citizen.home_route[int(citizen.home_route.size()/2)]
+		citizen.actor.show()
+		citizen.purpose = Life.Need.ERRAND
+		citizen.phase = Day.Phase.MORNING
+		citizen.outing = null
+		if not check(life.begin_outing(citizen) and citizen.outing.plaza_meeting,
+			"Neighbor %d could not route to their market group" % slot): continue
+		for step in range(300):
+			town.clock += .1
+			life.update_outing(citizen,.1,false)
+			if Trips.at_destination(citizen.outing): break
+		check(Trips.at_destination(citizen.outing),"Neighbor %d did not arrive at their market group" % slot)
+	town.apply_day_advance()
+	check(market.plan==MarketStory.Plan.SEPARATE,"The neighbors did not settle the dispute when the player skipped the meeting")
+	while town.day<11: town.apply_day_advance()
+	town.day_time = 42.0
+	town._process(.016)
+	check(market.extra_stall.visible and market.vendors[0].position.distance_to(market.vendors[1].position)>15.0,
+		"The next market did not physically separate the stalls")
+	var west: Vector3 = MarketStory.WEST_STALL
+	check(not town.can_step_on_land(west+Vector3(0,0,-.65),west),"Players could walk through the new counter")
+	town.teleport_player(market.vendor_approach(1))
+	town._process(.016)
+	check(town.town_activities.button.text=="Ask Oren about the market","The relocated vendor could not be approached")
+	var split_market: Dictionary = town.capture_progress()
+	town.apply_save_menu_choice(split_market)
+	check(market.extra_stall.visible,"Loading on market day lost the new stall")
+	town.apply_day_advance()
+	town._process(.016)
+	check(not market.extra_stall.visible and not market.vendors[1].visible,"The temporary market layout carried into the next day")
+
+	life.restore({})
+	town.day = 4
+	town.day_time = 5.0
+	market.restore({})
+	market.advance(town.day,town.day_time)
+	town.apply_day_advance()
+	check(market.stances.size()==8,"Sleeping before the dispute stalled the story")
+	town.day_time = MarketStory.DECISION_TIME+.1
+	town._process(.016)
+	check(market.plan==MarketStory.Plan.SHARED,"The neighbors’ volunteers did not lead to a shared pavilion")
+	while town.day<11: town.apply_day_advance()
+	town.day_time = 42.0
+	town._process(.016)
+	check(not market.extra_stall.visible and market.vendors[1].visible and market.pavilion_label.text=="MINA & OREN"
+		and market.vendors[0].position.distance_to(market.vendors[1].position)<2.0,"The cooperative market did not put both vendors under one awning")

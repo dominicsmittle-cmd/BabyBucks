@@ -246,6 +246,8 @@ func tick_outdoors():
 		offer("Ask Casey about the compass",talk_to_casey)
 	elif near(hunt_board(),1.85):
 		offer("Weekly photo hunt",show_hunt)
+	elif world.plaza_market_story.offer_activity(self):
+		return
 	elif hunt_active() and near(hunt_target(),1.75):
 		offer("Check photo with robot",match_photo)
 	elif friend.visible and near(friend.position):
