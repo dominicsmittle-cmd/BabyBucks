@@ -111,6 +111,7 @@ func setup(game: Node3D, root: Control):
 	relay_led = world.room_piece(grate,Vector3(.34,.17,.29),Vector3(.13,.06,.09),Color("#86ffe1"))
 	relay_led.hide()
 	bark = AudioStreamPlayer.new()
+	bark.bus = &"Sound Effects"
 	world.add_child(bark)
 	plain_bark = make_bark()
 	drain_echo = make_bark(true)
