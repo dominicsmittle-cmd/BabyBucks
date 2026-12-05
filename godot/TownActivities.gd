@@ -27,6 +27,7 @@ const MARKET_AT := [Vector3(-161,0,165.35),Vector3(-157,0,165.35)]
 const MARKET_NAMES := ["Bree’s Fish Swap","Wick’s Night Trades"]
 const MARKET_REWARDS := [[26,30,45],[55,60,70]]
 const KEYS := Vector3(3.4,.48,.9)
+const CUSTOMER_COUNTER := Vector3(1.16,0,.38)
 const COUNTER_STAND := Vector3(0,0,-.52)
 const CUSTOMER_NAMES := ["Ada","Cal","June"]
 const PORCH_NAMES := ["Mara","Eli"]
@@ -337,14 +338,17 @@ func talk_to_owner():
 		state.dog = Dog.ECHO
 		if not world.lan_coop.is_guest(): world.recycling_cash += 4.0
 		world.resident_life.credit_neighborhood(OWNER,2)
-		note("Biscuit is home","Nora • +$4.00","Thank you! He’s been barking at that drain all week. Someone heard it bark back last night, too.")
-		choice("Check the drain after dusk",func():
-			state.echo_follow = true
-			world.technology.goals.track_quest(world.technology.goals.DOG_CASE)
-			close())
-		choice("Maybe later",close)
+		world.world_cutscenes.reunion(owner,show_drain_lead)
 	else:
 		world.show_notice("Give Biscuit a moment to catch up.")
+
+func show_drain_lead():
+	note("Biscuit is home","Nora • +$4.00","Someone heard the drain bark back last night. Try listening there after dusk.")
+	choice("Check the drain after dusk",func():
+		state.echo_follow = true
+		world.technology.goals.track_quest(world.technology.goals.DOG_CASE)
+		close())
+	choice("Maybe later",close)
 
 func find_dog():
 	if state.dog!=Dog.SEARCH or not near(dog.position): return
@@ -423,7 +427,7 @@ func update_shift_actors(delta: float):
 		if show_customer and not customer.visible: customer.position = Vector3(.8,0,3.45)
 		customer.visible = show_customer
 		if show_customer:
-			world.walk_npc(customer,Vector3(1.16,0,.38),delta,2.8)
+			world.walk_npc(customer,CUSTOMER_COUNTER,delta,2.8)
 	keys.visible = inside and state.shift==Shift.RETURN_KEYS
 
 func tick_shift():
@@ -466,8 +470,8 @@ func serve_coffee(correct: bool):
 	if state.shift!=Shift.COFFEE: return
 	state.coffee_tip = 75 if correct else 0
 	state.shift = Shift.KEYS
-	note("Ada","Order served","Perfect. Keep the change!" if correct else "I’ll take it this time, but I usually drink it plain.")
-	close_choice()
+	var line := "Ada: Perfect. Keep the change!" if correct else "Ada: I’ll take it this time, but I usually drink it plain."
+	world.world_cutscenes.handoff(world.WorldCutscenes.Prop.COFFEE,customers[0],line,CUSTOMER_COUNTER)
 
 func return_keys():
 	if state.shift!=Shift.RETURN_KEYS: return
@@ -520,8 +524,11 @@ func finish_borrow(clear_up: bool):
 	state.borrow_truth = clear_up
 	if not world.lan_coop.is_guest(): world.recycling_cash += 2.0
 	world.resident_life.credit_neighborhood(BORROW_START,2)
-	note("Mae","Compass returned • +$2.00","I’ll tell Casey I got it back. Now I know whose hello I missed, too." if clear_up else "I’m just glad it found its way home. I’ll put this toward your next bus fare.")
-	close_choice()
+	if world.technology.outdoor_safe() and near(BORROW_START):
+		var line := "Mae: I’ll tell Casey I got it back. Now I know whose hello I missed, too." if clear_up else "Mae: I’m glad it found its way home. Here’s $2 for your next bus fare."
+		world.world_cutscenes.handoff(world.WorldCutscenes.Prop.COMPASS,neighbor,line)
+	else:
+		close()
 
 func porch_position() -> Vector3:
 	return world.lot.center+Vector3(-1.24,0,world.tent_footprint.end.y-world.lot.center.z+1.05)

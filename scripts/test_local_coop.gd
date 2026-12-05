@@ -156,8 +156,13 @@ func run():
 	await cycle(host,guest,32)
 	check(guest.town_activities.state.borrow==Activities.Borrow.RETURN,"Host quest progress did not reach Player 2")
 	var before: int = guest.cash_cents()
+	guest.teleport_player(Activities.BORROW_START+Vector3(0,0,1.2))
 	guest.town_activities.finish_borrow(true)
+	check(guest.world_cutscenes.active() and not host.world_cutscenes.active(),
+		"The compass handoff did not stay on the turn-in player’s screen")
 	await cycle(host,guest,32)
+	check(guest.world_cutscenes.active(),"The co-op sync interrupted the guest’s handoff")
+	guest.world_cutscenes.skip.pressed.emit()
 	check(host.town_activities.state.borrow==Activities.Borrow.DONE and host.town_activities.state.borrow_truth,"Guest quest completion did not reach the host")
 	check(guest.cash_cents()==before+200 and host.cash_cents()==3900,"Quest cash was missing, duplicated or shared")
 	check(guest.fishing_bait==8 and host.fishing_bait==3,"Items crossed profiles")

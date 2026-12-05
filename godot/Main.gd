@@ -46,6 +46,8 @@ const NeithMarket := preload("res://NeithMarket.gd")
 var neith := preload("res://NeithNetwork.gd").new()
 const Area51 := preload("res://Area51.gd")
 var area51 := Area51.new()
+const WorldCutscenes := preload("res://WorldCutscenes.gd")
+var world_cutscenes := WorldCutscenes.new()
 const CommunityPlaza := preload("res://CommunityPlaza.gd")
 const WeeklyMarket := preload("res://WeeklyMarket.gd")
 var weekly_market := WeeklyMarket.new()
@@ -489,6 +491,9 @@ func _process(delta):
 		technology.robot.toggle_button.hide()
 		technology.robot.hide_cards()
 		return
+	if world_cutscenes.active():
+		world_cutscenes.advance(delta)
+		return
 	technology.robot.tick(delta)
 	if area51.cutscene.active():
 		town_activities.hide_prompt()
@@ -755,7 +760,7 @@ func map_offset() -> Vector3:
 	return Vector3(36,90,132)*(3.7 if wall_map_open else 1.0)
 
 func _input(event: InputEvent):
-	if area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
+	if world_cutscenes.active() or area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
 	if lan_coop.controls_game():
 		return
 	if not wall_map_open and is_instance_valid(alien) and (not at_home_mode or inside_mode):
@@ -765,7 +770,7 @@ func _input(event: InputEvent):
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
-	if lan_coop.controls_game() or adventure.launch.visible or area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or forced_player_motion(): return
+	if world_cutscenes.active() or lan_coop.controls_game() or adventure.launch.visible or area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or forced_player_motion(): return
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
@@ -3040,6 +3045,7 @@ func setup_alien():
 	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
 	first_day.setup(self,mall_room)
 	town_activities.setup(self,root)
+	world_cutscenes.setup(self,root.theme)
 	town_legacy.setup(self)
 	odd_jobs.setup(self)
 	yard_sales.setup(self)
@@ -3054,7 +3060,7 @@ func can_start_coop() -> bool:
 		or water.wet() or water.in_recovery() or bus_state in [BusState.BOARDING,BusState.RIDING]
 		or player_stun.stun_left>0 or shop_life.panel.visible
 		or technology.panel.visible or adventure.launch.visible or load_menu.visible or options_menu.visible or appearance_menu.visible
-		or bus_picker.visible or forced_player_motion() or disguise.charging() or area51.cutscene.active() or area51.emergence>0.0 or area51.pursuing() or not alien.visible)
+		or bus_picker.visible or forced_player_motion() or disguise.charging() or world_cutscenes.active() or area51.cutscene.active() or area51.emergence>0.0 or area51.pursuing() or not alien.visible)
 
 func can_join_coop() -> bool:
 	return can_start_coop() or (not starter_home and (escape_pod.crash_time>=0.0 or escape_pod.inside))
@@ -7238,6 +7244,7 @@ func load_progress() -> bool:
 
 # Leave active gameplay modes without replacing the neighborhood scene.
 func reset_for_load():
+	world_cutscenes.reset()
 	disguise.reset()
 	area51.reset()
 	escape_pod.reset()

@@ -14,6 +14,7 @@ const Activities := preload("res://TownActivities.gd")
 const Calendar := preload("res://TownCalendar.gd")
 const Legacy := preload("res://TownLegacy.gd")
 const OddJobs := preload("res://OddJobs.gd")
+const WorldScenes := preload("res://WorldCutscenes.gd")
 const YardSales := preload("res://YardSales.gd")
 const Site := Adventure.Site
 const Part := Adventure.Part
@@ -37,6 +38,23 @@ func choose(label: String):
 			if check(not button.disabled,"Disabled story option: "+label): button.pressed.emit()
 			return
 	check(false,"Missing story option: "+label)
+
+func recover_with_scene(label: String, let_play: bool = false):
+	var camera_before: Transform3D = town.view_camera.transform
+	var zoom_before: float = town.view_camera.size
+	choose(label)
+	var scene: WorldScenes = town.world_cutscenes
+	if not check(scene.active() and scene.prop!=null,"Recovery did not stage a ship part: "+label): return
+	var at := scene.prop.position
+	town._process(.92)
+	check(scene.prop.position.distance_to(at)>.1 and town.view_camera.size<zoom_before,
+		"Recovery did not lift the part and move the camera")
+	if let_play:
+		town._process(4.0)
+	else:
+		scene.skip.pressed.emit()
+	check(not scene.active() and town.alien_hud.visible and town.view_camera.transform.is_equal_approx(camera_before)
+		and is_equal_approx(town.view_camera.size,zoom_before),"Recovery did not restore gameplay framing")
 
 func close_panel():
 	town.technology.close_panel()
@@ -145,8 +163,15 @@ func check_town_activities():
 	use_town_activity(Activities.GRATE,"Listen at the drain")
 	close_panel()
 	use_town_activity(Activities.OWNER,"Bring Biscuit home")
+	var scene: WorldScenes = town.world_cutscenes
+	check(scene.active() and not town.alien_hud.visible and not town.technology.panel.visible,
+		"Returning Biscuit skipped the reunion or left controls over the scene")
+	town._process(.85)
+	check(activities.dog.visible and scene.barked,"The reunion did not show Biscuit and play the bark")
+	scene.skip.pressed.emit()
+	scene.skip.pressed.emit()
 	choose("Check the drain after dusk")
-	check(town.recycling_cash==24.0,"Returning the dog did not pay Nora’s reward")
+	check(town.recycling_cash==24.0 and not scene.active(),"Skipping the reunion lost or duplicated Nora’s reward")
 	use_town_activity(Activities.GRATE,"Inspect the drain")
 	check(town.technology.title.text=="Come back after dusk","The echo was available before dusk")
 	close_panel()
@@ -197,7 +222,10 @@ func check_town_activities():
 	choose("Take the compass")
 	use_town_activity(Activities.BORROW_START,"Talk to Mae")
 	choose("Explain the mix-up")
-	check(goals.finished(goals.BORROWED_FACE) and activities.state.borrow_truth,"Mae did not remember the honest handoff")
+	check(scene.active() and scene.prop!=null,"Returning the compass did not stage a handoff")
+	town._process(4.0)
+	check(goals.finished(goals.BORROWED_FACE) and activities.state.borrow_truth and not town.technology.panel.visible,
+		"Mae forgot the honest handoff or opened an extra confirmation")
 	close_panel()
 
 	use_town_activity(activities.hunt_board(),"Weekly photo hunt")
@@ -221,10 +249,12 @@ func check_town_activities():
 	choose("Cover the counter")
 	use_town_activity(counter,"Serve Ada")
 	choose("Serve plain coffee")
-	close_panel()
+	check(scene.active() and scene.prop!=null,"Serving coffee did not stage a handoff")
 	var saved_shift: Dictionary = town.capture_progress()
 	check(town.valid_saved_progress(saved_shift),"The in-progress shift could not be saved")
 	restore_game(saved_shift)
+	check(not scene.active() and scene.prop==null and town.alien_hud.visible,
+		"Loading during the coffee handoff left the scene running")
 	town.enter_business_room(fuel)
 	use_town_activity(counter,"Serve Cal")
 	choose("Look by the seat")
@@ -883,7 +913,7 @@ func check_night_service_route():
 	choose("Bypass feed")
 	close_panel()
 	inspect(Site.MINE_CORE)
-	choose("Slide out fuel regulator")
+	recover_with_scene("Slide out fuel regulator")
 	close_panel()
 	check((story.recovered&story.bit(Part.REGULATOR))!=0 and story.installed==0 and story.attention==0 and not story.saw(Site.MINE_FEED) and not story.saw(Site.MINE_COOLANT),
 		"The service route used the maintenance valves or raised suspicion")
@@ -912,7 +942,7 @@ func check_day_maintenance_route():
 	quarry.mara.position = Vector3(2.5,0,-14.8)
 	quarry.mara.rotation.y = -PI/2.0
 	inspect(Site.MINE_CORE)
-	choose("Slide out fuel regulator")
+	recover_with_scene("Slide out fuel regulator")
 	check(quarry.report==Quarry.Report.SEARCHING and story.attention==1,"The visible regulator recovery did not start Mara’s search")
 	check(town.technology.description.text.contains("repair console") and not town.technology.description.text.contains("lockbox"),
 		"The regulator recovery still directed players to the retired lockbox")
@@ -994,7 +1024,7 @@ func check_ruins_routes():
 	var exit_from_hatch := story.vault_surface_exit()
 	check(town.capture_progress().position==exit_from_hatch,"Saving in the vault did not use the correct surface exit")
 	inspect(Site.RUINS_COMPUTER)
-	choose("Recover computer and play recording")
+	recover_with_scene("Recover computer and play recording",true)
 	check(town.technology.title.text.contains("two days before impact") and story.ruins.playback.playing,"The recovered computer did not play its dated voice recording")
 	close_panel()
 	story.tick()
@@ -1173,7 +1203,7 @@ func check_signals_routes():
 			check(story.signals.knock_step==3,"Loading lost the active knock trail")
 	check(story.signals.dock_found(),"The walkable knock route did not uncover the maintenance dock")
 	inspect(Site.BOG_MAINTENANCE)
-	choose("Open the service compartment")
+	recover_with_scene("Open the service compartment")
 	check(story.recovered==story.bit(Part.RADIATOR) and not story.saw(Site.BOG_FIRST_TAG),"The maintenance route depended on cargo tags")
 	check(town.technology.description.text.contains("before your crash"),"Radiator recovery omitted the repair stamp")
 	close_panel()
@@ -1190,7 +1220,7 @@ func check_signals_routes():
 	choose("Sample with handheld receiver")
 	close_panel()
 	inspect(Site.CLIFF_WINCH)
-	choose("Tune relay and reel in antenna")
+	recover_with_scene("Tune relay and reel in antenna")
 	check(story.both_cliff_readings() and story.recovered==story.bit(Part.ANTENNA),"The two-overlook route could not recover the antenna from the winch")
 	close_panel()
 	restore_game(fresh)
@@ -1218,7 +1248,7 @@ func check_ship_in_any_order():
 	check(town.technology.description.text.contains("● ● ●"),"The direct relay did not show the audible pulse count")
 	choose("Choose a different band")
 	choose("Test middle band")
-	choose("Lock signal and detach antenna")
+	recover_with_scene("Lock signal and detach antenna")
 	check(story.recovered==story.bit(Part.ANTENNA) and story.attention==1,"A first lead or witness did not register")
 	close_panel()
 	bystander.position = original
@@ -1231,7 +1261,7 @@ func check_ship_in_any_order():
 	inspect(Site.BOG_FIRST_TAG)
 	close_panel()
 	inspect(Site.BOG_PILINGS)
-	choose("Lift the false front")
+	recover_with_scene("Lift the false front")
 	close_panel()
 	check(story.recovered&story.bit(Part.RADIATOR)!=0,"The bog recovery depended on another part")
 	town.collected_litter[3] = 3
@@ -1254,7 +1284,7 @@ func check_ship_in_any_order():
 	choose("Shut off feed")
 	close_panel()
 	inspect(Site.MINE_CORE)
-	choose("Slide out fuel regulator")
+	recover_with_scene("Slide out fuel regulator")
 	close_panel()
 	town.leave_business_room()
 	inspect(Site.RUINS_GARDEN)
@@ -1264,7 +1294,7 @@ func check_ship_in_any_order():
 	inspect(Site.RUINS_VAULT)
 	choose("Wave, then star")
 	inspect(Site.RUINS_COMPUTER)
-	choose("Recover computer and play recording")
+	recover_with_scene("Recover computer and play recording")
 	close_panel()
 	town.leave_business_room()
 	check(story.recovered==Adventure.PART_MASK,"The four paths did not converge on a full set of components")

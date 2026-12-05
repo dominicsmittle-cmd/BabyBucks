@@ -768,8 +768,12 @@ func recover_part(index: int, part: int):
 	if part==Part.REGULATOR and not regulator_ready(): return
 	recovered |= bit(part)
 	sync_parts()
+	var component: int = [
+		world.WorldCutscenes.Prop.REGULATOR,world.WorldCutscenes.Prop.COMPUTER,
+		world.WorldCutscenes.Prop.ANTENNA,world.WorldCutscenes.Prop.RADIATOR,
+	][part]
 	if part==Part.COMPUTER:
-		show_flight_recording(false,true)
+		world.world_cutscenes.recovery(component,sites[index].global_position,PARTS[part],show_flight_recording.bind(false,true))
 		return
 	var outcome := "Bring it to the pod workstation to install it."
 	if part==Part.REGULATOR and quarry.use_tools(index):
@@ -780,7 +784,7 @@ func recover_part(index: int, part: int):
 		outcome = "Someone noticed your tools. The town’s attention rose. Keeping a low profile until tomorrow will help it fade. At 2 or more, night patrol starts at 11 PM and launch is delayed."
 	if part==Part.RADIATOR:
 		outcome = "The repair stamp is dated before your crash. E.R. pressure-tested the radiator.\n\n"+outcome
-	story(PARTS[part]+" recovered",outcome)
+	world.world_cutscenes.recovery(component,sites[index].global_position,PARTS[part],story.bind(PARTS[part]+" recovered",outcome))
 
 func civilian_witnesses() -> Array:
 	var people: Array = world.local_residents+world.walkers+world.northside.visitors+world.shop_owners+world.travelers
