@@ -704,7 +704,7 @@ func show_lead(part: int):
 	if part==Part.COMPUTER and recovered&bit(part)!=0:
 		notes.add_choice("Flight computer recording",show_flight_recording.bind(true))
 	if part==Part.REGULATOR: notes.add_choice("Quarry witness log",show_quarry_report)
-	notes.add_choice("Back to investigation",show_investigation)
+	notes.add_choice("Back to PDA",notes.show_pda_home)
 
 func show_quarry_report():
 	var notes = world.technology
@@ -718,6 +718,7 @@ func show_on_map(part: int):
 	if part==Part.ANTENNA: target = sites[Site.CLIFF_VALLEY].global_position
 	if part==Part.RADIATOR: target = sites[Site.BOG_LANDING].global_position
 	focus_map(target)
+	if world.wall_map_open: casebook.clear_waypoint()
 
 func focus_map(map_target: Vector3):
 	if not world.technology.field_safe() or world.active_business>=0: return

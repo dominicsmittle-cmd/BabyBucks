@@ -475,6 +475,9 @@ func _process(delta):
 	if area51.cutscene.active():
 		area51.cutscene.advance(delta)
 		return
+	if area51.emergence>0.0:
+		area51.step_emergence(delta)
+		return
 	update_alien(delta)
 	area51.tick(delta)
 	disguise.tick(delta)
@@ -717,7 +720,7 @@ func map_offset() -> Vector3:
 	return Vector3(36,90,132)*(3.7 if wall_map_open else 1.0)
 
 func _input(event: InputEvent):
-	if area51.cutscene.active() or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
+	if area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
 	if lan_coop.controls_game():
 		if lan_coop.accepts_movement(): joystick_touch(event)
 		return
@@ -728,7 +731,7 @@ func _input(event: InputEvent):
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
-	if lan_coop.controls_game() or adventure.launch.visible or area51.cutscene.active() or disguise.charging() or forced_player_motion(): return
+	if lan_coop.controls_game() or adventure.launch.visible or area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or forced_player_motion(): return
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
@@ -2972,7 +2975,7 @@ func can_start_coop() -> bool:
 		or water.wet() or water.in_recovery() or bus_state in [BusState.BOARDING,BusState.RIDING]
 		or player_stun.stun_left>0 or shop_life.panel.visible
 		or technology.panel.visible or adventure.launch.visible or load_menu.visible or options_menu.visible or appearance_menu.visible
-		or bus_picker.visible or forced_player_motion() or disguise.charging() or area51.cutscene.active() or area51.pursuing() or not alien.visible)
+		or bus_picker.visible or forced_player_motion() or disguise.charging() or area51.cutscene.active() or area51.emergence>0.0 or area51.pursuing() or not alien.visible)
 
 func player_motion() -> Vector2:
 	if disguise.charging() or area51.cutscene.active(): return Vector2.ZERO
@@ -3007,10 +3010,10 @@ func animate_walking_pose(actor: Node3D, swing: float):
 func can_control_after_recall() -> bool:
 	return alien.visible and not ((at_home_mode and not inside_mode) or jailed or police_escort or emergency_active or sleeping_transition
 		or water.wet() or water.in_recovery() or cliff_fall_elapsed>=0.0 or player_stun.stun_left>0.0
-		or forced_player_motion() or bus_state in [BusState.BOARDING,BusState.RIDING] or area51.detained or area51.cutscene.active())
+		or forced_player_motion() or bus_state in [BusState.BOARDING,BusState.RIDING] or area51.detained or area51.cutscene.active() or area51.emergence>0.0)
 
 func return_to_escape_pod():
-	if adventure.launch.visible or disguise.charging() or area51.detained or area51.cutscene.active(): return
+	if adventure.launch.visible or disguise.charging() or area51.detained or area51.cutscene.active() or area51.emergence>0.0: return
 	if active_business==AREA_51 and area51.alarm_left>0.0:
 		disguise.note("Recall blocked while the bunker alarm is active")
 		return
@@ -4621,6 +4624,7 @@ func set_appearance_preset(index: int):
 	if index==appearance_preset or index not in range(AppearanceMenu.PRESETS.size()): return
 	if not replace_player_character(index): return
 	appearance_preset = index
+	area51.clear_identity()
 	town_economy.outfit = -1
 	var colors: Array = AppearanceMenu.PRESET_COLORS[index]
 	disguise_indices = colors.slice(0,3)
@@ -4842,7 +4846,8 @@ func update_business_room(delta: float):
 		reach_x = 4.47
 		reach_back = 3.69
 		reach_front = 4.08
-	alien.position.x = clampf(alien.position.x,room.position.x-reach_x,room.position.x+reach_x)
+	var east_limit := 24.46 if active_business==AREA_51 and area51.detained else reach_x
+	alien.position.x = clampf(alien.position.x,room.position.x-reach_x,room.position.x+east_limit)
 	alien.position.z = clampf(alien.position.z,room.position.z-reach_back,room.position.z+reach_front)
 	if motion.length()>.08:
 		alien.rotation.y = atan2(direction.x,direction.z)
@@ -4872,6 +4877,7 @@ func update_business_room(delta: float):
 		alien_status.text = "Watchtower vault"
 		apply_home_actions(["","","Leave the vault"])
 	elif active_business==AREA_51:
+		area51.frame_player(delta)
 		apply_home_actions(area51.room_actions(delta))
 	else:
 		alien_status.text = business_names[active_business]+" • Inside"
@@ -6744,7 +6750,7 @@ func capture_progress() -> Dictionary:
 		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
 		"area51_diversion_day":area51.diversion_day,"area51_grace":area51.task_force.grace,
-		"area51_hatch_known":area51.hatch_discovered,
+		"area51_hatch_known":area51.hatch_discovered,"area51_fog_known":area51.fog_known,
 		"area51_case":area51.task_force.snapshot_case(),"area51_custody":area51.custody_snapshot(),
 		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
 		"house_co_intro":house_co_owner.introduction,"pod_storage":escape_pod.snapshot()}
@@ -6761,6 +6767,7 @@ func capture_progress() -> Dictionary:
 		progress.position = adventure.quarry.hatch_exit() if adventure.quarry.service_arrival else WestDistricts.MINE_EXIT
 	if active_business==RUINS_VAULT: progress.position = adventure.vault_surface_exit()
 	if active_business==AREA_51: progress.position = Area51.LADDER_EXIT
+	if area51.emergence>0.0: progress.position = Area51.VENT_EXIT
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
 	progress.land_layout = 6
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:
@@ -6807,7 +6814,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if not valid_house_account(progress) or not town_economy.valid_snapshot(progress.get("town_economy",{})): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
-	if not progress.get("area51_hatch_known",false) is bool: return false
+	if not progress.get("area51_hatch_known",false) is bool or not progress.get("area51_fog_known",false) is bool: return false
 	if not area51.task_force.valid_case(progress.get("area51_case",{}),progress.day): return false
 	var custody: Variant = progress.get("area51_custody",{})
 	if not area51.valid_custody(custody,progress.day): return false
@@ -7017,6 +7024,7 @@ func restore_progress(progress: Dictionary):
 	adventure.restore(progress.get("adventure",{}))
 	area51.diversion_day = progress.get("area51_diversion_day",0)
 	area51.hatch_discovered = progress.get("area51_hatch_known",false)
+	area51.fog_known = progress.get("area51_fog_known",false)
 	area51.task_force.grace = progress.get("area51_grace",0.0)
 	area51.task_force.restore_case(progress.get("area51_case",{}))
 	shop_life.restore(progress.get("shop_life",{}))

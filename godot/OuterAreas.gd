@@ -37,6 +37,7 @@ const BEAR_DENS := [
 const Westwood := preload("res://Westwood.gd")
 const NorthsideCliffs := preload("res://NorthsideCliffs.gd")
 const Southside := preload("res://Southside.gd")
+const Compound := preload("res://Area51Compound.gd")
 const BASE_AREA_NAMES := ["Westwood","Eastbank Forgotten Town","Maple Lake & Park","Pinewatch Forest","Northside Cliffs","Southside"]
 const AREA_NAMES := BASE_AREA_NAMES+WestDistricts.NAMES
 const BOG_HOMES := [
@@ -303,7 +304,7 @@ func build_outskirts(world: Node3D):
 		for i in range(4):
 			var angle: float = i*2.4+site.x*.13
 			var point: Vector3 = site+Vector3(cos(angle)*(4.0+i*2.35),0,sin(angle)*(2.0+i*2.0))
-			if expansion.reserves_ground(point): continue
+			if expansion.reserves_ground(point) or Compound.reserves(point,2.0): continue
 			trees.append(point)
 			sizes.append(1.1+.68*absf(sin(point.x+point.z)))
 	world.build_tree_grove(trees,sizes)
@@ -314,7 +315,7 @@ func build_outskirts(world: Node3D):
 			world.register_cover(stone,scale*.53,scale*.46)
 			world.ball(stone,Vector3(scale,.43,.62),Color("#88907b"))
 	var west_trail := smooth_walk([Vector3(-225,0,9),Vector3(-249,0,13),Vector3(-251,0,31),Vector3(-251,0,58),Vector3(-244,0,72),Vector3(-220,0,74),Vector3(-195,0,74),Vector3(-178,0,73),Vector3(-165,0,82),Vector3(-154,0,84)])
-	var western_loop := smooth_walk([Vector3(-195,0,74),Vector3(-190,0,80),Vector3(-204,0,96),Vector3(-230,0,103),Vector3(-240,0,129),Vector3(-234,0,156),Vector3(-218,0,170),Vector3(-181,0,174),Vector3(-152,0,172),Vector3(-141,0,143),Vector3(-129,0,114),Vector3(-137,0,101)])
+	var western_loop := smooth_walk([Vector3(-195,0,74),Vector3(-190,0,80),Vector3(-204,0,96),Vector3(-230,0,103),Vector3(-240,0,129),Vector3(-230,0,155),Vector3(-215,0,164),Vector3(-211,0,171),Vector3(-181,0,174),Vector3(-152,0,172),Vector3(-141,0,143),Vector3(-129,0,114),Vector3(-137,0,101)])
 	world.town_strip(west_trail,1.42,.087,Color("#a28e6b"))
 	world.town_strip(western_loop,1.32,.085,Color("#a28e6b"))
 	world.destination_sign("WEST WOODS • SOUTHSIDE WALK",Vector3(-244,1.73,72),38)
@@ -330,7 +331,7 @@ func woodland(world: Node3D, zone: Rect2, spacing: float, paths: Array, west: bo
 			if (column*17+row*13)%9<3: continue
 			var site := Vector3(zone.position.x+column*spacing+sin(column+row)*2.4,0,zone.position.y+row*spacing+cos(column*3+row)*2.1)
 			if west:
-				if expansion.reserves_ground(site): continue
+				if expansion.reserves_ground(site) or Compound.reserves(site,2.4): continue
 				if site.x> -142 and site.z<80 or site.x> -228 and site.x< -142 and site.z>91 and site.z<166: continue
 			else:
 				if site.x<175.0 and site.z<70.0 or site.x<99.0 and site.z<138.0: continue

@@ -152,6 +152,7 @@ func spawn_unit(slot: int, target: Vector3, here: Vector3) -> bool:
 		var candidate := target+offset
 		candidate.y = world.ground_height(candidate)
 		if candidate.distance_to(here)<14.0 or absf(candidate.y-here.y)>4.0: continue
+		if world.area51.Compound.GROUNDS.has_point(Vector2(candidate.x,candidate.z)): continue
 		if not world.item_ground_is_clear(candidate): continue
 		if not world.can_step_on_land(candidate,candidate-offset.normalized()*.6): continue
 		if units.any(func(unit: Unit): return unit.origin.distance_to(candidate)<6.0): continue

@@ -26,7 +26,7 @@ func check(condition: bool, message: String) -> bool:
 
 func choose(label: String):
 	for button in town.technology.actions.get_children():
-		if button.text==label:
+		if button is Button and button.text==label:
 			if check(not button.disabled,"Disabled story option: "+label): button.pressed.emit()
 			return
 	check(false,"Missing story option: "+label)
@@ -372,13 +372,13 @@ func check_ruins_routes():
 func check_pda():
 	town.teleport_player(town.alien_home+Vector3(5,0,0))
 	town.technology.show_pda()
-	choose("Ship investigation")
-	check(town.technology.title.text.contains("0/4 installed"),"The PDA did not open the main investigation")
-	for child in town.technology.actions.get_children():
-		check(not child.disabled,"The PDA locked a lead before the player chose an order")
-	choose("Fuel regulator · Quarry")
-	choose("Show area on map")
-	check(town.wall_map_open and town.camera_focus==town.WestDistricts.QUARRY_GATE,"Lead map did not open at the Quarry")
+	check(town.technology.title.text.contains("0/4 installed"),"The PDA did not open directly on ship progress")
+	var row: HBoxContainer = town.technology.actions.get_child(0)
+	check(row.get_child(0).text=="Fuel regulator","The regulator details were missing from the home screen")
+	var station := story.casebook.next_station(Part.REGULATOR)
+	row.get_child(1).pressed.emit()
+	var target: Vector3 = town.WestDistricts.QUARRY_GATE if station<0 else story.sites[station].global_position
+	check(town.wall_map_open and town.camera_focus==target,"The PDA did not map the next objective directly")
 	town.close_wall_map()
 
 func check_optional_stories():

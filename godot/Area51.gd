@@ -1,9 +1,13 @@
 extends RefCounted
 
-const WORK_ORDER := Vector3(-116.9,0,-119.72)
-const HATCH := Vector3(-122.0,0,-122.25)
-const LADDER_EXIT := Vector3(-121.12,0,-122.05)
-const VENT_EXIT := Vector3(-128.4,0,-124.1)
+const Compound := preload("res://Area51Compound.gd")
+const Wing := preload("res://ContainmentWing.gd")
+const WORK_ORDER := Compound.WORK_ORDER
+const HATCH := Compound.HATCH
+const LADDER_EXIT := Compound.LADDER_EXIT
+const VENT_EXIT := Compound.VENT_EXIT
+const FOG_REPORT := Vector3(130.16,0,-138.74)
+const FOG_ACCOUNT := "Operation Graywater started the fog in Eastbank. The Men in Black opened the old storm line and fed their mist into the bog to hide crash debris and keep witnesses away. The fog never stayed inside the perimeter."
 const CELL := Vector3(-2.45,0,-2.12)
 const BUNK := Vector3(-2.72,0,-1.86)
 const BUNK_PILLOW := Vector3(-3.73,.42,-2.64)
@@ -23,6 +27,10 @@ const CaptureCutscene := preload("res://CaptureCutscene.gd")
 
 var world: Node3D
 var hatch_button: Button
+var compound := Compound.new()
+var wing := Wing.new()
+var fog_known := false
+var emergence := 0.0
 var task_force := TaskForce.new()
 var cutscene := CaptureCutscene.new()
 var guard: Node3D
@@ -41,12 +49,10 @@ var hatch_discovered := false
 var detained := false
 var captured_day := 0
 var intake_done := false
-var vent_checked := false
 var diversion_day := 0
 
 func setup(game: Node3D, root: Control):
 	world = game
-	build_service_garden()
 	hatch_button = Button.new()
 	root.add_child(hatch_button)
 	hatch_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -55,9 +61,12 @@ func setup(game: Node3D, root: Control):
 	hatch_button.text = "Read maintenance slip"
 	hatch_button.pressed.connect(use_surface_access)
 	hatch_button.hide()
-	task_force.setup(world,HATCH)
+	task_force.setup(world,Compound.GATE)
+	compound.setup(world)
+	build_fog_report()
 	cutscene.setup(world,root)
 	var room: Node3D = world.business_rooms[world.AREA_51]
+	wing.setup(world,room)
 	guard = task_force.make_actor(room,GUARD_POST,Color("#2d3543"),3,5,"agent")
 	technician = task_force.make_actor(room,Vector3(3.76,0,-1.55),Color("#829ca2"),7,8,"worker")
 	analyst = task_force.make_actor(room,Vector3(2.78,0,1.88),Color("#566968"),4,19,"investigator")
@@ -72,27 +81,16 @@ func setup(game: Node3D, root: Control):
 	for member in [[guard,"Guard Vale"],[technician,"Technician Lin"],[analyst,"Analyst Reyes"]]:
 		task_force.make_marker(member[0],member[1],Color("#e9e7cb")).show()
 
-func build_service_garden():
-	var ground := Color("#8a806c")
-	var mulch := Color("#716a59")
-	var hedge := Color("#526745")
-	world.box(Vector3(-119.5,.014,-121.24),Vector3(12.0,.064,3.9),ground)
-	world.box(Vector3(-122.33,.06,-122.25),Vector3(3.85,.07,2.4),mulch)
-	for bed in [Rect2(-125.0,-123.74,6.60,.73),Rect2(-124.95,-121.25,4.2,.76),Rect2(-125.6,-123.65,.78,2.7)]:
-		var middle: Vector2 = bed.get_center()
-		world.box(Vector3(middle.x,.19,middle.y),Vector3(bed.size.x,.35,bed.size.y),Color("#817967"))
-		world.box(Vector3(middle.x,.67,middle.y),Vector3(maxf(.24,bed.size.x-.10),.88,maxf(.24,bed.size.y-.12)),hedge)
-		world.register_world_solid(bed,true)
-		for i in range(ceili(maxf(bed.size.x,bed.size.y))):
-			var along := (float(i)+.5)/ceilf(maxf(bed.size.x,bed.size.y))
-			var x: float = lerpf(bed.position.x,bed.end.x,along) if bed.size.x>bed.size.y else middle.x
-			var z: float = lerpf(bed.position.y,bed.end.y,along) if bed.size.y>bed.size.x else middle.y
-			world.ball(Vector3(x,.87+.11*sin(float(i)),z),Vector3(.87,.66,.74),hedge.lightened(.09*float(i%3)))
-	world.box(HATCH+Vector3(0,.103,0),Vector3(.88,.054,.72),Color("#5a5c53"))
-	for x in [-.29,-.15,0.0,.15,.29]:
-		world.box(HATCH+Vector3(x,.135,0),Vector3(.041,.017,.57),Color("#717065"))
-	world.box(WORK_ORDER+Vector3(0,.42,-.46),Vector3(.57,.84,.45),Color("#72766f"))
-	world.box(WORK_ORDER+Vector3(0,.76,-.213),Vector3(.34,.22,.03),Color("#d2cba6"))
+func build_fog_report():
+	world.box(FOG_REPORT+Vector3(0,.39,-.36),Vector3(.60,.78,.28),Color("#566367"))
+	world.box(FOG_REPORT+Vector3(0,.72,-.20),Vector3(.40,.26,.06),Color("#b1a98b"))
+	for y in [.64,.71,.78]:
+		world.box(FOG_REPORT+Vector3(0,y,-.165),Vector3(.25,.024,.022),Color("#465551"))
+
+func read_fog_account():
+	fog_known = true
+	world.technology.open_panel("Operation Graywater","Eastbank storm line • Internal log",FOG_ACCOUNT)
+	world.technology.add_choice("Close",world.technology.close_panel)
 
 static func build_room(game: Node3D, room: Node3D):
 	var wall := Color("#3d5155")
@@ -120,9 +118,18 @@ static func build_room(game: Node3D, room: Node3D):
 	light.light_energy = .82
 	light.omni_range = 8.5
 	game.room_piece(room,Vector3(-2.65,.025,-2.3),Vector3(3.85,.05,3.1),Color("#627d80"))
-	for x in [-4.45,-3.95,-3.45,-2.95,-2.45,-1.95,-1.45,-.95]:
+	for x in [-4.45,-3.95,-3.45,-1.55,-1.22,-.95]:
 		game.room_piece(room,Vector3(x,.94,CELL_FRONT),Vector3(.08,1.88,.08),metal)
 	game.room_piece(room,Vector3(-2.7,1.83,CELL_FRONT),Vector3(3.66,.13,.13),metal)
+	var cell_door := Node3D.new()
+	cell_door.name = "CellGate"
+	room.add_child(cell_door)
+	cell_door.position.z = CELL_FRONT
+	for x in [-3.18,-2.90,-2.62,-2.34,-1.98]:
+		game.room_piece(cell_door,Vector3(x,.94,0),Vector3(.066,1.88,.08),metal)
+	for y in [.36,1.52]:
+		game.room_piece(cell_door,Vector3(-2.58,y,0),Vector3(1.22,.075,.093),metal)
+	Wing.build(game,room)
 	for z in [-3.55,-3.0,-2.45,-1.9,-1.35,-.8]:
 		game.room_piece(room,Vector3(-.82,.94,z),Vector3(.09,1.88,.08),metal)
 	game.room_piece(room,Vector3(VENT.x,.32,-3.7),Vector3(1.24,.62,.21),Color("#253640"))
@@ -153,18 +160,21 @@ static func build_room(game: Node3D, room: Node3D):
 	game.room_piece(room,Vector3(0,2.22,-3.62),Vector3(.33,.13,.14),Color("#b46a55"))
 
 func surface_action() -> String:
-	if not world.disguise.outdoors() or not world.disguise.playable() or not world.can_control_after_recall() or world.disguise.charging() or world.door_delay>0.0: return ""
-	if not hatch_discovered and world.alien.position.distance_to(WORK_ORDER)<1.24: return "Read maintenance slip"
-	if hatch_discovered and world.alien.position.distance_to(HATCH)<.93: return "Lift drain cover"
+	if not world.disguise.outdoors() or not world.disguise.playable() or not world.can_control_after_recall() or world.disguise.charging(): return ""
+	if world.alien.position.distance_to(FOG_REPORT)<1.26: return "Read storm-line log"
+	if world.alien.position.distance_to(WORK_ORDER)<1.24: return "Read maintenance slip"
+	if hatch_discovered and world.door_delay<=0.0 and world.alien.position.distance_to(HATCH)<.93: return "Lift drain cover"
 	return ""
 
 func use_surface_access():
 	var action := surface_action()
 	if action.is_empty(): return
 	hatch_button.hide()
-	if action=="Read maintenance slip":
+	if action=="Read storm-line log":
+		read_fog_account()
+	elif action=="Read maintenance slip":
 		hatch_discovered = true
-		world.disguise.note("The slip says to lift the drain cover in the gap at the west end of this hedge.",9.0)
+		world.disguise.note("The slip marks a service hatch along the outside of the west fence, past the brush.",9.0)
 	else:
 		world.enter_business_room(world.AREA_51)
 		world.disguise.note("Area 51 • Unauthorized access. Stay out of sight.")
@@ -173,11 +183,17 @@ func local_position() -> Vector3:
 	return world.alien.position-world.business_rooms[world.AREA_51].position
 
 func room_step(from: Vector3, to: Vector3) -> Vector3:
-	if detained:
-		to.x = clampf(to.x,-4.48,-1.14)
-		to.z = clampf(to.z,-3.42,CELL_FRONT-.22)
-		return to
-	return clear_room_step(from,to)
+	return wing.move(from,to) if detained else clear_room_step(from,to)
+
+func frame_player(delta: float):
+	var origin: Vector3 = world.business_rooms[world.AREA_51].position
+	var local := local_position()
+	var center := Vector3(clampf(local.x,0.0,20.0),0,clampf(local.z*.38,-1.0,1.1)) if detained else Vector3.ZERO
+	var focus := origin+center
+	world.view_camera.position = focus+Vector3(6,15,22)
+	world.view_camera.look_at(focus)
+	var size := 11.8 if detained and local.x>2.5 else 10.0
+	world.view_camera.size = lerpf(world.view_camera.size,size,clampf(delta*8.0,0.0,1.0))
 
 func clear_room_step(from: Vector3, to: Vector3) -> Vector3:
 	for barrier: Rect2 in ROOM_SOLIDS:
@@ -203,7 +219,7 @@ func room_actions(delta: float) -> Array:
 	var local := local_position()
 	if cutscene.active(): return ["","",""]
 	if detained:
-		update_staff(delta)
+		wing.advance(delta)
 		return custody_actions()
 	if react_to_intruder(local,delta): return ["","",""]
 	var at_console := local.distance_to(CONSOLE)<1.4 and alarm_left<=0.0
@@ -328,6 +344,7 @@ func room_action(index: int):
 		world.technology.open_panel("Area 51 case file","Analyst Reyes • Internal use",
 			"Suspicion %d/3\nAssigned team: %s\n\nField orders: confirmed sightings go to the whole team. Search the last report when visual contact breaks.\n\nA false lead will redirect the team for a short while." %
 			[attention,assignment])
+		world.technology.add_choice("Graywater file",read_fog_account)
 		world.technology.add_choice("Close case file",world.technology.close_panel)
 	elif index==1 and diversion_day!=world.day:
 		diversion_day = world.day
@@ -342,7 +359,7 @@ func surface_exit(vent: bool) -> Vector3:
 	elif incident:
 		world.adventure.attention = maxi(2,world.adventure.attention)
 		task_force.report(LADDER_EXIT)
-		world.disguise.note("Area 51 reported the break-in • Agents are checking behind the mall")
+		world.disguise.note("Area 51 reported the break-in • Agents are checking the compound perimeter")
 	alarm_left = 0.0
 	incident = false
 	alarm_light.hide()
@@ -363,15 +380,18 @@ func reset():
 	cutscene.reset()
 	task_force.reset()
 	task_force.restore_case({})
+	compound.reset()
 	clear_custody()
 	diversion_day = 0
 	hatch_discovered = false
+	fog_known = false
+	emergence = 0.0
 	enter_room()
 	hatch_button.hide()
 	world.town_hud.show_containment("")
 
 func capture(agent: Node3D):
-	if cutscene.active() or detained: return
+	if cutscene.active() or detained or emergence>0.0: return
 	world.disguise.interrupt("Task force seized your recall signal",false)
 	world.westwood.reset_controls()
 	world.lock_player_controls()
@@ -382,17 +402,18 @@ func capture(agent: Node3D):
 
 func begin_detention():
 	task_force.reset()
-	place_in_cell(world.day,false,false)
+	compound.reset()
+	place_in_cell(world.day,false,0,0)
 	world.disguise.note("Area 51 logged your arrival. Go to the intercom for intake.",8.0)
 	world.stick_base.hide()
 
-func place_in_cell(day_of_capture: int, logged: bool, inspected: bool):
+func place_in_cell(day_of_capture: int, logged: bool, lab_progress: int, yard_progress: int):
 	if world.active_business!=world.AREA_51: world.enter_business_room(world.AREA_51)
 	else: enter_room()
 	detained = true
 	captured_day = day_of_capture
 	intake_done = logged
-	vent_checked = inspected
+	wing.restore_progress(lab_progress,yard_progress)
 	world.teleport_player(world.business_rooms[world.AREA_51].position+CELL)
 	world.alien.rotation = Vector3.ZERO
 	world.animate_walking_pose(world.alien,0.0)
@@ -405,10 +426,11 @@ func clear_custody():
 	detained = false
 	captured_day = 0
 	intake_done = false
-	vent_checked = false
+	wing.reset()
 
 func custody_snapshot() -> Dictionary:
-	return {"day":captured_day,"intake":intake_done,"vent":vent_checked} if detained else {}
+	return {"day":captured_day,"intake":intake_done,"vent":wing.yard_step==Wing.YARD_STATIONS.size(),
+		"lab":wing.lab_step,"yard":wing.yard_step} if detained else {}
 
 func valid_custody(data: Variant, day: int) -> bool:
 	if not data is Dictionary: return false
@@ -416,12 +438,19 @@ func valid_custody(data: Variant, day: int) -> bool:
 	var start: Variant = data.get("day")
 	var logged: Variant = data.get("intake")
 	var inspected: Variant = data.get("vent")
+	var lab: Variant = data.get("lab",0)
+	var yard: Variant = data.get("yard",0)
 	return start is int and start>=1 and start<=day and logged is bool and inspected is bool \
+		and lab is int and lab in range(Wing.LAB_STATIONS.size()+1) \
+		and yard is int and yard in range(Wing.YARD_STATIONS.size()+1) \
+		and (lab==0 or logged) and (yard==0 or (lab==Wing.LAB_STATIONS.size() and day>start)) \
 		and (not inspected or (logged and day>start))
 
 func restore_custody(data: Dictionary):
 	if data.is_empty(): return
-	place_in_cell(data.day,data.intake,data.vent)
+	var lab: int = data.get("lab",Wing.LAB_STATIONS.size() if world.day>data.day else 0)
+	var yard: int = data.get("yard",Wing.YARD_STATIONS.size() if data.vent else 0)
+	place_in_cell(data.day,data.intake,lab,yard)
 
 func custody_actions() -> Array:
 	var local := local_position()
@@ -432,19 +461,16 @@ func custody_actions() -> Array:
 	if not intake_done:
 		world.alien_status.text = "Containment • Report to the intercom"
 		return ["Complete intake" if at_buzzer else "","",""]
-	if nights==0:
-		world.alien_status.text = "Containment • First night"
+	if wing.wanted_shift()!=Wing.Shift.CLOSED and not wing.returned:
+		world.alien_status.text = wing.shift_status()
+		return ["","",wing.action(local)]
+	if nights<HOLD_DAYS:
+		world.alien_status.text = "Containment • First night" if nights==0 else "Containment • Second night"
 		return ["","Rest until morning" if at_bunk else "",""]
 	var watched := guard_watches(VENT)
 	var call_action := "Call the technician" if at_buzzer and technician_call<=0.0 else ""
-	if not vent_checked:
-		world.alien_status.text = "Containment • Wait for Vale to turn" if watched else "Containment • Inspect the vent"
-		return [call_action,"","Inspect vent" if at_vent and not watched else ""]
-	if nights<HOLD_DAYS:
-		world.alien_status.text = "Containment • Second night"
-		return ["","Rest until maintenance" if at_bunk else "",""]
-	world.alien_status.text = "Containment • Guard watching" if watched else "Containment • Vent clear"
-	return [call_action,"","Slip out the vent" if at_vent and not watched else ""]
+	world.alien_status.text = "Containment • Guard watching" if watched else "Containment • Hatch clear"
+	return [call_action,"","Drop through service hatch" if at_vent and not watched else ""]
 
 func update_custody_actions():
 	world.apply_home_actions(custody_actions())
@@ -454,28 +480,62 @@ func use_custody_action(index: int):
 	match action:
 		"Complete intake":
 			intake_done = true
-			world.disguise.note("Reyes logged your cover story. Rest on the bunk. Lin checks the vent in the morning.",8.0)
-		"Rest until morning","Rest until maintenance":
+			world.disguise.note("Intake logged. Vale is coming to escort you to signal testing.",7.0)
+		"Rest until morning":
 			world.rest_in_containment()
 			return
-		"Inspect vent":
-			vent_checked = true
-			world.disguise.note("The grille will be loose during tomorrow's maintenance. Rest, then wait for Vale to look away.",9.0)
 		"Call the technician":
 			technician_call = 9.0
 			guard_pause = 0.0
 			world.disguise.note("Technician Lin called Vale over. Try the vent while they're at the desk.")
-		"Slip out the vent":
+		"Drop through service hatch":
 			world.leave_business_room(true)
-			world.disguise.note("You slipped out through the service vent • The task force is regrouping")
+			start_emergence()
 			return
+		_:
+			if not action.is_empty():
+				wing.interact(action,local_position())
+				if wing.yard_step==Wing.YARD_STATIONS.size(): fog_known = true
 	update_custody_actions()
+
+func start_emergence():
+	emergence = 1.22
+	world.lock_player_controls()
+	world.recall_button.hide()
+	world.teleport_player(Compound.PIPE_MOUTH+Vector3(0,.50,.23))
+	world.disguise.note("Eastbank Bog • The storm line emptied into the marsh.",7.0)
+
+func step_emergence(delta: float):
+	emergence = maxf(0.0,emergence-delta)
+	var progress := 1.0-emergence/1.22
+	world.alien.position = (Compound.PIPE_MOUTH+Vector3(0,.50,.23)).lerp(VENT_EXIT,smoothstep(0.0,1.0,progress))
+	world.alien.rotation = Vector3(-.84*sin(progress*PI),0,0)
+	world.camera_focus = world.alien.position
+	world.follow_player(0.0)
+	if emergence<=0.0:
+		world.teleport_player(VENT_EXIT)
+		world.stick_base.show()
+		world.recall_button.show()
+
+func clear_identity():
+	task_force.reset()
+	task_force.restore_case({})
+	compound.reset()
+	world.adventure.attention = 0
+	world.adventure.quarry.added_attention = 0
+	world.disguise.report_alert = 0.0
+	world.disguise.report_cooldown = 0.0
+	world.town_hud.show_containment("")
 
 func tick(delta: float):
 	if cutscene.active(): return
 	var action := surface_action()
 	hatch_button.visible = not action.is_empty()
 	if hatch_button.visible: hatch_button.text = action
+	var sentry := compound.step(delta)
+	if is_instance_valid(sentry):
+		capture(sentry)
+		return
 	var agent := task_force.update(delta)
 	if is_instance_valid(agent): capture(agent)
 	world.town_hud.show_containment(task_force.status)

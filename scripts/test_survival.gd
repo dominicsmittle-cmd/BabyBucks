@@ -65,9 +65,10 @@ func check_income():
 	town.day_time = 28.0
 	town.teleport_player(Vector3(-24,0,1.72))
 	town.technology.show_pda()
+	var links: HBoxContainer = town.technology.actions.get_child(4)
+	links.get_child(1).pressed.emit()
 	check(town.technology.description.text.contains("Recycling Center") and town.technology.description.text.contains("tackle shop"),
 		"The PDA omitted one of the two income sources")
-	check(town.technology.actions.get_child_count()==3,"The PDA does not expose the two story lists and close button")
 	town.technology.close_panel()
 
 	if town.litter.is_empty(): town.spawn_litter()
@@ -468,12 +469,12 @@ func check_alien_disguise_and_bunker():
 	check(town.area51.hatch_button.visible and town.area51.hatch_button.text=="Read maintenance slip","The concealed access clue is missing")
 	town.area51.hatch_button.pressed.emit()
 	check(town.area51.hatch_discovered and town.active_business<0,"Reading the slip did not discover the hatch on the surface")
-	var before: Vector3 = access.WORK_ORDER
-	for target: Vector3 in [Vector3(-118.4,0,-122.25),access.HATCH]:
-		var reached: Vector3 = town.solid_walk(before,target-before)
-		check(reached.distance_to(target)<.15,"The garden path from the slip to the drain cover is blocked")
-		before = reached
-	town.teleport_player(before)
+	var candidate: Vector3 = town.solid_walk(access.Compound.GATE+Vector3(3,0,0),Vector3(-6,0,0))
+	check(candidate.x>access.Compound.GATE.x,"The compound's closed gate has no collision")
+	town.teleport_player(access.Compound.GATE+Vector3(3,0,0))
+	town.area51.tick(.4)
+	check(town.recycle_notice.contains("Stay back"),"The posted guards did not warn a visitor at the gate")
+	town.teleport_player(access.HATCH)
 	town.area51.tick(0.0)
 	check(town.area51.hatch_button.visible and town.area51.hatch_button.text=="Lift drain cover","The discovered hatch did not offer entry")
 	town.area51.hatch_button.pressed.emit()
@@ -552,33 +553,40 @@ func check_alien_disguise_and_bunker():
 	town.teleport_player(bunker+town.Area51.VENT)
 	town.object_action(2)
 	check(town.area51.detained,"Containment vent opened on the day of capture")
+	var wing = town.area51.wing
+	var middle := Vector3(-2.61,0,-1.32)
 	town.teleport_player(bunker+town.Area51.BUZZER)
 	town.update_business_room(0)
 	town.object_buttons[0].pressed.emit()
 	check(town.area51.intake_done,"The containment intercom did not complete intake")
+	town.update_business_room(1.45)
+	check(wing.gate_open(),"Vale did not open the cell for lab testing")
+	walk_custody(bunker,[middle,Vector3(-2.61,0,.2),Vector3(-.48,0,.31),Vector3(.12,0,3.44),Vector3(5.66,0,3.44)])
+	for step in range(3):
+		var station: Vector3 = town.Area51.Wing.LAB_STATIONS[wing.order(step)]
+		walk_custody(bunker,[station])
+		town.object_buttons[2].pressed.emit()
+	check(wing.lab_step==3,"The three pulse stations did not accept the correct sequence")
+	walk_custody(bunker,[Vector3(5.64,0,3.44),Vector3(.12,0,3.44),Vector3(-.38,0,.26),Vector3(-2.61,0,.2),middle])
+	town.object_buttons[2].pressed.emit()
 	town.teleport_player(bunker+town.Area51.BUNK)
 	town.update_business_room(0)
 	town.object_buttons[1].pressed.emit()
-	check(town.sleeping_transition,"The containment bunk did not start the first night")
+	check(town.sleeping_transition,"The first night did not start after the lab")
 	town.update_sleep_transition(20.0)
 	check(town.day==captured_day+1 and town.area51.detained and not town.recall_button.visible,"The detention did not continue into the second day")
-	town.teleport_player(bunker+town.Area51.VENT)
-	town.object_action(2)
-	check(not town.area51.vent_checked,"The grille could be examined while Vale was watching")
-	town.teleport_player(bunker+town.Area51.BUZZER)
-	town.update_business_room(0)
-	town.object_buttons[0].pressed.emit()
 	town.update_business_room(2.8)
-	town.teleport_player(bunker+town.Area51.VENT)
-	town.update_business_room(0)
-	town.object_buttons[2].pressed.emit()
-	check(town.area51.vent_checked and town.area51.detained,"The second-day vent inspection did not record the escape plan")
+	walk_custody(bunker,[middle,Vector3(-2.61,0,.2),Vector3(-.48,0,.31),Vector3(.12,0,3.44),Vector3(5.66,0,3.44),Vector3(15.58,0,2.70)])
+	for station: Vector3 in town.Area51.Wing.YARD_STATIONS:
+		walk_custody(bunker,[station])
+		town.object_buttons[2].pressed.emit()
+	check(wing.yard_step==3 and town.area51.fog_known,"Yard rounds did not uncover the Graywater drain")
 	var held_save: Dictionary = town.capture_progress()
 	var saved_heat := team.heat
 	check(town.valid_saved_progress(held_save),"Containment and the hidden case could not be saved")
 	town.reset_for_load()
 	town.restore_progress(held_save)
-	check(town.area51.detained and town.area51.captured_day==captured_day and town.area51.vent_checked and team.heat==saved_heat,
+	check(town.area51.detained and town.area51.captured_day==captured_day and wing.yard_step==3 and team.heat==saved_heat,
 		"Loading a save skipped a day of custody or cleared the task force case")
 	town.teleport_player(bunker+town.Area51.BUNK)
 	town.update_business_room(0)
@@ -588,7 +596,7 @@ func check_alien_disguise_and_bunker():
 		"The second night did not advance town schedules and cool the case by one quiet day")
 	town.teleport_player(bunker+town.Area51.VENT)
 	town.object_action(2)
-	check(town.area51.detained,"Player slipped out while the guard faced the vent")
+	check(town.area51.detained,"Player slipped out while the guard faced the hatch")
 	town.teleport_player(bunker+town.Area51.BUZZER)
 	town.update_business_room(0.0)
 	town.object_buttons[0].pressed.emit()
@@ -597,9 +605,15 @@ func check_alien_disguise_and_bunker():
 	town.teleport_player(bunker+town.Area51.VENT)
 	town.update_business_room(.1)
 	town.object_buttons[2].pressed.emit()
-	check(not town.area51.detained and town.active_business<0 and team.grace>0.0,
-		"The vent did not release the player after the guard left")
-	check(town.item_ground_is_clear(town.alien.position),"Containment vent put the player in scenery")
+	check(not town.area51.detained and town.active_business<0 and team.grace>0.0 and town.area51.emergence>0.0,
+		"The service hatch did not begin the bog escape")
+	town.area51.step_emergence(1.3)
+	check(town.alien.position==town.Area51.VENT_EXIT and town.OuterAreas.area_at(town.alien.position)==1
+		and town.item_ground_is_clear(town.alien.position),"The bog outfall placed the player somewhere unsafe")
+	town.teleport_player(town.Area51.FOG_REPORT)
+	town.area51.use_surface_access()
+	check(town.technology.description.text.contains("Men in Black") and town.technology.description.text.contains("fog"),"The outfall log did not explain Graywater")
+	town.technology.close_panel()
 
 	town.enter_business_room(town.AREA_51)
 	town.teleport_player(bunker+town.Area51.CONSOLE)
@@ -636,3 +650,21 @@ func check_alien_disguise_and_bunker():
 		town.area51.tick(.03)
 		check(team.unit_at(slot)!=null,"The high-alert team did not deploy slot %d" % slot)
 	check(team.units.size()==5,"The highest response did not dispatch a full team")
+	town.adventure.attention = 2
+	town.set_appearance_preset(town.appearance_preset)
+	check(team.heat>0 and town.adventure.attention==2,"Reselecting the same preset cleared the case")
+	town.set_appearance_preset((town.appearance_preset+1)%town.AppearanceMenu.PRESETS.size())
+	check(team.heat==0 and team.units.is_empty() and town.adventure.attention==0,"A different preset did not clear the wanted level")
+
+
+func walk_custody(origin: Vector3, stops: Array):
+	for point: Vector3 in stops:
+		for i in range(170):
+			var before: Vector3 = town.alien.position-origin
+			var step := (point-before).limit_length(.20)
+			if step.length()<.025: break
+			var after: Vector3 = town.area51.room_step(before,before+Vector3(step.x,0,0))
+			after = town.area51.room_step(after,after+Vector3(0,0,step.z))
+			town.alien.position = origin+after
+		check(town.alien.position.distance_to(origin+point)<.21,"Custody walk to %s blocked at %s (shift %d, gate %s)" % [point,town.area51.local_position(),town.area51.wing.active_shift,town.area51.wing.gate_open()])
+		town.update_business_room(0)

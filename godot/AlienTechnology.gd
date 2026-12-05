@@ -39,7 +39,7 @@ func setup(game: Node3D, root: Control):
 
 func field_safe() -> bool:
 	return (
-		not world.adventure.launch.visible and not world.disguise.charging() and not world.area51.cutscene.active() and not world.area51.detained and not world.wall_map_open and not world.home_computer_open and not world.sleeping_transition and not world.forced_player_motion()
+		not world.adventure.launch.visible and not world.disguise.charging() and not world.area51.cutscene.active() and world.area51.emergence<=0.0 and not world.area51.detained and not world.wall_map_open and not world.home_computer_open and not world.sleeping_transition and not world.forced_player_motion()
 		and not world.jailed and not world.police_escort and not world.emergency_active
 		and not world.water.wet() and not world.water.in_recovery() and world.cliff_fall_elapsed<0.0
 		and world.player_stun.stun_left<=0.0
@@ -68,14 +68,46 @@ func show_pda():
 
 func show_pda_home():
 	if not field_safe(): return
+	var story = world.adventure
+	open_panel("PDA","Ship investigation • %d/4 installed" % story.seen_count(story.installed),"")
+	for part in range(story.PARTS.size()):
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation",8)
+		actions.add_child(row)
+		var bit: int = story.bit(part)
+		var details := panel.button(row,story.PARTS[part])
+		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		details.pressed.connect(story.show_lead.bind(part))
+		var installed: bool = (story.installed&bit)!=0
+		var recovered: bool = (story.recovered&bit)!=0
+		var site: int = story.casebook.next_station(part)
+		var caption := "Installed" if installed else ("Install at pod" if recovered else ("Map next clue" if site>=0 else "Map recovery"))
+		var guide := panel.button(row,caption)
+		guide.custom_minimum_size.x = 141.0
+		guide.disabled = installed or (not recovered and world.active_business>=0)
+		if recovered:
+			guide.pressed.connect(story.show_lead.bind(part))
+		elif site>=0:
+			guide.pressed.connect(story.casebook.pin_station.bind(site))
+		else:
+			guide.pressed.connect(story.show_on_map.bind(part))
+	var links := HBoxContainer.new()
+	links.add_theme_constant_override("separation",8)
+	actions.add_child(links)
+	for link in [["Side stories",story.show_side_stories],["Supplies",show_supplies]]:
+		var button := panel.button(links,link[0])
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.pressed.connect(link[1])
+	if world.area51.fog_known:
+		add_choice("Operation Graywater",world.area51.read_fog_account)
+	if story.orbit_complete:
+		add_choice("Relay Nine message" if story.signals.message_read else "New message from Relay Nine",story.show_relay_message)
+
+func show_supplies():
 	open_panel("PDA","Supplies","Cash $%.2f\nFish %d  •  Bait %d\nTrash %d/30\nSuspicion %d/3\n\nSell your catch at a tackle shop. Take litter to the Recycling Center." %
 		[world.recycling_cash,world.fish_catch.size(),world.fishing_bait,world.litter_count(),world.adventure.attention])
-	add_choice("Ship investigation",world.adventure.show_investigation)
-	if world.adventure.orbit_complete:
-		add_choice("Relay Nine message" if world.adventure.signals.message_read else "New message from Relay Nine",world.adventure.show_relay_message)
-	add_choice("Side stories",world.adventure.show_side_stories)
 	if world.town_economy.outfits>0: add_choice("Owned outfits",world.town_economy.show_wardrobe)
-	add_choice("Close",close_panel)
+	add_choice("Back to PDA",show_pda_home)
 
 func open_panel(heading: String, subtitle: String, words: String):
 	world.stop_player_input()
@@ -90,6 +122,7 @@ func open_panel(heading: String, subtitle: String, words: String):
 	panel.heading.text = heading
 	title.text = subtitle
 	description.text = words
+	description.visible = not words.is_empty()
 	panel.show()
 
 func add_choice(label: String, callback: Callable, disabled: bool = false):

@@ -80,6 +80,14 @@ func station_index(case_index: int, clue_index: int) -> int:
 	var entry: Dictionary = CASES[case_index]
 	return case_starts[case_index]+(entry.evidence.size() if clue_index<0 else clue_index)
 
+func next_station(case_index: int) -> int:
+	if done(case_index): return -1
+	var evidence: int = state(case_index).evidence
+	for clue in range(CASES[case_index].evidence.size()):
+		if (evidence&(1<<clue))==0:
+			return station_index(case_index,clue)
+	return station_index(case_index,-1)
+
 func state(case_index: int) -> Dictionary:
 	return records.get(CASES[case_index].id,{"evidence":0,"step":0,"choice":-1})
 
