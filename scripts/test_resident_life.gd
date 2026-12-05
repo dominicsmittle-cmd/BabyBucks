@@ -108,8 +108,11 @@ func check_greetings(life: Life):
 	town.clock += Life.WAVE_COOLDOWN+.1
 	resident_prompt(life)
 	await tap_resident_prompt(life)
+	check(life.invitation.text=="Good to see you!","A familiar neighbor did not acknowledge the player before talking")
 	await tap_resident_prompt(life)
 	check(town.technology.actions.get_child_count()==1,"A second greeting on the same day could farm trust")
+	check(town.technology.description.text.begins_with("Good to see you again."),
+		"A familiar neighbor repeated their first greeting")
 	town.technology.close_panel()
 
 	check(life.credit_recycling() and not life.credit_recycling(),"Recycling should earn reputation only once per day")
@@ -121,6 +124,10 @@ func check_greetings(life: Life):
 		"Mae’s favor did not queue one local reward for tomorrow")
 	var saved := life.snapshot()
 	life.restore(saved)
+	town.technology.robot.show_reputation()
+	check(town.technology.panel.visible and town.technology.description.text.contains("+1 tomorrow"),
+		"The robot did not show the neighborhood's pending recycling reputation")
+	town.technology.close_panel()
 	check(life.reputation()==0 and life.contact(neighbor.id).trust==1 and not life.credit_recycling(),
 		"Pending reputation, familiarity or the daily limit did not survive reload")
 	town.day += 1

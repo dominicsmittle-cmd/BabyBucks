@@ -57,6 +57,7 @@ func check_house_co_intro():
 	check(town.home_computer_open and town.home_controls.visible,"The House Co counter did not open its catalog")
 	town.home_controls.claim_starter_package()
 	check(town.starter_home and town.tent.visible and town.cash_cents()==0,"Ellis did not provide the free tent and computer")
+	check_first_job()
 	town.recycling_cash = 25.0
 	check(town.buy_house_product(1) and town.house_installed[0]==1,"Furniture purchase did not install the item")
 	check(town.tent.visible and town.cash_cents()==1100,"House Co did not use the revised cot price")
@@ -70,6 +71,89 @@ func check_house_co_intro():
 	check(town.buy_house_product(51) and town.cash_cents()==wallet,"Owned tent gear cost money to reinstall")
 	town.close_shop_computer()
 	town.leave_business_room()
+
+func check_first_job():
+	var starter_save: Dictionary = town.capture_progress()
+	var task = town.first_day
+	check(task.available() and task.nearby_box()<0,"House Co did not offer the optional starter job")
+	var job_button: Button
+	for entry in town.home_controls.page_content.get_children():
+		if entry is Button and entry.text.begins_with("Help Ellis"):
+			job_button = entry
+	if not check(is_instance_valid(job_button),"The starter job was missing from the counter"): return
+	job_button.pressed.emit()
+	check(task.active() and not town.home_computer_open,"Accepting the job did not start it and close the catalog")
+	town.teleport_player(task.boxes[0].global_position)
+	town.update_business_room(0.0)
+	check(town.object_buttons[0].visible,"The first box had no touch action")
+	town.object_buttons[0].pressed.emit()
+	town.object_buttons[0].pressed.emit()
+	check(task.boxes_stacked()==1 and town.cash_cents()==0,"A repeated tap stacked or paid for a box twice")
+	var in_progress: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(in_progress),"A partially finished House Co job could not be saved")
+	town.apply_save_menu_choice(in_progress)
+	town.enter_business_room(Shop.Venue.HOUSE_CO)
+	check(task.boxes_stacked()==1 and not task.boxes[0].visible,"Reloading reset the stacked box")
+	for i in range(1,task.boxes.size()):
+		town.teleport_player(task.boxes[i].global_position)
+		town.update_business_room(0.0)
+		town.object_buttons[0].pressed.emit()
+	var life = town.resident_life
+	var home_area: int = life.Reputation.area_at(town.alien_home)
+	check(town.cash_cents()==task.PAY_CENTS and life.neighborhood_reputation.awaiting(home_area)==2,
+		"Completing the starter job did not pay cash and queue local reputation")
+	var paid: Dictionary = town.capture_progress()
+	town.apply_save_menu_choice(paid)
+	town.enter_business_room(Shop.Venue.HOUSE_CO)
+	task.stack_box()
+	check(town.cash_cents()==task.PAY_CENTS and not task.active(),"The starter job paid twice after a reload")
+	town.open_business_catalog()
+	var mat_button: Button
+	for entry in town.home_controls.page_content.get_children():
+		if entry is Button and entry.text.begins_with("Buy striped doormat"):
+			mat_button = entry
+	if check(is_instance_valid(mat_button) and not mat_button.disabled,"The job did not make its first suggested upgrade affordable"):
+		mat_button.pressed.emit()
+		check(town.house_owned.has(task.DOORMAT) and town.cash_cents()==100,"The suggested doormat purchase did not install or charge correctly")
+		check_first_night(task.DOORMAT)
+	var legacy_save := starter_save.duplicate(true)
+	legacy_save.erase("first_day_boxes")
+	check(town.valid_saved_progress(legacy_save),"The starter job invalidated an older save")
+	town.apply_save_menu_choice(legacy_save)
+	check(not task.available() and not task.active(),"An established save was enrolled in the starter job")
+	town.apply_save_menu_choice(starter_save)
+	town.enter_business_room(Shop.Venue.HOUSE_CO)
+	town.open_business_catalog()
+
+func check_first_night(doormat: int):
+	const NIGHT_SAVE := "user://first_night_test.cfg"
+	DirAccess.remove_absolute(NIGHT_SAVE)
+	var normal_path: String = town.save_slots.path
+	town.save_slots.path = NIGHT_SAVE
+	town.close_shop_computer()
+	town.leave_business_room()
+	town.day_time = town.CIVILIAN_EVENING+1.0
+	town.teleport_player(town.alien_home)
+	town.open_interior()
+	town.teleport_player(town.home_bed_approach())
+	town.update_walkable_home(0.0)
+	town.save_ready = true
+	check(town.object_buttons[0].visible and town.object_buttons[0].text=="Sleep","The first tent had no reachable sleep action")
+	town.object_buttons[0].pressed.emit()
+	town.update_sleep_transition(1.3)
+	town.update_sleep_transition(town.SLEEP_END)
+	check(town.day==2 and not town.sleeping_transition,"The first night at the tent did not advance to day two")
+	var entry: Dictionary = town.save_slots.newest(town.save_slots.read(town.valid_saved_progress))
+	if check(not entry.is_empty(),"The first night did not produce an autosave"):
+		town.apply_save_menu_choice(entry.progress)
+		check(town.day==2 and town.house_installed.get(Catalog.slot(doormat),-1)==doormat and town.cash_cents()==100,
+			"The first night’s autosave lost the purchased doormat or the remaining cash")
+		var life = town.resident_life
+		check(life.neighborhood_score(life.Reputation.area_at(town.alien_home))==2,
+			"The first night's autosave did not carry the House Co job's reputation into day two")
+	town.save_ready = false
+	town.save_slots.path = normal_path
+	DirAccess.remove_absolute(NIGHT_SAVE)
 
 func check_income():
 	town.day_time = 28.0

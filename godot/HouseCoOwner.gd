@@ -79,7 +79,7 @@ func greet_at_crater():
 	var direction: Vector3 = world.alien.position-person.position
 	person.rotation.y = atan2(direction.x,direction.z)
 	callout.hide()
-	greeting.text = "I’m Ellis. I own House Co. Saw that ship go down, and I just saw you climb out. Your secret stays with me. A customer who sticks around is worth more than a story.\n\nCome by for a free tent and computer. " + DIRECTIONS
+	greeting.text = "I’m Ellis. I own House Co. I saw you climb out of that ship. Your secret stays with me.\n\nCome by for a free tent and computer. I’ve also got a quick $4 job if you want it. " + DIRECTIONS
 	world.stop_player_input()
 	world.stick_base.hide()
 	world.settings_panel.hide()

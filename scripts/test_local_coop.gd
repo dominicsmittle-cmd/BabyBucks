@@ -129,10 +129,16 @@ func run():
 	guest.open_business_catalog()
 	check(guest.claim_starter_home(),"Player 2 could not claim their tent at House Co")
 	check(not guest.buy_house_product(0),"Player 2 bought a house upgrade on Player 1's balance")
+	var area: int = guest.resident_life.Reputation.area_at(guest.alien.position)
+	var host_before_recycling: Dictionary = host.resident_life.neighborhood_reputation.snapshot()
 	guest.collected_litter = [0,0,0,30]
 	guest.cash_out_recycling()
 	var starting_money: int = guest.cash_cents()
 	check(starting_money>0 and host.cash_cents()==3900,"Recycling did not pay just the guest")
+	check(guest.resident_life.neighborhood_reputation.awaiting(area)==1
+		and host.resident_life.neighborhood_reputation.snapshot()==host_before_recycling,
+		"Player 2 recycling reputation was missing or credited to the host")
+	check(not guest.resident_life.credit_recycling(),"Player 2 could earn recycling reputation twice on the same day")
 	check(guest.buy_house_product(0),"Player 2 could not purchase a tent upgrade")
 	check(guest.cash_cents()<starting_money and not host.house_owned.has(0),"A tent upgrade affected the other player")
 	guest.close_shop_computer()
@@ -229,6 +235,8 @@ func run():
 	await cycle(host,guest,36)
 	check(guest_lan.playing() and guest.escape_pod.crash_time<0.0 and guest.starter_home,"Resuming replayed the crash or reset Player 2")
 	check(guest.cash_cents()==guest_cash and guest.fishing_bait==8 and guest.house_owned.has(0),"Guest progress did not survive reloading the host save")
+	check(guest.resident_life.neighborhood_score(area)==1 and guest.resident_life.last_recycle_day==played_day,
+		"Player 2 recycling reputation or its daily limit was lost on rejoining")
 	check(guest.town_activities.state.borrow==Activities.Borrow.DONE,"Shared quest progress was lost on reload")
 	check(guest.technology.goals.finished(legend) and guest.adventure.ending==host.adventure.Ending.EARTH,
 		"Legend progress or the shared ending was lost on reload")

@@ -3034,6 +3034,7 @@ func setup_alien():
 	disguise.setup(self,root)
 	lan_coop.setup(self,root)
 	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
+	first_day.setup(self,mall_room)
 	town_activities.setup(self,root)
 	town_legacy.setup(self)
 	odd_jobs.setup(self)
@@ -3850,6 +3851,8 @@ var at_home_mode := false
 var enter_home_button: Button
 const ShopComputer := preload("res://ShopComputer.gd")
 const HouseCatalog := preload("res://HouseCatalog.gd")
+const FirstDay := preload("res://FirstDay.gd")
+var first_day := FirstDay.new()
 
 func walking_pace(base: float, dry: bool = true) -> float:
 	return base*(1.0+shop_life.speed_shoe_tier*.10) if dry else base
@@ -5015,6 +5018,8 @@ func update_business_room(delta: float):
 			shop_life.enter(department)
 		alien_status.text = "Westwood Mall • "+business_names[active_business]
 		shop_life.indoors_update()
+		apply_home_actions(["Stack box  %d/%d" % [first_day.boxes_stacked()+1,FirstDay.BOX_SPOTS.size()]
+			if first_day.nearby_box()>=0 else "","",""])
 	elif in_mine:
 		alien_status.text = "Quarry Mine • After closing" if adventure.quarry.after_hours() else "Quarry Mine • Day shift"
 		quarry_mine.update_controls()
@@ -5979,6 +5984,9 @@ func setup_object_controls(root: Control):
 		b.pressed.connect(object_action.bind(i))
 
 func object_action(i: int):
+	if active_business in WestwoodMarket.DEPARTMENTS:
+		if i==0: first_day.stack_box()
+		return
 	if active_business==HISTORY_HALL:
 		if i==0 and town_legacy.at_museum(): town_legacy.show_museum()
 		else: HistoryHall.interact(self,i,alien.position-business_rooms[HISTORY_HALL].position)
@@ -6969,7 +6977,7 @@ func capture_progress() -> Dictionary:
 		"area51_hatch_known":area51.hatch_discovered,"area51_fog_known":area51.fog_known,
 		"area51_case":area51.task_force.snapshot_case(),"area51_custody":area51.custody_snapshot(),
 		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
-		"house_co_intro":house_co_owner.introduction}
+		"house_co_intro":house_co_owner.introduction,"first_day_boxes":first_day.progress}
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
@@ -7032,6 +7040,9 @@ func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool
 	if not progress.get("starter_home",true):
 		if progress.get("lot_level",0)!=0 or progress.get("lot_fixtures",0)!=0: return false
 	if not valid_house_account(progress) or not town_economy.valid_snapshot(progress.get("town_economy",{})): return false
+	var first_boxes: Variant = progress.get("first_day_boxes",FirstDay.UNAVAILABLE)
+	if not first_boxes is int or first_boxes not in range(FirstDay.UNAVAILABLE,FirstDay.ALL_BOXES+1): return false
+	if first_boxes>=0 and not progress.get("starter_home",true): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not town_activities.valid_snapshot(progress.get("town_activities",{}),progress.day): return false
 	if not resident_life.valid_snapshot(progress.get("resident_life",{}),progress.day): return false
@@ -7282,6 +7293,7 @@ func restore_progress(progress: Dictionary):
 			set(field, values[field])
 	discovered_bus_stops |= STARTER_BUS_STOPS
 	starter_home = progress.get("starter_home",true)
+	first_day.restore(progress.get("first_day_boxes",FirstDay.UNAVAILABLE if starter_home else FirstDay.AVAILABLE))
 	escape_pod.return_legacy_supplies(progress.get("pod_storage",{}))
 	escape_pod.sync_surface()
 	var introduction: int = progress.get("house_co_intro",HouseCoOwner.Introduction.NONE)

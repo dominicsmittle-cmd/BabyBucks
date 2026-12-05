@@ -287,8 +287,10 @@ func show_reputation():
 	var life = world.resident_life
 	var area: int = life.Reputation.area_at(world.alien.position)
 	var title: String = life.Reputation.area_name(area)
+	var score: int = life.reputation()
 	var pending: int = life.neighborhood_reputation.awaiting(area)
-	var words := "Wave to say hello. When a neighbor stops, tap Talk. Helping here makes more neighbors recognize you after a night passes."
+	var standing := "Trusted neighbor" if score>=6 else ("Familiar face" if score>=2 else "New here")
+	var words := "Wave to say hello. When a neighbor stops, tap Talk. Try helping Ellis or recycling once a day. Word spreads overnight."
 	if pending>0: words += "\nWord about your help is spreading (+%d tomorrow)." % pending
-	ui.open_panel("Neighborhood reputation","%s • %d / %d" % [title,life.reputation(),life.MAX_REPUTATION],words,true)
+	ui.open_panel("Neighborhood reputation","%s • %s • %d / %d" % [title,standing,score,life.MAX_REPUTATION],words,true)
 	ui.add_choice("Close",ui.close_panel)

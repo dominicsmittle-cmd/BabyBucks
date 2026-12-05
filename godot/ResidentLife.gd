@@ -578,7 +578,7 @@ func earn_in(area: int, amount: int) -> bool:
 	return neighborhood_reputation.earn(area,mini(space,amount),world.day)
 
 func credit_recycling() -> bool:
-	if last_recycle_day==world.day or not credit_neighborhood(world.alien.position,1): return false
+	if last_recycle_day==world.day or not earn_in(Reputation.area_at(world.alien.position),1): return false
 	last_recycle_day = world.day
 	return true
 
@@ -665,6 +665,8 @@ func offer_dialogue():
 	if can_talk(selected):
 		invitation.position = selected.actor.position+Vector3(0,2.65,0)
 		invitation.text = "Over here!" if favor_contact(selected) else "Has a moment"
+		if not favor_contact(selected) and int(contact(selected.id).trust)>=1:
+			invitation.text = "Good to see you!"
 		invitation.show()
 		world.town_activities.offer("Talk to "+name,talk.bind(selected),"talk/"+selected.id)
 	elif selected.wave_after<=world.clock:
@@ -708,7 +710,7 @@ func talk(citizen: Resident):
 	var entry := contact(citizen.id)
 	var text: String = ACTIVITIES[citizen.purpose]
 	var greeting: String = PROFILE[citizen.personality][4]
-	if entry.memory in [Memory.NONE,Memory.MET] and world.day-int(entry.heard_day)<=NEWS_AGE:
+	if entry.memory in [Memory.NONE,Memory.MET] and entry.heard_day>0 and world.day-int(entry.heard_day)<=NEWS_AGE:
 		if entry.heard==Memory.HELPED: greeting = "A neighbor told me you helped them out. I thought that was kind of you."
 		elif entry.heard==Memory.REBUFFED: greeting = "I think one of my neighbors mentioned you."
 		elif entry.heard==Memory.SIGHTING: greeting = "Someone saw strange lights the other night. Did you see anything?"
@@ -718,6 +720,8 @@ func talk(citizen: Resident):
 		greeting = "I’d rather leave that disagreement where it is."
 	elif entry.memory==Memory.SIGHTING:
 		greeting = "You were around when I saw those lights. I’m still thinking about that."
+	elif entry.trust>=1:
+		greeting = "Good to see you again. I’ve started looking out for you on my rounds."
 	if Trips.at_destination(citizen.outing):
 		text = Trips.DESCRIPTIONS[citizen.outing.destination]
 		if citizen.purpose==Need.WORK: text = Day.JOBS[citizen.job][0]
@@ -847,14 +851,16 @@ func choose_favor(expected: int, friendly: bool):
 				if sender.household==recipient.household: household_rapport[sender.household] = relationships[pair]
 			if agreed and not checking_in and not practical and (reunions.has(pair) or reunions.size()<MAX_REUNIONS):
 				reunions[pair] = {"day":world.day+1,"met":false}
+			var word_spreads := false
 			if agreed:
 				world.recycling_cash += float(requests.reward(kind))/100.0
-				if not world.lan_coop.is_guest(): earn_in(sender.neighborhood,2)
+				word_spreads = earn_in(sender.neighborhood,2)
 			var reply := "I’m glad we talked it through. Here’s two bucks for your trouble." if agreed else "I hear you. I’ll give them some room."
 			if checking_in: reply = "Glad they’re okay. Here’s two bucks for checking in." if agreed else "I’ll stop by myself when I get a chance."
 			elif agreed and sender.plaza_slot>=0 and recipient.plaza_slot>=0:
 				reply = "We’ll catch up by the plaza benches tomorrow. Here’s two bucks for your trouble."
 			if practical: reply = "That’s a big help. Here’s $%.2f for your trouble." % (float(requests.reward(kind))/100.0)
+			if word_spreads: reply += "\n\nWord about your help will spread tomorrow."
 			ui.open_panel(display_name(sender),"Favor complete",reply)
 			ui.add_choice("See you around",ui.close_panel)
 
