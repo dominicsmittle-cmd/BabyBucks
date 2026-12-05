@@ -44,7 +44,9 @@ static func build(world: Node3D):
 	world.room_piece(hall,Vector3(0,2.62,front+.50),Vector3(3.03,.23,1.23),GREEN)
 	world.room_piece(hall,Vector3(0,.13,front+.58),Vector3(3.58,.16,1.58),TRIM)
 	world.district_art.paint_sign(hall,"COMMUNITY CENTER",Vector3(0,3.43,front+.18),41,TRIM)
+	world.TownPurchases.mark_sign(hall.get_child(-1),2)
 	world.district_art.paint_sign(hall,"COMMUNITY CENTER",Vector3(0,3.43,-front-.18),40,TRIM,-1.0)
+	world.TownPurchases.mark_sign(hall.get_child(-1),2)
 	world.town_strip(PackedVector3Array([Vector3(13.35,0,68.2),Vector3(13.35,0,79.7),
 		Vector3(4,0,79.7),DOOR]),1.02,.127,Color("#d4c4a8"))
 	world.destination_sign("COMMUNITY PLAZA",Vector3(9.4,1.80,60.0),41)
