@@ -71,12 +71,14 @@ func run():
 	town.set_process(false)
 	town.save_ready = false
 	town.escape_pod.reset()
+	town.alien.show()
 	town.starter_home = true
 	town.lot.rebuild()
 	town.day_time = 30.0
 	story = town.adventure
 
 	check_sites()
+	check_ship_lead_events()
 	check_encounter_availability()
 	check_field_cases()
 	check_quarry_routes()
@@ -95,7 +97,7 @@ func run():
 	check_town_legacy()
 	check_odd_jobs()
 	check_yard_sales()
-	if failures==0: print("Ship investigations, town quests, Neith’s Undermarket, playable orbit, post-story activities, odd jobs, and yard sales passed.")
+	if failures==0: print("Ship lead events and investigations, town quests, Neith’s Undermarket, playable orbit, post-story activities, odd jobs, and yard sales passed.")
 	quit(0 if failures==0 else 1)
 
 func check_sites():
@@ -626,8 +628,12 @@ func approach_main_mine():
 func start_field_case(index: int):
 	var scenes := story.casebook.encounters
 	if scenes.accepted(index): return
+	var day: int = town.day
 	var time: float = town.day_time
 	var rain: bool = town.rain_today
+	# Route tests enter the investigation after its town event.
+	if Adventure.LEAD_EVENTS.has(index) and not story.lead_available(index):
+		town.day = Adventure.LEAD_EVENTS[index].day+1
 	if index in [Encounters.BELL,Encounters.PAINTER]: town.day_time = 111.0
 	if index==Encounters.PICNIC: town.rain_today = true
 	if index==Encounters.RUNNER:
@@ -640,11 +646,69 @@ func start_field_case(index: int):
 		story.tick(3.0 if index==Encounters.FOG else .016)
 	if check(scenes.offered==index and story.action.visible,"Case opening was unreachable: "+str(index)):
 		story.action.pressed.emit()
+		story.tick(.05)
 		check(not scenes.accepted(index),"Viewing the opener started the quest before acceptance")
 		choose("I’ll help" if Encounters.STARTS[index].kind in ["person","runner"] else "Follow this lead")
 		check(scenes.accepted(index) and story.casebook.state(index).evidence==1,"The opening did not record the quest and its first clue")
+	town.day = day
 	town.day_time = time
 	town.rain_today = rain
+
+func check_ship_lead_events():
+	var fresh: Dictionary = town.capture_progress()
+	var scenes := story.casebook.encounters
+	var goals = town.technology.goals
+	var approach := [Site.CLIFF_RELAY,Site.BOG_PILINGS,Site.RUINS_VAULT]
+	var parts := [Part.ANTENNA,Part.RADIATOR,Part.COMPUTER]
+	check(scenes.available(Encounters.MARA),"The quarry starter disappeared behind the calendar")
+	town.teleport_player(town.PlazaMarketStory.BOARD_FRONT)
+	town._process(.016)
+	check(town.town_activities.button.text=="Read town notices","The event schedule was missing from the plaza board")
+	town.town_activities.button.pressed.emit()
+	check(town.technology.description.text.contains("Day 8") and town.technology.description.text.contains("Day 17"),
+		"The board did not post the opening dates")
+	close_panel()
+	for i in range(parts.size()):
+		var part: int = parts[i]
+		var event: Dictionary = Adventure.LEAD_EVENTS[part]
+		town.day = event.day
+		town.day_time = event.time-.1
+		town.teleport_player(scenes.endpoint(part)+Vector3(.53,0,0))
+		story.tick(3.0)
+		check(not scenes.available(part) and scenes.offered!=part and not story.site_context(approach[i]),
+			"A lead or recovery route opened before its event: "+Adventure.PARTS[part])
+		story.casebook.start_from_encounter(part)
+		check(not goals.known(part),"A closed lead appeared on the quest table")
+		match part:
+			Part.ANTENNA: check(not scenes.actors[part].visible and not story.signals.relay_lamp.visible,"The ridge test appeared early")
+			Part.RADIATOR: check(not scenes.board_props[part].visible,"The ferry lantern lit early")
+			Part.COMPUTER: check(not scenes.anchors[part].visible,"The missing survey poster went up early")
+		town.day_time = event.time
+		story.tick(.016)
+		check(scenes.available(part) and story.site_context(approach[i]) and not goals.known(part),
+			"The event did not open an undiscovered route: "+Adventure.PARTS[part])
+		match part:
+			Part.ANTENNA: check(scenes.actors[part].visible and story.signals.relay_lamp.visible,"The ridge test left no visible lead")
+			Part.RADIATOR: check(scenes.board_props[part].visible and scenes.offered!=part,"The lantern skipped the fog approach")
+			Part.COMPUTER: check(scenes.anchors[part].visible,"The archive failed to post the survey lead")
+		town.apply_day_advance()
+		var after_event: Dictionary = town.capture_progress()
+		restore_game(after_event)
+		check(scenes.available(part) and not goals.known(part),"Missing an event or reloading hid the lead or started it automatically")
+		start_field_case(part)
+		close_panel()
+		check(goals.known(part),"The late event could not be initiated the next day")
+		restore_game(fresh)
+	var old: Dictionary = fresh.duplicate(true)
+	old.pda_goals.discovered = 1<<Part.COMPUTER
+	old.adventure.recovered = 1<<Part.ANTENNA
+	old.adventure.installed = 1<<Part.ANTENNA
+	old.adventure.clues = 1<<Site.BOG_FIRST_TAG
+	check(town.valid_saved_progress(old),"Earlier saves with part progress became invalid")
+	restore_game(old)
+	check(story.lead_available(Part.COMPUTER) and story.lead_available(Part.RADIATOR)
+		and story.installed==1<<Part.ANTENNA,"An existing lead, clue, or installation was lost before its new event date")
+	restore_game(fresh)
 
 func check_encounter_availability():
 	var fresh: Dictionary = town.capture_progress()
@@ -657,6 +721,7 @@ func check_encounter_availability():
 		story.tick(.02)
 		check(scenes.offered!=index and not scenes.accepted(index),"A conditional encounter appeared early: "+str(index))
 	var case_index := Encounters.FOG
+	town.day = Adventure.LEAD_EVENTS[Part.RADIATOR].day+1
 	town.teleport_player(scenes.endpoint(case_index)+Vector3(.53,0,0))
 	story.tick(.2)
 	check(scenes.offered!=case_index and not scenes.accepted(case_index),"The ferry lamp appeared before entering the mist")
@@ -693,6 +758,7 @@ func check_field_cases():
 	restore_game(legacy)
 	check(story.recovered==story.bit(Part.ANTENNA) and not story.casebook.done(Part.ANTENNA),"Previously recovered part was relocked")
 	restore_game(fresh)
+	town.day = Adventure.LEAD_EVENTS[Part.ANTENNA].day+1
 	inspect(Site.CLIFF_RELAY)
 	check(town.technology.panel.heading.text=="Recovery interlock","The easy relay skipped the new field investigation")
 	check(town.technology.description.text.contains("running near the cliffs"),"The interlock did not hint at the in-world encounter")

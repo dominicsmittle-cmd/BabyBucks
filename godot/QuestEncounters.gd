@@ -18,9 +18,9 @@ const STARTS := [
 	{"speaker":"Mara Vale","action":"Talk to Mara","call":"Over here! I need a second pair of eyes.",
 		"offer":"The lower line has held its pressure since the cave-in. Take my incident report and find out why the clamp is still jammed.","kind":"person"},
 	{"speaker":"History Hall notice","action":"Read the missing survey poster",
-		"offer":"The original town survey never came back from the ruins. The version on display has the wrong stamp. Start with the reed mark, then check the old sighting stones.","kind":"poster"},
+		"offer":"The archive is open again. The original town survey never came back from the ruins, and the display copy has the wrong stamp. Start with the reed mark, then check the old sighting stones.","kind":"poster"},
 	{"speaker":"Kit","action":"Talk to Kit","call":"My folder! It went down the trail!",
-		"offer":"Thanks for following me. That slip came from the ridge repeater. It sends a second pulse that sounds real. Can you take the readings I couldn't finish?","kind":"runner"},
+		"offer":"Thanks for following me. I dropped that slip during the relay test. The repeater sends a second pulse that sounds real. Can you take the readings I couldn't finish?","kind":"runner"},
 	{"speaker":"Eastbank ferry lantern","action":"Check the lantern by the boardwalk","call":"That fog took the road out of sight. There’s a ferry lamp through the mist. Stay on the planks.",
 		"offer":"The lamp lights a waybill tied to a wet post. A note in the margin says crate 27 went under the boards. Find the sling before the water rises again.","kind":"fog"},
 	{"speaker":"Postal clerk","action":"Talk to the postal clerk","call":"Hey! Do you know anyone in Old Town?",
@@ -87,6 +87,7 @@ func decorate_start(anchor: Node3D, index: int):
 			call.hide()
 			gestures[index] = call
 		"poster":
+			anchor.hide()
 			world.room_piece(anchor,Vector3(0,1.34,-.54),Vector3(1.03,.88,.068),Color("#644132"))
 			world.room_piece(anchor,Vector3(0,1.34,-.494),Vector3(.87,.73,.025),Color("#f0d39a"))
 			world.room_piece(anchor,Vector3(0,1.57,-.47),Vector3(.73,.09,.026),Color("#a55a4d"))
@@ -161,6 +162,7 @@ func accepted(index: int) -> bool:
 	return goals.known(goals.case_objective(index))
 
 func available(index: int) -> bool:
+	if index<=FOG: return world.adventure.lead_available(index)
 	match index:
 		BELL:
 			return world.disguise.at_night()
@@ -189,16 +191,18 @@ func reset():
 func update_encounters(delta: float, ready: bool):
 	offered = -1
 	var outdoors: bool = ready and world.technology.outdoor_safe()
-	if outdoors and not accepted(RUNNER):
+	if outdoors and available(RUNNER) and not accepted(RUNNER):
 		update_runner(delta)
 	var nearest := NEAR
 	for index in range(STARTS.size()):
-		var active := not accepted(index) and available(index)
+		var enabled := available(index)
+		var active := enabled and not accepted(index)
 		var gap: float = endpoint(index).distance_to(world.alien.position) if outdoors else INF
+		if index==SURVEY: anchors[index].visible = enabled
 		if actors.has(index):
 			var actor: Node3D = actors[index]
 			var cue: Label3D = gestures[index]
-			actor.visible = available(index) and (index!=RUNNER or active)
+			actor.visible = enabled and (index!=RUNNER or active)
 			var call: bool = index!=RUNNER or runner_step==runner_path.size()
 			cue.visible = active and outdoors and call and gap<CALL_RANGE
 			if cue.visible:
@@ -208,9 +212,13 @@ func update_encounters(delta: float, ready: bool):
 			if call:
 				world.sync_cozy_arms(actor)
 				Motion.animate_mesh(actor,world.clock,1.0 if cue.visible else 0.0)
-		if index==FOG and outdoors and active:
-			fog_time = minf(FOG_DURATION,fog_time+delta) if gap<15.0 else 0.0
-			board_props[FOG].visible = fog_time>=FOG_DURATION
+		if index==FOG:
+			board_props[FOG].visible = enabled
+			# Keep the approach cue while the event is open, including after its first evening.
+			if outdoors and active:
+				fog_time = minf(FOG_DURATION,fog_time+delta) if gap<15.0 else 0.0
+			elif not active:
+				fog_time = 0.0
 		if not outdoors or not active: continue
 		if index==FOG and fog_time<FOG_DURATION: continue
 		if index==FOG and gap<15.0 and not alert_sent(index): announce(index)

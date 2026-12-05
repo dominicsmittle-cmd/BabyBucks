@@ -271,6 +271,16 @@ func run():
 	guest.escape_pod.skip.pressed.emit()
 	guest.escape_pod.use_door()
 	check(not guest.world_blocked(guest.alien.position,Vector3.INF),"The west-lot exit intersects an obstacle")
+	var antenna: int = host.adventure.Part.ANTENNA
+	var relay_test: Dictionary = host.adventure.LEAD_EVENTS[antenna]
+	while host.day<relay_test.day: host.apply_day_advance()
+	host.day_time = relay_test.time-1.0
+	await cycle(host,guest,30)
+	check(guest.day==host.day and not guest.adventure.lead_available(antenna),"Joining co-op opened a later ship quest before the host event")
+	host.day_time = relay_test.time+.1
+	await cycle(host,guest,30)
+	check(guest.adventure.lead_available(antenna) and not guest.technology.goals.known(antenna),
+		"Player 2 missed the host’s relay test or discovered its quest automatically")
 	guest_lan.finish_leave()
 	check(guest.escape_pod.crash_time>=0.0,"Leaving did not restore the guest’s unfinished solo intro")
 	host_lan.finish_leave()

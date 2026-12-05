@@ -156,10 +156,13 @@ func board_headline() -> String:
 	return "ONE SHARED STALL" if plan==Plan.SHARED else "TWO MARKET STALLS"
 
 func offer_activity(activities) -> bool:
-	if stances.is_empty(): return false
 	if activities.near(BOARD_FRONT,1.6):
-		activities.offer("Read market notice",show_board)
+		if stances.is_empty():
+			activities.offer("Read town notices",show_town_events)
+		else:
+			activities.offer("Read market notice",show_board)
 		return true
+	if stances.is_empty(): return false
 	var selected := -1
 	var best := INF
 	for i in range(vendors.size()):
@@ -204,6 +207,12 @@ func show_board():
 			"took" if world.day>next_day else "will take","set up" if world.day>next_day else "will set up"]
 	world.town_activities.note("Market notice","Community Plaza",words)
 	world.town_activities.choice("What the neighbors said",show_opinions)
+	world.town_activities.choice("Town events",show_town_events)
+	world.town_activities.close_choice()
+
+func show_town_events():
+	if not world.technology.outdoor_safe() or not world.town_activities.near(BOARD_FRONT,1.6): return
+	world.town_activities.note("Town events","Community Plaza",world.adventure.town_event_notices())
 	world.town_activities.close_choice()
 
 func show_opinions():

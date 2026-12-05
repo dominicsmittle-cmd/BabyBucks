@@ -39,6 +39,14 @@ const HINTS := [
 	"Start at the abandoned ferry landing. Follow cargo tags on the east boardwalk, or listen for a repeating knock and follow it to a maintenance dock.",
 ]
 const TARGETS := [Site.MINE_CORE,Site.RUINS_COMPUTER,Site.CLIFF_RELAY,Site.BOG_PILINGS]
+const LEAD_EVENTS := {
+	Part.ANTENNA: {"day":8,"time":37.5,"name":"Northside relay test","hour":"noon",
+		"report":"The relay is back on. Kit is checking the readings near the Northside trail."},
+	Part.RADIATOR: {"day":12,"time":81.25,"name":"Eastbank ferry lantern lighting","hour":"7 PM",
+		"report":"The ferry lantern is lit. A waybill has turned up on the east boardwalk."},
+	Part.COMPUTER: {"day":17,"time":18.75,"name":"History Hall archive opening","hour":"9 AM",
+		"report":"The archive is open. Look for a new notice outside History Hall."},
+}
 const SITE_LABELS := [
 	"Fuel feed valve","Coolant vent","Sealed regulator","Pump inscription","Garden inscription",
 	"Watchtower vault","Survey post","Relay cabinet","Salvage rack","Ranger logbook",
@@ -270,7 +278,34 @@ func sync_parts():
 func underground_site(index: int) -> bool:
 	return index<=Site.MINE_CORE or index in [Site.MINE_BYPASS,Site.RUINS_COMPUTER]
 
+func lead_event_happened(part: int) -> bool:
+	if not LEAD_EVENTS.has(part): return true
+	var event: Dictionary = LEAD_EVENTS[part]
+	return world.day>event.day or (world.day==event.day and world.day_time>=event.time)
+
+func lead_available(part: int) -> bool:
+	# Existing saves keep any lead they already started or explored.
+	return lead_event_happened(part) or world.technology.goals.known(part) or has_ship_clue(part) \
+		or (part==Part.COMPUTER and (ruins.scan_step>=0 or ruins.routes!=0))
+
+func town_event_notices() -> String:
+	var notices: PackedStringArray = []
+	for part: int in LEAD_EVENTS:
+		var event: Dictionary = LEAD_EVENTS[part]
+		var detail: String = event.report if lead_event_happened(part) else "Day %d at %s" % [event.day,event.hour]
+		notices.append("%s\n%s" % [event.name,detail])
+	return "\n\n".join(notices)
+
+func later_lead_at(index: int) -> int:
+	match index:
+		Site.CLIFF_SURVEY, Site.CLIFF_RELAY, Site.CLIFF_VALLEY, Site.CLIFF_WINCH: return Part.ANTENNA
+		Site.BOG_LANDING, Site.BOG_FIRST_TAG, Site.BOG_SECOND_TAG, Site.BOG_PILINGS, Site.BOG_MAINTENANCE: return Part.RADIATOR
+		Site.RUINS_PUMP, Site.RUINS_GARDEN, Site.RUINS_VAULT, Site.RUINS_CISTERN, Site.RUINS_HATCH, Site.RUINS_COMPUTER: return Part.COMPUTER
+	return -1
+
 func site_context(index: int) -> bool:
+	var part := later_lead_at(index)
+	if part>=0 and not lead_available(part): return false
 	if index==Site.RUINS_COMPUTER: return world.active_business==world.RUINS_VAULT
 	if underground_site(index): return world.active_business==world.QUARRY_MINE
 	if index==Site.RUINS_HATCH and not ruins.hatch_available(): return false
@@ -287,6 +322,7 @@ func can_inspect(index: int) -> bool:
 func tick(delta: float = 0.0):
 	var ready: bool = not world.technology.panel.visible and not world.shop_life.panel.visible and not world.house_co_owner.panel.visible \
 		and world.technology.field_safe()
+	signals.relay_lamp.visible = lead_available(Part.ANTENNA)
 	ruins.tick(ready)
 	signals.tick(delta,ready)
 	casebook.encounters.update_encounters(delta,ready)
@@ -735,7 +771,7 @@ func recover_part(index: int, part: int):
 	if part==Part.COMPUTER:
 		show_flight_recording(false,true)
 		return
-	var outcome := "Bring it to the pod workstation whenever you’re ready. The other leads are still open."
+	var outcome := "Bring it to the pod workstation to install it."
 	if part==Part.REGULATOR and quarry.use_tools(index):
 		outcome += " Mara saw you. Check the quarry witness log, or fit the regulator at the pod repair console to mask its signal."
 	elif witnessed():
@@ -782,7 +818,7 @@ func show_investigation():
 	var found: Array[int] = []
 	for part in range(PARTS.size()):
 		if ui.goals.known(part): found.append(part)
-	var words := "Talk to people and watch for unusual events around town." if found.is_empty() else ""
+	var words := "Check the Community Plaza notice board for town events and new leads." if found.size()<PARTS.size() else ""
 	ui.open_panel("Ship parts","%d of %d installed" % [seen_count(installed),PARTS.size()],words)
 	for index in range(0,found.size(),2):
 		var row = ui.add_row()
@@ -957,8 +993,11 @@ func show_socket(part: int):
 		"Sends your signal beyond the clouds.",
 		"Keeps the engines cool on the way to orbit.",
 	][part]
-	if not found and clues&bit(TARGETS[part]):
-		description += "\nCheck the quest table for the last lead."
+	if not found:
+		if notes.goals.known(part):
+			description += "\nCheck the quest table for your next step."
+		elif not lead_available(part):
+			description += "\nCheck the Community Plaza notice board for upcoming events."
 	notes.open_panel(PARTS[part],"Online" if fitted else ("Ready to fit" if found else "Missing"),description)
 	if found and not fitted: notes.add_choice("Install "+PARTS[part].to_lower(),install.bind(part))
 	notes.add_choice("Back to ship repair",show_workstation)
