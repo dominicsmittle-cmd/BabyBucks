@@ -184,7 +184,8 @@ func tick(delta: float):
 		witness = observer
 		if is_instance_valid(observer):
 			exposure += delta
-			if exposure>=1.35:
+			if exposure>=world.resident_life.report_delay(observer):
+				world.resident_life.witness(observer)
 				report(world.alien.position,"A witness reported your flickering disguise")
 				exposure = 0.0
 	else:
@@ -207,7 +208,8 @@ func tick(delta: float):
 	paint(maxf(.30,pulse))
 	var observer := nearby_observer(13.0 if exposed else 9.0)
 	seen_recall = seen_recall+delta if observer else maxf(0.0,seen_recall-delta*2.0)
-	if seen_recall>=.72:
+	if seen_recall>=.72 and is_instance_valid(observer):
+		world.resident_life.witness(observer)
 		interrupt("A witness stopped your recall")
 		report(world.alien.position,"A witness stopped and reported your recall",2)
 	elif elapsed>=world.neith.recall_seconds():

@@ -1,6 +1,9 @@
 extends Node3D
 
 var walkers: Array[Node3D] = []
+const ResidentLife := preload("res://ResidentLife.gd")
+const ResidentMotion := preload("res://ResidentMotion.gd")
+var resident_life := ResidentLife.new()
 var traffic: Array[Node3D] = []
 var side_route := Curve3D.new()
 var clock := 0.0
@@ -458,6 +461,7 @@ func _ready():
 		if i%3==0:
 			ball(Vector3(0,.86,-.28),Vector3(.48,.58,.28),hat_color,person)
 	setup_alien()
+	resident_life.setup(self)
 	save_defaults = capture_progress()
 	if not load_progress(): escape_pod.start_crash()
 	spawn_litter()
@@ -480,6 +484,7 @@ func _process(delta):
 		return
 	update_alien(delta)
 	town_activities.tick(delta)
+	resident_life.offer_dialogue()
 	area51.tick(delta)
 	disguise.tick(delta)
 	discover_visible_bus_stops()
@@ -1407,6 +1412,7 @@ func add_household(route: PackedVector3Array, tint: Color):
 		var first: String = household_first[first_index % household_first.size()] if member==0 else household_partner[first_index % household_partner.size()]
 		p.set_meta("resident_name",first+" "+surname)
 		p.set_meta("household",index)
+		resident_life.register(p,index,member)
 		p.set_meta("wait",float(index%5)*3.0+member*9.0)
 		p.set_meta("home_wait",12.0+float(index%4)*4.0+member*5.0)
 		var label := Label3D.new()
@@ -1471,20 +1477,28 @@ func update_travelers(delta: float):
 
 func update_local_residents(delta: float):
 	update_travelers(delta)
+	resident_life.update_choices(day,day_time,rain_today,delta)
 	for i in range(local_residents.size()):
 		var p := local_residents[i]
 		var route := local_routes[i]
-		var evening := 88.0+float(i%7)*.8
-		if day_time>=evening:
+		var citizen := resident_life.resident_for(p)
+		var evening := resident_life.evening(citizen) if citizen else 88.0+float(i%7)*.8
+		if day_time>=evening or (citizen and citizen.purpose==ResidentLife.Need.SHELTER):
+			if citizen and resident_life.paused(citizen,delta): continue
 			update_resident_return(p,route,delta)
 			continue
-		var departure := 1.0+float(i%7)*.72
+		if p.has_meta("night_step"):
+			var return_step: int = p.get_meta("night_step")
+			p.set_meta("waypoint",return_step%route.size())
+			p.remove_meta("night_step")
+		var departure := resident_life.departure(citizen) if citizen else 1.0+float(i%7)*.72
 		if day_time<departure and (p.has_meta("night_home") or p.position.distance_to(route[0])<.12):
 			if not p.has_meta("night_home"): put_resident_home(p,route[0])
 			continue
 		if p.has_meta("night_home"):
 			p.remove_meta("night_home")
 			p.show()
+		if citizen and resident_life.paused(citizen,delta): continue
 		var wait: float = p.get_meta("wait")
 		if wait > 0:
 			p.set_meta("wait",wait-delta)
@@ -1506,9 +1520,12 @@ func update_local_residents(delta: float):
 			if p.position.distance_to(route[j])>.15: continue
 			p.set_meta("waypoint",(j+1)%route.size())
 			p.set_meta("wait",1.5+float(i%5)*.5 if j==0 else .6)
+			if citizen: resident_life.pause_at(citizen,route,j)
 			continue
 		p.rotation.y = lerp_angle(p.rotation.y,atan2(movement.x,movement.z),minf(delta*7.0,1.0))
-		p.position = p.position.move_toward(target,delta*(4.0 if float(p.get_meta("flee_until",0.0))>clock else 2.2))
+		var pace := resident_life.pace(citizen) if citizen else 2.2
+		if float(p.get_meta("flee_until",0.0))>clock: pace = 4.0
+		p.position = p.position.move_toward(target,delta*pace)
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
 		sync_cozy_arms(p)
@@ -1531,6 +1548,7 @@ func update_resident_return(person: Node3D, route: PackedVector3Array, delta: fl
 		person.set_meta("night_step",step+int(person.get_meta("night_direction")))
 
 func put_resident_home(person: Node3D, home: Vector3):
+	resident_life.reset_motion(person)
 	person.position = home
 	person.hide()
 	person.set_meta("night_home",true)
@@ -1973,10 +1991,18 @@ func update_tom(person: Node3D, delta: float):
 		person.show()
 	if tom_pause>0.0:
 		tom_pause -= delta
+		var pose := ResidentMotion.Pose.WORK if tom_waypoint in [1,5] else ResidentMotion.Pose.IDLE
+		if person.position.distance_squared_to(alien.position)<3.5*3.5 and tom_waypoint==5:
+			pose = ResidentMotion.Pose.WAVE
+		ResidentMotion.set_pose(person,pose)
+		sync_cozy_arms(person)
+		ResidentMotion.animate_mesh(person,clock,1.0)
 		return
+	ResidentMotion.set_pose(person,ResidentMotion.Pose.IDLE)
+	ResidentMotion.animate_mesh(person,clock,0.0)
 	if walk_npc(person,TOM_FORECOURT[tom_waypoint],delta,2.15):
 		tom_waypoint = (tom_waypoint+1)%TOM_FORECOURT.size()
-		tom_pause = 1.65 if tom_waypoint in [1,5] else .45
+		tom_pause = 2.8 if tom_waypoint in [1,5] else .65
 
 var laundry_crew: Array[Node3D] = []
 
@@ -4638,6 +4664,7 @@ func set_appearance_preset(index: int):
 	if not replace_player_character(index): return
 	appearance_preset = index
 	area51.clear_identity()
+	resident_life.clear_identity()
 	town_economy.outfit = -1
 	var colors: Array = AppearanceMenu.PRESET_COLORS[index]
 	disguise_indices = colors.slice(0,3)
@@ -5093,6 +5120,7 @@ func advance_alien_day():
 	var interrupted_day := day_time<CIVILIAN_EVENING
 	day_time = 0
 	day += 1
+	resident_life.new_day(day)
 	bog_town.refresh_porch()
 	adventure.next_day()
 	area51.task_force.next_day()
@@ -6844,6 +6872,7 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fish
 func capture_progress() -> Dictionary:
 	var progress := {"shop_life":shop_life.snapshot(),"lot_fixtures":lot.fixtures,
 		"town_activities":town_activities.snapshot(),
+		"resident_life":resident_life.snapshot(),
 		"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
 		"pda_goals":technology.goals.snapshot(),"graywater_witness":bog_town.witness_snapshot(),
@@ -6914,6 +6943,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if not valid_house_account(progress) or not town_economy.valid_snapshot(progress.get("town_economy",{})): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not town_activities.valid_snapshot(progress.get("town_activities",{}),progress.day): return false
+	if not resident_life.valid_snapshot(progress.get("resident_life",{}),progress.day): return false
 	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
 	if not technology.goals.valid_snapshot(progress.get("pda_goals",{})): return false
 	if not bog_town.valid_witness(progress.get("graywater_witness",{}),progress.day): return false
@@ -7138,6 +7168,7 @@ func restore_progress(progress: Dictionary):
 	area51.task_force.restore_case(progress.get("area51_case",{}))
 	shop_life.restore(progress.get("shop_life",{}))
 	town_activities.restore(progress.get("town_activities",{}))
+	resident_life.restore(progress.get("resident_life",{}))
 	restore_house_account(progress)
 	weekly_market.update()
 	plaza_merchant.update()

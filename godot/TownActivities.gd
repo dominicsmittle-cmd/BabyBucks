@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Motion := preload("res://ResidentMotion.gd")
+
 const Plaza := preload("res://CommunityPlaza.gd")
 const Catalog := preload("res://HouseCatalog.gd")
 const Fish := preload("res://FishingCatch.gd")
@@ -245,10 +247,9 @@ func update_actors(delta: float, outdoors: bool):
 	wave_target.visible = owner.visible and state.dog==Dog.OFFER and near(OWNER,8.5)
 	if wave_target.visible:
 		owner.rotation.y = atan2(world.alien.position.x-OWNER.x,world.alien.position.z-OWNER.z)
-		var arm := owner.get_node("RightArm") as Node3D
-		arm.rotation.x = -1.62+sin(world.clock*8.0)*.26
-	else:
-		owner.get_node("RightArm").rotation.x = 0.0
+	Motion.set_pose(owner,Motion.Pose.WAVE if wave_target.visible else Motion.Pose.IDLE)
+	world.sync_cozy_arms(owner)
+	Motion.animate_mesh(owner,world.clock,1.0 if wave_target.visible else 0.0)
 	neighbor.visible = outdoors and state.borrow!=Borrow.BORROWER
 	borrower.visible = outdoors and state.borrow==Borrow.BORROWER
 	dog.visible = outdoors and state.dog in [Dog.SEARCH,Dog.FOLLOW,Dog.REUNITE]
