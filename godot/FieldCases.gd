@@ -248,12 +248,12 @@ func brief(part: int):
 
 func start_from_encounter(case_index: int):
 	var goals = world.technology.goals
-	goals.discover(goals.case_objective(case_index),true)
+	var id: int = goals.case_objective(case_index)
+	var begin_tracking: bool = goals.discover(id,true)
 	var next := state(case_index)
 	next.evidence |= 1
 	write_state(case_index,next)
-	clear_waypoint()
-	point_to_station(next_station(case_index))
+	if begin_tracking: goals.track_quest(id)
 	show_note(case_index,0,true)
 
 func inspect(site: int):
@@ -261,7 +261,7 @@ func inspect(site: int):
 	var pair := stations[site-first_site]
 	var ui = world.technology
 	var id: int = ui.goals.case_objective(pair.x)
-	ui.goals.discover(id,pair.x==graywater_case or not ui.goals.known(ui.goals.objective))
+	ui.goals.discover(id,true)
 	var following := waypoint_site==site
 	if following: clear_waypoint()
 	if pair.y<0:

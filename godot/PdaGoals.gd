@@ -29,10 +29,22 @@ func current_objective() -> int:
 func quest_count() -> int:
 	return RELAY+1
 
-func discover(id: int, follow: bool = false):
-	if id not in range(quest_count()): return
+func discover(id: int, follow_when_idle: bool = false) -> bool:
+	if id not in range(quest_count()): return false
+	var tracking: bool = is_active_quest(objective) or (objective==NONE and world.adventure.casebook.waypoint_target.is_finite())
 	discovered |= 1<<id
-	if follow: objective = id
+	if not follow_when_idle or tracking or not is_active_quest(id): return false
+	objective = id
+	return true
+
+func is_active_quest(id: int) -> bool:
+	return known(id) and not finished(id)
+
+func active_quests() -> Array[int]:
+	var ids: Array[int] = []
+	for id in range(quest_count()):
+		if is_active_quest(id): ids.append(id)
+	return ids
 
 func known(id: int) -> bool:
 	if id not in range(quest_count()): return false
@@ -148,10 +160,19 @@ func show_details(next: int):
 	elif next>=TOWN_START:
 		world.adventure.casebook.show_file(next-TOWN_START+FIRST_TOWN_CASE)
 
-func follow_quest(next: int):
-	if not known(next): return
+func track_quest(next: int) -> bool:
+	if not is_active_quest(next): return false
 	objective = next
-	world.technology.show_pda_home()
+	var details := objective_details(next)
+	var cases = world.adventure.casebook
+	if details.has("at"):
+		cases.set_waypoint(details.at,details.label,details.get("site",-1))
+	else:
+		cases.clear_waypoint()
+	return true
+
+func follow_quest(next: int):
+	if track_quest(next): world.technology.show_pda_home()
 
 func map_objective(next: int):
 	var details := objective_details(next)

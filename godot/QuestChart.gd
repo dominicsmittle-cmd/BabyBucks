@@ -206,11 +206,6 @@ func track_selected():
 	if not active or selected.get("id",-1)<0: return
 	var id: int = selected.id
 	var goals = world.technology.goals
-	goals.objective = id
-	var step: Dictionary = goals.objective_details(id)
+	if not goals.is_active_quest(id): return
 	world.close_wall_map()
-	if step.has("at"):
-		world.adventure.casebook.set_waypoint(step.at,step.label,step.get("site",-1))
-	else:
-		world.adventure.casebook.clear_waypoint()
-	world.technology.robot.remind("I’ll guide you from here.")
+	if goals.track_quest(id): world.technology.robot.remind("I’ll guide you from here.")

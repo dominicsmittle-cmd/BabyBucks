@@ -186,7 +186,8 @@ func accept(index: int):
 	if not connected or not at_relay() or job>=0 or settled_day==world.day or index not in offers(): return
 	job = index
 	step = 0
-	world.technology.goals.objective = world.technology.goals.LOST_FOUND
+	var goals = world.technology.goals
+	if goals.discover(goals.LOST_FOUND,true): goals.track_quest(goals.LOST_FOUND)
 	update_sites()
 	show_job(index)
 

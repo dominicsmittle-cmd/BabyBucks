@@ -32,6 +32,8 @@ var quest_title: Label
 var objective: Label
 var route_text: Label
 var map_button: Button
+var waypoint_button: Button
+var quests_button: Button
 var firmware_button: Button
 var expanded := false
 var police := ""
@@ -86,6 +88,8 @@ func setup(game: Node3D, root: Control):
 	quest.add_child(controls)
 	controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	map_button = add_button(controls,"Map",map_next)
+	waypoint_button = add_button(controls,"Waypoint",restore_waypoint)
+	quests_button = add_button(controls,"Quests",func(): world.technology.show_quest_routes())
 	firmware_button = add_button(controls,"Firmware",func(): world.technology.show_firmware())
 
 	route_card = make_card(notifications,Color("#e4f1df"),Color("#7bb9a7"))
@@ -244,10 +248,19 @@ func sync_view():
 		var step: Dictionary = ui.goals.objective_details(current)
 		quest_title.text = ui.goals.quest_name(current) if current>=0 else "Current quest"
 		objective.text = step.get("label","")
-		map_button.visible = step.has("at") and world.active_business<0
+		var needs_waypoint: bool = step.has("at") and world.adventure.casebook.waypoint_target!=step.at
+		waypoint_button.visible = needs_waypoint
+		map_button.visible = step.has("at") and not needs_waypoint and world.active_business<0
+		quests_button.visible = current>=0
 
 	route_card.visible = safe and danger.is_empty() and not route.is_empty()
 	route_text.visible = route_card.visible
+
+func restore_waypoint():
+	if not world.technology.field_safe(): return
+	var goals = world.technology.goals
+	if goals.track_quest(goals.current_objective()):
+		remind("Waypoint restored.")
 
 func map_next():
 	var goals = world.technology.goals

@@ -4,6 +4,7 @@ const MenuCard := preload("res://MenuCard.gd")
 const ThemeArt := preload("res://CozyTheme.gd")
 const Robot := preload("res://RobotBuddy.gd")
 const STORM_INTERVAL := 4
+const QUESTS_PER_PAGE := 4
 
 var world: Node3D
 var panel: MenuCard
@@ -102,6 +103,24 @@ func show_quests():
 		add_choice("Relay Nine message" if story.signals.message_read else "New message from Relay Nine",
 			story.show_relay_message,false,footer)
 	add_choice("Close log",close_panel,false,footer)
+
+func show_quest_routes(page: int = 0):
+	if not field_safe(): return
+	var available := goals.active_quests()
+	var current := goals.current_objective()
+	var last_page := maxi(0,ceili(float(available.size())/QUESTS_PER_PAGE)-1)
+	var index := clampi(page,0,last_page)
+	var first := index*QUESTS_PER_PAGE
+	open_panel("Quest routes","","Choose a quest to follow." if not available.is_empty() else "No active quests.",true)
+	for id in available.slice(first,first+QUESTS_PER_PAGE):
+		var label := goals.quest_name(id)
+		if id==current: label = "Following  •  "+label
+		add_choice(label,goals.follow_quest.bind(id))
+	var options := add_row()
+	if last_page>0:
+		add_choice("Previous",show_quest_routes.bind(index-1),index==0,options)
+		add_choice("Next",show_quest_routes.bind(index+1),index==last_page,options)
+	add_choice("Back to robot",show_pda_home,false,options)
 
 func add_row() -> HBoxContainer:
 	var row := HBoxContainer.new()

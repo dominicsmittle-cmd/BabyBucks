@@ -78,6 +78,7 @@ func run():
 	check_ruins_routes()
 	check_signals_routes()
 	check_pda()
+	await check_quest_tracking()
 	await check_robot_layout()
 	check_neith_network()
 	check_firmware()
@@ -262,6 +263,48 @@ func check_firmware():
 	restore_game(profile)
 	check(network.firmware==network.BASE_FIRMWARE,"An older save did not get the factory firmware")
 	restore_game(fresh)
+
+func check_quest_tracking():
+	var saved: Dictionary = town.capture_progress()
+	var ui = town.technology
+	var goals = ui.goals
+	var robot = ui.robot
+	var cases = story.casebook
+	start_field_case(Part.REGULATOR)
+	close_panel()
+	var quarry_route: Vector3 = cases.waypoint_target
+	check(quarry_route.is_finite() and goals.current_objective()==Part.REGULATOR,"The first quest did not get a waypoint")
+	start_field_case(Encounters.POSTAL)
+	close_panel()
+	check(goals.current_objective()==Part.REGULATOR and cases.waypoint_target==quarry_route,
+		"Accepting a second quest replaced the tracked route")
+	cases.clear_waypoint()
+	start_field_case(Encounters.SURVEY)
+	close_panel()
+	check(goals.current_objective()==Part.REGULATOR,"A missing waypoint let a new quest replace the tracked quest")
+	ui.field_button.pressed.emit()
+	await process_frame
+	await process_frame
+	check(robot.waypoint_button.is_visible_in_tree() and robot.quests_button.is_visible_in_tree(),
+		"The robot did not offer waypoint recovery and quest selection")
+	check(robot.card.get_global_rect().size.x<=353.0,"The quest controls widened into the notifications")
+	robot.waypoint_button.pressed.emit()
+	check(cases.waypoint_target==quarry_route and not town.wall_map_open and not town.escape_pod.inside,
+		"The player could not recover their waypoint in the field")
+	robot.quests_button.pressed.emit()
+	check(ui.panel.heading.text=="Quest routes","The robot did not offer active quests")
+	var post: int = goals.case_objective(Encounters.POSTAL)
+	var post_route: Vector3 = goals.objective_details(post).at
+	choose(goals.quest_name(post))
+	check(goals.current_objective()==post and cases.waypoint_target==post_route and not ui.panel.visible,
+		"Choosing another quest through the robot did not update the route")
+	var progress: Dictionary = town.capture_progress()
+	restore_game(progress)
+	robot.toggle_button.pressed.emit()
+	robot.waypoint_button.pressed.emit()
+	check(goals.current_objective()==post and cases.waypoint_target==post_route,
+		"The robot could not restore the selected quest’s route after a reload")
+	restore_game(saved)
 
 func check_robot_layout():
 	var ui = town.technology
@@ -788,6 +831,8 @@ func check_pda():
 	ui.field_button.pressed.emit()
 	check(robot.card.visible and not ui.panel.visible and town.stick_base.visible
 		and robot.objective.text.contains("pressure test chart"),"The robot did not show one hint with movement still enabled")
+	robot.waypoint_button.pressed.emit()
+	check(robot.map_button.visible,"The robot did not offer the map once the waypoint was restored")
 	robot.map_button.pressed.emit()
 	check(town.wall_map_open and not chart.active and town.camera_focus==next_target,"The robot did not open one route directly")
 	town.close_wall_map()
