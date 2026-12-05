@@ -458,6 +458,10 @@ func _ready():
 		if i%3==0:
 			ball(Vector3(0,.86,-.28),Vector3(.48,.58,.28),hat_color,person)
 	setup_alien()
+	soundscape = Soundscape.new()
+	add_child(soundscape)
+	soundscape.setup(self)
+	options_menu.set_audio_credits(soundscape.catalog)
 	save_defaults = capture_progress()
 	if not load_progress(): escape_pod.start_crash()
 	spawn_litter()
@@ -2818,6 +2822,11 @@ var cemetery := preload("res://Cemetery.gd").new()
 const TownEconomy := preload("res://TownEconomy.gd")
 var town_economy := TownEconomy.new()
 const OptionsMenu := preload("res://OptionsMenu.gd")
+const Soundscape := preload("res://Soundscape.gd")
+const MIX_KEYS := ["master_volume", "music_volume", "ambience_volume", "sfx_volume"]
+var soundscape: Soundscape
+var mix_levels: Array[float] = []
+var mix_save_timer: Timer
 var options_menu: OptionsMenu
 var options_file := ConfigFile.new()
 const WaterHazards := preload("res://WaterHazards.gd")
@@ -2933,6 +2942,7 @@ func setup_alien():
 		confirm.ok_button_text = "Quit without saving"
 		settings_panel.add_child(confirm)
 		confirm.confirmed.connect(func():
+			flush_mix_options()
 			save_ready = false
 			get_tree().quit())
 		confirm.canceled.connect(confirm.queue_free)
@@ -6964,7 +6974,16 @@ func setup_options_menu(root: Control):
 	options_file.load(OPTIONS_PATH)
 	autosave_enabled = bool(options_file.get_value("options","sleep_autosave",true))
 	set_joystick_size(clampi(int(options_file.get_value("options","joystick_size",1)),0,STICK_SIZES.size()-1))
-	set_master_volume(clampf(float(options_file.get_value("options","master_volume",1.0)),0.0,1.0))
+	var defaults := [1.0] + Soundscape.DEFAULT_LEVELS
+	for i in range(MIX_KEYS.size()):
+		var level := float(options_file.get_value("options", MIX_KEYS[i], defaults[i]))
+		mix_levels.append(clampf(level, 0.0, 1.0) if is_finite(level) else defaults[i])
+		apply_mix_level(i)
+	mix_save_timer = Timer.new()
+	mix_save_timer.one_shot = true
+	mix_save_timer.wait_time = .35
+	mix_save_timer.timeout.connect(func(): options_file.save(OPTIONS_PATH))
+	add_child(mix_save_timer)
 	options_menu = OptionsMenu.new()
 	root.add_child(options_menu)
 	options_menu.build()
@@ -6975,16 +6994,18 @@ func setup_options_menu(root: Control):
 	options_menu.autosave_changed.connect(func(enabled: bool):
 		autosave_enabled = enabled
 		write_option("sleep_autosave",enabled))
-	options_menu.volume_changed.connect(func(value: float):
-		set_master_volume(value)
-		write_option("master_volume",value))
+	options_menu.volume_changed.connect(func(index: int, value: float):
+		mix_levels[index] = value
+		apply_mix_level(index)
+		options_file.set_value("options", MIX_KEYS[index], value)
+		mix_save_timer.start())
 
 func show_options():
 	stop_player_input()
 	settings_panel.hide()
 	bus_picker.hide()
 	appearance_menu.hide()
-	options_menu.open(stick_size_index,autosave_enabled,db_to_linear(AudioServer.get_bus_volume_db(0)))
+	options_menu.open(stick_size_index,autosave_enabled,mix_levels)
 
 func set_joystick_size(index: int):
 	stick_size_index = index
@@ -6999,8 +7020,17 @@ func set_joystick_size(index: int):
 	stick_thumb.set_corner_radius_all(ceili(stick_knob.size.x/2.0))
 	stop_player_input()
 
-func set_master_volume(value: float):
-	AudioServer.set_bus_volume_db(0,linear_to_db(maxf(value,.0001)))
+func apply_mix_level(index: int):
+	if index == 0:
+		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(mix_levels[0], .0001)))
+		AudioServer.set_bus_mute(0, mix_levels[0] <= 0.0)
+	else:
+		Soundscape.set_level(index - 1, mix_levels[index])
+
+func flush_mix_options():
+	if is_instance_valid(mix_save_timer) and not mix_save_timer.is_stopped():
+		mix_save_timer.stop()
+		options_file.save(OPTIONS_PATH)
 
 func write_option(key: String, value: Variant):
 	options_file.set_value("options",key,value)
@@ -7259,6 +7289,12 @@ func _exit_tree():
 
 func _notification(what: int):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:
+		flush_mix_options()
 		save_ready = false
+	elif what==NOTIFICATION_APPLICATION_PAUSED:
+		flush_mix_options()
+		if is_instance_valid(soundscape): soundscape.set_backgrounded(true)
+	elif what==NOTIFICATION_APPLICATION_RESUMED:
+		if is_instance_valid(soundscape): soundscape.set_backgrounded(false)
 	elif what==NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(stick_knob):
 		stop_player_input()

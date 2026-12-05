@@ -121,6 +121,7 @@ func decorate_start(anchor: Node3D, index: int):
 			world.mesh_at(cup,Vector3(0,1.09,0),Color("#c9a664"),post)
 			world.ball(Vector3(0,.93,0),Vector3(.11,.11,.11),Color("#8d7248"),post)
 			bell = AudioStreamPlayer3D.new()
+			bell.bus = &"Sound Effects"
 			bell.stream = bell_tone()
 			bell.max_distance = 21.0
 			bell.volume_db = -13.0
