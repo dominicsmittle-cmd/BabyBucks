@@ -12,6 +12,13 @@ const SignalInvestigations := preload("res://SignalInvestigations.gd")
 const FieldCases := preload("res://FieldCases.gd")
 
 enum Part { REGULATOR, COMPUTER, ANTENNA, RADIATOR }
+enum Ending { NONE, EARTH, HOMECOMING, BRIDGE }
+
+const ENDINGS := {
+	Ending.EARTH: ["Stay on Earth","You power down the launch engines and leave the hatch open. Tomorrow you’ll wake up in the town you chose to call home."],
+	Ending.HOMECOMING: ["Return to Neith","Relay Nine guides you home. You hand over the flight recorder, tell them who helped you, and ask for a return route. The next time the hatch opens, it’s back in your yard on Earth."],
+	Ending.BRIDGE: ["Link both worlds","You send Elin’s recording to Relay Nine and keep the channel open. Your pod becomes the place where neighbors on two worlds can hear each other."],
+}
 enum Site {
 	MINE_FEED, MINE_COOLANT, MINE_CORE,
 	RUINS_PUMP, RUINS_GARDEN, RUINS_VAULT,
@@ -69,6 +76,7 @@ var installed := 0
 var clues := 0
 var attention := 0
 var orbit_complete := false
+var ending := Ending.NONE
 var ranger_done := false
 var ferry_ending := 0
 var shroud := false
@@ -930,7 +938,10 @@ func show_workstation():
 		if part%2==0: row = notes.add_row()
 		var state := "Online" if installed&bit(part) else ("Ready" if recovered&bit(part) else "Missing")
 		notes.add_choice("%s · %s" % [PARTS[part],state],show_socket.bind(part),false,row)
-	if installed==PART_MASK: notes.add_choice("Launch controls",show_launch_controls)
+	if installed==PART_MASK:
+		var flight_row: HBoxContainer = notes.add_row()
+		notes.add_choice("Launch controls",show_launch_controls,false,flight_row)
+		notes.add_choice("Choose an ending" if ending==Ending.NONE else "Flight log",show_endings,false,flight_row)
 	if ranger_done and not shroud: notes.add_choice("Craft signal shroud · 2 scrap metal",craft_shroud,world.collected_litter[3]<SHROUD_COST)
 
 func show_socket(part: int):
@@ -973,6 +984,50 @@ func show_launch_controls():
 	notes.add_choice("Replay launch" if orbit_complete else "Launch for orbit",begin_launch,attention>=2)
 	notes.add_choice("Back to ship repair",show_workstation)
 
+func show_endings():
+	if not at_workstation() or installed!=PART_MASK: return
+	var ui = world.technology
+	if ending!=Ending.NONE:
+		ui.open_panel(ENDINGS[ending][0],"Post-story",ENDINGS[ending][1])
+		ui.add_choice("Back to ship repair",show_workstation)
+		return
+	var words := "Your ship is ready. You can settle here now or fly to orbit to open more routes."
+	if orbit_complete and not signals.answer_found:
+		words = "You made contact in orbit. Follow Relay Nine’s lead to find another way to end the story."
+	elif orbit_complete:
+		words = "Relay Nine is listening. Decide where you want to take the ship’s story."
+	ui.open_panel("Choose your ending","",words)
+	ui.add_choice(ENDINGS[Ending.EARTH][0],preview_ending.bind(Ending.EARTH))
+	if orbit_complete: ui.add_choice(ENDINGS[Ending.HOMECOMING][0],preview_ending.bind(Ending.HOMECOMING))
+	if orbit_complete and signals.answer_found: ui.add_choice(ENDINGS[Ending.BRIDGE][0],preview_ending.bind(Ending.BRIDGE))
+	ui.add_choice("Back to ship repair",show_workstation)
+
+func ending_available(choice: int) -> bool:
+	if choice==Ending.EARTH: return true
+	if choice==Ending.HOMECOMING: return orbit_complete
+	return choice==Ending.BRIDGE and orbit_complete and signals.answer_found
+
+func preview_ending(choice: int):
+	if not at_workstation() or installed!=PART_MASK or ending!=Ending.NONE or not ending_available(choice): return
+	var ui = world.technology
+	var words: String = {
+		Ending.EARTH:"Settle in town with the repaired ship beneath your home.",
+		Ending.HOMECOMING:"Follow Relay Nine home to Neith. The epilogue brings you back to town.",
+		Ending.BRIDGE:"Stay on Earth and keep a permanent relay connection with Neith.",
+	}[choice]
+	ui.open_panel(ENDINGS[choice][0],"Final story choice",words+"
+You can keep playing in town afterward.")
+	ui.add_choice("Choose this ending",finish_story.bind(choice))
+	ui.add_choice("Back",show_endings)
+
+func finish_story(choice: int):
+	if not at_workstation() or installed!=PART_MASK or ending!=Ending.NONE or not ending_available(choice): return
+	ending = choice
+	if world.autosave_enabled and world.save_ready: world.save_progress(true)
+	var ui = world.technology
+	ui.open_panel(ENDINGS[choice][0],"Post-story",ENDINGS[choice][1])
+	ui.add_choice("Continue in town",ui.close_panel)
+
 func begin_launch():
 	if not at_workstation() or installed!=PART_MASK or attention>=2 or launch.visible: return
 	world.technology.close_panel()
@@ -998,18 +1053,22 @@ func return_to_pod():
 
 func snapshot() -> Dictionary:
 	return {"recovered":recovered,"installed":installed,"clues":clues,"attention":attention,
-		"orbit":orbit_complete,"ranger":ranger_done,"ferry":ferry_ending,"shroud":shroud,"quarry":quarry.snapshot(),"ruins":ruins.snapshot(),
+		"orbit":orbit_complete,"ending":ending,"ranger":ranger_done,"ferry":ferry_ending,"shroud":shroud,"quarry":quarry.snapshot(),"ruins":ruins.snapshot(),
 		"signals":signals.snapshot(),"cases":casebook.snapshot()}
 
 func valid_snapshot(data: Variant) -> bool:
 	if not data is Dictionary: return false
-	for key in ["recovered","installed","clues","attention","ferry"]:
+	for key in ["recovered","installed","clues","attention","ferry","ending"]:
 		if not data.get(key,0) is int: return false
 	for key in ["orbit","ranger","shroud"]:
 		if not data.get(key,false) is bool: return false
 	var found: int = data.get("recovered",0)
 	var built: int = data.get("installed",0)
 	var read: int = data.get("clues",0)
+	var finale: int = data.get("ending",Ending.NONE)
+	if finale not in Ending.values() or (finale!=Ending.NONE and built!=PART_MASK): return false
+	if finale in [Ending.HOMECOMING,Ending.BRIDGE] and not data.get("orbit",false): return false
+	if finale==Ending.BRIDGE and (not data.get("signals",{}) is Dictionary or not data.get("signals",{}).get("answer",false)): return false
 	return found in range(PART_MASK+1) and built in range(PART_MASK+1) and (built&~found)==0 \
 		and read>=0 and (read&~READ_MASK)==0 and data.get("attention",0) in range(MAX_ATTENTION+1) \
 		and data.get("ferry",0) in range(3) and (not data.get("orbit",false) or built==PART_MASK) \
@@ -1024,6 +1083,7 @@ func restore(data: Dictionary):
 	clues = data.get("clues",0)
 	attention = data.get("attention",0)
 	orbit_complete = data.get("orbit",false)
+	ending = data.get("ending",Ending.NONE)
 	ranger_done = data.get("ranger",false)
 	ferry_ending = data.get("ferry",0)
 	ferry_lamp.visible = ferry_ending==1

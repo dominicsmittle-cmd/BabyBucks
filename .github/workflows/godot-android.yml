@@ -2,6 +2,8 @@ name: Baby Bucks 3D Android APK
 on:
   push:
     branches: [godot-3.0, living-neighborhood]
+  pull_request:
+    branches: [living-neighborhood]
   workflow_dispatch:
 jobs:
   export:

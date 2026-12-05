@@ -123,9 +123,11 @@ var roof_damage: Node3D
 var rain_today := false
 var rain_mesh: MultiMeshInstance3D
 var rain_time := 0.0
+var rain_streak: BoxMesh
+var rain_material: StandardMaterial3D
 
 func choose_weather():
-	rain_today = randf() < .25 or day%AlienTechnology.STORM_INTERVAL==0
+	rain_today = randf() < TownCalendar.RAIN_CHANCE[TownCalendar.season(day)] or day%AlienTechnology.STORM_INTERVAL==0
 	rain_mesh.visible = rain_today
 
 func management_button(label_text: String, parent: Control) -> Button:
@@ -288,6 +290,8 @@ func _ready():
 	rain_mat.albedo_color = Color("#a5c7dc")
 	rain_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	streak.material = rain_mat
+	rain_streak = streak
+	rain_material = rain_mat
 	drops.mesh = streak
 	drops.instance_count = 720
 	rain_mesh.multimesh = drops
@@ -480,6 +484,8 @@ func _process(delta):
 		return
 	update_alien(delta)
 	town_activities.tick(delta)
+	odd_jobs.animate(delta)
+	yard_sales.update_sign()
 	area51.tick(delta)
 	disguise.tick(delta)
 	discover_visible_bus_stops()
@@ -2977,6 +2983,10 @@ func setup_alien():
 	lan_coop.setup(self,root)
 	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
 	town_activities.setup(self,root)
+	town_legacy.setup(self)
+	odd_jobs.setup(self)
+	yard_sales.setup(self)
+	refresh_season()
 	camera_focus = alien.position
 	follow_player(0.0)
 
@@ -3258,9 +3268,11 @@ func update_rain(delta: float):
 
 func animate_rain(delta: float):
 	if not rain_mesh.visible: return
-	rain_time = fposmod(rain_time + delta*8.0,14.0)
+	var snowy := TownCalendar.season(day)==3
+	rain_time = fposmod(rain_time + delta*(2.5 if snowy else 8.0),14.0)
 	for j in range(rain_mesh.multimesh.instance_count):
 		var pos := Vector3(camera_focus.x+float(j%36)*2-35,fposmod(float(j)*1.73-rain_time,14),camera_focus.z+floorf(j/36.0)*2.7-26)
+		if snowy: pos.x += sin(pos.y*.43+j*.79)*.66
 		rain_mesh.multimesh.set_instance_transform(j,Transform3D(Basis.IDENTITY,pos))
 
 func enter_water():
@@ -3380,6 +3392,13 @@ enum BusState { IDLE, COMING, WAITING, BOARDING, RIDING, LEAVING }
 const BusMenu := preload("res://BusMenu.gd")
 const TownActivities := preload("res://TownActivities.gd")
 var town_activities := TownActivities.new()
+const TownCalendar := preload("res://TownCalendar.gd")
+const TownLegacy := preload("res://TownLegacy.gd")
+var town_legacy := TownLegacy.new()
+const OddJobs := preload("res://OddJobs.gd")
+const YardSales := preload("res://YardSales.gd")
+var odd_jobs := OddJobs.new()
+var yard_sales := YardSales.new()
 const BUS_DETOUR_CHANCE := .10
 
 enum BusBranch { WESTWOOD, FORGOTTEN_TOWN, SOUTHSIDE, PINEWATCH, MAPLE_LAKE, MARKET, CLIFFS, TACKLE, OLD_TOWN, QUARRY }
@@ -3735,6 +3754,7 @@ func cash_out_recycling():
 	recycling_cash += amount
 	collected_litter = [0,0,0,0]
 	wet_boots = 0
+	odd_jobs.boot_tags.clear()
 	wet_tires = 0
 	recycle_notice = "Recycled • +$%.2f" % amount
 	recycle_notice_time = 4.0
@@ -4308,7 +4328,7 @@ func night_patrol_active() -> bool:
 	return (day_time>=start or (disguise.report_alert>0.0 and disguise.at_night())) and day_time<150.0
 
 func refresh_day_hud():
-	town_hud.show_day(day,"Night patrol" if night_patrol_active() else community_period(),day_time/150.0)
+	town_hud.show_day(day,"Night patrol" if night_patrol_active() else community_period(),day_time/150.0,TownCalendar.SEASONS[TownCalendar.season(day)])
 
 func make_patrol_officer(at: Vector3, random_source: RandomNumberGenerator = null) -> Node3D:
 	var officer := Node3D.new()
@@ -4875,7 +4895,9 @@ func update_business_room(delta: float):
 		view_camera.position = room.position+Vector3(4,13,19)
 		view_camera.look_at(room.position)
 		alien_status.text = "History Hall"
-		apply_home_actions(HistoryHall.actions(local))
+		var actions := HistoryHall.actions(local)
+		if town_legacy.near_museum_desk(local): actions[0] = "Museum donations"
+		apply_home_actions(actions)
 		update_main_building_controls(room,delta)
 		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.28 and direction.z>.12:
 			leave_business_room()
@@ -4992,12 +5014,18 @@ var ambulance_loaded := false
 var second_bear: Node3D
 var second_den := Vector3(-77,0,38)
 
+func refresh_season():
+	var season := TownCalendar.season(day)
+	landscape.set_season(season)
+	rain_streak.size = Vector3(.065,.065,.065) if season==3 else Vector3(.025,.35,.025)
+	rain_material.albedo_color = Color("#f4f8ff") if season==3 else Color("#a5c7dc")
+
 func update_daylight(at_time: float = -1.0):
 	var time := day_time if at_time<0.0 else at_time
 	var hour := fposmod(6.0+time/150.0*24.0,24.0)
 	var daylight := smoothstep(6.0,8.0,hour)*(1.0-smoothstep(21.0,23.5,hour))
 	var twilight := clampf(1.0-absf(hour-21.75)/.75,0,1)
-	var sky_color := Color("#273749").lerp(Color("#b6cfcc"),daylight)
+	var sky_color := Color("#273749").lerp(TownCalendar.SKY[TownCalendar.season(day)],daylight)
 	sky_color = sky_color.lerp(Color("#ca957d"),twilight*.48)
 	day_environment.environment.background_color = sky_color
 	day_environment.environment.ambient_light_color = Color("#e2e8ed").lerp(Color("#fff1df"),daylight)
@@ -5093,6 +5121,10 @@ func advance_alien_day():
 	var interrupted_day := day_time<CIVILIAN_EVENING
 	day_time = 0
 	day += 1
+	town_legacy.next_day()
+	yard_sales.refresh()
+	odd_jobs.stop_horns()
+	refresh_season()
 	bog_town.refresh_porch()
 	adventure.next_day()
 	area51.task_force.next_day()
@@ -5431,7 +5463,10 @@ func refresh_dock_odds():
 	if dock_day==day: return
 	dock_odds.clear()
 	for i in range(dock_positions.size()):
-		dock_odds.append(FishingCatch.daily_odds(day,i))
+		var odds := FishingCatch.daily_odds(day,i)
+		var lake := i>=FishingCatch.RIVER_DOCKS and i<FishingCatch.BOG_FIRST_DOCK
+		TownCalendar.adjust_fishing(odds,day,lake and town_legacy.project_finished(1))
+		dock_odds.append(odds)
 	dock_day = day
 
 func build_community_center():
@@ -5737,15 +5772,22 @@ Medium %d%%  Large %d%%  Trophy %d%%" % [
 	fishing_button(FishingAction.CAST,action,disabled)
 
 func land_fishing_catch() -> String:
+	if odd_jobs.trophy_hook(cast_dock): return odd_jobs.timed_pike()
+	var clue := odd_jobs.fish_line(cast_dock)
+	if not clue.is_empty(): return clue
 	var weights := dock_odds[cast_dock]
 	var outcome := FishingCatch.fish_only_outcome(weights,randi_range(0,FishingCatch.fish_weight(weights)-1)) if cast_uses_peanut else FishingCatch.outcome_at(weights,randi_range(0,99))
 	if outcome>=FishingCatch.FIRST_FISH and outcome<FishingCatch.TIRE:
-		fish_catch.append(FishingCatch.new_fish(outcome,cast_dock))
+		var fish := FishingCatch.new_fish(outcome,cast_dock)
+		fish_catch.append(fish)
+		if town_legacy.record_fish(fish,cast_dock):
+			return "New derby best • %.2f kg" % (FishingCatch.weight_of(fish)/1000.0)
 		return "Fish caught • Take it to the scale"
 	var item := "Old boot" if outcome==FishingCatch.BOOT else "Tire" if outcome==FishingCatch.TIRE else "Can"
 	if litter_count()>=30: return item+" went back in • Trash bag is full"
 	if outcome==FishingCatch.BOOT:
 		wet_boots += 1
+		return odd_jobs.add_boot(cast_dock)
 	elif outcome==FishingCatch.TIRE:
 		wet_tires += 1
 	else:
@@ -5870,7 +5912,8 @@ func setup_object_controls(root: Control):
 
 func object_action(i: int):
 	if active_business==HISTORY_HALL:
-		HistoryHall.interact(self,i,alien.position-business_rooms[HISTORY_HALL].position)
+		if i==0 and town_legacy.at_museum(): town_legacy.show_museum()
+		else: HistoryHall.interact(self,i,alien.position-business_rooms[HISTORY_HALL].position)
 		return
 	if active_business==NEITH_MARKET:
 		neith.market_action(i)
@@ -6843,7 +6886,8 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fish
 
 func capture_progress() -> Dictionary:
 	var progress := {"shop_life":shop_life.snapshot(),"lot_fixtures":lot.fixtures,
-		"town_activities":town_activities.snapshot(),
+		"town_activities":town_activities.snapshot(),"town_legacy":town_legacy.snapshot(),
+		"odd_jobs":odd_jobs.snapshot(),"yard_sales":yard_sales.snapshot(),
 		"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
 		"pda_goals":technology.goals.snapshot(),"graywater_witness":bog_town.witness_snapshot(),
@@ -6914,6 +6958,9 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if not valid_house_account(progress) or not town_economy.valid_snapshot(progress.get("town_economy",{})): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not town_activities.valid_snapshot(progress.get("town_activities",{}),progress.day): return false
+	if not town_legacy.valid_snapshot(progress.get("town_legacy",{}),progress.day): return false
+	if not odd_jobs.valid_snapshot(progress.get("odd_jobs",{}),progress.day,progress.get("wet_boots",0)): return false
+	if not yard_sales.valid_snapshot(progress.get("yard_sales",{}),progress.day): return false
 	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
 	if not technology.goals.valid_snapshot(progress.get("pda_goals",{})): return false
 	if not bog_town.valid_witness(progress.get("graywater_witness",{}),progress.day): return false
@@ -7138,6 +7185,11 @@ func restore_progress(progress: Dictionary):
 	area51.task_force.restore_case(progress.get("area51_case",{}))
 	shop_life.restore(progress.get("shop_life",{}))
 	town_activities.restore(progress.get("town_activities",{}))
+	town_legacy.restore(progress.get("town_legacy",{}))
+	odd_jobs.restore(progress.get("odd_jobs",{}))
+	yard_sales.restore(progress.get("yard_sales",{}))
+	refresh_season()
+	dock_day = -1
 	restore_house_account(progress)
 	weekly_market.update()
 	plaza_merchant.update()
