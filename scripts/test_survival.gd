@@ -29,6 +29,7 @@ func run():
 	check_income()
 	check_legacy_progress()
 	check_district_upgrade()
+	check_visible_entrances()
 	check_pod()
 	town.leave_home_mode()
 	check_skin_morpher()
@@ -215,6 +216,49 @@ func check_district_upgrade():
 	check(wildlife.hiker.visible and wildlife.tumble_state==1,"The rare hiker event did not start near the trail")
 	for i in range(42): wildlife.update(.22)
 	check(not wildlife.hiker.visible,"The hiker did not recover and clear the trail")
+
+func check_visible_entrances():
+	var fixture: Dictionary = town.capture_progress()
+	var camera_side := Vector3(36,0,132).normalized()
+	for child in town.find_children("*","Node3D",true,false):
+		var piece := child as Node3D
+		if piece.has_meta("exterior_door"):
+			var normal := piece.global_basis.z.normalized()
+			check(normal.z>=0.0 and camera_side.dot(normal)>0.0,"Exterior door faces away from the gameplay camera")
+		if piece.has_meta("solid_house"):
+			check(piece.global_basis.z.normalized().is_equal_approx(Vector3.FORWARD),
+				"An imported house points its main facade away from the gameplay camera")
+	town.day_time = 38.0
+	for venue: int in town.PREVIOUS_NORTH_DOORS:
+		var doorstep: Vector3 = town.business_doorstep(venue)
+		var door: Vector3 = town.business_doors[venue]
+		var label: String = town.business_names[venue]
+		var reached: Vector3 = town.solid_walk(doorstep,Vector3(0,0,-1.25))
+		town.teleport_player(reached)
+		town.door_delay = 0.0
+		town.check_business_door(.03,Vector3.BACK)
+		check(town.active_business<0,"Walking away from the entrance opened "+label)
+		if venue>=Shop.Venue.BACKLOT:
+			town.southside.refresh_action()
+			check(town.southside.action.visible and town.southside.action.text=="Enter "+label,
+				"The Southside prompt did not move with the entrance at "+label)
+		town.check_business_door(.03,Vector3.FORWARD)
+		check(town.active_business==venue,"The south entrance could not be reached on foot at "+label)
+		town.leave_business_room()
+		check(town.alien.position==doorstep and doorstep.z>door.z,"Indoor exit still uses the old entrance at "+label)
+		var previous: Vector3 = town.PREVIOUS_NORTH_DOORS[venue]
+		town.teleport_player(previous-Vector3(0,0,.55))
+		town.door_delay = 0.0
+		town.check_business_door(.03,Vector3.BACK)
+		check(town.active_business<0,"The old north door still opens "+label)
+	var legacy := fixture.duplicate(true)
+	legacy.land_layout = 6
+	legacy.position = town.PREVIOUS_NORTH_DOORS[Shop.Venue.POST]-Vector3(0,0,1.8)
+	town.restore_progress(legacy)
+	check(town.alien.position==town.business_doorstep(Shop.Venue.POST),"An older shop save did not move to the visible entrance")
+	check(town.postal_path[0]==town.business_doorstep(Shop.Venue.POST),"The postal route still starts at the north door")
+	town.reset_for_load()
+	town.restore_progress(fixture)
 
 func check_walk(label: String, route: Curve3D, side: float, reverse: bool):
 	var length := route.get_baked_length()

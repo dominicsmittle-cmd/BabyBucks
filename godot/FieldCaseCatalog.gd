@@ -95,7 +95,7 @@ const CASES := [
 	{
 		"id":"wrong_address","title":"Wrong Address","reward":"Pressed violet bookmark",
 		"evidence":[
-			{"name":"Unclaimed letter","where":"Post office · Rear public walkway","at":Vector3(45.5,0,37.4),
+			{"name":"Unclaimed letter","where":"Post office · South entrance walkway","at":Vector3(45.5,0,37.4),
 				"text":"A letter for Tessa says: ‘I still leave your violet on the library step.’ The number 16 has been crossed out twice."},
 			{"name":"Renumbering notice","where":"Historic Old Town · History Hall front wall","at":Vector3(-228.65,0,-58.32),
 				"text":"The library closed years ago. Its keeper Tessa moved to the old reading room beside the community plaza."},

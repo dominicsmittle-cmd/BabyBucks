@@ -20,10 +20,10 @@ const SERVICE_LANE := [
 	Vector3(-160,0,106), Vector3(-167,0,110), Vector3(-170,0,123), Vector3(-167,0,141),
 	Vector3(-162,0,157), Vector3(-154.5,0,160.7), Vector3(-148,0,164.5), DELIVERY_BAY,
 ]
-const BACKLOT_DOOR := Vector3(13,0,113.68)+OFFSET
-const NO_REFUNDS_DOOR := Vector3(49,0,103.02)+OFFSET
-const LOST_PROPERTY_DOOR := Vector3(-18,0,99.62)+OFFSET
-const RETURN_DOOR := Vector3(8,0,143.59)+OFFSET
+const BACKLOT_DOOR := Vector3(13,0,122.62)+OFFSET
+const NO_REFUNDS_DOOR := Vector3(49,0,113.27)+OFFSET
+const LOST_PROPERTY_DOOR := Vector3(-18,0,110.67)+OFFSET
+const RETURN_DOOR := Vector3(8,0,154.37)+OFFSET
 const SHOP_DOORS := [BACKLOT_DOOR,NO_REFUNDS_DOOR,LOST_PROPERTY_DOOR,RETURN_DOOR]
 const SHOP_NAMES := ["Backlot Storage","No Refunds","Lost Property","Return to Sender"]
 
@@ -73,8 +73,11 @@ static func build(world: Node3D) -> Curve3D:
 	build_foundry_yard(world)
 	for i in range(SHOP_DOORS.size()):
 		var threshold: Vector3 = SHOP_DOORS[i]
-		var plaza: Vector3 = [Vector3(15,0,105)+OFFSET,Vector3(38,0,98)+OFFSET,Vector3(-12,0,106)+OFFSET,Vector3(32,0,142)+OFFSET][i]
-		world.landscape.walk(world,PackedVector3Array([threshold,threshold+Vector3(0,0,-2.45),plaza]),1.31,.105)
+		var corner_x: float = [29.0,41.5,-11.0,20.5][i]+OFFSET.x
+		var lane_z: float = [105.5,98.0,106.0,143.0][i]+OFFSET.z
+		var apron := threshold+Vector3(0,0,1.95)
+		world.landscape.walk(world,PackedVector3Array([threshold,apron,Vector3(corner_x,0,apron.z),
+			Vector3(corner_x,0,lane_z)]),1.02,.105)
 	world.landscape.walk(world,PackedVector3Array([SWAP_STALL+Vector3(-9,0,1.4),SWAP_STALL+Vector3(10,0,1.4)]),1.4,.111)
 	world.destination_sign("SOUTHSIDE",Vector3(30,3.55,89.3)+OFFSET,57)
 	warehouse(world,Vector3(13,0,118)+OFFSET,Vector3(26,6.0,8.5),Color("#766768"),"BACKLOT STORAGE")
@@ -135,7 +138,6 @@ static func warehouse(world: Node3D, center: Vector3, size: Vector3, tint: Color
 	var building := Node3D.new()
 	world.add_child(building)
 	building.position = center
-	building.rotation.y = PI
 	var art: RefCounted = world.district_art
 	var index := ["BACKLOT STORAGE","NO REFUNDS","LOST PROPERTY","RETURN TO SENDER"].find(title)
 	var shell: Color = [Color("#8b6b60"),Color("#987861"),Color("#8f9080"),Color("#78908b")][maxi(0,index)]
@@ -167,10 +169,7 @@ static func warehouse(world: Node3D, center: Vector3, size: Vector3, tint: Color
 		var x: float = sign_x*size.x*.31
 		art.window(world,building,Vector3(x,size.y*.60,front+.07),Vector2(1.42,.85))
 		art.window(world,rear,Vector3(x,size.y*.62,front+.09),Vector2(1.62,.82))
-		if index==0 or index==3:
-			art.piece(world,rear,Vector3(x,1.17,front+.09),Vector3(2.23,2.24,.14),roof,"siding")
-			art.piece(world,rear,Vector3(x,.17,front+.94),Vector3(2.43,.31,1.77),Color("#999487"),"concrete")
-		else:
+		if index in [1,2]:
 			art.planter(world,rear,Vector3(x,0,front+.5),shell.darkened(.23))
 	art.piece(world,rear,Vector3(0,size.y*.74,front+.08),Vector3(minf(8.4,size.x-.8),.52,.14),roof)
 	art.paint_sign(rear,title,Vector3(0,size.y*.74,front+.17),36,Color("#e3d6b1"))
@@ -282,10 +281,8 @@ func refresh_action():
 	if not world.technology.outdoor_safe() or world.door_delay>0.0:
 		hide_action()
 		return
-	var p: Vector3 = world.alien.position
 	for i in range(SHOP_DOORS.size()):
-		var entry: Vector3 = SHOP_DOORS[i]
-		if p.z>entry.z or entry.z-p.z>=.9 or absf(p.x-entry.x)>=.91: continue
+		if not world.near_business_door(world.ShopLife.Venue.BACKLOT+i): continue
 		shop_entrance = i
 		action.text = "Enter "+SHOP_NAMES[i]
 		action.show()

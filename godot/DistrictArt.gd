@@ -77,10 +77,14 @@ func window(world: Node3D, parent: Node3D, at: Vector3, size: Vector2, trim: Col
 	piece(world,parent,at+Vector3(0,-size.y*.55,.13),Vector3(size.x+.30,.085,.25),trim.darkened(.13))
 
 func door(world: Node3D, parent: Node3D, at: Vector3, tint: Color):
-	piece(world,parent,at,Vector3(1.28,2.16,.16),TRIM)
-	piece(world,parent,at+Vector3(0,0,.092),Vector3(1.06,2.02,.075),tint)
-	piece(world,parent,at+Vector3(0,.375,.138),Vector3(.82,.64,.029),WINDOWS)
-	piece(world,parent,at+Vector3(.32,-.1,.15),Vector3(.11,.08,.042),Color("#dbc18c"))
+	var frame := Node3D.new()
+	parent.add_child(frame)
+	frame.position = at
+	frame.set_meta("exterior_door",true)
+	piece(world,frame,Vector3.ZERO,Vector3(1.28,2.16,.16),TRIM)
+	piece(world,frame,Vector3(0,0,.092),Vector3(1.06,2.02,.075),tint)
+	piece(world,frame,Vector3(0,.375,.138),Vector3(.82,.64,.029),WINDOWS)
+	piece(world,frame,Vector3(.32,-.1,.15),Vector3(.11,.08,.042),Color("#dbc18c"))
 
 func gable(world: Node3D, parent: Node3D, at: Vector3, size: Vector3, tint: Color) -> MeshInstance3D:
 	var roof: MeshInstance3D = world.mesh_at(PrismMesh.new(),at,tint,parent)
@@ -106,11 +110,10 @@ func planter(world: Node3D, parent: Node3D, at: Vector3, tint: Color, count: int
 		var point := at+Vector3((i-(count-1)*.5)*.3,.47,0)
 		world.ball(point,Vector3(.43,.42,.42),Color("#587e58").lightened(i*.065),parent)
 
-func neighborhood_house(world: Node3D, at: Vector3, front: float, variant: int):
+func neighborhood_house(world: Node3D, at: Vector3, variant: int):
 	var home := Node3D.new()
 	world.add_child(home)
 	home.position = at
-	home.rotation.y = PI if front<0.0 else 0.0
 	var wall: Color = WALLS[variant%WALLS.size()]
 	var roof: Color = ROOFS[variant%ROOFS.size()]
 	var design := variant%4

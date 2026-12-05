@@ -253,23 +253,15 @@ func _ready():
 	var locations := [-22.0,22.0,34.0]
 	for i in range(locations.size()):
 		var hx: float = locations[i]
-		var path := "res://houses/building-type-%s.glb" % next_house_design()
-		var model: Node3D = null
-		if ResourceLoader.exists(path, "PackedScene"):
-			var packed := load(path) as PackedScene
-			if packed != null:
-				model = packed.instantiate() as Node3D
-		if model != null:
-			add_child(model)
-			model.scale = Vector3.ONE * 4.8
-			model.position = Vector3(hx,0,-6)
-			model.rotation.y = PI
-			vary_roof(model,[Color("#a66e54"),Color("#55788a"),Color("#78805a")][i])
-		else:
+		var front := build_suburban_home(next_house_design(),Vector3(hx,0,-6),4.8,self)
+		if not front.is_finite():
 			push_warning("Suburban model failed to load: " + variants[i])
 			box(Vector3(hx,1.65,-6),Vector3(6,3.3,4),Color("#e8e3d7"))
 			var fallback_roof := mesh_at(PrismMesh.new(),Vector3(hx,3.9,-6),Color("#475969"))
 			fallback_roof.scale = Vector3(6.5,1.5,4.5)
+			district_art.door(self,self,Vector3(hx,1.08,-3.92),Color("#475969"))
+			front = Vector3(hx,0,-3.56)
+		town_strip(PackedVector3Array([front,Vector3(front.x,0,.9)]),.67,.092,Color("#c9c1b0"))
 
 	var shack_start := get_child_count()
 	house_wall = box(Vector3(-2,1.45,-5),Vector3(5.6,2.9,3.4),Color("#8e8875"))
@@ -941,17 +933,13 @@ func street_polish():
 		if absf(absf(x)-24)>3.5 and (x < 55.8 or x > 62.2):
 			box(Vector3(x,.085,8),Vector3(.025,.02,1.8),Color("#a99e8e"))
 	for hx in [-36.0,36.0]:
-		var packed := load("res://houses/building-type-%s.glb" % next_house_design()) as PackedScene
-		if packed != null:
-			var home := packed.instantiate() as Node3D
-			add_child(home)
-			home.scale = Vector3.ONE*4.8
-			home.position = Vector3(hx,0,17)
-			home.rotation.y = PI
-			vary_roof(home,Color.WHITE)
+		var front := build_suburban_home(next_house_design(),Vector3(hx,0,17),4.8,self)
+		if front.is_finite():
+			town_strip(PackedVector3Array([front,Vector3(front.x,0,22.75),Vector3(hx+4.1,0,22.75),
+				Vector3(hx+4.1,0,24.85)]),.66,.097,Color("#c9c1b0"))
 		box(Vector3(hx+3.5,.03,11),Vector3(2.4,.1,6.0),Color("#b9b4aa"))
 		for j in range(12):
-			box(Vector3(hx-5+j*.9,.55,24),Vector3(.78,1.1,.12),Color("#e2d9c6"))
+			if j not in [9,10,11]: box(Vector3(hx-5+j*.9,.55,24),Vector3(.78,1.1,.12),Color("#e2d9c6"))
 		for j in range(6):
 			ball(Vector3(hx-3+j*.65,.25,13),Vector3(.65,.5,.65),Color("#497b42"))
 			ball(Vector3(hx-3+j*.65,.49,13),Vector3(.18,.18,.18),Color("#e9ad83"))
@@ -969,7 +957,7 @@ func garden_finish():
 			for j in range(9):
 				box(Vector3(hx+side*5.2,.55,16+j*.9),Vector3(.12,1.1,.78),Color("#e2d9c6"))
 		for j in range(5):
-			ball(Vector3(hx-3+j*.9,.25,22.5),Vector3(.8,.5,.8),Color("#527b43"))
+			ball(Vector3(hx-4.25+j*.62,.25,23.4),Vector3(.55,.45,.55),Color("#527b43"))
 		box(Vector3(hx,.03,21),Vector3(3,.1,2),Color("#b9a68c"))
 
 func build_office():
@@ -1084,7 +1072,37 @@ func next_house_design() -> String:
 	house_model_index += 1
 	return choice
 
-func vary_roof(model: Node3D, _tint: Color):
+const SUBURBAN_DOOR_X := {"b":.26,"d":.16,"f":.05,"g":-.07,"i":.40,"j":-.03,"k":-.20,
+	"l":-.26,"m":.05,"n":-.14,"o":.39,"p":.41,"r":-.14,"s":-.04,"u":.06}
+# Local X/Z centers of the baked back doors in the suburban pack.
+const SUBURBAN_BACK_DOORS := {
+	"a":Vector2(0,.456),"b":Vector2(-.545,.400),"c":Vector2(-.007,.456),"d":Vector2(.159,.456),
+	"e":Vector2(0,.456),"f":Vector2(.057,.645),"g":Vector2(-.475,.531),"h":Vector2(0,.400),
+	"i":Vector2(-.007,.456),"j":Vector2(-.035,.400),"k":Vector2(.204,.460),"l":Vector2(.147,.460),
+	"m":Vector2(.055,.656),"n":Vector2(-.145,.541),"o":Vector2(.385,.456),"q":Vector2(.400,.400),
+	"t":Vector2(0,.667),"u":Vector2(.055,.493),
+}
+
+func build_suburban_home(design: String, at: Vector3, size: float, parent: Node3D) -> Vector3:
+	var packed := prop_scene("res://houses/building-type-%s.glb" % design)
+	if packed==null: return Vector3.INF
+	var home := packed.instantiate() as Node3D
+	parent.add_child(home)
+	home.position = at
+	home.scale = Vector3.ONE*size
+	# Kenney's street facade faces local -Z. Match it to the town camera from every lot.
+	home.global_rotation.y = PI
+	vary_roof(home)
+	if SUBURBAN_BACK_DOORS.has(design):
+		var rear: Vector2 = SUBURBAN_BACK_DOORS[design]
+		room_piece(home,Vector3(rear.x,.164,rear.y+.015),Vector3(.169,.224,.032),Color("#dcdce9"))
+		room_piece(home,Vector3(rear.x,.221,rear.y+.036),Vector3(.142,.104,.014),Color("#777f91"))
+		room_piece(home,Vector3(rear.x,.221,rear.y+.045),Vector3(.118,.080,.009),Color("#aac4d6"))
+	var front := home.to_global(Vector3(SUBURBAN_DOOR_X.get(design,0.0),0,0))
+	front.z = house_bounds(home).end.z+.58
+	return front
+
+func vary_roof(model: Node3D):
 	model.set_meta("solid_house",true)
 	var walls := ["#dce8eb","#f4e8cf","#a5aaa8","#9caf91","#e8ac90","#83a7ca","#b7a4cb","#eac56f","#ad6653","#a5d6c4","#d4b28b","#637e63","#e0d1bc","#a8b5c9","#c9a38e","#e0dfc4"]
 	var roofs := ["#416681","#934b3e","#343b42","#605344","#785247","#34475e","#65566e","#526b55","#41434a","#537f83","#8d5943","#403b35","#677e91","#806c55","#514d68","#97684d"]
@@ -1125,21 +1143,16 @@ func house_color(c: Color, wall: Color, roof: Color) -> Color:
 
 func final_neighborhood():
 	# Keep all additions inside the existing street and camera footprint.
-	var packed := load("res://houses/building-type-%s.glb" % next_house_design()) as PackedScene
-	if packed != null:
-		var home := packed.instantiate() as Node3D
-		add_child(home)
-		home.position = Vector3(46,0,-7)
-		home.scale = Vector3.ONE*4.8
-		vary_roof(home,Color("#795d50"))
-	box(Vector3(48,.035,-.8),Vector3(2.4,.1,5.8),Color("#a7a39a"))
+	var front := build_suburban_home(next_house_design(),Vector3(46,0,-7),4.8,self)
+	if front.is_finite():
+		town_strip(PackedVector3Array([front,Vector3(front.x,0,.9)]),.72,.091,Color("#c9c1b0"))
 	for j in range(12):
 		box(Vector3(41+j*.85,.55,-16),Vector3(.78,1.1,.12),Color("#b8a38b"))
 	for j in range(8):
 		box(Vector3(51,.55,-15+j*.9),Vector3(.12,1.1,.8),Color("#b8a38b"))
 	imported_prop("tree-oak-dark",Vector3(43,0,-13),3.7,self)
 	for j in range(5):
-		ball(Vector3(43+j*.7,.25,-3),Vector3(.65,.5,.65),Color("#557d49"))
+		ball(Vector3(46.9+j*.62,.25,-3),Vector3(.62,.5,.62),Color("#557d49"))
 	# Former pocket park is now an open community yard.
 	box(Vector3(-46,.015,18),Vector3(7,.1,12),Color("#829b65"))
 	# Starter stall countertop and camping equipment.
@@ -1245,7 +1258,6 @@ func build_neighborhood_part_one():
 			ball(p+Vector3(1,.2,side*3.9),Vector3(.8,.5,.6),Color("#8c9387"))
 
 	var colors := [Color("#a46e50"),Color("#536e83"),Color("#84775d"),Color("#826078"),Color("#596d55")]
-	var variants := ["a","d","n","d","a"]
 	for i in range(5):
 		var distance := side_route.get_baked_length()*(.20+float(i)*.15)
 		var road := side_route.sample_baked(distance)
@@ -1260,11 +1272,6 @@ func build_neighborhood_part_one():
 		box(Vector3(-3.15,.055,-5.6),Vector3(2.5,.10,6.8),Color("#b9b4aa"))
 		box(Vector3(0,.055,-5.1),Vector3(1.1,.10,5.0),Color("#c6baa6"))
 		box(Vector3(0,.055,3.8),Vector3(3.5,.10,2.0),Color("#c6baa6"))
-		for side in [-1.0,1.0]:
-			for j in range(9):
-				box(Vector3(side*4.45,.48,-2.6+j*.95),Vector3(.12,.96,.88),Color("#d9c9ad"))
-		for j in range(10):
-			box(Vector3(-4.05+j*.9,.48,5.45),Vector3(.83,.96,.12),Color("#d9c9ad"))
 		for j in range(4):
 			ball(Vector3(1.5+j*.65,.25,-2.5),Vector3(.65,.5,.65),Color("#557d49"))
 		if i%2 == 0:
@@ -1277,21 +1284,26 @@ func build_neighborhood_part_one():
 				box(Vector3(side*.5,.3,3.8),Vector3(.15,.6,.6),Color("#6d5947"))
 		for node in get_children().slice(start):
 			node.reparent(lot,false)
-		var packed := load("res://houses/building-type-%s.glb" % next_house_design()) as PackedScene
-		if packed != null:
-			var home := packed.instantiate() as Node3D
-			lot.add_child(home)
-			home.position = Vector3(.6,0,0)
-			home.scale = Vector3.ONE*4.4
-			home.rotation.y = 0.0
-			vary_roof(home,colors[i])
+		var home_center := lot.to_global(Vector3(.6,0,0))
+		var door := build_suburban_home(next_house_design(),Vector3(.6,0,0),4.4,lot)
 		imported_prop("tree-oak-dark",Vector3(3.1,0,3.7),3.1,lot)
 		if i%2 == 1:
 			imported_prop("sedan",Vector3(-3.15,.1,-3.5),2.8,lot)
-		var door := lot.to_global(Vector3(0,0,-2.5))
 		var gate := lot.to_global(Vector3(0,0,-5.7))
 		var walk := Vector3(road.x,0,road.z)+outward*3.25
-		add_household(PackedVector3Array([door,gate,walk,walk+tangent*5,walk+tangent*9,walk+tangent*5,walk,gate,door]),colors[i])
+		if not door.is_finite(): door = home_center+Vector3(0,0,3.2)
+		var route := PackedVector3Array([door,walk])
+		if walk.z<door.z:
+			var flank := home_center.x+(-4.35 if walk.x<home_center.x else 4.35)
+			route = PackedVector3Array([door,Vector3(flank,0,door.z),Vector3(flank,0,gate.z),gate,walk])
+		town_strip(route,.59,.096,Color("#c6baa6"))
+		var returning := route.duplicate()
+		returning.reverse()
+		route.append(walk+tangent*5)
+		route.append(walk+tangent*9)
+		route.append(walk+tangent*5)
+		route.append_array(returning)
+		add_household(route,colors[i])
 	var access := Curve3D.new()
 	access.add_point(Vector3(59,0,6.5),Vector3.ZERO,Vector3(0,0,2))
 	access.add_point(Vector3(59,0,12))
@@ -1309,26 +1321,12 @@ func build_neighborhood_part_one():
 	box(Vector3(48,.075,23),Vector3(16,.12,9),Color("#aaa9a2"))
 	box(Vector3(48,2,29),Vector3(10,4,6),Color("#e4e2d8"))
 	box(Vector3(48,4.15,29),Vector3(10.6,.3,6.6),Color("#315e83"))
-	box(Vector3(48,3.45,25.94),Vector3(9,.8,.16),Color("#315e83"))
-	var sign := Label3D.new()
-	sign.text = "POST OFFICE"
-	sign.font_size = 64
-	sign.pixel_size = .012
-	sign.position = Vector3(48,3.45,25.83)
-	sign.rotation.y = PI
-	add_child(sign)
-	for x in [45.0,51.0]:
+	for x in [45.0,48.0,51.0]:
 		box(Vector3(x,1.7,25.93),Vector3(2,1.6,.12),Color("#7195a6"))
-	box(Vector3(48,1.1,25.92),Vector3(1.5,2.2,.12),Color("#43596a"))
 	box(Vector3(42,.65,24),Vector3(.65,1.3,.65),Color("#315e83"))
 	imported_prop("suv",Vector3(51,0,22),3.3,self)
 	box(Vector3(48,3.45,32.08),Vector3(9,.8,.16),Color("#315e83"))
-	var rear_sign := Label3D.new()
-	rear_sign.text = "POST OFFICE"
-	rear_sign.font_size = 64
-	rear_sign.pixel_size = .012
-	rear_sign.position = Vector3(48,3.45,32.19)
-	add_child(rear_sign)
+	destination_sign("POST OFFICE",Vector3(48,3.45,32.19),64)
 	for px in [45.0,51.0]:
 		box(Vector3(px,1.7,32.08),Vector3(2,1.6,.16),Color("#7195a6"))
 	box(Vector3(48,1.1,32.08),Vector3(1.5,2.2,.16),Color("#43596a"))
@@ -1348,7 +1346,17 @@ func build_neighborhood_part_one():
 	for px in [45.0,51.0]:
 		box(Vector3(px,1.7,32.18),Vector3(.10,1.6,.10),Color("#e7e2d4"))
 	box(Vector3(53,.65,34.8),Vector3(.65,1.3,.65),Color("#315e83"))
-	add_local_resident(PackedVector3Array([Vector3(48,0,25),Vector3(59,0,20),Vector3(59,0,11),Vector3(54,0,8),Vector3(30,0,8),Vector3(0,0,8),Vector3(-20,0,8),Vector3(0,0,8),Vector3(54,0,8),Vector3(59,0,20),Vector3(48,0,25)]),Color("#315e83"),"postal")
+	var post_approach := PackedVector3Array([business_doorstep(ShopLife.Venue.POST),Vector3(48,0,35.45),
+		Vector3(54.5,0,35.45),
+		Vector3(54.5,0,23),Vector3(59,0,20)])
+	town_strip(post_approach,.83,.102,Color("#c9c1b0"))
+	var outbound := post_approach.duplicate()
+	outbound.append_array(PackedVector3Array([Vector3(59,0,10),Vector3(59,0,8),Vector3(24,0,8),
+		Vector3(24,0,2),Vector3(0,0,2),Vector3(0,0,-2)]))
+	var inbound := outbound.duplicate()
+	inbound.reverse()
+	outbound.append_array(inbound.slice(1))
+	add_local_resident(outbound,Color("#315e83"),"postal")
 
 func sync_cozy_arms(p: Node3D):
 	if p.has_node("LeftArm") and p.has_node("RightArm"):
@@ -1774,9 +1782,9 @@ func build_living_town():
 	if local_residents.size() >= 1:
 		var idx := local_residents.size()-1
 		postal_worker = local_residents[idx]
+		postal_path = local_routes[idx]
 		local_residents.remove_at(idx)
 		local_routes.remove_at(idx)
-		postal_path = PackedVector3Array([Vector3(48,0,25),Vector3(59,0,20),Vector3(59,0,10),Vector3(59,0,8),Vector3(24,0,8),Vector3(24,0,2),Vector3(0,0,2),Vector3(0,0,-2),Vector3(0,0,2),Vector3(24,0,2),Vector3(24,0,8),Vector3(59,0,8),Vector3(59,0,20),Vector3(48,0,25)])
 		postal_worker.position = postal_path[0]
 		postal_worker.hide()
 	for x in range(-30,35,10):
@@ -2023,18 +2031,14 @@ func build_new_destinations():
 	box(Vector3(x,.06,14),Vector3(15,.12,12),Color("#aaa69c"))
 	box(Vector3(x,1.9,17),Vector3(10,3.8,5),Color("#e7d4ac"))
 	box(Vector3(x,3.9,17),Vector3(10.5,.3,5.5),Color("#47655b"))
-	box(Vector3(x,3.35,14.43),Vector3(10,.8,.2),Color("#347e55"))
-	var front := Label3D.new()
-	front.text = "CONVENIENCE STORE"
-	front.font_size = 58
-	front.pixel_size = .012
-	front.position = Vector3(x,3.35,14.29)
-	front.rotation.y = PI
-	add_child(front)
+	box(Vector3(x,3.35,19.57),Vector3(10,.8,.2),Color("#347e55"))
+	destination_sign("CONVENIENCE STORE",Vector3(x,3.35,19.71),55)
 	for dx in [-3.2,3.2]:
-		box(Vector3(x+dx,1.65,14.43),Vector3(2.6,1.8,.12),Color("#78b4c0"))
-		box(Vector3(x+dx,2.65,14.3),Vector3(2.8,.16,.3),Color("#c65442"))
-	box(Vector3(x,1.15,14.4),Vector3(1.5,2.3,.15),Color("#476b72"))
+		box(Vector3(x+dx,1.65,19.57),Vector3(2.6,1.8,.12),Color("#78b4c0"))
+		box(Vector3(x+dx,2.65,19.7),Vector3(2.8,.16,.3),Color("#c65442"))
+	district_art.door(self,self,Vector3(x,1.08,19.58),Color("#476b72"))
+	town_strip(PackedVector3Array([Vector3(x,0,19.8),Vector3(x,0,21.7),
+		Vector3(x+6.6,0,21.7),Vector3(x+6.6,0,10.65)]),.87,.107,Color("#c9c1b0"))
 	for j in range(6):
 		box(Vector3(x-6+j*2.4,.14,10.5),Vector3(.07,.02,3.0),Color("#f5efdf"))
 	# Flea market grounds, with space reserved for future gameplay.
@@ -2046,8 +2050,8 @@ func build_new_destinations():
 		if i==1:
 			box(Vector3(sx,1.4,16),Vector3(4.4,2.8,3.7),Color("#b18961"))
 			box(Vector3(sx,2.9,16),Vector3(4.72,.22,4.09),Color("#93694e"))
-			box(Vector3(sx,1.04,14.09),Vector3(1.20,2.05,.11),Color("#74543e"))
-			box(Vector3(sx-1.49,1.45,14.10),Vector3(.78,.81,.12),Color("#a4bbb2"))
+			district_art.door(self,self,Vector3(sx,1.08,17.93),Color("#74543e"))
+			box(Vector3(sx-1.49,1.45,17.95),Vector3(.78,.81,.12),Color("#a4bbb2"))
 			destination_sign("TRADING BOOTH",Vector3(sx,2.42,18),32)
 			continue
 		for dx in [-1.8,1.8]:
@@ -2057,6 +2061,8 @@ func build_new_destinations():
 		box(Vector3(sx,.85,16),Vector3(3.4,.16,1.5),Color("#936d46"))
 		for j in range(3):
 			box(Vector3(sx-1+j,.99,16),Vector3(.55,.25,.55),Color("#d2a66b"))
+	town_strip(PackedVector3Array([Vector3(mx,0,18.32),Vector3(mx,0,19.35),Vector3(mx+3,0,19.35),
+		Vector3(mx+3,0,10.6)]),.72,.112,Color("#d8c7aa"))
 	box(Vector3(mx,2.5,10),Vector3(8,.85,.2),Color("#8b5936"))
 	for dx in [-3.8,3.8]:
 		box(Vector3(mx+dx,1.2,10),Vector3(.2,2.4,.2),Color("#8b5936"))
@@ -2397,21 +2403,16 @@ func build_river_homes():
 		add_child(lot)
 		lot.position = Vector3(x,0,z)
 		box(Vector3(x,.035,z),Vector3(12,.07,9),Color("#78965e"))
-		var variant: String = ["a","d","n","a","d"][i]
-		var packed := load("res://houses/building-type-%s.glb" % next_house_design()) as PackedScene
-		if packed != null:
-			var home := packed.instantiate() as Node3D
-			lot.add_child(home)
-			home.scale = Vector3.ONE*4.0
-			home.rotation.y = PI
-			vary_roof(home,[Color("#9a7257"),Color("#65869b"),Color("#8c768f"),Color("#687e60"),Color("#b39161")][i])
-		box(Vector3(x,.065,-45.5),Vector3(1.6,.12,4),Color("#c9c1b0"))
+		var front := build_suburban_home(next_house_design(),Vector3.ZERO,4.0,lot)
+		if not front.is_finite(): front = Vector3(x,0,z+3.2)
 		box(Vector3(x+4,.065,-45.5),Vector3(2.6,.12,4.8),Color("#b9b4aa"))
 		for side in [-1.0,1.0]:
 			box(Vector3(x+side*5.8,.35,z),Vector3(.12,.7,8.5),Color("#c6b69c"))
 		for j in range(3):
 			ball(Vector3(x-4+j*.8,.25,z+3),Vector3(.7,.5,.7),Color("#557d49"))
-		add_household(PackedVector3Array([Vector3(x,0,-43),Vector3(x,0,-47),Vector3(x+4,0,-47),Vector3(x,0,-47),Vector3(x,0,-43)]),Color("#728b9c"))
+		var entry := PackedVector3Array([front,Vector3(x+4.6,0,front.z),Vector3(x+4.6,0,-46.3)])
+		town_strip(entry,.67,.098,Color("#c9c1b0"))
+		add_household(PackedVector3Array([front,entry[1],entry[2],Vector3(x,0,-46.3),entry[2],entry[1],front]),Color("#728b9c"))
 
 func build_south_district():
 	for side in [-1.0,1.0]:
@@ -2441,28 +2442,23 @@ func build_south_district():
 		var design := next_house_design()
 		if i in [1,2]:
 			# Retain resident IDs and put both households near neighboring lots.
-			var home_x := -33.2 if i==1 else 41.0
-			var lane_x := -34.8 if i==1 else 42.7
-			add_household(PackedVector3Array([Vector3(home_x,0,62.1),Vector3(home_x,0,57.4),
-				Vector3(lane_x,0,57.4),Vector3(home_x,0,57.4),Vector3(home_x,0,62.1)]),Color("#728b9c"))
+			var side_x := -24.9 if i==1 else 33.1
+			var lane_z := 70.2
+			add_household(PackedVector3Array([Vector3(side_x,0,lane_z),Vector3(side_x,0,57.4),
+				Vector3(side_x+2.1,0,57.4),Vector3(side_x,0,57.4),Vector3(side_x,0,lane_z)]),Color("#728b9c"))
 			continue
 		var z: float = 66.0
 		box(Vector3(x,.035,z),Vector3(15,.07,14),Color("#78965e"))
-		var packed := load("res://houses/building-type-%s.glb" % design) as PackedScene
-		if packed != null:
-			var home := packed.instantiate() as Node3D
-			add_child(home)
-			home.position = Vector3(x,0,z)
-			home.scale = Vector3.ONE*5.0
-			home.rotation.y = PI
-			vary_roof(home,Color.WHITE)
-		box(Vector3(x,.065,59.5),Vector3(1.6,.12,5),Color("#c9c1b0"))
+		var front := build_suburban_home(design,Vector3(x,0,z),5.0,self)
+		if not front.is_finite(): front = Vector3(x,0,z+3.4)
 		box(Vector3(x+5,.065,58.5),Vector3(2.8,.12,6.4),Color("#b9b4aa"))
 		for side in [-1.0,1.0]:
 			box(Vector3(x+side*7.3,.35,z),Vector3(.12,.7,13),Color("#c6b69c"))
 		for j in range(3):
 			ball(Vector3(x-5+j*.8,.25,69),Vector3(.7,.5,.7),Color("#557d49"))
-		add_household(PackedVector3Array([Vector3(x,0,62),Vector3(x,0,57.4),Vector3(x+6,0,57.4),Vector3(x,0,57.4),Vector3(x,0,62)]),Color("#728b9c"))
+		var entry := PackedVector3Array([front,Vector3(x+5.8,0,front.z),Vector3(x+5.8,0,57.4)])
+		town_strip(entry,.74,.096,Color("#c9c1b0"))
+		add_household(PackedVector3Array([front,entry[1],entry[2],Vector3(x+2,0,57.4),entry[2],entry[1],front]),Color("#728b9c"))
 	build_community_center()
 
 var district_spines: Array[Curve3D] = []
@@ -2537,17 +2533,20 @@ func build_outer_districts():
 		build_district_grove(side)
 
 func build_district_home(x: float, z: float, sidewalk: float, side: float):
-	var toward_street := signf(sidewalk-z)
 	var variant := posmod(roundi(absf(x)*3.0+absf(z)*7.0)+(5 if side>0.0 else 0),12)
 	var roof_color: Color = DistrictArt.ROOFS[variant%DistrictArt.ROOFS.size()]
 	box(Vector3(x,.025,z),Vector3(9.3,.12,8.5),Color("#83a26b")).material_override = district_art.surface("earth",Color("#799663"))
-	district_art.neighborhood_house(self,Vector3(x,0,z),toward_street,variant)
-	var front := z+toward_street*2.78
-	var doorway := Vector3(x,0,front+toward_street*.36)
-	var walk := Vector3(x,0,sidewalk)
-	var path_length := absf(walk.z-doorway.z)
-	box(doorway.lerp(walk,.5)+Vector3(0,.045,0),Vector3(1.45,.10,path_length+.35),Color("#d6c3a7"))
-	add_household(PackedVector3Array([doorway,walk,walk+Vector3(side*4.0,0,0),walk,doorway]),roof_color)
+	district_art.neighborhood_house(self,Vector3(x,0,z),variant)
+	var doorway := Vector3(x,0,z+3.73)
+	var path_x := x if sidewalk>z else x+side*4.1
+	var porch := Vector3(path_x,0,doorway.z)
+	var walk := Vector3(path_x,0,sidewalk)
+	if path_x==x:
+		town_strip(PackedVector3Array([doorway,walk]),.72,.095,Color("#d6c3a7"))
+		add_household(PackedVector3Array([doorway,walk,walk+Vector3(side*4.0,0,0),walk,doorway]),roof_color)
+	else:
+		town_strip(PackedVector3Array([doorway,porch,walk]),.72,.095,Color("#d6c3a7"))
+		add_household(PackedVector3Array([doorway,porch,walk,walk-Vector3(side*4.0,0,0),walk,porch,doorway]),roof_color)
 
 func build_district_grove(side: float):
 	var sites: Array[Vector3] = []
@@ -4562,12 +4561,10 @@ var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel"
 	"Convenience store","Post office","Flea Market Booth","Fire station",
 	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall"]
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
-	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(4,0,69.38),Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
+	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),CommunityPlaza.DOOR,Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
-	Vector3(76,0,13.98),Vector3(48,0,25.58),Vector3(-76,0,13.74),Vector3(-68,0,-59.5),
+	Vector3(76,0,19.98),Vector3(48,0,32.44),Vector3(-76,0,18.32),Vector3(-68,0,-59.5),
 	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR]
-const NORTH_FACING_SHOPS := [ShopLife.Venue.COMMUNITY,ShopLife.Venue.CONVENIENCE,ShopLife.Venue.POST,ShopLife.Venue.FLEA,
-	ShopLife.Venue.BACKLOT,ShopLife.Venue.NO_REFUNDS,ShopLife.Venue.LOST_PROPERTY,ShopLife.Venue.RETURN_DEPOT]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -4760,25 +4757,23 @@ func decorate_hospital(room: Node3D):
 	shop_life.add_clerk(ShopLife.Venue.HOSPITAL,nurse)
 	fishing_shop_sign(room,"RECOVERY WARD",Vector3(0,2.28,-3.80))
 
-func business_exit_direction(index: int) -> float:
-	return -1.0 if index in NORTH_FACING_SHOPS else 1.0
-
 func business_doorstep(index: int) -> Vector3:
-	return business_doors[index]+Vector3(0,0,1.8*business_exit_direction(index))
+	return business_doors[index]+Vector3(0,0,1.8)
+
+func near_business_door(index: int) -> bool:
+	var offset: Vector3 = alien.position-business_doors[index]
+	return absf(offset.x)<.91 and offset.z>=-.16 and offset.z<.90
 
 func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 	door_delay = maxf(0,door_delay-delta)
 	if door_delay>0 or at_home_mode or emergency_active or police_escort or jailed: return
 	if direction==Vector3.ZERO and stick_vector.length()>.15:
 		direction = view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y
-	if absf(direction.z)<.12: return
+	if direction.z>=-.12: return
 	for i in range(business_doors.size()):
 		if i in [ShopLife.Venue.RETIRED_BANK,RUINS_VAULT,AREA_51,NEITH_MARKET]: continue
 		if i in WestwoodMarket.DEPARTMENTS and i!=ShopLife.Venue.HOUSE_CO: continue
-		if direction.z*business_exit_direction(i)>=-.12: continue
-		var door: Vector3 = business_doors[i]
-		var offset := alien.position-door
-		if absf(offset.x)<.91 and absf(offset.z)<.90:
+		if near_business_door(i):
 			if i==QUARRY_MINE and adventure.quarry.after_hours():
 				adventure.quarry.notice("Mine closed • Take the east service ladder")
 				door_delay = 1.0
@@ -6090,18 +6085,22 @@ func near_tent_entrance() -> bool:
 	var front := footprint.end.y
 	return absf(alien.position.x-doorway)<.95 and alien.position.z>=front and alien.position.z<front+1.5
 
+func house_bounds(node: Node3D) -> AABB:
+	var bounds := AABB()
+	var first := true
+	for child in node.find_children("*","MeshInstance3D",true,false):
+		var mesh := child as MeshInstance3D
+		var box_bounds := mesh.global_transform*mesh.get_aabb()
+		bounds = box_bounds if first else bounds.merge(box_bounds)
+		first = false
+	return bounds
+
 func collect_world_solids(node: Node):
 	if node==tent: return
 	if node==shed or node==shack or node==crate or node==stand: return
 	if node is Node3D and node.has_meta("solid_house"):
-		var bounds := AABB()
-		var first := true
-		for child in node.find_children("*","MeshInstance3D",true,false):
-			var m := child as MeshInstance3D
-			var b := m.global_transform*m.get_aabb()
-			bounds = b if first else bounds.merge(b)
-			first = false
-		if not first:
+		var bounds := house_bounds(node)
+		if bounds.has_volume():
 			register_world_solid(Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z)).grow(-.15),true)
 		return
 	if node is MeshInstance3D:
@@ -6808,6 +6807,13 @@ func close_wall_map():
 		follow_player(0.0)
 
 const SaveSlots := preload("res://SaveSlots.gd")
+const LAND_LAYOUT := 7
+const PREVIOUS_NORTH_DOORS := {
+	ShopLife.Venue.COMMUNITY:Vector3(4,0,69.38),ShopLife.Venue.CONVENIENCE:Vector3(76,0,13.98),
+	ShopLife.Venue.POST:Vector3(48,0,25.58),ShopLife.Venue.FLEA:Vector3(-76,0,13.74),
+	ShopLife.Venue.BACKLOT:Vector3(-189,0,125.68),ShopLife.Venue.NO_REFUNDS:Vector3(-153,0,115.02),
+	ShopLife.Venue.LOST_PROPERTY:Vector3(-220,0,111.62),ShopLife.Venue.RETURN_DEPOT:Vector3(-194,0,155.59),
+}
 var save_slots := SaveSlots.new()
 var autosave_enabled := true
 var save_ready := false
@@ -6841,7 +6847,7 @@ func capture_progress() -> Dictionary:
 	if active_business==AREA_51: progress.position = Area51.LADDER_EXIT
 	if area51.emergence>0.0: progress.position = Area51.VENT_EXIT
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
-	progress.land_layout = 6
+	progress.land_layout = LAND_LAYOUT
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:
 		progress.position = BUS_STOPS[bus_departure].shelter
 	return progress.duplicate(true)
@@ -7176,6 +7182,12 @@ func restore_progress(progress: Dictionary):
 	if land_layout<6 and expansion_area==2 and world_blocked(position,Vector3.INF):
 		var clear_graves := clear_item_position(position)
 		position = clear_graves if clear_graves.is_finite() else WestDistricts.GRAVE_GATE-Vector3(0,0,2)
+	if land_layout<7:
+		for shop: int in PREVIOUS_NORTH_DOORS:
+			var old_doorstep: Vector3 = PREVIOUS_NORTH_DOORS[shop]+Vector3(0,0,-1.8)
+			if position.distance_squared_to(old_doorstep)<.01:
+				position = business_doorstep(shop)
+				break
 	if WestDistricts.in_quarry_cut(position): position.y = ground_height(position)
 	if OuterAreas.is_forest(position) and world_blocked(position,Vector3.INF):
 		var clearing := clear_item_position(position)

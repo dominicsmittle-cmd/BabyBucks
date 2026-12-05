@@ -3,6 +3,7 @@ extends RefCounted
 const AREA := Rect2(-21,58.9,50,21.0)
 const HALL := Vector3(4,0,73.6)
 const HALL_SIZE := Vector3(15.0,3.55,7.65)
+const DOOR := HALL+Vector3(0,0,HALL_SIZE.z*.5+.35)
 const INSIDE_WIDTH := 14.0
 const INSIDE_DEPTH := 9.6
 const ROOM_EXIT := 4.5
@@ -27,23 +28,25 @@ static func build(world: Node3D):
 	var hall := Node3D.new()
 	world.add_child(hall)
 	hall.position = HALL
-	var front := -HALL_SIZE.z*.5
+	var front := HALL_SIZE.z*.5
 	var plaster := Color("#cfb68f")
 	world.room_piece(hall,Vector3(0,HALL_SIZE.y*.5,0),HALL_SIZE,plaster)
 	world.district_art.gable(world,hall,Vector3(0,3.99,0),Vector3(15.6,1.18,8.12),GREEN)
 	for x in [-5.25,-2.8,2.8,5.25]:
 		for side in [-1.0,1.0]:
-			var wall: float = absf(front)*side
+			var wall: float = front*side
 			world.room_piece(hall,Vector3(x,1.89,wall+side*.045),Vector3(1.72,1.38,.17),TRIM)
 			world.room_piece(hall,Vector3(x,1.91,wall+side*.144),Vector3(1.49,1.16,.065),Color("#5b858b"))
 			world.room_piece(hall,Vector3(x,1.91,wall+side*.194),Vector3(.09,1.18,.065),TRIM)
 	for x in [-1.32,1.32]:
-		world.room_piece(hall,Vector3(x,1.3,front-.43),Vector3(.185,2.6,.20),TRIM)
-		world.room_piece(hall,Vector3(x*.34,1.04,front-.105),Vector3(.89,2.07,.12),GREEN.darkened(.24))
-	world.room_piece(hall,Vector3(0,2.62,front-.50),Vector3(3.03,.23,1.23),GREEN)
-	world.room_piece(hall,Vector3(0,.08,front-.58),Vector3(3.58,.16,1.58),TRIM)
-	world.destination_sign("COMMUNITY CENTER",HALL+Vector3(0,3.27,front-.42),41)
-	world.destination_sign("COMMUNITY CENTER",HALL+Vector3(0,3.43,-front+.18),40)
+		world.room_piece(hall,Vector3(x,1.3,front+.43),Vector3(.185,2.6,.20),TRIM)
+		world.room_piece(hall,Vector3(x*.34,1.04,front+.105),Vector3(.89,2.07,.12),GREEN.darkened(.24))
+	world.room_piece(hall,Vector3(0,2.62,front+.50),Vector3(3.03,.23,1.23),GREEN)
+	world.room_piece(hall,Vector3(0,.13,front+.58),Vector3(3.58,.16,1.58),TRIM)
+	world.district_art.paint_sign(hall,"COMMUNITY CENTER",Vector3(0,3.43,front+.18),41,TRIM)
+	world.district_art.paint_sign(hall,"COMMUNITY CENTER",Vector3(0,3.43,-front-.18),40,TRIM,-1.0)
+	world.town_strip(PackedVector3Array([Vector3(13.35,0,68.2),Vector3(13.35,0,79.7),
+		Vector3(4,0,79.7),DOOR]),1.02,.127,Color("#d4c4a8"))
 	world.destination_sign("COMMUNITY PLAZA",Vector3(9.4,1.80,60.0),41)
 
 	for x in [-19.4,-11.3,18.65,25.2]:
