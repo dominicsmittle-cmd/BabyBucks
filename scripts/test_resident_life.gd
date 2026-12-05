@@ -1,0 +1,268 @@
+extends SceneTree
+
+const GAME := preload("res://Main.tscn")
+const Life := preload("res://ResidentLife.gd")
+const Trips := preload("res://ResidentTrips.gd")
+const Motion := preload("res://ResidentMotion.gd")
+
+var failures := 0
+var town: Node3D
+
+func _initialize():
+	call_deferred("run")
+
+func check(value: bool, message: String) -> bool:
+	if not value:
+		failures += 1
+		printerr(message)
+	return value
+
+func choose(label: String):
+	for button in town.technology.actions.find_children("*","Button",true,false):
+		if button is Button and button.text==label:
+			button.pressed.emit()
+			return
+	check(false,"Missing resident dialogue choice: "+label)
+
+func run():
+	town = GAME.instantiate()
+	root.add_child(town)
+	town.set_process(false)
+	town.save_ready = false
+	town.escape_pod.reset()
+	town.alien.show()
+	town.starter_home = true
+	town.lot.rebuild()
+	town.day = 3
+	town.day_time = 40.0
+	var life: Life = town.resident_life
+	check(life.residents.size()>30 and life.by_id.size()==life.residents.size(),"Household residents need unique stable IDs")
+	check(life.valid_snapshot({},town.day),"Legacy saves need an empty resident state")
+	var old_save: Dictionary = town.capture_progress()
+	old_save.erase("resident_life")
+	check(town.valid_saved_progress(old_save),"A previous build's save needs to load")
+	check_schedules(life)
+	check_outings(life)
+	check_neighbor_visit(life)
+	check_social_play(life)
+	check_gestures()
+	if failures==0: print("Resident trips, neighbor visits, follow-up meetups, robot favor routes, gossip, disguise, saves and gestures passed.")
+	quit(0 if failures==0 else 1)
+
+func check_schedules(life: Life):
+	var personalities := {}
+	for citizen in life.residents:
+		personalities[citizen.personality] = true
+	check(personalities.size()==Life.PROFILE.size(),"The neighborhood is missing a personality")
+	var workers := 0
+	var rain_shelter := 0
+	for citizen in life.residents:
+		if life.choose_need(citizen,3,15.0,false)==Life.Need.WORK: workers += 1
+		if life.choose_need(citizen,3,15.0,true)==Life.Need.SHELTER: rain_shelter += 1
+		check(life.choose_need(citizen,3,39.0,false)==Life.Need.FOOD,"Residents did not schedule a meal")
+	check(workers>0 and rain_shelter>0,"Working and weather behavior should vary across personalities")
+	var first := life.residents[0]
+	var first_index: int = town.local_residents.find(first.actor)
+	var start: Vector3 = town.local_routes[first_index][0]
+	town.day_time = 0.0
+	town.update_local_residents(.8)
+	check(not first.actor.visible,"Residents should spend the early morning at home")
+	town.day_time = 10.0
+	town.rain_today = false
+	town.update_local_residents(.8)
+	check(first.actor.visible,"The resident never left home")
+	first.actor.set_meta("wait",0.0)
+	for i in range(20):
+		town.clock += .10
+		town.update_local_residents(.10)
+	check(first.actor.position.distance_to(start)>.4,"The playing scene never moved the household member down its route")
+	town.reset_civilian_routes()
+
+func check_outings(life: Life):
+	town.day = 4
+	town.day_time = 39.0
+	town.rain_today = false
+	life.new_day(town.day)
+	var plaza: Array[Life.Resident] = []
+	for citizen in life.residents:
+		if citizen.plaza_slot>=0: plaza.append(citizen)
+	check(plaza.size()==8,"The four plaza households did not register for outings")
+	for citizen in plaza:
+		for site in range(Trips.SITES.size()):
+			var plan := Trips.plan(citizen.home_route,site,citizen.plaza_slot)
+			check(Trips.first_leg_clear(town,plan),"A market-day plaza route enters a solid: %s to %d" % [citizen.id,site])
+	var guest := plaza[0]
+	var slot: int = town.local_residents.find(guest.actor)
+	var anchor := int(guest.home_route.size()/2)
+	var at := guest.home_route[anchor]
+	town.teleport_player(at+Vector3(0,0,.85))
+	town.reset_civilian_routes()
+	guest.actor.position = at
+	guest.actor.show()
+	guest.actor.remove_meta("night_home")
+	guest.actor.set_meta("wait",0.0)
+	guest.actor.set_meta("waypoint",anchor)
+	for i in range(300):
+		town.clock += .1
+		town.update_local_residents(.1)
+		if Trips.at_destination(guest.outing): break
+	if check(Trips.at_destination(guest.outing),"The live routine never took a resident to lunch"):
+		check(guest.outing.destination==Trips.Destination.LUNCH and guest.actor.position.distance_to(at)>8.0,
+			"The resident did not actually walk from the home route to the plaza")
+		town.day_time = 93.0
+		for i in range(450):
+			town.clock += .12
+			town.update_local_residents(.12)
+			if not guest.actor.visible: break
+		check(guest.outing==null and not guest.actor.visible,"An outing prevented the resident from coming home at dusk")
+	town.reset_civilian_routes()
+	town.day = 3
+	town.day_time = 48.0
+	life.new_day(town.day)
+
+func check_neighbor_visit(life: Life):
+	var visitor: Life.Resident = life.by_id["14/0"]
+	var friend: Life.Resident = life.by_id["15/0"]
+	visitor.actor.show()
+	friend.actor.show()
+	var pair := life.relationship_id(visitor.id,friend.id)
+	life.relationships[pair] = 2
+	town.day_time = 57.0
+	visitor.purpose = Life.Need.COMPANY
+	var outing := life.choose_visit(visitor)
+	if check(outing!=null and outing.destination==Trips.Destination.VISIT,"A resident could not visit a friend on the same sidewalk"):
+		var anchor := friend.home_route[int(friend.home_route.size()/2)]
+		check(outing.route[-1].distance_to(anchor)<2.0,"The visit did not favor an established friendship")
+	town.reset_civilian_routes()
+	life.relationships.erase(pair)
+
+func check_social_play(life: Life):
+	var from := life.residents[0]
+	var to := life.residents[1]
+	var third := life.residents[2]
+	from.personality = Life.Personality.SHORT_TEMPERED
+	third.personality = Life.Personality.CURIOUS
+	for citizen in life.residents:
+		citizen.actor.hide()
+		citizen.resume_after = 0.0
+		citizen.hold_until = 0.0
+	var safe := Vector3(-8,0,2)
+	town.teleport_player(safe+Vector3(0,0,.72))
+	from.actor.position = safe
+	to.actor.position = safe+Vector3(1.5,0,0)
+	third.actor.position = safe+Vector3(-2.9,0,0)
+	for citizen in [from,to,third]:
+		citizen.actor.show()
+		citizen.purpose = Life.Need.COMPANY
+	town.day_time = 48.0
+	life.remember(from,Life.Memory.HELPED,1)
+	life.household_rapport[from.household] = -2
+	var pair := life.relationship_id(from.id,to.id)
+	life.relationships[pair] = -1
+	# At this time and day the two nearby residents disagree without a quest trigger.
+	town.day = 3
+	check(life.consider_company(from,town.day),"Nearby residents did not interact")
+	check(third.pose==Motion.Pose.LISTEN,"The curious neighbor did not join the conversation")
+	check(life.contact(third.id).heard==Life.Memory.HELPED,"A nearby listener did not pick up gossip")
+	if not check(not life.favor.is_empty(),"The disagreement did not create a favor"): return
+	check(life.relationships[pair]<-1,"The pair did not remember their disagreement")
+	town.settings_panel.hide()
+	town.town_activities.hide_prompt()
+	town.adventure.hide_action()
+	life.offer_dialogue()
+	check(town.town_activities.button.visible,"No touch prompt appeared for the nearby resident")
+	var goals = town.technology.goals
+	goals.discover(0)
+	goals.track_quest(0)
+	town.town_activities.button.pressed.emit()
+	choose("I’ll ask")
+	check(goals.objective==0,"Accepting the favor replaced the player's pinned ship quest")
+	check(goals.NEIGHBOR_FAVOR in goals.active_quests() and goals.objective_details(goals.NEIGHBOR_FAVOR).label=="Talk to "+life.display_name(to),
+		"The accepted favor was missing from the robot's quest routes")
+	check(life.favor.stage==Life.Favor.DELIVER,"Accepting the favor did not reach the delivery step")
+	var partial: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(partial),"A pending favor did not validate for save")
+	life.restore(partial.resident_life)
+	check(life.favor.stage==Life.Favor.DELIVER,"Loading the snapshot lost the pending favor")
+	var malformed := partial.duplicate(true)
+	malformed.resident_life.favor.to = "unknown resident"
+	check(not town.valid_saved_progress(malformed),"A corrupt favor was accepted")
+	life.talk(to)
+	choose("They want to make peace")
+	choose("Back to "+life.display_name(from))
+	var money: int = town.cash_cents()
+	life.talk(from)
+	choose("Tell them what happened")
+	check(life.favor.is_empty() and town.cash_cents()==money+200,"Resolving the favor did not pay the correct reward")
+	life.choose_favor(Life.Favor.RETURN,true)
+	check(town.cash_cents()==money+200,"The same favor paid twice")
+	town.technology.close_panel()
+	check(life.contact(to.id).memory==Life.Memory.HELPED,"Recipient did not remember the successful favor")
+	check(life.reunions.get(pair,{}).get("day",0)==4,"Making peace did not plan tomorrow's reunion")
+	check(goals.NEIGHBOR_FAVOR not in goals.active_quests(),"The finished favor stayed active in the robot")
+	var delay := life.report_delay(to.actor)
+	life.witness(to.actor)
+	check(to.pose==Motion.Pose.STARTLED and life.report_delay(to.actor)<delay,"Suspicion did not change witness behavior")
+	life.clear_identity()
+	check(life.contact(to.id).suspicion==0 and life.contact(to.id).trust>0,"Disguise reset lost personal trust or left suspicion behind")
+	var after: Dictionary = town.capture_progress()
+	town.restore_progress(after)
+	check(life.contact(to.id).trust>0 and life.favor.is_empty(),"Normal world restore lost social progress")
+	town.day = 4
+	life.new_day(town.day)
+	check(life.has_reunion(from),"The next-day reunion did not survive the save")
+	for citizen in [from,to,third]:
+		citizen.actor.show()
+		citizen.actor.remove_meta("night_home")
+		citizen.purpose = Life.Need.COMPANY
+	from.actor.position = safe
+	to.actor.position = safe+Vector3(1.5,0,0)
+	third.actor.position = safe+Vector3(-1.5,0,0)
+	check(life.consider_company(from,town.day) and bool(life.reunions[pair].met),
+		"The agreed reunion did not happen when both residents met next day")
+	check(to.pose==Motion.Pose.LAUGH,"The reunion didn't use a friendly reaction")
+	var fourth := life.residents[3]
+	life.share_news(third,fourth,town.day)
+	check(life.contact(fourth.id).heard==Life.Memory.HELPED and life.contact(fourth.id).get("heard_hops")==2,
+		"The original favor story did not spread through a second neighbor")
+	var fifth := life.residents[4]
+	life.share_news(fourth,fifth,town.day)
+	check(life.contact(fifth.id).heard==Life.Memory.NONE,"Gossip exceeded the two-neighbor propagation limit")
+	to.personality = Life.Personality.WARM
+	life.remember(to,Life.Memory.HELPED,1)
+	check(life.will_keep_quiet(to.actor),"A trusted friendly resident still wanted to report a disguise slip")
+	town.technology.close_panel()
+	town.teleport_player(Vector3(0,0,25))
+	for actor in town.adventure.civilian_witnesses(): actor.hide()
+	to.actor.position = town.alien.position+Vector3(0,0,1)
+	from.actor.position = town.alien.position+Vector3(0,0,3)
+	to.actor.show()
+	town.day_time = 95.0
+	town.disguise.reset()
+	var heat: int = town.area51.task_force.heat
+	town.disguise.tick(3.0)
+	check(town.disguise.private_warning>0.0 and town.area51.task_force.heat==heat,
+		"A trusted witness reported a disguise slip")
+	from.actor.show()
+	check(town.disguise.nearby_observer(8.5,true)==from.actor,"The closer trusted resident hid another witness")
+	town.disguise.tick(3.0)
+	check(town.area51.task_force.heat>heat,"The second witness could not report a disguise slip")
+
+func check_gestures():
+	var actor: Node3D = town.shop_owners[0]
+	var costume = actor.get_meta("gobkit_character")
+	if not check(is_instance_valid(costume),"The rigged asset is unavailable"): return
+	costume.set_process(false)
+	var bone: int = costume.rig.find_bone("RightUpperArm")
+	var idle: Quaternion = costume.rig.get_bone_pose_rotation(bone)
+	Motion.set_pose(actor,Motion.Pose.WAVE)
+	for i in range(18): costume.animate_at_speed(1.0/60.0,0.0)
+	var wave: Quaternion = costume.rig.get_bone_pose_rotation(bone)
+	check(wave.angle_to(idle)>.55,"The wave did not move the actual arm bone")
+	check(is_equal_approx(costume.gesture_blend,1.0),"The gesture did not settle")
+	Motion.set_pose(actor,Motion.Pose.IDLE)
+	costume.animate_at_speed(1.0/60.0,0.0)
+	var transition: Quaternion = costume.rig.get_bone_pose_rotation(bone)
+	check(transition.angle_to(wave)<.5 and transition.angle_to(idle)>.35,"Leaving a gesture snapped straight to idle")
+	for i in range(25): costume.animate_at_speed(1.0/60.0,0.0)
+	check(costume.rig.get_bone_pose_rotation(bone).angle_to(idle)<.22,"The rig did not settle back to idle")

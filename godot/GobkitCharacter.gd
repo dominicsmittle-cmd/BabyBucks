@@ -1,5 +1,6 @@
 extends Node3D
 
+const Motion := preload("res://ResidentMotion.gd")
 const WARDROBE := preload("res://GobkitWardrobe.gdshader")
 const LIMBS := ["LeftLeg", "RightLeg", "LeftArm", "RightArm"]
 const LEGS := ["LeftThigh", "RightThigh"]
@@ -16,6 +17,11 @@ var wardrobe: ShaderMaterial
 var last_position := Vector3.ZERO
 var walking_speed := 0.0
 var resting := false
+var personality := 0
+var gesture_pose := Motion.Pose.IDLE
+var previous_gesture := Motion.Pose.IDLE
+var gesture_blend := 1.0
+var gesture_time := 0.0
 var stride_phase := 0.0
 var idle_phase := 0.0
 var pose_joints: Array[Node3D] = []
@@ -99,10 +105,19 @@ func animate_at_speed(delta: float, speed: float):
 func apply_pose(delta: float):
 	var effort := smoothstep(.12, 2.35, walking_speed)
 	var sprint := smoothstep(3.8, 6.0, walking_speed)
+	var pose: int = actor.get_meta("resident_pose",Motion.Pose.IDLE)
+	if pose!=gesture_pose:
+		previous_gesture = gesture_pose
+		gesture_pose = pose
+		gesture_blend = 0.0
+	gesture_blend = minf(1.0,gesture_blend+delta*5.5)
+	gesture_time = fposmod(gesture_time+delta,600.0)
+	var gesture_weight := 1.0-effort
+	var gait: float = [1.0,.90,1.10,1.02][personality]
 	var seated := pose_joints[0].rotation.x < -1.35 and pose_joints[1].rotation.x < -1.35
 	if seated:
 		effort = 0.0
-	stride_phase = fposmod(stride_phase + delta * walking_speed * lerpf(3.8, 2.8, sprint), TAU)
+	stride_phase = fposmod(stride_phase + delta * walking_speed * lerpf(3.8, 2.8, sprint)*gait, TAU)
 	idle_phase = fposmod(idle_phase + delta * 2.8, TAU)
 	var cycle := sin(stride_phase)
 	var breath := sin(idle_phase)
@@ -111,19 +126,29 @@ func apply_pose(delta: float):
 	rig.set_bone_pose_position(hips, hips_origin + rest_axes[hips].y * (bob - (.37 if seated else 0.0)))
 	rotate_bone("Hips", Vector3(0, cycle * .12 * effort, 0))
 	rotate_bone("Chest", Vector3(-.18 * sprint * effort, -cycle * .22 * effort, breath * .025))
-	rotate_bone("Head", Vector3(.04 * breath, -cycle * .07 * effort, breath * .02))
+	var look := Vector3(.04*breath,-cycle*.07*effort,breath*.02)
+	if not wardrobe:
+		look.y += .14*sin(gesture_time*1.21+personality*1.6)*gesture_weight
+		if gesture_pose!=Motion.Pose.IDLE or gesture_blend<1.0:
+			look += Motion.head(previous_gesture,gesture_time).lerp(Motion.head(gesture_pose,gesture_time),gesture_blend)*gesture_weight
+	rotate_bone("Head",look)
 	for side in range(2):
 		var direction := -1.0 if side == 0 else 1.0
 		var step := cycle * direction
 		var thigh := step * effort * lerpf(.66, .94, sprint)
 		var knee := maxf(0, -step) * effort * lerpf(.78, 1.18, sprint)
 		var gesture := pose_joints[side + 2].rotation
-		var arm_swing := -step * effort * lerpf(.43, .63, sprint)
+		var expression := Vector3.ZERO
+		var elbow := 0.0
+		if gesture_pose!=Motion.Pose.IDLE or gesture_blend<1.0:
+			expression = Motion.arm(previous_gesture,gesture_time,side).lerp(Motion.arm(gesture_pose,gesture_time,side),gesture_blend)*gesture_weight
+			elbow = lerpf(Motion.forearm(previous_gesture,gesture_time,side),Motion.forearm(gesture_pose,gesture_time,side),gesture_blend)*gesture_weight
+		var arm_swing := -step * effort * lerpf(.43, .63, sprint)*gait
 		rotate_bone(LEGS[side], Vector3(-1.35 if seated else thigh, 0, 0))
 		rotate_bone(SHINS[side], Vector3(1.25 if seated else knee, 0, 0))
-		rotate_bone(ARMS[side], Vector3(arm_swing + gesture.x * (1.0 - effort),
-			0, -direction * (1.18 + breath * .026) + gesture.z * (1.0 - effort)))
-		rotate_bone(FOREARMS[side], Vector3(-(.19 + maxf(0, step) * .42 * effort), 0, 0))
+		rotate_bone(ARMS[side], Vector3(arm_swing+gesture.x*(1.0-effort)+expression.x,
+			0,-direction*(1.18+breath*.026+expression.z)+gesture.z*(1.0-effort)))
+		rotate_bone(FOREARMS[side],Vector3(-(.19+maxf(0,step)*.42*effort+elbow),0,0))
 	update_hat()
 
 func rotate_bone(name: String, angles: Vector3):
@@ -145,7 +170,8 @@ func update_hat():
 	hat_mount.global_transform = head_pose * hat_binding
 
 func set_temperament(index: int):
-	model.rotation.z = [-.035, -.075, .028, .060][posmod(index, 4)]
+	personality = posmod(index,4)
+	model.rotation.z = [-.035,-.075,.028,.060][personality]
 
 func set_wardrobe(colors: Array[Color]):
 	for i in range(colors.size()):

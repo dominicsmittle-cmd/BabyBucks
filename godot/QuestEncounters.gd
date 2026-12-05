@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Motion := preload("res://ResidentMotion.gd")
+
 const MARA := 0
 const SURVEY := 1
 const RUNNER := 2
@@ -202,12 +204,10 @@ func update_encounters(delta: float, ready: bool):
 			if cue.visible:
 				cue.position.y = 2.11+sin(world.clock*5.0)*.1
 				actor.rotation.y = atan2(world.alien.position.x-actor.global_position.x,world.alien.position.z-actor.global_position.z)
-				var arm := actor.get_node("RightArm") as Node3D
-				arm.rotation.x = -2.1+.20*sin(world.clock*7.0)
-				arm.rotation.z = .32+.16*sin(world.clock*7.0)
-			elif call:
-				var arm := actor.get_node("RightArm") as Node3D
-				arm.rotation = Vector3.ZERO
+			Motion.set_pose(actor,Motion.Pose.WAVE if cue.visible else Motion.Pose.IDLE)
+			if call:
+				world.sync_cozy_arms(actor)
+				Motion.animate_mesh(actor,world.clock,1.0 if cue.visible else 0.0)
 		if index==FOG and outdoors and active:
 			fog_time = minf(FOG_DURATION,fog_time+delta) if gap<15.0 else 0.0
 			board_props[FOG].visible = fog_time>=FOG_DURATION

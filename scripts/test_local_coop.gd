@@ -3,6 +3,11 @@ extends SceneTree
 const Game := preload("res://Main.tscn")
 const Session := preload("res://LanCoopSession.gd")
 const Coop := preload("res://LanCoop.gd")
+const GameScript := preload("res://Main.gd")
+const Activities := preload("res://TownActivities.gd")
+const HOST_SAVE := "user://local_coop_test_host.cfg"
+const GUEST_SAVE := "user://local_coop_test_guest.cfg"
+
 var failures := 0
 
 func _initialize():
@@ -13,11 +18,12 @@ func check(condition: bool, explanation: String):
 		failures += 1
 		printerr(explanation)
 
-func make_world(solo_position: Vector3) -> Node3D:
+func make_world(solo_position: Vector3, path: String) -> Node3D:
 	var game := Game.instantiate()
 	root.add_child(game)
 	game.set_process(false)
-	game.escape_pod.reset()
+	game.save_slots.path = path
+	game.apply_save_menu_choice(game.save_defaults)
 	game.alien.show()
 	game.teleport_player(solo_position)
 	game.follow_player(1.0)
@@ -25,10 +31,9 @@ func make_world(solo_position: Vector3) -> Node3D:
 
 func cycle(host: Node3D, guest: Node3D, frames: int):
 	for i in range(frames):
-		host.lan_coop.tick(.02)
-		if i%2==0:
-			guest.lan_coop.tick(.04)
-		await create_timer(.02).timeout
+		host._process(.02)
+		if i%2==0: guest._process(.04)
+		await create_timer(.012).timeout
 
 func touch_joystick(game: Node3D, pressed: bool, offset: Vector2 = Vector2.ZERO):
 	var touch := InputEventScreenTouch.new()
@@ -38,26 +43,34 @@ func touch_joystick(game: Node3D, pressed: bool, offset: Vector2 = Vector2.ZERO)
 	game._input(touch)
 
 func run():
-	var host := make_world(Vector3(1,0,-8))
-	var guest := make_world(Vector3(9,0,-4))
+	DirAccess.remove_absolute(HOST_SAVE)
+	DirAccess.remove_absolute(GUEST_SAVE)
+	var host := make_world(Vector3(130,0,28),HOST_SAVE)
+	var guest := make_world(Vector3(9,0,-4),GUEST_SAVE)
 	host.day = 4
 	host.day_time = 37.5
 	host.rain_today = true
-	host.weekly_market.update()
-	host.plaza_merchant.update()
-	host.weekly_market.shoppers[0].hide()
-	host.weekly_market.shoppers[1].position.z += .54
-	guest.day = 2
-	guest.day_time = 101.0
-	guest.weekly_market.update()
-	guest.plaza_merchant.update()
-	var solo_guest_plaza: PackedByteArray = guest.lan_coop.plaza.snapshot()
-	var solo_guest_board: String = guest.weekly_market.board_status.text
+	host.starter_home = true
+	host.lot.rebuild()
+	host.escape_pod.sync_surface()
+	host.recycling_cash = 39.0
+	host.fishing_bait = 3
+	host.town_activities.state.dog = Activities.Dog.SEARCH
+	host.technology.goals.discover(host.technology.goals.DOG_CASE)
+	guest.day = 23
+	guest.town_activities.state.porch_day = 22
+	guest.neith.trade_day = 22
+	guest.recycling_cash = 71.5
+	guest.hat_owned.append(3)
+	guest.equip_hat(3)
+	var guest_solo: Dictionary = guest.capture_progress()
+	check(guest.save_progress(true),"Guest solo save could not be written")
 	var host_lan: Coop = host.lan_coop
 	var guest_lan: Coop = guest.lan_coop
 	check(host.can_start_coop() and guest.can_start_coop(),"Outdoor co-op must be accessible")
 	host_lan.open(host.can_start_coop())
 	guest_lan.open(guest.can_start_coop())
+	host_lan.lot_picker.select(0)
 	check(host_lan.host_room("127.0.0.1"),"Host did not bind")
 	var code := host_lan.session.code
 	var local_search := PacketPeerUDP.new()
@@ -67,87 +80,186 @@ func run():
 	await cycle(host,guest,8)
 	check(local_search.get_available_packet_count() > 0,"Host discovery did not reply")
 	local_search.close()
-	var bad := "000000" if code != "000000" else "000001"
 	guest_lan.address_field.text = "127.0.0.1"
-	guest_lan.code_field.text = bad
+	guest_lan.code_field.text = "000000" if code != "000000" else "000001"
 	guest_lan.join_button.pressed.emit()
 	await cycle(host,guest,16)
 	check(guest_lan.session.state == Session.State.IDLE and guest_lan.session.notice.contains("code"),"Wrong room code was not rejected")
 	check(host_lan.session.state == Session.State.HOSTING,"Wrong code interrupted the lobby")
-	await cycle(host,guest,40)
-	var host_solo: Dictionary = host.capture_progress()
-	check(guest.replace_player_character(6),"Could not set guest character")
-	guest.appearance_preset = 6
-	guest.hat_owned.append(3)
-	guest.equip_hat(3)
-	var guest_solo: Dictionary = guest.capture_progress()
+	await create_timer(.8).timeout
+	await cycle(host,guest,8)
 	guest_lan.code_field.text = code
 	guest_lan.join_button.pressed.emit()
-	await cycle(host,guest,40)
-	check(host_lan.session.state == Session.State.PLAYING and guest_lan.session.state == Session.State.PLAYING,"Two game worlds did not connect")
-	if not host_lan.remote or not guest_lan.remote:
+	await cycle(host,guest,32)
+	if not host_lan.playing() or not guest_lan.playing():
+		check(false,"The two game worlds did not connect: "+guest_lan.session.notice)
 		quit(1)
 		return
-	check(host_lan.remote.visible and guest_lan.remote.visible,"The two avatars did not appear")
-	check(host_lan.remote_look[0] == 6 and host_lan.remote_look[6] == 4,"The guest look and hat did not replicate")
-	check(host.alien.position.distance_to(guest.alien.position) < 3.2,"The avatars did not meet at the plaza")
-	check(not host.world_blocked(host.alien.position,Vector3.INF) and not guest.world_blocked(guest.alien.position,Vector3.INF),"A plaza spawn intersects an obstacle")
-	check(not host.save_progress() and not guest.save_progress(),"Co-op replaced a single-player save")
-	check(guest.weekly_market.stalls.visible and guest.weekly_market.order_stall.visible,"The guest saw their own closed stalls during the host's open market")
-	check(guest.plaza_merchant.stand.visible and guest.plaza_merchant.stand.position.is_equal_approx(host.plaza_merchant.stand.position),"The traveling merchant did not replicate")
-	check(not guest.weekly_market.shoppers[0].visible and guest.weekly_market.shoppers[1].visible,"The guest's market crowd did not match the host's")
-	check(guest.weekly_market.shoppers[1].position.is_equal_approx(host.weekly_market.shoppers[1].position),"A market shopper's position did not replicate")
-	check(guest.weekly_market.board_status.text==host.weekly_market.board_status.text,"The market board disagreed")
-	check(guest.world_blocked(guest.weekly_market.BOOTH,Vector3.INF) and guest.world_blocked(guest.weekly_market.ORDER_STALL,Vector3.INF),"Synced market counters did not block movement")
-	check(guest.rain_mesh.visible and guest.day_environment.environment.background_color.is_equal_approx(host.day_environment.environment.background_color),"Guest weather or daylight did not match the host")
-	check(guest.day == 2 and guest.day_time == 101.0,"Shared lighting rewrote the guest's local date or time")
+	check(guest.escape_pod.crash_time>=0.0 and guest.escape_pod.hole()==Coop.Lots.SITES[0],"Player 2 did not crash at the selected east lot")
+	check(host.alien.position.distance_to(Vector3(130,0,28))<.1,"Hosting moved Player 1")
+	check(guest.cash_cents()==0 and guest.fishing_bait==0 and guest.hat_owned.is_empty(),"Player 2 inherited money or items")
+	check(not guest.starter_home and guest.appearance_preset==1,"Player 2 did not start as a fresh character")
+	check(guest.day==host.day and guest.rain_today==host.rain_today,"Guest did not join the host's calendar and weather")
+	check(guest.technology.goals.known(guest.technology.goals.DOG_CASE),"Existing quest discovery did not reach Player 2")
+	var host_resident: Node3D = host.local_residents[0]
+	var guest_resident: Node3D = guest.local_residents[0]
+	host_resident.position = Vector3(-6,0,62)
+	guest_resident.position = Vector3(18,0,68)
+	host_resident.show()
+	guest_resident.show()
+	await cycle(host,guest,4)
+	check(not host_resident.visible and not guest_resident.visible,"Solo residents appeared in the shared plaza")
+	guest.escape_pod.skip.pressed.emit()
+	check(guest.escape_pod.inside,"Skipping the new crash did not open the guest pod")
+	guest.escape_pod.use_door()
+	check(guest.alien.position.distance_to(guest.escape_pod.surface_exit())<.05,"Guest hatch exited at the wrong lot")
+	check(not guest.world_blocked(guest.alien.position,Vector3.INF),"The crash exit intersects an obstacle")
+	guest.house_co_owner.close_greeting()
+	await cycle(host,guest,24)
+	check(host_lan.remote.visible and guest_lan.remote.visible,"The two avatars did not appear outdoors")
 	var guest_start: Vector3 = guest.alien.position
-	touch_joystick(guest,true,Vector2(-55,0))
-	await cycle(host,guest,12)
-	check(host_lan.remote.position.distance_to(guest_start) > .35,"The host did not see the guest move while the joystick was held")
-	check(host_lan.remote_character and host_lan.remote_character.walking_speed > 1.0,"The guest appeared to slide instead of walking")
+	touch_joystick(guest,true,Vector2(0,55))
+	await cycle(host,guest,18)
+	check(host_lan.remote.position.distance_to(guest_start)>.35,"The host did not see the guest move while the joystick was held")
 	touch_joystick(guest,false)
-	await cycle(host,guest,28)
-	check(guest_start.distance_to(guest.alien.position) > .8,"The guest could not walk at the plaza")
-	check(host_lan.remote.position.distance_to(guest.alien.position) < .08,"The host did not see the guest move")
-	var host_start: Vector3 = host.alien.position
-	touch_joystick(host,true,Vector2(0,55))
-	await cycle(host,guest,12)
-	check(guest_lan.remote.position.distance_to(host_start) > .35,"The guest did not see the host move while the joystick was held")
-	touch_joystick(host,false)
-	await cycle(host,guest,28)
-	check(host_start.distance_to(host.alien.position) > .8,"The host could not walk at the plaza")
-	check(guest_lan.remote.position.distance_to(host.alien.position) < .08,"The guest did not see the host move")
-	host.alien.rotation.y = TAU*2.0+.75
-	host.teleport_player(host.alien.position+Vector3(1.0,0,0))
 	await cycle(host,guest,20)
-	check(guest_lan.remote.position.distance_to(host.alien.position) < .08,"The remote avatar froze when its sender turned through a full circle")
-	check(absf(angle_difference(guest_lan.remote.rotation.y,.75)) < .08,"The remote avatar faced the wrong way after a full turn")
+	check(host_lan.remote.position.distance_to(guest.alien.position)<.1,"The guest did not stop on the host's screen")
+
+	guest.enter_business_room(GameScript.ShopLife.Venue.HOUSE_CO)
+	guest.open_business_catalog()
+	check(guest.claim_starter_home(),"Player 2 could not claim their tent at House Co")
+	check(not guest.buy_house_product(0),"Player 2 bought a house upgrade on Player 1's balance")
+	guest.collected_litter = [0,0,0,30]
+	guest.cash_out_recycling()
+	var starting_money: int = guest.cash_cents()
+	check(starting_money>0 and host.cash_cents()==3900,"Recycling did not pay just the guest")
+	check(guest.buy_house_product(0),"Player 2 could not purchase a tent upgrade")
+	check(guest.cash_cents()<starting_money and not host.house_owned.has(0),"A tent upgrade affected the other player")
+	guest.close_shop_computer()
+	guest.leave_business_room()
+	guest.teleport_player(guest.alien_home)
+	check(guest.lot.footprint().get_center().distance_to(Vector2(126,22))<1.0,"The guest tent is not on the selected lot")
+	check(guest.world_blocked(Coop.Lots.SITES[0],Vector3.INF),"The guest tent is missing its solid footprint")
+
+	host.town_activities.state.borrow = Activities.Borrow.RETURN
+	guest.fishing_bait = 8
+	await cycle(host,guest,32)
+	check(guest.town_activities.state.borrow==Activities.Borrow.RETURN,"Host quest progress did not reach Player 2")
+	var before: int = guest.cash_cents()
+	guest.town_activities.finish_borrow(true)
+	await cycle(host,guest,32)
+	check(host.town_activities.state.borrow==Activities.Borrow.DONE and host.town_activities.state.borrow_truth,"Guest quest completion did not reach the host")
+	check(guest.cash_cents()==before+200 and host.cash_cents()==3900,"Quest cash was missing, duplicated or shared")
+	check(guest.fishing_bait==8 and host.fishing_bait==3,"Items crossed profiles")
+	check(host_lan.lots.other_state.tent,"The host did not see Player 2’s tent")
+	check(host.world_blocked(Coop.Lots.SITES[0],Vector3.INF),"The partner tent does not block walking")
+
+	host.town_activities.state.shift = Activities.Shift.TAB
+	await cycle(host,guest,30)
+	var host_before: int = host.cash_cents()
+	var guest_before: int = guest.cash_cents()
+	host.town_activities.finish_shift(true)
+	guest.town_activities.finish_shift(false)
+	await cycle(host,guest,32)
+	check(host.cash_cents()==host_before+500 and guest.cash_cents()==guest_before,"Concurrent quest turn-ins paid twice")
+	check(host.town_activities.state.tab==1 and guest.town_activities.state.tab==1,"Concurrent quest choices disagreed")
+
+	host.adventure.clues |= host.adventure.bit(host.adventure.Site.RANGER_STATION)
+	guest.adventure.clues |= guest.adventure.bit(guest.adventure.Site.BOG_FIRST_TAG)
+	await cycle(host,guest,32)
+	check(host.adventure.clues==guest.adventure.clues and host.adventure.saw(host.adventure.Site.BOG_FIRST_TAG)
+		and guest.adventure.saw(guest.adventure.Site.RANGER_STATION),"Concurrent story discoveries were lost")
+
+	host.teleport_player(host.TownLegacy.COMMUNITY_DESK)
+	host.town_legacy.accept_legend(0)
+	host.technology.close_panel()
+	await cycle(host,guest,30)
+	var legend: int = guest.technology.goals.LEGEND_START
+	check(guest.technology.goals.known(legend),"A legendary quest accepted by the host did not reach Player 2")
+	host.town_legacy.state.legend_steps[0] = host.TownLegacy.LEGENDS[0].sites.size()
+	await cycle(host,guest,30)
+	var guest_before_legend: int = guest.cash_cents()
+	var host_before_legend: int = host.cash_cents()
+	guest.teleport_player(guest.town_legacy.legend_sites[0][-1].position)
+	guest.town_legacy.finish_chapter(0)
+	guest.technology.close_panel()
+	await cycle(host,guest,30)
+	check(guest.technology.goals.finished(legend) and host.technology.goals.finished(legend),"Legend completion did not reach both players")
+	check(guest.cash_cents()==guest_before_legend+int(host.TownLegacy.LEGENDS[0].reward)
+		and host.cash_cents()==host_before_legend,"The legendary quest reward went to the wrong player")
+
+	host.adventure.recovered = host.adventure.PART_MASK
+	host.adventure.installed = host.adventure.PART_MASK
+	host.adventure.ending = host.adventure.Ending.EARTH
+	await cycle(host,guest,30)
+	check(guest.adventure.ending==host.adventure.Ending.EARTH,"The host's story ending did not reach Player 2")
+
 	var extra := Session.new()
 	extra.join("127.0.0.1",code)
-	for i in range(25):
+	for i in range(18):
 		extra.tick()
 		await cycle(host,guest,1)
 	check(extra.state != Session.State.PLAYING and host_lan.session.state == Session.State.PLAYING,"A third player could join")
 	extra.stop()
-	guest_lan.game_button.pressed.emit()
-	guest_lan.leave_button.pressed.emit()
-	await cycle(host,guest,20)
-	check(host_lan.session.state == Session.State.HOSTING and guest_lan.session.state == Session.State.IDLE,"The host could not reopen the guest slot")
-	check(host.capture_progress() == host_solo and guest.capture_progress() == guest_solo,"Co-op changed single-player progress")
-	check(guest_lan.plaza.snapshot()==solo_guest_plaza and guest.weekly_market.board_status.text==solo_guest_board,"The guest's solo plaza was not restored")
-	check(not guest.world_blocked(guest.weekly_market.BOOTH,Vector3.INF),"Co-op booth collision leaked into solo play")
-	guest_lan.join_button.pressed.emit()
-	await cycle(host,guest,24)
-	check(host_lan.session.state == Session.State.PLAYING and guest_lan.session.state == Session.State.PLAYING,"Player 2 could not rejoin")
-	host_lan.game_button.pressed.emit()
-	host_lan.leave_button.pressed.emit()
-	await cycle(host,guest,20)
-	check(not guest_lan.remote and not host_lan.remote,"A remote avatar survived after the host closed the room")
-	check(host.capture_progress() == host_solo and guest.capture_progress() == guest_solo,"Closing a hosted room changed solo progress")
-	check(host.town_hud.visible and guest.town_hud.visible,"Solo controls were not restored")
-	host_lan.close_menu()
-	guest_lan.close_menu()
-	if failures == 0:
-		print("Co-op passed live touch movement, full turns, shared plaza state, save isolation, capacity and reconnecting.")
-	quit(0 if failures == 0 else 1)
+
+	var played_day: int = host.day
+	guest.advance_alien_day()
+	await cycle(host,guest,28)
+	check(host.day==played_day+1 and guest.day==host.day,"Guest sleep did not advance the shared world once")
+	var guest_cash: int = guest.cash_cents()
+	guest_lan.leave_room()
+	await cycle(host,guest,50)
+	check(host_lan.session.state==Session.State.HOSTING and not guest_lan.playing(),"Leaving did not reopen the host’s room")
+	# The guest’s outdoor clock can tick after returning to solo mode.
+	var solo_after: Dictionary = guest.capture_progress()
+	solo_after.day_time = guest_solo.day_time
+	check(solo_after==guest_solo,"Co-op leaked into the guest’s solo character")
+	var guest_disk: Dictionary = guest.save_slots.newest(guest.save_slots.read(guest.valid_saved_progress))
+	check(not guest_disk.is_empty() and guest_disk.progress==guest_solo,"Co-op overwrote the guest’s solo save on disk")
+	var host_disk: Dictionary = host.save_slots.newest(host.save_slots.read(host.valid_saved_progress))
+	check(not host_disk.is_empty(),"The host’s co-op checkpoint was not written")
+	if host_disk.is_empty():
+		quit(1)
+		return
+	check(host_disk.progress.coop_player_two.character.fishing_bait==8,"The host save did not contain Player 2’s items")
+	host.apply_save_menu_choice(host_disk.progress)
+	check(host.coop_player_two.lot==0 and host.coop_player_two.landed,"Reloading lost the original crash lot")
+	check(host_lan.host_room("127.0.0.1"),"Host could not reopen the saved room")
+	guest_lan.session.join("127.0.0.1",host_lan.session.code)
+	await cycle(host,guest,36)
+	check(guest_lan.playing() and guest.escape_pod.crash_time<0.0 and guest.starter_home,"Resuming replayed the crash or reset Player 2")
+	check(guest.cash_cents()==guest_cash and guest.fishing_bait==8 and guest.house_owned.has(0),"Guest progress did not survive reloading the host save")
+	check(guest.town_activities.state.borrow==Activities.Borrow.DONE,"Shared quest progress was lost on reload")
+	check(guest.technology.goals.finished(legend) and guest.adventure.ending==host.adventure.Ending.EARTH,
+		"Legend progress or the shared ending was lost on reload")
+	host_resident.position = Vector3(-6,0,62)
+	host_resident.show()
+	host_lan.hide_solo_plaza_residents()
+	check(not host_resident.visible,"The plaza resident was visible before leaving co-op")
+	host_lan.leave_room()
+	await cycle(host,guest,50)
+	check(not host_lan.playing() and not guest_lan.playing() and host_lan.session.state==Session.State.IDLE,"Closing the room did not disconnect both players")
+	check(host_resident.visible,"The plaza resident stayed hidden after co-op ended")
+
+	host.apply_save_menu_choice(host.save_defaults)
+	host.escape_pod.reset()
+	host.alien.show()
+	host_lan.lot_picker.select(1)
+	check(host_lan.host_room("127.0.0.1"),"Host could not start a fresh west-lot room")
+	guest.escape_pod.start_crash()
+	guest_lan.open(guest.can_join_coop())
+	check(guest_lan.host_button.disabled and guest_lan.join_button.is_visible_in_tree(),"A new player could not open Join during the solo intro")
+	guest_lan.session.join("127.0.0.1",host_lan.session.code)
+	await cycle(host,guest,28)
+	check(guest.escape_pod.crash_time>=0.0 and guest.escape_pod.hole()==Coop.Lots.SITES[1],"The west-lot option did not place a new guest at the other lot")
+	guest.escape_pod.skip.pressed.emit()
+	guest.escape_pod.use_door()
+	check(not guest.world_blocked(guest.alien.position,Vector3.INF),"The west-lot exit intersects an obstacle")
+	guest_lan.finish_leave()
+	check(guest.escape_pod.crash_time>=0.0,"Leaving did not restore the guest’s unfinished solo intro")
+	host_lan.finish_leave()
+	DirAccess.remove_absolute(HOST_SAVE)
+	DirAccess.remove_absolute(GUEST_SAVE)
+	if failures==0:
+		print("PASS: LAN discovery, movement, both crash sites, separate cash and items, paid tent upgrades, shared quests and day, save isolation and rejoining.")
+	quit(0 if failures==0 else 1)

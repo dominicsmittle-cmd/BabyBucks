@@ -166,6 +166,7 @@ static func build_land(world: Node3D, half_width: float, half_depth: float):
 		land_face(surface,[rim[i],slopes[i],slopes[next],rim[i],slopes[next],rim[next]],half_width,half_depth)
 	var terrain: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
 	var material := terrain.material_override as StandardMaterial3D
+	world.landscape.land_material = material
 	material.albedo_texture = world.landscape.terrain_texture(half_width,half_depth)
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

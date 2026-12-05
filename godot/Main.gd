@@ -1,6 +1,9 @@
 extends Node3D
 
 var walkers: Array[Node3D] = []
+const ResidentLife := preload("res://ResidentLife.gd")
+const ResidentMotion := preload("res://ResidentMotion.gd")
+var resident_life := ResidentLife.new()
 var traffic: Array[Node3D] = []
 var side_route := Curve3D.new()
 var clock := 0.0
@@ -123,9 +126,11 @@ var roof_damage: Node3D
 var rain_today := false
 var rain_mesh: MultiMeshInstance3D
 var rain_time := 0.0
+var rain_streak: BoxMesh
+var rain_material: StandardMaterial3D
 
 func choose_weather():
-	rain_today = randf() < .25 or day%AlienTechnology.STORM_INTERVAL==0
+	rain_today = randf() < TownCalendar.RAIN_CHANCE[TownCalendar.season(day)] or day%AlienTechnology.STORM_INTERVAL==0
 	rain_mesh.visible = rain_today
 
 func management_button(label_text: String, parent: Control) -> Button:
@@ -288,6 +293,8 @@ func _ready():
 	rain_mat.albedo_color = Color("#a5c7dc")
 	rain_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	streak.material = rain_mat
+	rain_streak = streak
+	rain_material = rain_mat
 	drops.mesh = streak
 	drops.instance_count = 720
 	rain_mesh.multimesh = drops
@@ -375,6 +382,7 @@ func _ready():
 	var old_tent := tent.get_children()
 	if imported_prop("tent-detailedopen",Vector3(-2,0,-4),3.2,tent):
 		for child in old_tent:
+			child.hide()
 			child.queue_free()
 		var model := tent.get_child(-1)
 		exterior_canvas = model.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
@@ -458,6 +466,7 @@ func _ready():
 		if i%3==0:
 			ball(Vector3(0,.86,-.28),Vector3(.48,.58,.28),hat_color,person)
 	setup_alien()
+	resident_life.setup(self)
 	soundscape = Soundscape.new()
 	add_child(soundscape)
 	soundscape.setup(self)
@@ -482,8 +491,13 @@ func _process(delta):
 	if area51.emergence>0.0:
 		area51.step_emergence(delta)
 		return
+	if lan_coop.playing(): lan_coop.restore_plaza_residents()
 	update_alien(delta)
+	if lan_coop.playing(): lan_coop.hide_solo_plaza_residents()
 	town_activities.tick(delta)
+	resident_life.offer_dialogue()
+	odd_jobs.animate(delta)
+	yard_sales.update_sign()
 	area51.tick(delta)
 	disguise.tick(delta)
 	discover_visible_bus_stops()
@@ -507,7 +521,7 @@ func prop_scene(path: String) -> PackedScene:
 func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -> bool:
 	var tree := asset.begins_with("tree")
 	var site := parent.to_global(pos) if tree else pos
-	if tree and park_road_clearance(site): return false
+	if tree and (park_road_clearance(site) or LanCoop.Lots.reserves_tree(site,extent*.5)): return false
 	if tree and OuterAreas.EAST_FOREST.grow(7.0).has_point(Vector2(site.x,site.z)) and not cover_is_clear(site,extent*.4):
 		return false
 	var path := "res://visuals/" + asset + ".glb"
@@ -731,7 +745,6 @@ func map_offset() -> Vector3:
 func _input(event: InputEvent):
 	if area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
 	if lan_coop.controls_game():
-		if lan_coop.accepts_movement(): joystick_touch(event)
 		return
 	if not wall_map_open and is_instance_valid(alien) and (not at_home_mode or inside_mode):
 		alien_touch(event)
@@ -1411,6 +1424,7 @@ func add_household(route: PackedVector3Array, tint: Color):
 		var first: String = household_first[first_index % household_first.size()] if member==0 else household_partner[first_index % household_partner.size()]
 		p.set_meta("resident_name",first+" "+surname)
 		p.set_meta("household",index)
+		resident_life.register(p,index,member,route)
 		p.set_meta("wait",float(index%5)*3.0+member*9.0)
 		p.set_meta("home_wait",12.0+float(index%4)*4.0+member*5.0)
 		var label := Label3D.new()
@@ -1475,20 +1489,30 @@ func update_travelers(delta: float):
 
 func update_local_residents(delta: float):
 	update_travelers(delta)
+	resident_life.update_choices(day,day_time,rain_today,delta)
 	for i in range(local_residents.size()):
 		var p := local_residents[i]
 		var route := local_routes[i]
-		var evening := 88.0+float(i%7)*.8
-		if day_time>=evening:
+		var citizen := resident_life.resident_for(p)
+		var evening := resident_life.evening(citizen) if citizen else 88.0+float(i%7)*.8
+		var head_home := day_time>=evening or (citizen!=null and citizen.purpose==ResidentLife.Need.SHELTER)
+		if citizen and resident_life.update_outing(citizen,delta,head_home): continue
+		if head_home:
+			if citizen and resident_life.paused(citizen,delta): continue
 			update_resident_return(p,route,delta)
 			continue
-		var departure := 1.0+float(i%7)*.72
+		if p.has_meta("night_step"):
+			var return_step: int = p.get_meta("night_step")
+			p.set_meta("waypoint",return_step%route.size())
+			p.remove_meta("night_step")
+		var departure := resident_life.departure(citizen) if citizen else 1.0+float(i%7)*.72
 		if day_time<departure and (p.has_meta("night_home") or p.position.distance_to(route[0])<.12):
 			if not p.has_meta("night_home"): put_resident_home(p,route[0])
 			continue
 		if p.has_meta("night_home"):
 			p.remove_meta("night_home")
 			p.show()
+		if citizen and resident_life.paused(citizen,delta): continue
 		var wait: float = p.get_meta("wait")
 		if wait > 0:
 			p.set_meta("wait",wait-delta)
@@ -1510,9 +1534,12 @@ func update_local_residents(delta: float):
 			if p.position.distance_to(route[j])>.15: continue
 			p.set_meta("waypoint",(j+1)%route.size())
 			p.set_meta("wait",1.5+float(i%5)*.5 if j==0 else .6)
+			if citizen: resident_life.pause_at(citizen,route,j)
 			continue
 		p.rotation.y = lerp_angle(p.rotation.y,atan2(movement.x,movement.z),minf(delta*7.0,1.0))
-		p.position = p.position.move_toward(target,delta*(4.0 if float(p.get_meta("flee_until",0.0))>clock else 2.2))
+		var pace := resident_life.pace(citizen) if citizen else 2.2
+		if float(p.get_meta("flee_until",0.0))>clock: pace = 4.0
+		p.position = p.position.move_toward(target,delta*pace)
 		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
 		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
 		sync_cozy_arms(p)
@@ -1535,6 +1562,7 @@ func update_resident_return(person: Node3D, route: PackedVector3Array, delta: fl
 		person.set_meta("night_step",step+int(person.get_meta("night_direction")))
 
 func put_resident_home(person: Node3D, home: Vector3):
+	resident_life.reset_motion(person)
 	person.position = home
 	person.hide()
 	person.set_meta("night_home",true)
@@ -1977,10 +2005,18 @@ func update_tom(person: Node3D, delta: float):
 		person.show()
 	if tom_pause>0.0:
 		tom_pause -= delta
+		var pose := ResidentMotion.Pose.WORK if tom_waypoint in [1,5] else ResidentMotion.Pose.IDLE
+		if person.position.distance_squared_to(alien.position)<3.5*3.5 and tom_waypoint==5:
+			pose = ResidentMotion.Pose.WAVE
+		ResidentMotion.set_pose(person,pose)
+		sync_cozy_arms(person)
+		ResidentMotion.animate_mesh(person,clock,1.0)
 		return
+	ResidentMotion.set_pose(person,ResidentMotion.Pose.IDLE)
+	ResidentMotion.animate_mesh(person,clock,0.0)
 	if walk_npc(person,TOM_FORECOURT[tom_waypoint],delta,2.15):
 		tom_waypoint = (tom_waypoint+1)%TOM_FORECOURT.size()
-		tom_pause = 1.65 if tom_waypoint in [1,5] else .45
+		tom_pause = 2.8 if tom_waypoint in [1,5] else .65
 
 var laundry_crew: Array[Node3D] = []
 
@@ -2931,18 +2967,22 @@ func setup_alien():
 	save_menu.add_child(coop_button)
 	coop_button.pressed.connect(func():
 		settings_panel.hide()
-		lan_coop.open(can_start_coop()))
+		lan_coop.open(can_join_coop()))
 	var quit_button := Button.new()
 	quit_button.text = "Quit"
 	save_menu.add_child(quit_button)
 	quit_button.pressed.connect(func():
 		var confirm := ConfirmationDialog.new()
 		confirm.title = "Quit game?"
-		confirm.dialog_text = "Unsaved progress will be lost."
-		confirm.ok_button_text = "Quit without saving"
+		confirm.dialog_text = "Save both characters to the host’s world and quit?" if lan_coop.playing() else "Unsaved progress will be lost."
+		confirm.ok_button_text = "Save and quit" if lan_coop.playing() else "Quit without saving"
 		settings_panel.add_child(confirm)
 		confirm.confirmed.connect(func():
 			flush_mix_options()
+			if lan_coop.playing():
+				lan_coop.quit_after_leaving = true
+				lan_coop.leave_room()
+				return
 			save_ready = false
 			get_tree().quit())
 		confirm.canceled.connect(confirm.queue_free)
@@ -2987,6 +3027,10 @@ func setup_alien():
 	lan_coop.setup(self,root)
 	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
 	town_activities.setup(self,root)
+	town_legacy.setup(self)
+	odd_jobs.setup(self)
+	yard_sales.setup(self)
+	refresh_season()
 	camera_focus = alien.position
 	follow_player(0.0)
 
@@ -2998,6 +3042,9 @@ func can_start_coop() -> bool:
 		or player_stun.stun_left>0 or shop_life.panel.visible
 		or technology.panel.visible or adventure.launch.visible or load_menu.visible or options_menu.visible or appearance_menu.visible
 		or bus_picker.visible or forced_player_motion() or disguise.charging() or area51.cutscene.active() or area51.emergence>0.0 or area51.pursuing() or not alien.visible)
+
+func can_join_coop() -> bool:
+	return can_start_coop() or (not starter_home and (escape_pod.crash_time>=0.0 or escape_pod.inside))
 
 func player_motion() -> Vector2:
 	if disguise.charging() or area51.cutscene.active(): return Vector2.ZERO
@@ -3134,9 +3181,9 @@ func update_alien(delta: float):
 		update_business_room(delta)
 		return
 	clock += delta
-	day_time += delta*DAY_CLOCK_RATE
-	if day_time >= 150:
-		advance_alien_day()
+	if not lan_coop.is_guest():
+		day_time += delta*DAY_CLOCK_RATE
+		if day_time >= 150: advance_alien_day()
 	update_wild_edges(delta)
 	update_civilian_traffic(delta)
 	update_sanitation(delta)
@@ -3268,9 +3315,11 @@ func update_rain(delta: float):
 
 func animate_rain(delta: float):
 	if not rain_mesh.visible: return
-	rain_time = fposmod(rain_time + delta*8.0,14.0)
+	var snowy := TownCalendar.season(day)==3
+	rain_time = fposmod(rain_time + delta*(2.5 if snowy else 8.0),14.0)
 	for j in range(rain_mesh.multimesh.instance_count):
 		var pos := Vector3(camera_focus.x+float(j%36)*2-35,fposmod(float(j)*1.73-rain_time,14),camera_focus.z+floorf(j/36.0)*2.7-26)
+		if snowy: pos.x += sin(pos.y*.43+j*.79)*.66
 		rain_mesh.multimesh.set_instance_transform(j,Transform3D(Basis.IDENTITY,pos))
 
 func enter_water():
@@ -3390,6 +3439,13 @@ enum BusState { IDLE, COMING, WAITING, BOARDING, RIDING, LEAVING }
 const BusMenu := preload("res://BusMenu.gd")
 const TownActivities := preload("res://TownActivities.gd")
 var town_activities := TownActivities.new()
+const TownCalendar := preload("res://TownCalendar.gd")
+const TownLegacy := preload("res://TownLegacy.gd")
+var town_legacy := TownLegacy.new()
+const OddJobs := preload("res://OddJobs.gd")
+const YardSales := preload("res://YardSales.gd")
+var odd_jobs := OddJobs.new()
+var yard_sales := YardSales.new()
 const BUS_DETOUR_CHANCE := .10
 
 enum BusBranch { WESTWOOD, FORGOTTEN_TOWN, SOUTHSIDE, PINEWATCH, MAPLE_LAKE, MARKET, CLIFFS, TACKLE, OLD_TOWN, QUARRY }
@@ -3745,6 +3801,7 @@ func cash_out_recycling():
 	recycling_cash += amount
 	collected_litter = [0,0,0,0]
 	wet_boots = 0
+	odd_jobs.boot_tags.clear()
 	wet_tires = 0
 	recycle_notice = "Recycled • +$%.2f" % amount
 	recycle_notice_time = 4.0
@@ -4318,7 +4375,7 @@ func night_patrol_active() -> bool:
 	return (day_time>=start or (disguise.report_alert>0.0 and disguise.at_night())) and day_time<150.0
 
 func refresh_day_hud():
-	town_hud.show_day(day,"Night patrol" if night_patrol_active() else community_period(),day_time/150.0)
+	town_hud.show_day(day,"Night patrol" if night_patrol_active() else community_period(),day_time/150.0,TownCalendar.SEASONS[TownCalendar.season(day)])
 
 func make_patrol_officer(at: Vector3, random_source: RandomNumberGenerator = null) -> Node3D:
 	var officer := Node3D.new()
@@ -4408,7 +4465,7 @@ func update_night_police(delta: float, player_step: Vector3 = Vector3.ZERO):
 		else:
 			alien.position = escort_vehicle.position
 		return
-	if not on_duty or at_home_mode or emergency_active or recovery_time>0 or alien.position.distance_to(alien_home)<4.0 or alien.position.distance_to(EscapePod.EXIT)<2.2:
+	if not on_duty or at_home_mode or emergency_active or recovery_time>0 or alien.position.distance_to(alien_home)<4.0 or alien.position.distance_to(escape_pod.surface_exit())<2.2:
 		if is_instance_valid(active_officer): end_police_contact()
 		return
 	if not is_instance_valid(active_officer):
@@ -4648,6 +4705,7 @@ func set_appearance_preset(index: int):
 	if not replace_player_character(index): return
 	appearance_preset = index
 	area51.clear_identity()
+	resident_life.clear_identity()
 	town_economy.outfit = -1
 	var colors: Array = AppearanceMenu.PRESET_COLORS[index]
 	disguise_indices = colors.slice(0,3)
@@ -4885,7 +4943,9 @@ func update_business_room(delta: float):
 		view_camera.position = room.position+Vector3(4,13,19)
 		view_camera.look_at(room.position)
 		alien_status.text = "History Hall"
-		apply_home_actions(HistoryHall.actions(local))
+		var actions := HistoryHall.actions(local)
+		if town_legacy.near_museum_desk(local): actions[0] = "Museum donations"
+		apply_home_actions(actions)
 		update_main_building_controls(room,delta)
 		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.28 and direction.z>.12:
 			leave_business_room()
@@ -5002,12 +5062,18 @@ var ambulance_loaded := false
 var second_bear: Node3D
 var second_den := Vector3(-77,0,38)
 
+func refresh_season():
+	var season := TownCalendar.season(day)
+	landscape.set_season(season)
+	rain_streak.size = Vector3(.065,.065,.065) if season==3 else Vector3(.025,.35,.025)
+	rain_material.albedo_color = Color("#f4f8ff") if season==3 else Color("#a5c7dc")
+
 func update_daylight(at_time: float = -1.0):
 	var time := day_time if at_time<0.0 else at_time
 	var hour := fposmod(6.0+time/150.0*24.0,24.0)
 	var daylight := smoothstep(6.0,8.0,hour)*(1.0-smoothstep(21.0,23.5,hour))
 	var twilight := clampf(1.0-absf(hour-21.75)/.75,0,1)
-	var sky_color := Color("#273749").lerp(Color("#b6cfcc"),daylight)
+	var sky_color := Color("#273749").lerp(TownCalendar.SKY[TownCalendar.season(day)],daylight)
 	sky_color = sky_color.lerp(Color("#ca957d"),twilight*.48)
 	day_environment.environment.background_color = sky_color
 	day_environment.environment.ambient_light_color = Color("#e2e8ed").lerp(Color("#fff1df"),daylight)
@@ -5100,9 +5166,20 @@ func wake_in_respawn_tube(message: String):
 	refresh_recycling_hud()
 
 func advance_alien_day():
+	if lan_coop.is_guest():
+		lan_coop.requested_day = day
+		return
+	apply_day_advance()
+
+func apply_day_advance():
 	var interrupted_day := day_time<CIVILIAN_EVENING
 	day_time = 0
 	day += 1
+	resident_life.new_day(day)
+	town_legacy.next_day()
+	yard_sales.refresh()
+	odd_jobs.stop_horns()
+	refresh_season()
 	bog_town.refresh_porch()
 	adventure.next_day()
 	area51.task_force.next_day()
@@ -5140,8 +5217,11 @@ func setup_sleep_overlay(root: Control):
 	sleep_caption.add_theme_color_override("font_shadow_color",Color("#211c19"))
 	sleep_overlay.hide()
 
+var sleep_start_day := 0
+
 func begin_sleep(room: SleepRoom, pillow: Vector3, approach: Vector3):
 	sleep_room = room
+	sleep_start_day = day
 	if room==SleepRoom.HOME: lot.show_bed_canopy(false)
 	sleeping_transition = true
 	sleep_elapsed = 0.0
@@ -5206,7 +5286,7 @@ func update_sleep_transition(delta: float):
 		if sleep_elapsed<SLEEP_DAWN: return
 	if not sleep_advanced:
 		sleep_advanced = true
-		advance_alien_day()
+		if day==sleep_start_day: advance_alien_day()
 		if sleep_room==SleepRoom.HOME and house_installed.get(HouseCatalog.slot(HouseCatalog.TACKLE_TIN),-1)==HouseCatalog.TACKLE_TIN:
 			fishing_bait += 2
 		stick_base.hide()
@@ -5441,7 +5521,10 @@ func refresh_dock_odds():
 	if dock_day==day: return
 	dock_odds.clear()
 	for i in range(dock_positions.size()):
-		dock_odds.append(FishingCatch.daily_odds(day,i))
+		var odds := FishingCatch.daily_odds(day,i)
+		var lake := i>=FishingCatch.RIVER_DOCKS and i<FishingCatch.BOG_FIRST_DOCK
+		TownCalendar.adjust_fishing(odds,day,lake and town_legacy.project_finished(1))
+		dock_odds.append(odds)
 	dock_day = day
 
 func build_community_center():
@@ -5747,15 +5830,22 @@ Medium %d%%  Large %d%%  Trophy %d%%" % [
 	fishing_button(FishingAction.CAST,action,disabled)
 
 func land_fishing_catch() -> String:
+	if odd_jobs.trophy_hook(cast_dock): return odd_jobs.timed_pike()
+	var clue := odd_jobs.fish_line(cast_dock)
+	if not clue.is_empty(): return clue
 	var weights := dock_odds[cast_dock]
 	var outcome := FishingCatch.fish_only_outcome(weights,randi_range(0,FishingCatch.fish_weight(weights)-1)) if cast_uses_peanut else FishingCatch.outcome_at(weights,randi_range(0,99))
 	if outcome>=FishingCatch.FIRST_FISH and outcome<FishingCatch.TIRE:
-		fish_catch.append(FishingCatch.new_fish(outcome,cast_dock))
+		var fish := FishingCatch.new_fish(outcome,cast_dock)
+		fish_catch.append(fish)
+		if town_legacy.record_fish(fish,cast_dock):
+			return "New derby best • %.2f kg" % (FishingCatch.weight_of(fish)/1000.0)
 		return "Fish caught • Take it to the scale"
 	var item := "Old boot" if outcome==FishingCatch.BOOT else "Tire" if outcome==FishingCatch.TIRE else "Can"
 	if litter_count()>=30: return item+" went back in • Trash bag is full"
 	if outcome==FishingCatch.BOOT:
 		wet_boots += 1
+		return odd_jobs.add_boot(cast_dock)
 	elif outcome==FishingCatch.TIRE:
 		wet_tires += 1
 	else:
@@ -5880,7 +5970,8 @@ func setup_object_controls(root: Control):
 
 func object_action(i: int):
 	if active_business==HISTORY_HALL:
-		HistoryHall.interact(self,i,alien.position-business_rooms[HISTORY_HALL].position)
+		if i==0 and town_legacy.at_museum(): town_legacy.show_museum()
+		else: HistoryHall.interact(self,i,alien.position-business_rooms[HISTORY_HALL].position)
 		return
 	if active_business==NEITH_MARKET:
 		neith.market_action(i)
@@ -6072,7 +6163,7 @@ func register_cover(at: Vector3, crown: float, collision: float):
 
 func cover_is_clear(at: Vector3, radius: float) -> bool:
 	var point := Vector2(at.x,at.z)
-	if at.distance_to(EscapePod.HOLE)<radius+2.1: return false
+	if at.distance_to(EscapePod.HOLE)<radius+2.1 or LanCoop.Lots.reserves_tree(at,radius): return false
 	for spot: Vector3 in OuterAreas.FIND_CLEARINGS:
 		if point.distance_to(Vector2(spot.x,spot.z))<radius+1.85: return false
 	for spot: Vector3 in OuterAreas.FOREST_SIGN_SPOTS:
@@ -6097,7 +6188,7 @@ func clear_item_position(at: Vector3) -> Vector3:
 
 func item_ground_is_clear(at: Vector3) -> bool:
 	if absf(at.x)>MAP_HALF_WIDTH or absf(at.z)>MAP_HALF_DEPTH: return false
-	if at.distance_to(EscapePod.HOLE)<2.0 or OuterAreas.in_district_water(at) or absf(at.z-river_z(at.x))<3.5: return false
+	if at.distance_to(escape_pod.hole())<2.0 or OuterAreas.in_district_water(at) or absf(at.z-river_z(at.x))<3.5: return false
 	if world_blocked(at,Vector3.INF): return false
 	var point := Vector2(at.x,at.z)
 	for cover: Vector4 in cover_cells.get(solid_cell(point),[]):
@@ -6163,6 +6254,9 @@ func world_blocked(p: Vector3, previous: Vector3) -> bool:
 	var point := Vector2(p.x,p.z)
 	var old := Vector2(previous.x,previous.z)
 	if weekly_market.blocks_step(point,old): return true
+	if is_instance_valid(escape_pod.crater) and escape_pod.blocks_surface(point,old): return true
+	var partner_lot: Rect2 = lan_coop.lots.other_bounds
+	if partner_lot.has_point(point) and not partner_lot.has_point(old): return true
 	if starter_home and is_instance_valid(lot):
 		var footprint := lot.footprint().grow(.23)
 		if footprint.has_point(point) and not footprint.has_point(old): return true
@@ -6847,13 +6941,16 @@ var save_slots := SaveSlots.new()
 var autosave_enabled := true
 var save_ready := false
 var save_defaults := {}
+var coop_player_two := {}
 const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","appearance_preset","disguise_indices","eye_color_index","shoe_color_index","bed_index","rug_index","canvas_index","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
 	"jail_release_day","jail_losses","jail_cellmate","jail_escape_ready",
 	"wet_tires","peanut_butter_bait","discovered_bus_stops"]
 
 func capture_progress() -> Dictionary:
 	var progress := {"shop_life":shop_life.snapshot(),"lot_fixtures":lot.fixtures,
-		"town_activities":town_activities.snapshot(),
+		"resident_life":resident_life.snapshot(),
+		"town_activities":town_activities.snapshot(),"town_legacy":town_legacy.snapshot(),
+		"odd_jobs":odd_jobs.snapshot(),"yard_sales":yard_sales.snapshot(),
 		"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
 		"pda_goals":technology.goals.snapshot(),"graywater_witness":bog_town.witness_snapshot(),
@@ -6868,7 +6965,7 @@ func capture_progress() -> Dictionary:
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
 	if forced_player_motion():
 		progress.position.y = ground_height(progress.position)
-	if progress.inside_escape_pod: progress.position = EscapePod.EXIT
+	if progress.inside_escape_pod: progress.position = escape_pod.surface_exit()
 	if active_business>=0: progress.position = business_doorstep(active_business)
 	if active_business in WestwoodMarket.DEPARTMENTS: progress.position = WestwoodMarket.EXIT_AT
 	if active_business==QUARRY_MINE:
@@ -6880,14 +6977,17 @@ func capture_progress() -> Dictionary:
 	progress.land_layout = LAND_LAYOUT
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:
 		progress.position = BUS_STOPS[bus_departure].shelter
+	if not coop_player_two.is_empty() and not lan_coop.is_guest():
+		progress.coop_player_two = coop_player_two
 	return progress.duplicate(true)
 
 func save_progress(autosave: bool = false, slot: int = -1) -> bool:
-	if not save_ready or lan_coop.controls_game() or area51.cutscene.active(): return false
+	if not save_ready or area51.cutscene.active(): return false
+	if lan_coop.is_guest(): return lan_coop.request_save()
 	if not autosave and slot not in range(SaveSlots.FIRST_MANUAL,SaveSlots.COUNT): return false
 	return save_slots.write(SaveSlots.AUTOSAVE if autosave else slot,capture_progress(),valid_saved_progress)
 
-func valid_saved_progress(progress: Variant) -> bool:
+func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool:
 	if not progress is Dictionary or not progress.get("day") is int or progress.day < 1:
 		return false
 	var position: Variant = progress.get("position", alien_home)
@@ -6924,6 +7024,10 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if not valid_house_account(progress) or not town_economy.valid_snapshot(progress.get("town_economy",{})): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not town_activities.valid_snapshot(progress.get("town_activities",{}),progress.day): return false
+	if not resident_life.valid_snapshot(progress.get("resident_life",{}),progress.day): return false
+	if not town_legacy.valid_snapshot(progress.get("town_legacy",{}),progress.day): return false
+	if not odd_jobs.valid_snapshot(progress.get("odd_jobs",{}),progress.day,progress.get("wet_boots",0)): return false
+	if not yard_sales.valid_snapshot(progress.get("yard_sales",{}),progress.day): return false
 	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
 	if not technology.goals.valid_snapshot(progress.get("pda_goals",{})): return false
 	if not bog_town.valid_witness(progress.get("graywater_witness",{}),progress.day): return false
@@ -6964,6 +7068,13 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if losses==JailRoom.MAX_LOSSES and progress.get("jail_escape_ready",false): return false
 	for field in ["bed_index", "rug_index", "canvas_index"]:
 		if progress.get(field, 0) < 0 or progress.get(field, 0) >= interior_palette.size():
+			return false
+	if progress.has("coop_player_two"):
+		var partner: Variant = progress.coop_player_two
+		if not allow_partner or not partner is Dictionary or not partner.get("lot") is int \
+			or partner.lot not in range(LanCoop.Lots.SITES.size()) or not partner.get("landed") is bool:
+			return false
+		if not valid_saved_progress(partner.get("character"),false) or partner.character.day>progress.day:
 			return false
 	var offer_index: int = progress.get("hat_offer", 0)
 	return offer_index >= 0 and offer_index < hat_names.size()
@@ -7046,9 +7157,17 @@ func setup_load_menu(root: Control):
 	load_menu.new_game_requested.connect(start_new_game)
 
 func show_load_history():
+	if lan_coop.is_guest():
+		settings_panel.hide()
+		show_notice("Leave co-op to load your solo game")
+		return
 	open_save_menu(false)
 
 func show_manual_save():
+	if lan_coop.is_guest():
+		settings_panel.hide()
+		lan_coop.request_save()
+		return
 	open_save_menu(true)
 
 func open_save_menu(writing: bool):
@@ -7068,6 +7187,8 @@ func apply_manual_save(slot: int):
 		load_menu.save_failed()
 
 func apply_save_menu_choice(progress: Dictionary):
+	if lan_coop.is_guest(): return
+	lan_coop.before_load()
 	load_menu.hide()
 	reset_for_load()
 	restore_progress(progress)
@@ -7138,6 +7259,7 @@ func reset_for_load():
 	door_delay = 1.0
 
 func restore_progress(progress: Dictionary):
+	coop_player_two = progress.get("coop_player_two",{}).duplicate(true)
 	var values := save_defaults.duplicate(true)
 	values.merge(progress.duplicate(true), true)
 	for field in SAVE_FIELDS:
@@ -7158,7 +7280,8 @@ func restore_progress(progress: Dictionary):
 	town_economy.restore(progress.get("town_economy",{}))
 	adventure.restore(progress.get("adventure",{}))
 	technology.robot.reset()
-	technology.goals.restore(progress.get("pda_goals",{}))
+	var legacy_legend_ids := progress.has("town_legacy") and not progress.has("resident_life")
+	technology.goals.restore(progress.get("pda_goals",{}),legacy_legend_ids)
 	bog_town.restore_witness(progress.get("graywater_witness",{}),adventure.casebook.done(adventure.casebook.graywater_case))
 	neith.restore(progress.get("neith_network",{}))
 	area51.diversion_day = progress.get("area51_diversion_day",0)
@@ -7168,6 +7291,12 @@ func restore_progress(progress: Dictionary):
 	area51.task_force.restore_case(progress.get("area51_case",{}))
 	shop_life.restore(progress.get("shop_life",{}))
 	town_activities.restore(progress.get("town_activities",{}))
+	resident_life.restore(progress.get("resident_life",{}))
+	town_legacy.restore(progress.get("town_legacy",{}))
+	odd_jobs.restore(progress.get("odd_jobs",{}))
+	yard_sales.restore(progress.get("yard_sales",{}))
+	refresh_season()
+	dock_day = -1
 	restore_house_account(progress)
 	weekly_market.update()
 	plaza_merchant.update()
@@ -7205,7 +7334,7 @@ func restore_progress(progress: Dictionary):
 	if position.z<=NorthsideCliffs.DROP_LINE and absf(position.x)<55.0:
 		position.z = NorthsideCliffs.DROP_LINE+2.0
 	var home_bounds := lot.footprint()
-	if not starter_home and position.distance_to(EscapePod.HOLE)<1.5: position = EscapePod.EXIT
+	if not starter_home and position.distance_to(escape_pod.hole())<1.5: position = escape_pod.surface_exit()
 	if starter_home and home_bounds.grow(.15).has_point(Vector2(position.x,position.z)):
 		position = Vector3(home_bounds.get_center().x,0,home_bounds.end.y+1.25)
 	if OuterAreas.in_district_water(position):
@@ -7270,6 +7399,10 @@ func restore_progress(progress: Dictionary):
 	update_daylight()
 	recycle_notice = "Saved game loaded"
 	recycle_notice_time = 5
+	if not coop_player_two.is_empty():
+		lan_coop.lots.show_other(coop_player_two.lot,lan_coop.lots.property(coop_player_two.character))
+	else:
+		lan_coop.lots.hide_other()
 
 func nearest_clear_bog_position(position: Vector3) -> Vector3:
 	for distance in [1.0,2.5,4.0,5.5,7.0]:
@@ -7290,10 +7423,12 @@ func _exit_tree():
 func _notification(what: int):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:
 		flush_mix_options()
+		if save_ready and lan_coop.playing() and not lan_coop.is_guest(): save_progress(true)
 		save_ready = false
 	elif what==NOTIFICATION_APPLICATION_PAUSED:
 		flush_mix_options()
 		if is_instance_valid(soundscape): soundscape.set_backgrounded(true)
+		if save_ready and lan_coop.playing() and not lan_coop.is_guest(): save_progress(true)
 	elif what==NOTIFICATION_APPLICATION_RESUMED:
 		if is_instance_valid(soundscape): soundscape.set_backgrounded(false)
 	elif what==NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(stick_knob):
