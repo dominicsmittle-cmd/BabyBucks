@@ -11,6 +11,8 @@ const Signals := preload("res://SignalInvestigations.gd")
 const Cases := preload("res://FieldCases.gd")
 const Encounters := preload("res://QuestEncounters.gd")
 const Activities := preload("res://TownActivities.gd")
+const Calendar := preload("res://TownCalendar.gd")
+const Legacy := preload("res://TownLegacy.gd")
 const Site := Adventure.Site
 const Part := Adventure.Part
 
@@ -87,7 +89,9 @@ func run():
 	check_optional_stories()
 	check_ship_in_any_order()
 	check_orbit()
-	if failures==0: print("Ship investigations, town quests, Neith’s Undermarket, legacy saves, and playable orbit passed.")
+	check_ship_endings()
+	check_town_legacy()
+	if failures==0: print("Ship investigations, town quests, Neith’s Undermarket, playable orbit, and post-story activities passed.")
 	quit(0 if failures==0 else 1)
 
 func check_sites():
@@ -1269,3 +1273,154 @@ func check_orbit():
 	check(town.valid_saved_progress(answered),"The finished follow-up could not be saved")
 	restore_game(answered)
 	check(story.signals.answer_found and story.signals.message_read,"Loading lost the finished follow-up")
+
+
+func check_ship_endings():
+	var original: Dictionary = town.capture_progress()
+	var repaired := original.duplicate(true)
+	repaired.adventure.orbit = false
+	repaired.adventure.erase("signals")
+	repaired.adventure.erase("ending")
+	check(town.valid_saved_progress(repaired),"A repaired ship from an older save failed validation")
+	for finale in [Adventure.Ending.EARTH,Adventure.Ending.HOMECOMING,Adventure.Ending.BRIDGE]:
+		var prior := repaired if finale==Adventure.Ending.EARTH else original
+		restore_game(prior)
+		enter_workstation()
+		choose("Choose an ending")
+		choose(Adventure.ENDINGS[finale][0])
+		choose("Back")
+		check(story.ending==Adventure.Ending.NONE,"Previewing an ending wrote it to the save")
+		choose(Adventure.ENDINGS[finale][0])
+		choose("Choose this ending")
+		check(story.ending==finale and not story.launch.visible,"The ship ending choice did not enter the epilogue")
+		choose("Continue in town")
+		leave_workstation()
+		var saved: Dictionary = town.capture_progress()
+		check(town.valid_saved_progress(saved),"The completed story produced an invalid save")
+		restore_game(saved)
+		var previous_day: int = town.day
+		town.advance_alien_day()
+		check(story.ending==finale and town.day==previous_day+1 and not town.escape_pod.inside,"The ending failed to persist through another day of town play")
+	restore_game(repaired)
+	enter_workstation()
+	choose("Choose an ending")
+	choose("Stay on Earth")
+	choose("Choose this ending")
+	choose("Continue in town")
+	leave_workstation()
+
+func check_town_legacy():
+	var fallback: Dictionary = town.save_defaults.duplicate(true)
+	fallback.erase("town_legacy")
+	check(town.valid_saved_progress(fallback),"An old town save could not load the new systems")
+	var legacy: Legacy = town.town_legacy
+	var first_day: int = town.day
+	town.day = 12
+	legacy.refresh_world()
+	check(Calendar.season(1)==0 and Calendar.season(29)==1 and Calendar.season(57)==2 and Calendar.season(85)==3 and Calendar.year(113)==2,
+		"The calendar failed to step through all four seasons or wrap to a new year")
+	for i in range(town.dock_positions.size()):
+		var odds: Array = town.FishingCatch.daily_odds(85,i)
+		Calendar.adjust_fishing(odds,85,i==town.FishingCatch.RIVER_DOCKS)
+		check(odds.reduce(func(a,b): return a+b,0)==100 and odds.min()>0,"Seasonal fishing changed the total odds or removed an outcome")
+	check(not Calendar.derby_open(11) and Calendar.derby_open(12) and not Calendar.derby_open(15),"The monthly derby opened on the wrong days")
+	for at: Vector3 in [Legacy.COMMUNITY_DESK,Legacy.DERBY_DESK]:
+		check(not town.world_blocked(at,Vector3.INF),"A new town desk was blocked: %s" % at)
+	town.fishing_pole = true
+	use_town_activity(Legacy.DERBY_DESK,"Maple Lake fishing derby")
+	choose("Enter competition")
+	close_panel()
+	check(not legacy.record_fish(3500,0),"A catch outside Maple Lake was entered in the derby")
+	town.cast_dock = town.FishingCatch.RIVER_DOCKS
+	town.refresh_dock_odds()
+	town.dock_odds[town.cast_dock] = [0,0,0,0,0,0,100]
+	check(town.land_fishing_catch().begins_with("New derby best") and legacy.state.derby_best>0,"A Maple catch never reached the derby scoreboard")
+	legacy.record_fish(3800,town.cast_dock)
+	var entered: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(entered),"An entered derby save was invalid")
+	restore_game(entered)
+	for i in range(3): town.advance_alien_day()
+	check(legacy.state.derby_wins==1 and legacy.state.derby_prize==900,"The monthly derby did not settle when the month rolled over")
+	town.advance_alien_day()
+	check(legacy.state.derby_prize==900,"A monthly prize was paid twice")
+	var cash: int = town.cash_cents()
+	use_town_activity(Legacy.DERBY_DESK,"Maple Lake fishing derby")
+	choose("Collect  $9.00")
+	check(town.cash_cents()==cash+900 and legacy.state.derby_prize==0,"Collecting derby winnings did not update cash")
+	close_panel()
+	town.day = 112
+	legacy.refresh_world()
+	town.refresh_season()
+	check(town.rain_streak.size.x==town.rain_streak.size.y and town.landscape.last_season==3,"Winter did not change ground and snowfall")
+	use_town_activity(Legacy.DERBY_DESK,"Maple Lake fishing derby")
+	check(town.technology.panel.heading.text=="Maple Lake Championship","The annual competition was unavailable")
+	choose("Enter competition")
+	legacy.record_fish(3800,town.FishingCatch.RIVER_DOCKS)
+	close_panel()
+	town.advance_alien_day()
+	check(legacy.state.championships==1 and legacy.state.derby_prize==1800 and town.landscape.last_season==0,
+		"The annual event or spring reset failed across the year boundary")
+
+	town.recycling_cash = 100.0
+	use_town_activity(Legacy.COMMUNITY_DESK,"Town projects & legends")
+	choose("Fund town projects")
+	choose("Maple Lake pier upgrades")
+	choose("Fund project  •  $45")
+	check(town.cash_cents()==5500 and not legacy.project_props[1].visible,"Funding charged incorrectly or skipped construction")
+	close_panel()
+	town.advance_alien_day()
+	check(not legacy.project_finished(1),"A funded project finished early")
+	var construction: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(construction),"A pending town project failed save validation")
+	restore_game(construction)
+	town.advance_alien_day()
+	check(legacy.project_finished(1) and legacy.project_props[1].visible,"A funded project did not finish after reloading")
+
+	for i in range(Legacy.ARTIFACTS.size()):
+		var marker: Node3D = legacy.artifact_sites[i]
+		check(town.item_ground_is_clear(marker.position),"A museum artifact was blocked: %s" % marker.position)
+		use_town_activity(marker.position,"Inspect a rare find")
+		close_panel()
+	town.enter_business_room(town.HISTORY_HALL)
+	town.teleport_player(Hall.ROOM+Legacy.MUSEUM_DESK)
+	town.update_business_room(0.0)
+	check(town.object_buttons[0].visible and town.object_buttons[0].text=="Museum donations","History Hall has no donation desk prompt")
+	town.object_buttons[0].pressed.emit()
+	for i in range(Legacy.ARTIFACTS.size()):
+		choose("Donate "+str(Legacy.ARTIFACTS[i][0]))
+		check(legacy.exhibits[i].visible and not legacy.artifact_sites[i].visible,"The donated discovery did not move to its museum exhibit")
+	close_panel()
+	town.leave_business_room()
+	var donated: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(donated),"Museum progress produced an invalid save")
+	restore_game(donated)
+	check(legacy.state.donated==7 and legacy.exhibits[0].visible,"Reloading erased an exhibit")
+
+	for legend_id in range(Legacy.LEGENDS.size()):
+		var goals = town.technology.goals
+		var quest: int = goals.LEGEND_START+legend_id
+		check(not goals.known(quest),"A legendary quest appeared before it was accepted")
+		use_town_activity(Legacy.COMMUNITY_DESK,"Town projects & legends")
+		choose("Legendary quests")
+		choose(Legacy.LEGENDS[legend_id].name)
+		choose("Start quest")
+		close_panel()
+		check(goals.known(quest),"The accepted legend never appeared on the quest chart")
+		var accepted: int = town.day
+		for step in range(3):
+			var marker: Node3D = legacy.legend_sites[legend_id][step]
+			check(town.item_ground_is_clear(marker.position),"A legendary quest marker was blocked: %s" % marker.position)
+			if step>0:
+				legacy.finish_chapter(legend_id)
+				check(not marker.visible and not goals.objective_details(quest).has("at"),"A weekly chapter became available too early")
+				var waiting: Dictionary = town.capture_progress()
+				check(town.valid_saved_progress(waiting),"A legendary quest cooldown failed save validation")
+				restore_game(waiting)
+				for i in range(Legacy.CHAPTER_WAIT): town.advance_alien_day()
+			use_town_activity(marker.position,Legacy.LEGENDS[legend_id].sites[step][0])
+			close_panel()
+		check(goals.finished(quest) and legacy.legend_rewards[legend_id].visible and town.day==accepted+14,"The legendary quest did not finish in its third week")
+	var completed: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(completed),"The post-story town progress could not be saved")
+	restore_game(completed)
+	check(story.ending==Adventure.Ending.EARTH and legacy.legend_finished(0) and legacy.legend_finished(1) and town.day>first_day,"Post-story town progress did not survive reloading")

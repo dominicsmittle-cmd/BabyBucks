@@ -210,6 +210,7 @@ func tick(delta: float):
 		tick_outdoors()
 
 func tick_outdoors():
+	if world.town_legacy.offer_activity(self): return
 	if near(OWNER,2.4) and state.dog in [Dog.OFFER,Dog.REUNITE]:
 		offer("Talk to Nora" if state.dog==Dog.OFFER else "Bring Biscuit home",talk_to_owner)
 	elif state.dog==Dog.SEARCH and near(dog.position):

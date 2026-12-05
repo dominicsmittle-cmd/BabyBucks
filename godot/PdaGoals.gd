@@ -15,6 +15,8 @@ const DOG_CASE := RELAY+1
 const TOM_SHIFT := DOG_CASE+1
 const BORROWED_FACE := TOM_SHIFT+1
 const PHOTO_HUNT := BORROWED_FACE+1
+const LEGEND_START := PHOTO_HUNT+1
+const TownLegacy := preload("res://TownLegacy.gd")
 const ACTIVITY_NAMES := ["The Dog That Came Home Twice","One Shift at Tom’s","Borrowed Face","Town Scavenger Hunt"]
 var world: Node3D
 var objective := NONE
@@ -33,7 +35,7 @@ func current_objective() -> int:
 	return NONE
 
 func quest_count() -> int:
-	return PHOTO_HUNT+1
+	return LEGEND_START+TownLegacy.LEGENDS.size()
 
 func discover(id: int, follow_when_idle: bool = false) -> bool:
 	if id not in range(quest_count()): return false
@@ -54,6 +56,7 @@ func active_quests() -> Array[int]:
 
 func known(id: int) -> bool:
 	if id not in range(quest_count()): return false
+	if id>=LEGEND_START: return world.town_legacy.state.legend_steps[id-LEGEND_START]>0
 	if id>=DOG_CASE: return world.town_activities.quest_known(id)
 	var story = world.adventure
 	match id:
@@ -73,6 +76,7 @@ func known(id: int) -> bool:
 	return bool(discovered&(1<<id)) or story.casebook.state(id-TOWN_START+FIRST_TOWN_CASE).evidence!=0
 
 func quest_name(id: int) -> String:
+	if id>=LEGEND_START: return TownLegacy.LEGENDS[id-LEGEND_START].name
 	if id>=DOG_CASE: return ACTIVITY_NAMES[id-DOG_CASE]
 	match id:
 		GRAYWATER: return "Operation Graywater"
@@ -84,6 +88,7 @@ func quest_name(id: int) -> String:
 	return Cases.CASES[id-TOWN_START+FIRST_TOWN_CASE].title
 
 func archive_location(id: int) -> Vector3:
+	if id>=LEGEND_START: return TownLegacy.COMMUNITY_DESK+Vector3(id-LEGEND_START,0,0)
 	if id>=DOG_CASE: return world.town_activities.quest_start(id)
 	var story = world.adventure
 	match id:
@@ -96,6 +101,7 @@ func archive_location(id: int) -> Vector3:
 	return story.sites[story.casebook.station_index(index,0)].global_position
 
 func finished(next: int) -> bool:
+	if next>=LEGEND_START: return world.town_legacy.legend_finished(next-LEGEND_START)
 	if next>=DOG_CASE: return world.town_activities.quest_finished(next)
 	if next in range(FIRST_TOWN_CASE): return bool(world.adventure.installed&world.adventure.bit(next))
 	if next==GRAYWATER: return world.bog_town.hollis_heard
@@ -113,6 +119,7 @@ func case_objective(case_index: int) -> int:
 func objective_details(next: int) -> Dictionary:
 	var story = world.adventure
 	if not known(next): return {"label":"Explore town for leads."}
+	if next>=LEGEND_START: return world.town_legacy.legend_step(next-LEGEND_START)
 	if next>=DOG_CASE: return world.town_activities.quest_step(next)
 	if next in range(story.PARTS.size()):
 		var part: String = story.PARTS[next]
@@ -158,7 +165,9 @@ func station_details(site: int) -> Dictionary:
 		"at":story.sites[site].global_position,"site":site}
 
 func show_details(next: int):
-	if next==PHOTO_HUNT:
+	if next>=LEGEND_START:
+		world.town_legacy.show_legend(next-LEGEND_START,false)
+	elif next==PHOTO_HUNT:
 		world.town_activities.show_hunt()
 	elif next>=DOG_CASE:
 		var step := objective_details(next)
