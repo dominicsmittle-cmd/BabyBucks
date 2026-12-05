@@ -422,7 +422,7 @@ func check_night_service_route():
 	inspect(Site.MINE_CORE)
 	choose("Slide out fuel regulator")
 	close_panel()
-	check(story.has_uninstalled_regulator() and story.attention==0 and not story.saw(Site.MINE_FEED) and not story.saw(Site.MINE_COOLANT),
+	check((story.recovered&story.bit(Part.REGULATOR))!=0 and story.installed==0 and story.attention==0 and not story.saw(Site.MINE_FEED) and not story.saw(Site.MINE_COOLANT),
 		"The service route used the maintenance valves or raised suspicion")
 	inspect(Site.MINE_BYPASS)
 	choose("Climb out the service ladder")
