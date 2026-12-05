@@ -1,7 +1,11 @@
 extends RefCounted
 
 const ThemeArt := preload("res://CozyTheme.gd")
-const BUBBLE_WIDTH := 352.0
+const QUEST_WIDTH := 352.0
+const NOTIFICATION_MAX_WIDTH := 322.0
+const HUD_MARGIN := 18.0
+const HUD_GAP := 12.0
+const CARD_TOP := 72.0
 
 class Face extends Control:
 	var on_dark := false
@@ -16,16 +20,9 @@ class Face extends Control:
 		draw_circle(pos+Vector2(7,11),2.2,eyes)
 		draw_circle(pos+Vector2(17,11),2.2,eyes)
 
-class SpeechTail extends Control:
-	func _draw():
-		var center := size.x*.5
-		var points := PackedVector2Array([Vector2(center-7,-9),Vector2(center,-17),Vector2(center+7,-9)])
-		draw_colored_polygon(points,Color("#fff5df"))
-		draw_polyline(points,Color("#7bb9a7"),2.0,true)
-
 var world: Node3D
 var toggle_button: Button
-var overlay: VBoxContainer
+var notifications: VBoxContainer
 var speech_card: PanelContainer
 var card: PanelContainer
 var route_card: PanelContainer
@@ -67,28 +64,21 @@ func setup(game: Node3D, root: Control):
 	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	overlay = VBoxContainer.new()
-	root.add_child(overlay)
-	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.theme = ThemeArt.make()
-	overlay.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	overlay.custom_minimum_size.x = BUBBLE_WIDTH
-	overlay.offset_left = -BUBBLE_WIDTH*.5
-	overlay.offset_right = BUBBLE_WIDTH*.5
-	overlay.offset_top = 72
-	overlay.offset_bottom = 72
-	overlay.add_theme_constant_override("separation",6)
+	notifications = add_card_column(root,Control.PRESET_TOP_RIGHT)
+	notifications.offset_right = -HUD_MARGIN
+	root.resized.connect(layout_notifications)
+	layout_notifications()
 
-	speech_card = make_card(Color("#fff5df"),Color("#7bb9a7"))
+	speech_card = make_card(notifications,Color("#fff5df"),Color("#7bb9a7"))
 	var speech := make_stack(speech_card)
 	heading = add_line(speech,14,Color("#315d51"))
 	hint = add_line(speech,18,Color("#293d36"))
-	var tail := SpeechTail.new()
-	tail.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	speech_card.add_child(tail)
-	tail.resized.connect(tail.queue_redraw)
 
-	card = make_card(Color("#f8eed7"),Color("#75b6a7"))
+	var quest_column := add_card_column(root,Control.PRESET_CENTER_TOP)
+	quest_column.custom_minimum_size.x = QUEST_WIDTH
+	quest_column.offset_left = -QUEST_WIDTH*.5
+	quest_column.offset_right = QUEST_WIDTH*.5
+	card = make_card(quest_column,Color("#f8eed7"),Color("#75b6a7"))
 	var quest := make_stack(card)
 	quest_title = add_line(quest,15,Color("#386356"))
 	objective = add_line(quest,19,Color("#263b32"))
@@ -98,15 +88,31 @@ func setup(game: Node3D, root: Control):
 	map_button = add_button(controls,"Map",map_next)
 	firmware_button = add_button(controls,"Firmware",func(): world.technology.show_firmware())
 
-	route_card = make_card(Color("#e4f1df"),Color("#7bb9a7"))
+	route_card = make_card(notifications,Color("#e4f1df"),Color("#7bb9a7"))
 	route_text = add_line(route_card,16,Color("#31594b"))
 	toggle_button.hide()
 	hide_cards()
 
-func make_card(fill: Color, border: Color) -> PanelContainer:
+func add_card_column(root: Control, preset: int) -> VBoxContainer:
+	var column := VBoxContainer.new()
+	root.add_child(column)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.theme = ThemeArt.make()
+	column.set_anchors_and_offsets_preset(preset)
+	column.offset_top = CARD_TOP
+	column.offset_bottom = CARD_TOP
+	column.add_theme_constant_override("separation",6)
+	return column
+
+func layout_notifications():
+	var right_space := (notifications.get_parent_area_size().x-QUEST_WIDTH)*.5-HUD_MARGIN-HUD_GAP
+	var width := clampf(right_space,192.0,NOTIFICATION_MAX_WIDTH)
+	notifications.custom_minimum_size.x = width
+	notifications.offset_left = -HUD_MARGIN-width
+
+func make_card(column: VBoxContainer, fill: Color, border: Color) -> PanelContainer:
 	var message := PanelContainer.new()
-	overlay.add_child(message)
-	message.custom_minimum_size.x = BUBBLE_WIDTH
+	column.add_child(message)
 	message.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	message.add_theme_stylebox_override("panel",ThemeArt.surface(fill,border,13,10))
 	return message

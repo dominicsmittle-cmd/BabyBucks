@@ -2973,8 +2973,7 @@ func setup_alien():
 	lan_coop.setup(self,root)
 	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
 	camera_focus = alien.position
-	view_camera.position = camera_focus+Vector3(36,90,132)
-	view_camera.look_at(camera_focus)
+	follow_player(0.0)
 
 func can_start_coop() -> bool:
 	return not (escape_pod.crash_time>=0.0 or escape_pod.inside or house_co_owner.panel.visible
@@ -3354,8 +3353,9 @@ func reset_civilian_routes():
 
 func follow_player(delta: float):
 	camera_focus = camera_focus.lerp(alien.position,minf(delta*7,1))
-	view_camera.position = camera_focus+Vector3(36,90,132)
-	view_camera.look_at(camera_focus)
+	var view_focus := camera_focus+Vector3.UP*1.4
+	view_camera.position = view_focus+Vector3(36,90,132)
+	view_camera.look_at(view_focus)
 
 func teleport_player(target: Vector3):
 	alien.position = target

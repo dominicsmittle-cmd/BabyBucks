@@ -268,31 +268,49 @@ func check_robot_layout():
 	var robot = ui.robot
 	var old_size := root.size
 	town.recycle_notice_time = 0.0
+	var old_position: Vector3 = town.alien.position
+	town.teleport_player(town.alien_home)
+	town.follow_player(0.0)
 	var line := "Recall is charging. Keep walking to the service trail and watch for someone approaching from the road."
 	for aspect in [Vector2i(960,540),Vector2i(1600,720)]:
 		root.size = aspect
 		robot.clear()
 		robot.remind(line)
+		robot.set_route("Use the reading room letterbox  ·  199 m E")
 		await process_frame
 		await process_frame
 		await process_frame
 		var bubble: Rect2 = robot.speech_card.get_global_rect()
+		var route: Rect2 = robot.route_card.get_global_rect()
+		var recall: Rect2 = town.recall_button.get_global_rect()
 		var face: Rect2 = robot.toggle_button.get_global_rect()
+		var head: Vector2 = town.view_camera.unproject_position(town.alien.position+Vector3.UP*1.55)
+		var feet: Vector2 = town.view_camera.unproject_position(town.alien.position)
 		check(robot.speech_card.is_visible_in_tree() and robot.hint.text==line and not robot.card.visible,
 			"Live speech opened the quest panel or failed to show")
-		check(bubble.size.x>=340.0 and bubble.size.y<180.0 and robot.hint.size.x>=315.0,
+		check(bubble.size.x>=260.0 and bubble.size.y<180.0 and robot.hint.size.x>=240.0,
 			"The speech panel collapsed into a column")
-		check(absf(face.get_center().x-bubble.get_center().x)<1.0 and bubble.position.y>=face.end.y
-			and bubble.position.y-face.end.y<14.0,"The speech panel did not stay directly below the robot (%s vs %s)" % [bubble,face])
+		check(recall.has_point(Vector2(bubble.get_center().x,recall.get_center().y))
+			and bubble.position.y>=recall.end.y and bubble.position.y-recall.end.y<14.0,
+			"Live speech did not sit below Return to Escape Pod")
+		check(robot.route_card.visible and is_equal_approx(route.position.x,bubble.position.x) and route.position.y>=bubble.end.y,
+			"The waypoint text did not stack below live speech")
+		check(head.x<bubble.position.x-30.0 and feet.y>root.get_visible_rect().size.y*.54,
+			"The follow camera did not leave room for the player")
 		robot.toggle_button.pressed.emit()
 		await process_frame
 		await process_frame
 		check(robot.card.visible and robot.firmware_button.text=="Firmware" and not ui.panel.visible,
 			"Tapping the robot did not open its own quest controls")
-		check(robot.card.get_global_rect().position.y>=bubble.end.y,"The quest panel covered live speech")
+		var quest: Rect2 = robot.card.get_global_rect()
+		check(absf(quest.get_center().x-face.get_center().x)<1.0 and quest.end.x<bubble.position.x
+			and quest.position.y>=face.end.y and not quest.has_point(head),"The quest panel overlapped the player or live speech")
 		robot.toggle_button.pressed.emit()
 		robot.tick(30.0)
 		check(not robot.speech_card.visible and not robot.card.visible,"Expired speech or the closed quest panel stayed open")
+	robot.set_route("")
+	town.teleport_player(old_position)
+	town.follow_player(0.0)
 	root.size = old_size
 
 func enter_neith_market():
