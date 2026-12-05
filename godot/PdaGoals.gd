@@ -15,6 +15,7 @@ const DOG_CASE := RELAY+1
 const TOM_SHIFT := DOG_CASE+1
 const BORROWED_FACE := TOM_SHIFT+1
 const PHOTO_HUNT := BORROWED_FACE+1
+const NEIGHBOR_FAVOR := PHOTO_HUNT+1
 const ACTIVITY_NAMES := ["The Dog That Came Home Twice","One Shift at Tom’s","Borrowed Face","Town Scavenger Hunt"]
 var world: Node3D
 var objective := NONE
@@ -33,7 +34,7 @@ func current_objective() -> int:
 	return NONE
 
 func quest_count() -> int:
-	return PHOTO_HUNT+1
+	return NEIGHBOR_FAVOR+1
 
 func discover(id: int, follow_when_idle: bool = false) -> bool:
 	if id not in range(quest_count()): return false
@@ -54,6 +55,7 @@ func active_quests() -> Array[int]:
 
 func known(id: int) -> bool:
 	if id not in range(quest_count()): return false
+	if id==NEIGHBOR_FAVOR: return world.resident_life.active_favor()
 	if id>=DOG_CASE: return world.town_activities.quest_known(id)
 	var story = world.adventure
 	match id:
@@ -73,6 +75,7 @@ func known(id: int) -> bool:
 	return bool(discovered&(1<<id)) or story.casebook.state(id-TOWN_START+FIRST_TOWN_CASE).evidence!=0
 
 func quest_name(id: int) -> String:
+	if id==NEIGHBOR_FAVOR: return "A word with a neighbor"
 	if id>=DOG_CASE: return ACTIVITY_NAMES[id-DOG_CASE]
 	match id:
 		GRAYWATER: return "Operation Graywater"
@@ -84,6 +87,7 @@ func quest_name(id: int) -> String:
 	return Cases.CASES[id-TOWN_START+FIRST_TOWN_CASE].title
 
 func archive_location(id: int) -> Vector3:
+	if id==NEIGHBOR_FAVOR: return world.resident_life.favor_location()
 	if id>=DOG_CASE: return world.town_activities.quest_start(id)
 	var story = world.adventure
 	match id:
@@ -96,6 +100,7 @@ func archive_location(id: int) -> Vector3:
 	return story.sites[story.casebook.station_index(index,0)].global_position
 
 func finished(next: int) -> bool:
+	if next==NEIGHBOR_FAVOR: return not world.resident_life.active_favor()
 	if next>=DOG_CASE: return world.town_activities.quest_finished(next)
 	if next in range(FIRST_TOWN_CASE): return bool(world.adventure.installed&world.adventure.bit(next))
 	if next==GRAYWATER: return world.bog_town.hollis_heard
@@ -113,6 +118,7 @@ func case_objective(case_index: int) -> int:
 func objective_details(next: int) -> Dictionary:
 	var story = world.adventure
 	if not known(next): return {"label":"Explore town for leads."}
+	if next==NEIGHBOR_FAVOR: return world.resident_life.favor_details()
 	if next>=DOG_CASE: return world.town_activities.quest_step(next)
 	if next in range(story.PARTS.size()):
 		var part: String = story.PARTS[next]
@@ -162,7 +168,9 @@ func show_details(next: int):
 		world.town_activities.show_hunt()
 	elif next>=DOG_CASE:
 		var step := objective_details(next)
-		world.technology.open_panel(quest_name(next),"Town activity",step.label)
+		var words := str(step.label)
+		if next==NEIGHBOR_FAVOR and step.has("bring"): words += "\n"+str(step.bring)
+		world.technology.open_panel(quest_name(next),"Town activity",words)
 		world.technology.add_choice("Close",world.technology.close_panel)
 	elif next in range(FIRST_TOWN_CASE):
 		world.adventure.show_lead(next)

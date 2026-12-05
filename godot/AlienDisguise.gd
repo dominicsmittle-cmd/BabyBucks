@@ -13,6 +13,7 @@ var calibration := 0.0
 var exposure := 0.0
 var report_cooldown := 0.0
 var report_alert := 0.0
+var private_warning := 0.0
 var seen_recall := 0.0
 var witness: Node3D
 var warned := false
@@ -88,8 +89,10 @@ func distracted() -> bool:
 func playable() -> bool:
 	return world.alien.visible and world.escape_pod.crash_time<0.0 and not world.adventure.launch.visible and not world.sleeping_transition and not distracted()
 
-func nearby_observer(radius: float) -> Node3D:
+func nearby_observer(radius: float, prefer_reporter: bool = false) -> Node3D:
 	var best: Node3D
+	var trusted: Node3D
+	var trusted_distance := radius
 	var people: Array = []
 	if outdoors():
 		people = world.adventure.civilian_witnesses()
@@ -103,9 +106,14 @@ func nearby_observer(radius: float) -> Node3D:
 		var distance: float = person.position.distance_to(here)
 		if distance>=radius or absf(person.position.y-here.y)>2.1: continue
 		if not world.police_has_sight(person.position,here): continue
+		if prefer_reporter and world.resident_life.will_keep_quiet(person):
+			if distance<trusted_distance:
+				trusted = person
+				trusted_distance = distance
+			continue
 		best = person
 		radius = distance
-	return best
+	return best if best else trusted
 
 func report(at: Vector3, message: String, weight: int = 1):
 	world.adventure.attention = mini(3,world.adventure.attention+1)
@@ -150,6 +158,7 @@ func reset():
 	exposure = 0.0
 	report_alert = 0.0
 	report_cooldown = 0.0
+	private_warning = 0.0
 	cooldown = 0.0
 	witness = null
 	warned = false
@@ -167,6 +176,7 @@ func tick(delta: float):
 	cooldown = maxf(0.0,cooldown-delta)
 	calibration = maxf(0.0,calibration-delta)
 	report_cooldown = maxf(0.0,report_cooldown-delta)
+	private_warning = maxf(0.0,private_warning-delta)
 	report_alert = maxf(0.0,report_alert-delta)
 	var exposed: bool = outdoors() and at_night() and world.can_control_after_recall()
 	var pulse: float = pow(.5+.5*sin(world.clock*3.7),4.0)
@@ -179,14 +189,21 @@ func tick(delta: float):
 	if exposed and report_cooldown<=0.0 and not charging() and not world.area51.pursuing():
 		var range_now := 4.5 if calibration>0.0 else 8.5
 		if world.westwood.is_sneaking(): range_now *= .62
-		var observer := nearby_observer(range_now)
+		var observer := nearby_observer(range_now,true)
 		if observer!=witness: exposure = 0.0
 		witness = observer
 		if is_instance_valid(observer):
 			exposure += delta
 			if exposure>=world.resident_life.report_delay(observer):
-				world.resident_life.witness(observer)
-				report(world.alien.position,"A witness reported your flickering disguise")
+				var quiet: bool = world.resident_life.will_keep_quiet(observer)
+				if not quiet:
+					world.resident_life.witness(observer)
+					report(world.alien.position,"A witness reported your flickering disguise")
+				elif private_warning<=0.0:
+					private_warning = 10.0
+					world.resident_life.witness(observer,true)
+					world.technology.robot.remind("Your disguise slipped. They’re keeping quiet this time.",
+						str(observer.get_meta("resident_name","Neighbor")))
 				exposure = 0.0
 	else:
 		witness = null

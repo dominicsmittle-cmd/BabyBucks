@@ -1412,7 +1412,7 @@ func add_household(route: PackedVector3Array, tint: Color):
 		var first: String = household_first[first_index % household_first.size()] if member==0 else household_partner[first_index % household_partner.size()]
 		p.set_meta("resident_name",first+" "+surname)
 		p.set_meta("household",index)
-		resident_life.register(p,index,member)
+		resident_life.register(p,index,member,route)
 		p.set_meta("wait",float(index%5)*3.0+member*9.0)
 		p.set_meta("home_wait",12.0+float(index%4)*4.0+member*5.0)
 		var label := Label3D.new()
@@ -1483,7 +1483,9 @@ func update_local_residents(delta: float):
 		var route := local_routes[i]
 		var citizen := resident_life.resident_for(p)
 		var evening := resident_life.evening(citizen) if citizen else 88.0+float(i%7)*.8
-		if day_time>=evening or (citizen and citizen.purpose==ResidentLife.Need.SHELTER):
+		var head_home := day_time>=evening or (citizen!=null and citizen.purpose==ResidentLife.Need.SHELTER)
+		if citizen and resident_life.update_outing(citizen,delta,head_home): continue
+		if head_home:
 			if citizen and resident_life.paused(citizen,delta): continue
 			update_resident_return(p,route,delta)
 			continue
