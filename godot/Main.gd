@@ -3813,7 +3813,7 @@ func cash_out_recycling():
 	wet_tires = 0
 	recycle_notice = "Recycled • +$%.2f" % amount
 	if resident_life.credit_recycling():
-		recycle_notice += " • Reputation +1"
+		recycle_notice += " • Word spreads by tomorrow"
 	recycle_notice_time = 4.0
 
 func update_recycling(delta: float):

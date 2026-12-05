@@ -334,6 +334,7 @@ func talk_to_owner():
 	elif state.dog==Dog.REUNITE and dog.position.distance_to(OWNER)<4.6:
 		state.dog = Dog.ECHO
 		if not world.lan_coop.is_guest(): world.recycling_cash += 4.0
+		world.resident_life.credit_neighborhood(OWNER,2)
 		note("Biscuit is home","Nora • +$4.00","Thank you! He’s been barking at that drain all week. Someone heard it bark back last night, too.")
 		choice("Check the drain after dusk",func():
 			state.echo_follow = true
@@ -479,6 +480,7 @@ func finish_shift(tab: bool):
 	state.shift_day = world.day
 	var pay: float = (500+int(state.coffee_tip))/100.0
 	if not world.lan_coop.is_guest(): world.recycling_cash += pay
+	world.resident_life.credit_neighborhood(world.shop_home[0],2)
 	note("Tom","Shift complete • +$%.2f" % pay,"I’m back. Thanks for handling the counter. Here’s your pay and Ada’s tip." if state.coffee_tip>0 else "I’m back. Thanks for handling the counter. Here’s your pay.")
 	close_choice()
 
@@ -515,6 +517,7 @@ func finish_borrow(clear_up: bool):
 	state.borrow = Borrow.DONE
 	state.borrow_truth = clear_up
 	if not world.lan_coop.is_guest(): world.recycling_cash += 2.0
+	world.resident_life.credit_neighborhood(BORROW_START,2)
 	note("Mae","Compass returned • +$2.00","I’ll tell Casey I got it back. Now I know whose hello I missed, too." if clear_up else "I’m just glad it found its way home. I’ll put this toward your next bus fare.")
 	close_choice()
 
@@ -785,6 +788,7 @@ func match_photo():
 	if not world.lan_coop.is_guest():
 		state.hunt_prizes += 1
 		state.hunt_display = true
+		world.resident_life.credit_neighborhood(hunt_board(),1)
 	world.lot.rebuild()
 	note("Photo set complete","Souvenir earned","Your robot made a little landmark plaque from this week’s photos. It’s on display inside your tent.")
 	close_choice()

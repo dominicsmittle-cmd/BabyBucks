@@ -54,9 +54,30 @@ func run():
 	if failures==0: print("Resident tap handling, reputation, schedules, relationships, favors, saves and gestures passed.")
 	quit(0 if failures==0 else 1)
 
+func resident_prompt(life: Life):
+	var activities = town.town_activities
+	activities.begin_prompt_frame()
+	life.offer_dialogue()
+	activities.finish_prompt_frame()
+
+func tap_resident_prompt(life: Life):
+	var activities = town.town_activities
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = activities.button.get_global_rect().get_center()
+	click.pressed = true
+	root.push_input(click,true)
+	check(activities.press_started,"The GUI did not accept the press on the resident prompt")
+	resident_prompt(life)
+	await process_frame
+	click.pressed = false
+	root.push_input(click,true)
+
 func check_greetings(life: Life):
+	const Reputation := preload("res://ResidentReputation.gd")
 	var neighbor := life.residents[0]
 	var original := life.snapshot()
+	var story: Dictionary = town.town_activities.snapshot()
 	var personality := neighbor.personality
 	for citizen in life.residents: citizen.actor.hide()
 	neighbor.actor.show()
@@ -65,41 +86,74 @@ func check_greetings(life: Life):
 	town.adventure.hide_action()
 	var activities = town.town_activities
 	neighbor.personality = Life.Personality.RESERVED
-	check(not life.can_talk(neighbor),"An unfamiliar reserved neighbor stopped for a stranger")
+	resident_prompt(life)
+	check(activities.button.text.begins_with("Wave to ") and not life.can_talk(neighbor),"A stranger skipped straight to conversation")
+	await process_frame
+	await tap_resident_prompt(life)
+	check(not town.technology.panel.visible and not life.invited and neighbor.pose==Motion.Pose.AGREE,
+		"The reserved neighbor did not acknowledge a tap without opening a conversation")
 	neighbor.personality = Life.Personality.WARM
-	activities.begin_prompt_frame()
-	life.offer_dialogue()
-	activities.finish_prompt_frame()
-	check(life.invitation.visible and activities.button.text.begins_with("Say hi to "), "A welcoming neighbor did not invite a greeting")
-
-	await process_frame
-	var click := InputEventMouseButton.new()
-	click.button_index = MOUSE_BUTTON_LEFT
-	click.position = activities.button.get_global_rect().get_center()
-	click.pressed = true
-	root.push_input(click,true)
-	check(activities.press_started,"The GUI did not accept the press on the resident prompt")
-	activities.begin_prompt_frame()
-	life.offer_dialogue()
-	activities.finish_prompt_frame()
-	await process_frame
-	click.pressed = false
-	root.push_input(click,true)
-	check(town.technology.panel.visible and town.technology.panel.heading.text == life.display_name(neighbor),
-		"The conversation did not open when a tap spanned two frames")
+	town.clock += Life.WAVE_COOLDOWN+.1
+	resident_prompt(life)
+	await tap_resident_prompt(life)
+	check(life.invitation.visible and activities.button.text.begins_with("Talk to ") and life.can_talk(neighbor),
+		"A welcoming neighbor did not stop and offer to talk")
+	check(neighbor.face==town.alien and neighbor.hold_until>town.clock,"The invitation did not turn and hold the resident")
+	await tap_resident_prompt(life)
+	check(town.technology.panel.visible and town.technology.panel.heading.text==life.display_name(neighbor),
+		"The conversation did not open when its second tap spanned two frames")
 	choose("Nice to see you")
-	check(life.contact(neighbor.id).trust == 1,"A friendly reply did not establish familiarity")
+	check(life.contact(neighbor.id).trust==1,"A friendly reply did not establish familiarity")
 	choose("See you around")
-	life.talk(neighbor)
-	check(town.technology.actions.get_child_count() == 1,"A second greeting on the same day could farm trust")
+	town.clock += Life.WAVE_COOLDOWN+.1
+	resident_prompt(life)
+	await tap_resident_prompt(life)
+	await tap_resident_prompt(life)
+	check(town.technology.actions.get_child_count()==1,"A second greeting on the same day could farm trust")
 	town.technology.close_panel()
+
 	check(life.credit_recycling() and not life.credit_recycling(),"Recycling should earn reputation only once per day")
-	neighbor.personality = Life.Personality.RESERVED
-	check(life.can_talk(neighbor),"A familiar resident ignored the player after gaining town reputation")
+	activities.state.borrow = activities.Borrow.RETURN
+	activities.finish_borrow(true)
+	activities.finish_borrow(true)
+	town.technology.close_panel()
+	check(life.neighborhood_reputation.awaiting(Reputation.PLAZA)==2 and life.neighborhood_score(Reputation.PLAZA)==0,
+		"Mae’s favor did not queue one local reward for tomorrow")
 	var saved := life.snapshot()
 	life.restore(saved)
-	check(life.reputation() == 1 and life.contact(neighbor.id).trust == 1 and not life.credit_recycling(),
-		"Reputation, familiarity, or the daily limit did not survive reload")
+	check(life.reputation()==0 and life.contact(neighbor.id).trust==1 and not life.credit_recycling(),
+		"Pending reputation, familiarity or the daily limit did not survive reload")
+	town.day += 1
+	life.new_day(town.day)
+	check(life.neighborhood_score(Reputation.PLAZA)==2 and life.neighborhood_score(Reputation.STARTER)==1
+		and life.neighborhood_score(Reputation.TOWN)==0,"Word of a favor did not spread locally after a night")
+	var plaza_neighbor: Life.Resident
+	for citizen in life.residents:
+		if citizen.neighborhood==Reputation.PLAZA:
+			plaza_neighbor = citizen
+			break
+	check(plaza_neighbor!=null,"No household belongs to the plaza")
+	if plaza_neighbor:
+		var before := plaza_neighbor.personality
+		plaza_neighbor.actor.show()
+		plaza_neighbor.actor.position = Vector3(-8,0,2)
+		neighbor.actor.hide()
+		plaza_neighbor.personality = Life.Personality.CURIOUS
+		check(life.contact(plaza_neighbor.id).trust==0 and life.greet_player(plaza_neighbor,town.day),
+			"An unfamiliar resident from Mae’s area did not wave first the following day")
+		resident_prompt(life)
+		check(life.can_talk(plaza_neighbor) and life.invitation.visible,
+			"The first greeting did not become a visible conversation")
+		plaza_neighbor.personality = before
+		plaza_neighbor.actor.hide()
+	var legacy := original.duplicate(true)
+	legacy.erase("local_reputation")
+	legacy.goodwill = 2
+	life.restore(legacy)
+	check(life.neighborhood_score(Reputation.PLAZA)==4 and life.neighborhood_score(Reputation.STARTER)==2,
+		"Older goodwill and completed story favors did not survive migration")
+	activities.restore(story)
+	town.day = 3
 	life.restore(original)
 	neighbor.personality = personality
 	town.reset_civilian_routes()

@@ -284,6 +284,11 @@ func map_next():
 
 func show_reputation():
 	var ui = world.technology
-	ui.open_panel("Town reputation","%d / %d" % [world.resident_life.reputation(),world.resident_life.MAX_REPUTATION],
-		"Look for neighbors who wave. Returning Biscuit, helping at Tom’s, returning the compass, and doing favors help more residents get to know you. Recycling earns credit once a day.")
+	var life = world.resident_life
+	var area: int = life.Reputation.area_at(world.alien.position)
+	var title: String = life.Reputation.area_name(area)
+	var pending: int = life.neighborhood_reputation.awaiting(area)
+	var words := "Wave to say hello. When a neighbor stops, tap Talk. Helping here makes more neighbors recognize you after a night passes."
+	if pending>0: words += "\nWord about your help is spreading (+%d tomorrow)." % pending
+	ui.open_panel("Neighborhood reputation","%s • %d / %d" % [title,life.reputation(),life.MAX_REPUTATION],words,true)
 	ui.add_choice("Close",ui.close_panel)
