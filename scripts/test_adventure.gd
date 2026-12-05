@@ -68,10 +68,11 @@ func run():
 	check_ruins_routes()
 	check_signals_routes()
 	check_pda()
+	check_neith_network()
 	check_optional_stories()
 	check_ship_in_any_order()
 	check_orbit()
-	if failures==0: print("All ship investigations, six town quests, legacy saves, and the playable orbit passed.")
+	if failures==0: print("Ship investigations, town quests, Neith’s Undermarket, legacy saves, and playable orbit passed.")
 	quit(0 if failures==0 else 1)
 
 func check_sites():
@@ -81,6 +82,174 @@ func check_sites():
 		var at := Vector3(site.global_position.x,town.ground_height(site.global_position),site.global_position.z)
 		check(not town.world_blocked(at,Vector3.INF) and not town.OuterAreas.in_district_water(at),
 			"Story location is blocked or underwater: %s %s" % [story.site_name(i),at])
+
+func check_neith_network():
+	var fresh: Dictionary = town.capture_progress()
+	var network = town.neith
+	var hatch: Vector3 = town.NeithMarket.HATCH
+	town.day = 1
+	town.teleport_player(hatch)
+	network.tick(0.0)
+	check(town.item_ground_is_clear(hatch) and not network.prompt.visible,"Undermarket hatch was blocked or revealed early")
+	for route: Array in network.site_positions:
+		for stop: Vector3 in route:
+			check(town.item_ground_is_clear(stop),"Lost & Found stop was blocked: %s" % [stop])
+
+	enter_workstation()
+	choose("Alien Lost & Found")
+	check(town.technology.description.text.contains("Venus pulled Neith in"),"Neith’s evacuation was missing from the pod")
+	choose("Send convoy greeting")
+	choose("Map hidden market hatch")
+	check(town.wall_map_open and town.camera_focus==hatch,"The hidden hatch could not be pinned from the relay")
+	town.close_wall_map()
+	enter_workstation()
+	choose("Alien Lost & Found")
+	choose("Borrowed compressor")
+	choose("Accept assignment")
+	leave_workstation()
+	use_neith_stop()
+	var checkpoint: Dictionary = town.capture_progress()
+	check(network.step==1 and town.valid_saved_progress(checkpoint),"The repair job did not save after collecting its part")
+	restore_game(checkpoint)
+	check(network.step==1 and network.shards==0,"The saved repair skipped a stop or paid early")
+	use_neith_stop()
+	enter_workstation()
+	choose("Alien Lost & Found")
+	choose("Active • Borrowed compressor")
+	choose("Collect 5 Pyrite Shards")
+	check(network.job<0 and network.shards==5,"Finishing a repair did not pay once in Pyrite Shards")
+	leave_workstation()
+
+	enter_neith_market()
+	var market = town.NeithMarket
+	var local: Vector3 = market.ARRIVAL
+	for tick in range(24):
+		local = network.market.walk(local,Vector3(-.19,0,0))
+	for tick in range(25):
+		local = network.market.walk(local,Vector3(0,0,-.18))
+	check(local.distance_to(market.STALLS[0])<.2,"The trader could not be reached from the lift")
+	town.recycling_cash = 20.0
+	open_neith_stall(0)
+	for i in range(4): choose("Buy 1 shard for $2.00")
+	check(network.shards==9 and town.cash_cents()==1200 and network.trade_left()==0,"The trader charged the wrong rate or missed the daily trade cap")
+	network.exchange(false)
+	check(network.shards==9 and town.cash_cents()==1200,"The trader let a fifth exchange through")
+	close_panel()
+	open_neith_stall(1)
+	choose("Recall coil")
+	choose("Buy and install")
+	check(network.shards==1 and town.cash_cents()==900 and is_equal_approx(network.recall_seconds(),3.2),"The recall coil purchase did not apply both costs and its shorter charge")
+	close_panel()
+	town.day = 2
+	open_neith_stall(0)
+	choose("Sell 1 shard for $1.00")
+	check(network.shards==0 and town.cash_cents()==1000 and network.trade_left()==3,"The trader failed to reopen next day")
+	close_panel()
+	town.leave_business_room()
+
+	play_neith_job(1,"The brass lens",5)
+	town.day = 3
+	play_neith_job(2,"A parcel for Iven",4,true)
+	town.day = 4
+	start_neith_job("An open door")
+	use_neith_stop()
+	var shelter: Vector3 = network.target()
+	check(network.follower.visible and network.surface_action().is_empty(),"Venn’s rescue did not start at the meeting point")
+	town.teleport_player(shelter)
+	check(network.surface_action().is_empty(),"The rescue ended without bringing Venn to the shelter")
+	for tick in range(16): network.tick(.25)
+	check(network.follower.position.distance_to(shelter)<2.7,"Venn could not walk to the shelter")
+	use_neith_stop()
+	finish_neith_job("An open door",6)
+	town.day = 5
+	play_neith_job(4,"Objects that sing",4)
+	town.day = 6
+	start_neith_job("Unclaimed pod core")
+	var before: int = network.shards
+	use_neith_stop()
+	check(network.job<0 and network.shards==before and town.area51.task_force.heat>=5,"The unsigned decoy paid out or failed to call the Men in Black")
+	town.area51.clear_identity()
+
+	enter_neith_market()
+	open_neith_stall(1)
+	choose("Holo veil")
+	choose("Buy and install")
+	choose("Back to outfitter")
+	choose("Relay alcove")
+	choose("Buy and install")
+	check(network.shards==1 and town.escape_pod.alcove.visible,"Alien purchases did not spend shards or unlock the pod annex")
+	close_panel()
+	var wallet_save: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(wallet_save),"Bought alien gear could not be saved")
+	restore_game(wallet_save)
+	check(network.connected and network.shards==1 and network.gear==7 and town.escape_pod.alcove.visible,"Reloading lost the market invite, shards, or pod annex")
+	town.technology.show_pda()
+	var links: HBoxContainer = town.technology.actions.get_child(0)
+	links.get_child(1).pressed.emit()
+	choose("Use holo veil")
+	check(network.veil_day==town.day and town.disguise.calibration>30.0,"The purchased veil did not steady the disguise")
+	town.escape_pod.enter()
+	var pod: Vector3 = Pod.ORIGIN
+	var local_alcove: Vector3 = town.escape_pod.walk_in_room(Vector3(0,0,1.86),Vector3(4.48,0,0))
+	town.teleport_player(pod+local_alcove)
+	town.escape_pod.update_room(0.0)
+	town.escape_pod.station.pressed.emit()
+	check(town.technology.description.text.contains("Ossa still weighs"),"The pod annex or its convoy archive was unreachable")
+	leave_workstation()
+	fresh.erase("neith_network")
+	check(town.valid_saved_progress(fresh),"The new economy rejected a Build 213 save")
+	restore_game(fresh)
+	check(not network.connected and network.shards==0 and not town.escape_pod.alcove.visible,"Loading a legacy save kept another save’s alien equipment")
+
+func enter_neith_market():
+	town.teleport_player(town.NeithMarket.HATCH)
+	town.neith.tick(0.0)
+	if check(town.neith.prompt.visible,"The signed relay did not reveal the secret hatch"):
+		town.neith.prompt.pressed.emit()
+	check(town.active_business==town.NEITH_MARKET,"The service hatch did not lead underground")
+
+func open_neith_stall(stall: int):
+	town.teleport_player(town.NeithMarket.ROOM+town.NeithMarket.STALLS[stall])
+	town.update_business_room(0.0)
+	if check(town.object_buttons[0].visible,"Undermarket stall was unreachable"):
+		town.object_buttons[0].pressed.emit()
+
+func start_neith_job(label: String):
+	enter_workstation()
+	choose("Alien Lost & Found")
+	choose(label)
+	choose("Accept assignment")
+	leave_workstation()
+
+func finish_neith_job(label: String, pay: int):
+	enter_workstation()
+	choose("Alien Lost & Found")
+	choose("Active • "+label)
+	choose("Collect %d Pyrite Shards" % pay)
+	leave_workstation()
+
+func play_neith_job(index: int, label: String, pay: int, delivery: bool = false):
+	var starting_shards: int = town.neith.shards
+	start_neith_job(label)
+	if not check(town.neith.job==index,"The wrong Lost & Found offer was accepted"): return
+	for stage in range(town.neith.JOBS[index].steps.size()): use_neith_stop()
+	if delivery:
+		enter_neith_market()
+		open_neith_stall(2)
+		choose("Active • "+label)
+		choose("Collect %d Pyrite Shards" % pay)
+		close_panel()
+		town.leave_business_room()
+	else:
+		finish_neith_job(label,pay)
+	check(town.neith.shards==starting_shards+pay,"Lost & Found gave the wrong payout for "+label)
+
+func use_neith_stop():
+	if not check(town.neith.job>=0 and not town.neith.finished(),"No Lost & Found stop was active"): return
+	town.teleport_player(town.neith.target())
+	town.neith.tick(0.0)
+	if check(town.neith.prompt.visible,"Lost & Found stop was not interactable"):
+		town.neith.prompt.pressed.emit()
 
 func restore_game(saved: Dictionary):
 	town.reset_for_load()
@@ -374,16 +543,36 @@ func check_ruins_routes():
 	restore_game(fresh)
 
 func check_pda():
+	var before_pin: Dictionary = town.capture_progress()
 	town.teleport_player(town.alien_home+Vector3(5,0,0))
 	town.technology.show_pda()
 	check(town.technology.title.text.contains("0/4 installed"),"The PDA did not open directly on ship progress")
-	var row: HBoxContainer = town.technology.actions.get_child(0)
+	var row: HBoxContainer = town.technology.actions.get_child(1)
 	check(row.get_child(0).text=="Fuel regulator","The regulator details were missing from the home screen")
 	var station := story.casebook.next_station(Part.REGULATOR)
 	row.get_child(1).pressed.emit()
 	var target: Vector3 = town.WestDistricts.QUARRY_GATE if station<0 else story.sites[station].global_position
 	check(town.wall_map_open and town.camera_focus==target,"The PDA did not map the next objective directly")
 	town.close_wall_map()
+	town.technology.show_pda()
+	var quick: HBoxContainer = town.technology.quick_actions
+	quick.get_child(0).pressed.emit()
+	choose("Fuel regulator")
+	quick.get_child(2).pressed.emit()
+	choose("Salvaged shed")
+	town.recycling_cash = 4.25
+	town.collected_litter[2] = 2
+	var remembered: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(remembered),"The pinned PDA state was not saveable")
+	restore_game(remembered)
+	town.technology.field_button.pressed.emit()
+	var reminder: String = town.technology.description.text
+	check(reminder.contains("Shift incident report") and reminder.contains("Bring the PDA") and reminder.contains("$4.25 / $7") and reminder.contains("2 / 3 cardboard"),
+		"One tap after loading did not restore the objective destination, supplies or savings")
+	quick.get_child(1).pressed.emit()
+	check(town.wall_map_open and town.camera_focus==target,"The restored objective could not be mapped from the top row")
+	town.close_wall_map()
+	restore_game(before_pin)
 
 func check_optional_stories():
 	var cash: int = town.cash_cents()

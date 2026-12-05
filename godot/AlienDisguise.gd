@@ -1,7 +1,6 @@
 extends RefCounted
 
 const NIGHTFALL := 93.75
-const RECALL_SECONDS := 4.6
 
 var world: Node3D
 var overlay: Control
@@ -57,7 +56,7 @@ func setup(game: Node3D, root: Control):
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bar = ProgressBar.new()
 	bar.custom_minimum_size = Vector2(340,24)
-	bar.max_value = RECALL_SECONDS
+	bar.max_value = world.neith.recall_seconds()
 	bar.show_percentage = false
 	box.add_child(bar)
 	var button: Button = world.management_button("Cancel recall",box)
@@ -125,6 +124,7 @@ func start():
 	world.lock_player_controls()
 	world.recall_button.hide()
 	bar.value = 0.0
+	bar.max_value = world.neith.recall_seconds()
 	overlay.show()
 	ring_effect.position = world.alien.position
 	ring_effect.show()
@@ -210,7 +210,7 @@ func tick(delta: float):
 	if seen_recall>=.72:
 		interrupt("A witness stopped your recall")
 		report(world.alien.position,"A witness stopped and reported your recall",2)
-	elif elapsed>=RECALL_SECONDS:
+	elif elapsed>=world.neith.recall_seconds():
 		clear_recall()
 		paint(0.0)
 		world.finish_pod_recall()

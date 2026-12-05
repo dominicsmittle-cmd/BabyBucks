@@ -9,6 +9,8 @@ const HOME_HATCH := Vector3(0,0,0)
 const HATCH := Vector3(0,0,2.26)
 const WORKSTATION := Vector3(0,0,-1.34)
 const LOCKBOX := Vector3(2.16,0,.62)
+const ALCOVE_TERMINAL := Vector3(4.49,0,1.85)
+const ALCOVE_DOOR := 1.52
 const RESPAWN_TUBE := Vector3(-2.09,0,-1.61)
 const TELEPORT_TUBE := Vector3(2.09,0,-1.61)
 const WORKBENCH_FOOTPRINT := Rect2(-.97,-2.48,1.94,.84)
@@ -25,6 +27,8 @@ const STORAGE_NAMES := ["Cardboard","Scrap metal","Fishing bait","Peanut butter 
 
 var world: Node3D
 var room: Node3D
+var alcove: Node3D
+var side_rail: MeshInstance3D
 var room_light := Environment.new()
 var crater: Node3D
 var hull: Node3D
@@ -170,7 +174,9 @@ func build_room():
 	world.room_piece(room,Vector3(0,.004,0),Vector3(6.10,.07,5.15),work_deck)
 	world.room_piece(room,Vector3(0,1.22,-2.61),Vector3(6.15,2.44,.22),hull_tint)
 	world.room_piece(room,Vector3(-3.08,.81,-.14),Vector3(.24,1.62,4.97),hull_tint.darkened(.14))
-	world.room_piece(room,Vector3(3.11,.28,.01),Vector3(.18,.52,5.20),framing)
+	side_rail = world.room_piece(room,Vector3(3.11,.28,2.03),Vector3(.18,.52,1.16),framing)
+	world.room_piece(room,Vector3(3.11,.28,-.60),Vector3(.18,.52,4.10),framing)
+	build_alcove()
 	world.room_piece(room,Vector3(0,2.49,-2.56),Vector3(6.41,.16,.37),framing)
 	for x in [-2.82,-1.29,1.29,2.82]:
 		var brace: MeshInstance3D = world.room_piece(room,Vector3(x,1.21,-2.43),Vector3(.19,2.43,.27),framing)
@@ -218,6 +224,22 @@ func build_room():
 	lamp.light_energy = .86
 	lamp.omni_range = 9
 	room.hide()
+
+func build_alcove():
+	alcove = Node3D.new()
+	room.add_child(alcove)
+	world.room_piece(alcove,Vector3(4.10,-.12,1.67),Vector3(2.70,.23,2.02),METAL)
+	world.room_piece(alcove,Vector3(4.10,.72,.68),Vector3(2.70,1.44,.13),DARK)
+	world.room_piece(alcove,Vector3(5.44,.56,1.68),Vector3(.16,1.12,2.0),DARK)
+	world.room_piece(alcove,Vector3(4.49,.40,1.10),Vector3(1.12,.78,.56),METAL)
+	glow(alcove,Vector3(4.49,.92,1.12),Vector3(.68,.24,.14),VIOLET)
+	glow(alcove,Vector3(3.48,.012,2.17),Vector3(.95,.029,.10),LIGHT)
+	alcove.hide()
+
+func sync_alcove():
+	var installed: bool = world.neith.has_gear(world.neith.RELAY_ALCOVE)
+	alcove.visible = installed
+	side_rail.visible = not installed
 
 func build_crash_props():
 	hull = Node3D.new()
@@ -386,6 +408,8 @@ func use_station():
 	var p: Vector3 = world.alien.position-ORIGIN
 	if near_workstation(p):
 		world.technology.use_pod_workstation()
+	elif near_alcove(p):
+		world.neith.show_alcove()
 	elif near_lockbox(p):
 		open_storage()
 
@@ -413,9 +437,10 @@ func update_view():
 	world.recall_button.hide()
 	door.text = "Climb upstairs" if world.starter_home else "Climb to the lot"
 	if not storage.visible and not world.technology.panel.visible: door.show()
-	world.view_camera.size = 8.9
-	world.view_camera.position = ORIGIN+Vector3(4,9,12)
-	world.view_camera.look_at(ORIGIN+Vector3(0,.4,0))
+	var focus := ORIGIN+Vector3(.72 if alcove.visible else 0.0,.4,0)
+	world.view_camera.size = 10.5 if alcove.visible else 8.9
+	world.view_camera.position = focus+Vector3(4,8.6,12)
+	world.view_camera.look_at(focus)
 	world.alien_status.text = "Escape pod"
 	world.refresh_recycling_hud()
 
@@ -438,8 +463,8 @@ func update_room(delta: float):
 		use_door()
 		return
 	var near_work := near_workstation(local)
-	station.visible = near_work or near_lockbox(local)
-	station.text = "Use alien workstation" if near_work else "Open lockbox"
+	station.visible = near_work or near_alcove(local) or near_lockbox(local)
+	station.text = "Read convoy archive" if near_alcove(local) else ("Use alien workstation" if near_work else "Open lockbox")
 	update_view()
 
 func near_workstation(local: Vector3) -> bool:
@@ -448,11 +473,14 @@ func near_workstation(local: Vector3) -> bool:
 func near_lockbox(local: Vector3) -> bool:
 	return local.distance_to(LOCKBOX)<1.27
 
+func near_alcove(local: Vector3) -> bool:
+	return alcove.visible and local.x>3.13 and local.distance_to(ALCOVE_TERMINAL)<.95
+
 func walk_in_room(local: Vector3, step: Vector3) -> Vector3:
 	var sections := maxi(1,ceili(step.length()/.18))
 	var stride := step/float(sections)
 	for i in range(sections):
-		var next := Vector3(clampf(local.x+stride.x,-2.68,2.68),local.y,local.z)
+		var next := Vector3(clampf(local.x+stride.x,-2.68,5.13 if alcove.visible else 2.68),local.y,local.z)
 		if room_floor_open(next): local = next
 		next = Vector3(local.x,local.y,clampf(local.z+stride.z,-2.14,2.39))
 		if room_floor_open(next): local = next
@@ -463,6 +491,7 @@ func walk_in_room(local: Vector3, step: Vector3) -> Vector3:
 
 func room_floor_open(local: Vector3) -> bool:
 	var floor_point := Vector2(local.x,local.z)
+	if local.x>2.68 and (not alcove.visible or local.z<ALCOVE_DOOR): return false
 	if WORKBENCH_FOOTPRINT.grow(WALK_CLEARANCE).has_point(floor_point): return false
 	if LOCKBOX_FOOTPRINT.grow(WALK_CLEARANCE).has_point(floor_point): return false
 	for tube in [RESPAWN_TUBE,TELEPORT_TUBE]:

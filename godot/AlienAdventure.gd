@@ -713,13 +713,16 @@ func show_quarry_report():
 	notes.add_choice("Back to fuel regulator",show_lead.bind(Part.REGULATOR))
 
 func show_on_map(part: int):
+	focus_map(recovery_map_target(part))
+	if world.wall_map_open: casebook.clear_waypoint()
+
+func recovery_map_target(part: int) -> Vector3:
 	var target := sites[TARGETS[part]].global_position
 	if part==Part.REGULATOR: target = District.QUARRY_GATE
 	if part==Part.COMPUTER: target = sites[Site.RUINS_VAULT].global_position
 	if part==Part.ANTENNA: target = sites[Site.CLIFF_VALLEY].global_position
 	if part==Part.RADIATOR: target = sites[Site.BOG_LANDING].global_position
-	focus_map(target)
-	if world.wall_map_open: casebook.clear_waypoint()
+	return target
 
 func focus_map(map_target: Vector3):
 	if not world.technology.field_safe() or world.active_business>=0: return
@@ -771,6 +774,7 @@ func show_workstation():
 			notes.add_choice("Install "+PARTS[part].to_lower(),install.bind(part))
 	if installed==PART_MASK: notes.add_choice("Launch controls",show_launch_controls)
 	if ranger_done and not shroud: notes.add_choice("Craft signal shroud · 2 scrap metal",craft_shroud,world.collected_litter[3]<SHROUD_COST)
+	notes.add_choice("Alien Lost & Found",world.neith.show_board)
 	notes.add_choice("Ship investigation",show_investigation)
 	notes.add_choice("Close",notes.close_panel)
 

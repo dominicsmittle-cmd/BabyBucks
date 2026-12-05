@@ -93,12 +93,20 @@ func read_fog_account():
 	var stage: int = cases.next_station(cases.graywater_case)
 	var words := FOG_ACCOUNT
 	if stage>=0:
-		words += "\n\nThe west drain still has a live bypass. Follow the service tags along the boardwalk from the outfall."
+		words += "\n\nFollow the west boardwalk service tags to the live bypass."
+	elif not world.bog_town.porch_open():
+		words += "\n\nThe west outlet is off. Check the boarded house near the outfall tomorrow morning."
 	world.technology.open_panel("Operation Graywater","Eastbank storm line • Internal log",words)
+	world.technology.widen_note()
 	world.technology.add_choice("The Graywater Bypass" if stage>=0 else "The Graywater Bypass ✓",cases.show_file.bind(cases.graywater_case))
 	if stage>=0 and world.active_business<0:
 		world.technology.add_choice("Map next clue",cases.pin_station.bind(stage))
-	world.technology.add_choice("Close",world.technology.close_panel)
+	if stage<0 and world.bog_town.porch_open() and world.active_business<0:
+		world.technology.add_choice("Map Hollis’s porch",world.bog_town.map_porch)
+	if world.bog_town.hollis_heard:
+		world.technology.add_choice("Read Hollis’s account",world.bog_town.show_hollis_account)
+	else:
+		world.technology.add_choice("Close",world.technology.close_panel)
 
 static func build_room(game: Node3D, room: Node3D):
 	var wall := Color("#3d5155")
@@ -170,6 +178,8 @@ static func build_room(game: Node3D, room: Node3D):
 func surface_action() -> String:
 	if not world.disguise.outdoors() or not world.disguise.playable() or not world.can_control_after_recall() or world.disguise.charging(): return ""
 	if world.alien.position.distance_to(FOG_REPORT)<1.26: return "Read storm-line log"
+	var porch: String = world.bog_town.porch_action()
+	if not porch.is_empty(): return porch
 	if world.alien.position.distance_to(WORK_ORDER)<1.24: return "Read maintenance slip"
 	if hatch_discovered and world.door_delay<=0.0 and world.alien.position.distance_to(HATCH)<.93: return "Lift drain cover"
 	return ""
@@ -180,6 +190,8 @@ func use_surface_access():
 	hatch_button.hide()
 	if action=="Read storm-line log":
 		read_fog_account()
+	elif action=="Talk to Hollis":
+		world.bog_town.talk_to_hollis()
 	elif action=="Read maintenance slip":
 		hatch_discovered = true
 		world.disguise.note("The slip marks a service hatch along the outside of the west fence, past the brush.",9.0)

@@ -65,7 +65,7 @@ func check_income():
 	town.day_time = 28.0
 	town.teleport_player(Vector3(-24,0,1.72))
 	town.technology.show_pda()
-	var links: HBoxContainer = town.technology.actions.get_child(4)
+	var links: HBoxContainer = town.technology.actions.get_child(0)
 	links.get_child(1).pressed.emit()
 	check(town.technology.description.text.contains("Recycling Center") and town.technology.description.text.contains("tackle shop"),
 		"The PDA omitted one of the two income sources")
@@ -683,6 +683,30 @@ func check_graywater_bypass():
 	press_story_option("W-2, then Drain")
 	check(cases.done(bypass) and town.outer_areas.bog_mist.get_shader_parameter("bypass_stopped"),"The correct setting did not shut off the west pump")
 	town.technology.close_panel()
+	var bog = town.bog_town
+	var porch: Vector3 = bog.PORCH
+	check(town.item_ground_is_clear(porch) and not bog.porch_open() and town.outer_areas.hollis_boards[0].visible,
+		"Hollis’s porch reopened before the next morning or had no clear approach")
+	var night_save: Dictionary = town.capture_progress()
+	town.reset_for_load()
+	town.restore_progress(night_save)
+	check(not bog.porch_open(),"Loading the same day opened Hollis’s porch early")
+	town.advance_alien_day()
+	check(bog.porch_open() and not town.outer_areas.hollis_boards[0].visible and bog.residents[bog.HOLLIS].person.visible,
+		"Hollis did not remove the boards and come out the next morning")
+	town.teleport_player(town.Area51.VENT_EXIT)
+	walk_bog(Vector3(134.2,0,-137.89))
+	walk_bog(Vector3(134.2,0,-144.4))
+	walk_bog(porch)
+	town.area51.tick(0.0)
+	check(town.area51.hatch_button.text=="Talk to Hollis","Hollis’s porch did not offer a conversation")
+	town.area51.hatch_button.pressed.emit()
+	check(bog.hollis_heard and town.technology.description.text.contains("Two men in black coats"),"Hollis did not tell you what they saw")
+	town.technology.close_panel()
+	var interviewed: Dictionary = town.capture_progress()
+	town.reset_for_load()
+	town.restore_progress(interviewed)
+	check(bog.hollis_heard and bog.porch_open(),"The reopened porch or testimony was lost on reload")
 
 func press_story_option(label: String):
 	for button: Button in town.technology.actions.get_children():

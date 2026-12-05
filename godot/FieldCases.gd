@@ -16,6 +16,8 @@ var lamps: Array[StandardMaterial3D] = []
 var records := {}
 var waypoint: Label3D
 var waypoint_site := -1
+var waypoint_target := Vector3.INF
+var waypoint_name := ""
 
 func setup(game: Node3D):
 	world = game
@@ -75,6 +77,10 @@ func add_station(case_index: int, clue_index: int, info: Dictionary):
 func station_name(site: int) -> String:
 	var pair := stations[site-first_site]
 	return station_info(pair.x,pair.y).name
+
+func station_destination(site: int) -> String:
+	var pair := stations[site-first_site]
+	return station_info(pair.x,pair.y).where.get_slice(" · ",0)
 
 func station_info(case_index: int, clue_index: int) -> Dictionary:
 	var entry: Dictionary = CASES[case_index]
@@ -153,22 +159,29 @@ func show_note(case_index: int, clue_index: int):
 func pin_station(site: int):
 	if not station_unlocked(site): return
 	var marker: Node3D = world.adventure.sites[site]
-	world.adventure.focus_map(marker.global_position)
+	pin_location(marker.global_position,station_name(site),site)
+
+func pin_location(target: Vector3, caption: String, site: int = -1):
+	world.adventure.focus_map(target)
 	if not world.wall_map_open: return
 	waypoint_site = site
-	waypoint.global_position = marker.global_position+Vector3(0,2.18,0)
-	waypoint.text = station_name(site)+"\n▼"
+	waypoint_target = target
+	waypoint_name = caption
+	waypoint.global_position = target+Vector3(0,2.18,0)
+	waypoint.text = caption+"\n▼"
 	refresh_waypoint()
 
+func clear_location(target: Vector3):
+	if waypoint_site<0 and waypoint_target==target: clear_waypoint()
+
 func refresh_waypoint():
-	if waypoint_site<0:
+	if not waypoint_target.is_finite():
 		waypoint.hide()
 		world.town_hud.show_waypoint("")
 		return
 	var on_map: bool = world.wall_map_open
 	var outdoors: bool = world.disguise.outdoors() and world.alien.visible
-	var target: Vector3 = world.adventure.sites[waypoint_site].global_position
-	var offset: Vector3 = target-world.alien.position
+	var offset: Vector3 = waypoint_target-world.alien.position
 	var distance := Vector2(offset.x,offset.z).length()
 	waypoint.visible = on_map or (outdoors and distance<22.0)
 	waypoint.no_depth_test = on_map
@@ -179,10 +192,11 @@ func refresh_waypoint():
 	var compass := ["N","NE","E","SE","S","SW","W","NW"]
 	var heading := posmod(roundi(atan2(offset.x,-offset.z)*4.0/PI),8)
 	var range_text := "%d m %s" % [roundi(distance),compass[heading]] if distance>=3.0 else "Nearby"
-	world.town_hud.show_waypoint(station_name(waypoint_site)+" • "+range_text)
+	world.town_hud.show_waypoint(waypoint_name+" • "+range_text)
 
 func clear_waypoint():
 	waypoint_site = -1
+	waypoint_target = Vector3.INF
 	refresh_waypoint()
 
 func clear_note_waypoint(case_index: int, clue_index: int):
@@ -251,6 +265,8 @@ func answer(case_index: int, step: int, option: int):
 		next.step += 1
 		if CASES[case_index].has("endings"): next.choice = option
 	write_state(case_index,next)
+	if case_index==graywater_case and done(case_index):
+		world.bog_town.record_pump_shutdown()
 	show_terminal(case_index,wrong)
 
 func open(title: String, subtitle: String, words: String):

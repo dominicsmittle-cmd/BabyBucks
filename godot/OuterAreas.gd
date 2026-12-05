@@ -3,6 +3,7 @@ extends RefCounted
 const WestDistricts := preload("res://WestDistricts.gd")
 var expansion := WestDistricts.new()
 var bog_mist: ShaderMaterial
+var hollis_boards: Array[MeshInstance3D] = []
 
 const Pod := preload("res://EscapePod.gd")
 const TRAIL_COLOR := Color("#aa9675")
@@ -45,6 +46,7 @@ const BOG_HOMES := [
 	Vector3(105,0,-97),Vector3(123,0,-96),Vector3(150,0,-97),Vector3(168,0,-97),
 	Vector3(82,0,-133),Vector3(132,0,-149),Vector3(250,0,-120),Vector3(225,0,-191),
 ]
+const HOLLIS_HOME := 5
 const BOG_BOARDING_ROUTES := [
 	[Vector3(98,0,-87),Vector3(90,0,-95),Vector3(87,0,-107),Vector3(88,0,-118),Vector3(93,0,-135),Vector3(104,0,-142),Vector3(113.3,0,-142)],
 	[Vector3(142,0,-171.66),Vector3(149,0,-172),Vector3(161,0,-181),Vector3(179,0,-184),Vector3(201,0,-181),Vector3(225,0,-174),Vector3(235,0,-171),Vector3(242.4,0,-162.3)],
@@ -381,7 +383,7 @@ func build_forgotten_town(world: Node3D):
 			else: planks.append(Vector3(path.get_center().x,.264,path.position.y+off))
 		world.repeated_road_boxes(planks,Vector3(.055,.035,2.55) if east_west else Vector3(2.55,.035,.055),Color("#776a55"))
 	for i in range(BOG_HOMES.size()):
-		bog_house(world,BOG_HOMES[i],i==1,i)
+		bog_house(world,BOG_HOMES[i],i in [1,HOLLIS_HOME],i,i==HOLLIS_HOME)
 	for i in range(BOG_SHACKS.size()): bog_house(world,BOG_SHACKS[i],true,i+1)
 	for p in [Vector3(103,0,-90.1),Vector3(141,0,-103),Vector3(175,0,-91.3),Vector3(141.2,0,-128)]:
 		world.box(p+Vector3(0,1.15,0),Vector3(.12,2.3,.12),Color("#655d51"))
@@ -431,7 +433,7 @@ func build_bog_tackle(world: Node3D):
 	world.destination_sign("CROOKED HOOK TACKLE",p+Vector3(0,2.85,2.64),44)
 	world.destination_sign("PEANUT BUTTER BALLS",p+Vector3(-3.9,1.15,4.91),26)
 
-func bog_house(world: Node3D, p: Vector3, closed: bool, index: int):
+func bog_house(world: Node3D, p: Vector3, closed: bool, index: int, hollis: bool = false):
 	var siding: Color = [Color("#81906f"),Color("#805f4c"),Color("#587b79"),Color("#8e8175"),Color("#6f7480")][index%5]
 	var roof: Color = [Color("#475a53"),Color("#575750"),Color("#625b51"),Color("#555363")][index%4]
 	var cabin := Node3D.new()
@@ -449,12 +451,18 @@ func bog_house(world: Node3D, p: Vector3, closed: bool, index: int):
 		art.piece(world,cabin,Vector3(-2.14,3.44,-.87),Vector3(.45,1.36,.52),siding.darkened(.21),"brick")
 	art.piece(world,cabin,Vector3(0,.14,2.92),Vector3(6.37,.24,1.11),Color("#aa8765"),"siding")
 	art.door(world,cabin,Vector3(0,1.16,2.49),roof.darkened(.17))
+	if hollis:
+		for y in [.73,1.25,1.77]:
+			var plank: MeshInstance3D = art.piece(world,cabin,Vector3(0,y,2.62),Vector3(1.49,.17,.08),Color("#8e795e"))
+			plank.rotation.z = .16 if y<1.0 else -.10
+			hollis_boards.append(plank)
 	art.piece(world,cabin,Vector3(0,.074,3.60),Vector3(1.70,.135,.61),Color("#9b7e5e"))
 	for x in [-2.14,2.14]:
 		art.window(world,cabin,Vector3(x,1.55,2.42),Vector2(1.11,.91),Color("#b8ad8e"))
 		if closed:
 			var board: MeshInstance3D = art.piece(world,cabin,Vector3(x,1.54,2.60),Vector3(1.33,.16,.087),Color("#8e795e"))
 			board.rotation.z = -.21
+			if hollis: hollis_boards.append(board)
 		else:
 			art.planter(world,cabin,Vector3(x,0,3.22),siding.darkened(.20),2)
 		art.piece(world,cabin,Vector3(x,1.35,3.23),Vector3(.11,2.31,.11),roof)

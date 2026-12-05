@@ -39,6 +39,8 @@ const AlienTechnology := preload("res://AlienTechnology.gd")
 var technology := AlienTechnology.new()
 var adventure := preload("res://AlienAdventure.gd").new()
 var disguise := preload("res://AlienDisguise.gd").new()
+const NeithMarket := preload("res://NeithMarket.gd")
+var neith := preload("res://NeithNetwork.gd").new()
 const Area51 := preload("res://Area51.gd")
 var area51 := Area51.new()
 const CommunityPlaza := preload("res://CommunityPlaza.gd")
@@ -481,6 +483,7 @@ func _process(delta):
 	update_alien(delta)
 	area51.tick(delta)
 	disguise.tick(delta)
+	neith.tick(delta)
 	adventure.casebook.refresh_waypoint()
 	update_rain(delta)
 	if alien.visible and not player_character:
@@ -2961,6 +2964,7 @@ func setup_alien():
 	adventure.setup(self,root)
 	escape_pod.setup(self,root)
 	area51.setup(self,root)
+	neith.setup(self,root)
 	disguise.setup(self,root)
 	lan_coop.setup(self,root)
 	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
@@ -2993,6 +2997,7 @@ func forced_player_motion() -> bool:
 
 func lock_player_controls():
 	adventure.hide_action()
+	neith.prompt.hide()
 	stop_player_input()
 	close_fishing()
 	cancel_bus_trip()
@@ -4556,6 +4561,7 @@ const WESTWOOD_OUTFITTERS := 11
 const QUARRY_MINE := 22
 const RUINS_VAULT := 23
 const AREA_51 := 24
+const NEITH_MARKET := 25
 const QuarryMine := preload("res://QuarryMine.gd")
 const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
 var quarry_mine := QuarryMine.new()
@@ -4563,12 +4569,12 @@ var mall_room: Node3D
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
 	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","Westwood Bank","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
-	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51"]
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket"]
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(4,0,69.38),Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
 	Vector3(76,0,13.98),Vector3(48,0,25.58),Vector3(-76,0,13.74),Vector3(-68,0,-59.5),
-	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH]
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,NeithMarket.HATCH]
 const NORTH_FACING_SHOPS := [ShopLife.Venue.COMMUNITY,ShopLife.Venue.CONVENIENCE,ShopLife.Venue.POST,ShopLife.Venue.FLEA,
 	ShopLife.Venue.BACKLOT,ShopLife.Venue.NO_REFUNDS,ShopLife.Venue.LOST_PROPERTY,ShopLife.Venue.RETURN_DEPOT]
 var business_rooms: Array[Node3D] = []
@@ -4685,6 +4691,11 @@ func setup_business_rooms():
 			room.hide()
 			business_rooms.append(room)
 			continue
+		if i==NEITH_MARKET:
+			neith.market.build(self,room)
+			room.hide()
+			business_rooms.append(room)
+			continue
 		room.position = Vector3(i*18,0,250)
 		var width := CommunityPlaza.INSIDE_WIDTH if i==ShopLife.Venue.COMMUNITY else 10.0
 		var depth := CommunityPlaza.INSIDE_DEPTH if i==ShopLife.Venue.COMMUNITY else 8.0
@@ -4759,7 +4770,7 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 		direction = view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y
 	if absf(direction.z)<.12: return
 	for i in range(business_doors.size()):
-		if i in [RUINS_VAULT,AREA_51]: continue
+		if i in [RUINS_VAULT,AREA_51,NEITH_MARKET]: continue
 		if i in WestwoodMarket.DEPARTMENTS and i!=ShopLife.Venue.HOUSE_CO: continue
 		if direction.z*business_exit_direction(i)>=-.12: continue
 		var door: Vector3 = business_doors[i]
@@ -4781,7 +4792,7 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	southside.hide_action()
 	active_business = index
 	if index==ShopLife.Venue.HOUSE_CO: house_co_owner.return_to_shop()
-	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51]: shop_life.enter(index)
+	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET]: shop_life.enter(index)
 	if fishing_scales.has(index):
 		var parts: Array = fishing_scales[index]
 		scale_seller_arm = parts[0]
@@ -4796,6 +4807,11 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	view_camera.size = 16.5 if at_mall or index==QUARRY_MINE else (14.2 if index==ShopLife.Venue.COMMUNITY else 10.0)
 	if index==QUARRY_MINE: quarry_mine.enter()
 	if index==AREA_51: area51.enter_room()
+	if index==NEITH_MARKET:
+		teleport_player(room.position+NeithMarket.ARRIVAL)
+		view_camera.size = 15.5
+		view_camera.environment = neith.market.lighting
+		update_business_room(0.0)
 	if index==RUINS_VAULT:
 		adventure.ruins.enter(via_hatch)
 		view_camera.size = 11.3
@@ -4815,6 +4831,23 @@ func update_business_room(delta: float):
 	var motion := (player_motion()).limit_length()
 	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
 	var step := direction*delta*walking_pace(2.8)
+	if active_business==NEITH_MARKET:
+		var local := alien.position-room.position
+		local = neith.market.walk(local,Vector3(step.x,0,0))
+		local = neith.market.walk(local,Vector3(0,0,step.z))
+		alien.position = room.position+local
+		if motion.length()>.08: alien.rotation.y = atan2(direction.x,direction.z)
+		alien_stride += delta*9.0*motion.length()
+		animate_walking_pose(alien,sin(alien_stride)*.65*motion.length())
+		view_camera.position = room.position+Vector3(4,15,21)
+		view_camera.look_at(room.position)
+		alien_status.text = "Neith Undermarket"
+		apply_home_actions(neith.market_actions())
+		recycle_notice_time = maxf(0.0,recycle_notice_time-delta)
+		refresh_recycling_hud()
+		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.35 and direction.z>.12:
+			leave_business_room()
+		return
 	if in_mine:
 		alien.position = quarry_mine.clear_step(alien.position,alien.position+Vector3(step.x,0,0))
 		alien.position = quarry_mine.clear_step(alien.position,alien.position+Vector3(0,0,step.z))
@@ -4910,6 +4943,7 @@ func leave_business_room(via_service: bool = false):
 		adventure.ruins.leave()
 		exit = adventure.vault_surface_exit()
 	if index==AREA_51: exit = area51.surface_exit(via_service)
+	if index==NEITH_MARKET: view_camera.environment = null
 	if at_mall: exit = WestwoodMarket.EXIT_AT
 	teleport_player(exit)
 	view_camera.size = 17
@@ -5021,6 +5055,7 @@ func advance_alien_day():
 	var interrupted_day := day_time<CIVILIAN_EVENING
 	day_time = 0
 	day += 1
+	bog_town.refresh_porch()
 	adventure.next_day()
 	area51.task_force.next_day()
 	if interrupted_day: reset_civilian_routes()
@@ -5795,6 +5830,9 @@ func setup_object_controls(root: Control):
 		b.pressed.connect(object_action.bind(i))
 
 func object_action(i: int):
+	if active_business==NEITH_MARKET:
+		neith.market_action(i)
+		return
 	if active_business==AREA_51:
 		area51.room_action(i)
 		return
@@ -6749,6 +6787,8 @@ func capture_progress() -> Dictionary:
 	var progress := {"shop_life":shop_life.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
 		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
+		"pda_goals":technology.goals.snapshot(),"graywater_witness":bog_town.witness_snapshot(),
+		"neith_network":neith.snapshot(),
 		"area51_diversion_day":area51.diversion_day,"area51_grace":area51.task_force.grace,
 		"area51_hatch_known":area51.hatch_discovered,"area51_fog_known":area51.fog_known,
 		"area51_case":area51.task_force.snapshot_case(),"area51_custody":area51.custody_snapshot(),
@@ -6767,6 +6807,7 @@ func capture_progress() -> Dictionary:
 		progress.position = adventure.quarry.hatch_exit() if adventure.quarry.service_arrival else WestDistricts.MINE_EXIT
 	if active_business==RUINS_VAULT: progress.position = adventure.vault_surface_exit()
 	if active_business==AREA_51: progress.position = Area51.LADDER_EXIT
+	if active_business==NEITH_MARKET: progress.position = NeithMarket.HATCH+Vector3(0,0,1.8)
 	if area51.emergence>0.0: progress.position = Area51.VENT_EXIT
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
 	progress.land_layout = 6
@@ -6814,6 +6855,9 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if not valid_house_account(progress) or not town_economy.valid_snapshot(progress.get("town_economy",{})): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
+	if not technology.goals.valid_snapshot(progress.get("pda_goals",{})): return false
+	if not bog_town.valid_witness(progress.get("graywater_witness",{}),progress.day): return false
+	if not neith.valid_snapshot(progress.get("neith_network",{}),progress.day): return false
 	if not progress.get("area51_hatch_known",false) is bool or not progress.get("area51_fog_known",false) is bool: return false
 	if not area51.task_force.valid_case(progress.get("area51_case",{}),progress.day): return false
 	var custody: Variant = progress.get("area51_custody",{})
@@ -7022,6 +7066,9 @@ func restore_progress(progress: Dictionary):
 	house_co_owner.restore(introduction)
 	town_economy.restore(progress.get("town_economy",{}))
 	adventure.restore(progress.get("adventure",{}))
+	technology.goals.restore(progress.get("pda_goals",{}))
+	bog_town.restore_witness(progress.get("graywater_witness",{}),adventure.casebook.done(adventure.casebook.graywater_case))
+	neith.restore(progress.get("neith_network",{}))
 	area51.diversion_day = progress.get("area51_diversion_day",0)
 	area51.hatch_discovered = progress.get("area51_hatch_known",false)
 	area51.fog_known = progress.get("area51_fog_known",false)
