@@ -625,6 +625,7 @@ func recover_part(index: int, part: int):
 		outcome += " Mara saw you. Check her search in your PDA, or hide the regulator in the pod lockbox."
 	elif witnessed():
 		attention = mini(MAX_ATTENTION,attention+1)
+		world.area51.record_sighting(world.alien.position,2)
 		outcome = "Someone noticed your tools. The town’s attention rose. Keeping a low profile until tomorrow will help it fade. At 2 or more, night patrol starts at 11 PM and launch is delayed."
 	if part==Part.RADIATOR:
 		outcome = "The repair stamp is dated before your crash. E.R. pressure-tested the radiator.\n\n"+outcome

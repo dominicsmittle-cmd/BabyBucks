@@ -4,7 +4,10 @@ const WORK_ORDER := Vector3(-116.9,0,-119.72)
 const HATCH := Vector3(-122.0,0,-122.25)
 const LADDER_EXIT := Vector3(-121.12,0,-122.05)
 const VENT_EXIT := Vector3(-128.4,0,-124.1)
-const CELL := Vector3(-2.75,0,-1.85)
+const CELL := Vector3(-2.45,0,-2.12)
+const BUNK := Vector3(-2.72,0,-1.86)
+const BUNK_PILLOW := Vector3(-3.73,.42,-2.64)
+const HOLD_DAYS := 2
 const VENT := Vector3(-3.82,0,-2.85)
 const CONSOLE := Vector3(2.78,0,-1.65)
 const CELL_FRONT := -.75
@@ -16,10 +19,12 @@ const LOCKERS := Rect2(-2.39,.82,.78,1.77)
 const ROOM_SOLIDS := [Rect2(-4.9,-4.0,4.31,3.49),Rect2(.83,-3.91,3.61,1.87),Rect2(3.07,1.14,1.5,1.89),LOCKERS]
 const GUARD_ROUTE := [GUARD_POST, Vector3(-.25,0,-.22), SERVICE_DESK, Vector3(-.25,0,1.22)]
 const TaskForce := preload("res://TaskForce.gd")
+const CaptureCutscene := preload("res://CaptureCutscene.gd")
 
 var world: Node3D
 var hatch_button: Button
 var task_force := TaskForce.new()
+var cutscene := CaptureCutscene.new()
 var guard: Node3D
 var technician: Node3D
 var analyst: Node3D
@@ -34,7 +39,9 @@ var incident := false
 var alarm_light: OmniLight3D
 var hatch_discovered := false
 var detained := false
-var lock_time := 0.0
+var captured_day := 0
+var intake_done := false
+var vent_checked := false
 var diversion_day := 0
 
 func setup(game: Node3D, root: Control):
@@ -49,6 +56,7 @@ func setup(game: Node3D, root: Control):
 	hatch_button.pressed.connect(use_surface_access)
 	hatch_button.hide()
 	task_force.setup(world,HATCH)
+	cutscene.setup(world,root)
 	var room: Node3D = world.business_rooms[world.AREA_51]
 	guard = task_force.make_actor(room,GUARD_POST,Color("#2d3543"),3,5,"agent")
 	technician = task_force.make_actor(room,Vector3(3.76,0,-1.55),Color("#829ca2"),7,8,"worker")
@@ -130,6 +138,9 @@ static func build_room(game: Node3D, room: Node3D):
 	game.room_piece(room,Vector3(BUZZER.x,.76,-.83),Vector3(.30,.25,.10),wall)
 	game.room_piece(room,Vector3(BUZZER.x,.76,-.895),Vector3(.13,.13,.043),amber)
 	game.room_piece(room,Vector3(-3.08,.87,-3.81),Vector3(.20,.14,.10),amber)
+	game.room_piece(room,Vector3(-3.73,.14,-1.91),Vector3(.91,.27,1.77),metal)
+	game.room_piece(room,Vector3(-3.73,.32,-1.91),Vector3(.83,.15,1.69),Color("#788e86"))
+	game.room_piece(room,BUNK_PILLOW,Vector3(.76,.09,.42),Color("#d0c4a9"))
 	game.room_piece(room,Vector3(3.83,.43,2.09),Vector3(1.13,.86,1.44),wall)
 	game.room_piece(room,Vector3(3.83,.9,2.09),Vector3(1.22,.08,1.56),metal)
 	game.room_piece(room,Vector3(3.77,.95,2.08),Vector3(.72,.043,.8),Color("#a8bbad"))
@@ -190,21 +201,10 @@ func enter_room():
 
 func room_actions(delta: float) -> Array:
 	var local := local_position()
+	if cutscene.active(): return ["","",""]
 	if detained:
 		update_staff(delta)
-		lock_time = maxf(0.0,lock_time-delta)
-		var watched := guard_watches(VENT)
-		var at_vent := local.distance_to(VENT)<1.38
-		var at_buzzer := local.distance_to(BUZZER)<1.24
-		if lock_time>0.0:
-			world.alien_status.text = "Containment • Vent cycling"
-		elif watched:
-			world.alien_status.text = "Containment • Guard watching"
-		else:
-			world.alien_status.text = "Containment • Vent clear"
-		var buzzer_action := "Call the technician" if at_buzzer and technician_call<=0.0 else ""
-		var vent_action := "Slip out the vent" if at_vent and lock_time<=0.0 and not watched else ""
-		return [buzzer_action,"",vent_action]
+		return custody_actions()
 	if react_to_intruder(local,delta): return ["","",""]
 	var at_console := local.distance_to(CONSOLE)<1.4 and alarm_left<=0.0
 	return ["Read case file" if at_console else "",
@@ -220,6 +220,7 @@ func react_to_intruder(local: Vector3, delta: float) -> bool:
 		intrusion = intrusion+delta if seen else maxf(0.0,intrusion-delta*1.7)
 		world.alien_status.text = "Staff checking the entrance • Find cover" if intrusion>.29 else "Area 51 • Field office"
 		if intrusion<1.35: return false
+		if not incident: task_force.record_incident(2)
 		incident = true
 		alarm_left = 5.0
 		world.disguise.interrupt("The bunker alarm interrupted recall")
@@ -246,7 +247,7 @@ func react_to_intruder(local: Vector3, delta: float) -> bool:
 	var close_enough := guard.position.distance_to(local)<1.06 and not behind_lockers(guard.position,local)
 	hold_time = hold_time+delta if close_enough and seen else maxf(0.0,hold_time-delta*2.0)
 	if hold_time<.53: return false
-	capture()
+	capture(guard)
 	return true
 
 func behind_lockers(from: Vector3, to: Vector3) -> bool:
@@ -310,14 +311,9 @@ func step_staff(actor: Node3D, destination: Vector3, speed: float, delta: float)
 
 func room_action(index: int):
 	var local := local_position()
+	if cutscene.active() or world.sleeping_transition: return
 	if detained:
-		if index==0 and local.distance_to(BUZZER)<1.24 and technician_call<=0.0:
-			technician_call = 9.0
-			guard_pause = 0.0
-			world.disguise.note("Technician Lin called Vale over. Try the vent while they're at the desk.")
-		elif index==2 and local.distance_to(VENT)<1.38 and lock_time<=0.0 and not guard_watches(VENT):
-			world.leave_business_room(true)
-			world.disguise.note("You slipped out through the service vent • The task force is regrouping")
+		use_custody_action(index)
 		return
 	if index==2:
 		if local.z>2.3 and absf(local.x)<1.25: world.leave_business_room()
@@ -326,9 +322,12 @@ func room_action(index: int):
 	if index==0:
 		var attention: int = world.adventure.attention
 		var assigned: Array[String] = ["No active assignment","Witness investigator","Investigator and field agent","Investigator, field agent, and signal specialist"]
+		var team_size := task_force.deployment()
+		var assignment: String = assigned[mini(team_size,3)]
+		if team_size>3: assignment += " with backup agents"
 		world.technology.open_panel("Area 51 case file","Analyst Reyes • Internal use",
 			"Suspicion %d/3\nAssigned team: %s\n\nField orders: confirmed sightings go to the whole team. Search the last report when visual contact breaks.\n\nA false lead will redirect the team for a short while." %
-			[attention,assigned[attention]])
+			[attention,assignment])
 		world.technology.add_choice("Close case file",world.technology.close_panel)
 	elif index==1 and diversion_day!=world.day:
 		diversion_day = world.day
@@ -336,8 +335,7 @@ func room_action(index: int):
 		world.disguise.note("False lead filed • Agents are checking a different district")
 
 func surface_exit(vent: bool) -> Vector3:
-	detained = false
-	lock_time = 0.0
+	clear_custody()
 	technician_call = 0.0
 	if vent:
 		task_force.back_off(28.0)
@@ -351,40 +349,133 @@ func surface_exit(vent: bool) -> Vector3:
 	world.recall_button.show()
 	return VENT_EXIT if vent else LADDER_EXIT
 
-func report(at: Vector3):
-	task_force.report(at)
+func record_sighting(at: Vector3, weight: int):
+	task_force.record_incident(weight)
+	var origin := at
+	if world.active_business>=0:
+		origin = world.business_doors[world.active_business]
+	task_force.report(origin)
 
 func pursuing() -> bool:
 	return task_force.pursuing()
 
 func reset():
+	cutscene.reset()
 	task_force.reset()
-	detained = false
-	lock_time = 0.0
+	task_force.restore_case({})
+	clear_custody()
 	diversion_day = 0
 	hatch_discovered = false
 	enter_room()
 	hatch_button.hide()
 	world.town_hud.show_containment("")
 
-func capture():
+func capture(agent: Node3D):
+	if cutscene.active() or detained: return
 	world.disguise.interrupt("Task force seized your recall signal",false)
-	task_force.reset()
-	world.adventure.attention = maxi(0,world.adventure.attention-1)
 	world.westwood.reset_controls()
-	world.stop_player_input()
+	world.lock_player_controls()
+	world.apply_home_actions(["","",""])
+	world.recall_button.hide()
+	hatch_button.hide()
+	cutscene.begin(agent)
+
+func begin_detention():
+	task_force.reset()
+	place_in_cell(world.day,false,false)
+	world.disguise.note("Area 51 logged your arrival. Go to the intercom for intake.",8.0)
+	world.stick_base.hide()
+
+func place_in_cell(day_of_capture: int, logged: bool, inspected: bool):
 	if world.active_business!=world.AREA_51: world.enter_business_room(world.AREA_51)
 	else: enter_room()
 	detained = true
-	lock_time = 5.5+float(world.adventure.attention)
+	captured_day = day_of_capture
+	intake_done = logged
+	vent_checked = inspected
 	world.teleport_player(world.business_rooms[world.AREA_51].position+CELL)
+	world.alien.rotation = Vector3.ZERO
+	world.animate_walking_pose(world.alien,0.0)
 	world.stick_base.show()
 	world.recall_button.hide()
-	world.disguise.note("Captured • Watch the guard's patrol. You can call the technician from the cell.",8.0)
+	world.view_camera.size = 10.0
+	world.update_business_room(0.0)
+
+func clear_custody():
+	detained = false
+	captured_day = 0
+	intake_done = false
+	vent_checked = false
+
+func custody_snapshot() -> Dictionary:
+	return {"day":captured_day,"intake":intake_done,"vent":vent_checked} if detained else {}
+
+func valid_custody(data: Variant, day: int) -> bool:
+	if not data is Dictionary: return false
+	if data.is_empty(): return true
+	var start: Variant = data.get("day")
+	var logged: Variant = data.get("intake")
+	var inspected: Variant = data.get("vent")
+	return start is int and start>=1 and start<=day and logged is bool and inspected is bool \
+		and (not inspected or (logged and day>start))
+
+func restore_custody(data: Dictionary):
+	if data.is_empty(): return
+	place_in_cell(data.day,data.intake,data.vent)
+
+func custody_actions() -> Array:
+	var local := local_position()
+	var nights: int = clampi(world.day-captured_day,0,HOLD_DAYS)
+	var at_buzzer := local.distance_to(BUZZER)<1.0
+	var at_vent := local.distance_to(VENT)<1.10
+	var at_bunk := local.distance_to(BUNK)<.78
+	if not intake_done:
+		world.alien_status.text = "Containment • Report to the intercom"
+		return ["Complete intake" if at_buzzer else "","",""]
+	if nights==0:
+		world.alien_status.text = "Containment • First night"
+		return ["","Rest until morning" if at_bunk else "",""]
+	var watched := guard_watches(VENT)
+	var call_action := "Call the technician" if at_buzzer and technician_call<=0.0 else ""
+	if not vent_checked:
+		world.alien_status.text = "Containment • Wait for Vale to turn" if watched else "Containment • Inspect the vent"
+		return [call_action,"","Inspect vent" if at_vent and not watched else ""]
+	if nights<HOLD_DAYS:
+		world.alien_status.text = "Containment • Second night"
+		return ["","Rest until maintenance" if at_bunk else "",""]
+	world.alien_status.text = "Containment • Guard watching" if watched else "Containment • Vent clear"
+	return [call_action,"","Slip out the vent" if at_vent and not watched else ""]
+
+func update_custody_actions():
+	world.apply_home_actions(custody_actions())
+
+func use_custody_action(index: int):
+	var action: String = custody_actions()[index]
+	match action:
+		"Complete intake":
+			intake_done = true
+			world.disguise.note("Reyes logged your cover story. Rest on the bunk. Lin checks the vent in the morning.",8.0)
+		"Rest until morning","Rest until maintenance":
+			world.rest_in_containment()
+			return
+		"Inspect vent":
+			vent_checked = true
+			world.disguise.note("The grille will be loose during tomorrow's maintenance. Rest, then wait for Vale to look away.",9.0)
+		"Call the technician":
+			technician_call = 9.0
+			guard_pause = 0.0
+			world.disguise.note("Technician Lin called Vale over. Try the vent while they're at the desk.")
+		"Slip out the vent":
+			world.leave_business_room(true)
+			world.disguise.note("You slipped out through the service vent • The task force is regrouping")
+			return
+	update_custody_actions()
 
 func tick(delta: float):
+	if cutscene.active(): return
 	var action := surface_action()
 	hatch_button.visible = not action.is_empty()
 	if hatch_button.visible: hatch_button.text = action
-	if task_force.update(delta): capture()
+	var agent := task_force.update(delta)
+	if is_instance_valid(agent): capture(agent)
 	world.town_hud.show_containment(task_force.status)

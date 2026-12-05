@@ -472,6 +472,9 @@ func _ready():
 func _process(delta):
 	lan_coop.tick(delta)
 	if lan_coop.controls_game(): return
+	if area51.cutscene.active():
+		area51.cutscene.advance(delta)
+		return
 	update_alien(delta)
 	area51.tick(delta)
 	disguise.tick(delta)
@@ -714,7 +717,7 @@ func map_offset() -> Vector3:
 	return Vector3(36,90,132)*(3.7 if wall_map_open else 1.0)
 
 func _input(event: InputEvent):
-	if disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
+	if area51.cutscene.active() or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
 	if lan_coop.controls_game():
 		if lan_coop.accepts_movement(): joystick_touch(event)
 		return
@@ -725,7 +728,7 @@ func _input(event: InputEvent):
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
-	if lan_coop.controls_game() or adventure.launch.visible or disguise.charging() or forced_player_motion(): return
+	if lan_coop.controls_game() or adventure.launch.visible or area51.cutscene.active() or disguise.charging() or forced_player_motion(): return
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
@@ -2969,10 +2972,10 @@ func can_start_coop() -> bool:
 		or water.wet() or water.in_recovery() or bus_state in [BusState.BOARDING,BusState.RIDING]
 		or player_stun.stun_left>0 or shop_life.panel.visible
 		or technology.panel.visible or adventure.launch.visible or load_menu.visible or options_menu.visible or appearance_menu.visible
-		or bus_picker.visible or forced_player_motion() or disguise.charging() or area51.pursuing() or not alien.visible)
+		or bus_picker.visible or forced_player_motion() or disguise.charging() or area51.cutscene.active() or area51.pursuing() or not alien.visible)
 
 func player_motion() -> Vector2:
-	if disguise.charging(): return Vector2.ZERO
+	if disguise.charging() or area51.cutscene.active(): return Vector2.ZERO
 	return stick_vector+Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 
 func walk_direction(motion: Vector2) -> Vector3:
@@ -3004,10 +3007,10 @@ func animate_walking_pose(actor: Node3D, swing: float):
 func can_control_after_recall() -> bool:
 	return alien.visible and not ((at_home_mode and not inside_mode) or jailed or police_escort or emergency_active or sleeping_transition
 		or water.wet() or water.in_recovery() or cliff_fall_elapsed>=0.0 or player_stun.stun_left>0.0
-		or forced_player_motion() or bus_state in [BusState.BOARDING,BusState.RIDING] or area51.detained)
+		or forced_player_motion() or bus_state in [BusState.BOARDING,BusState.RIDING] or area51.detained or area51.cutscene.active())
 
 func return_to_escape_pod():
-	if adventure.launch.visible or disguise.charging() or area51.detained: return
+	if adventure.launch.visible or disguise.charging() or area51.detained or area51.cutscene.active(): return
 	if active_business==AREA_51 and area51.alarm_left>0.0:
 		disguise.note("Recall blocked while the bunker alarm is active")
 		return
@@ -3903,6 +3906,11 @@ func rest_in_jail():
 	if not jailed or sleeping_transition: return
 	var pillow := JailRoom.ORIGIN+JailRoom.BUNK_PILLOW+Vector3.UP*.06
 	begin_sleep(SleepRoom.JAIL,pillow,JailRoom.ORIGIN+JailRoom.BUNK)
+
+func rest_in_containment():
+	if not area51.detained or active_business!=AREA_51 or sleeping_transition: return
+	var cell_origin := business_rooms[AREA_51].position
+	begin_sleep(SleepRoom.CONTAINMENT,cell_origin+Area51.BUNK_PILLOW+Vector3.UP*.05,cell_origin+Area51.BUNK)
 
 const AMBULANCE_BAY := Vector3(-44,.20,-56.5)
 var emergency_active := false
@@ -4947,7 +4955,7 @@ func update_second_bear(delta: float):
 		second_bear.rotation.y = atan2(direction.x,direction.z)
 		second_bear.position = second_bear.position.move_toward(target,delta*3.8)
 
-enum SleepRoom { HOME, MOTEL, JAIL }
+enum SleepRoom { HOME, MOTEL, JAIL, CONTAINMENT }
 const SLEEP_APPROACH := 1.15
 const SLEEP_LIE_DOWN := 1.80
 const SLEEP_FADE := 2.25
@@ -5008,6 +5016,7 @@ func advance_alien_day():
 	day_time = 0
 	day += 1
 	adventure.next_day()
+	area51.task_force.next_day()
 	if interrupted_day: reset_civilian_routes()
 	for worker in office_workers: worker.set_meta("office_tour",-1)
 	roll_hat_cart()
@@ -5080,6 +5089,10 @@ func frame_sleep_view():
 			alien_status.text = "Riverbend Motel • Guest room"
 		SleepRoom.JAIL:
 			if jailed: jail_room.frame_camera()
+		SleepRoom.CONTAINMENT:
+			var center := business_rooms[AREA_51].position
+			view_camera.position = center+Vector3(6,15,22)
+			view_camera.look_at(center)
 
 func update_sleep_transition(delta: float):
 	sleep_elapsed += delta
@@ -5098,7 +5111,8 @@ func update_sleep_transition(delta: float):
 		alien.rotation = Vector3(-PI/2*t,lerp_angle(sleep_side_yaw,0.0,t),0)
 		animate_walking_pose(alien,0.0)
 		if player_character: player_character.resting = t>.1
-		sleep_caption.text = "Good night…" if sleep_elapsed>=SLEEP_LIE_DOWN else ""
+		var sleep_line := "Containment • Lights out" if sleep_room==SleepRoom.CONTAINMENT else "Good night…"
+		sleep_caption.text = sleep_line if sleep_elapsed>=SLEEP_LIE_DOWN else ""
 		sleep_overlay.color.a = smoothstep(SLEEP_FADE,SLEEP_DAWN,sleep_elapsed)
 		if sleep_elapsed<SLEEP_DAWN: return
 	if not sleep_advanced:
@@ -5120,12 +5134,12 @@ func update_sleep_transition(delta: float):
 		alien.rotation = Vector3.ZERO
 	if player_character: player_character.resting = rising<.90 and (sleep_room!=SleepRoom.JAIL or jailed)
 	sleep_overlay.color.a = 1.0-smoothstep(SLEEP_RISE,SLEEP_END,sleep_elapsed)
-	sleep_caption.text = "Good morning!"
+	sleep_caption.text = "Area 51 • Morning rounds" if sleep_room==SleepRoom.CONTAINMENT else "Good morning!"
 	if sleep_elapsed<SLEEP_END: return
 	sleeping_transition = false
 	if sleep_room==SleepRoom.HOME: lot.show_bed_canopy(true)
 	sleep_overlay.hide()
-	recall_button.visible = not jailed and not escape_pod.inside
+	recall_button.visible = not jailed and not escape_pod.inside and not area51.detained
 	stick_base.show()
 	stop_player_input()
 	apply_home_actions(["","",""])
@@ -6731,6 +6745,7 @@ func capture_progress() -> Dictionary:
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
 		"area51_diversion_day":area51.diversion_day,"area51_grace":area51.task_force.grace,
 		"area51_hatch_known":area51.hatch_discovered,
+		"area51_case":area51.task_force.snapshot_case(),"area51_custody":area51.custody_snapshot(),
 		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
 		"house_co_intro":house_co_owner.introduction,"pod_storage":escape_pod.snapshot()}
 	for field in SAVE_FIELDS:
@@ -6753,7 +6768,7 @@ func capture_progress() -> Dictionary:
 	return progress.duplicate(true)
 
 func save_progress(autosave: bool = false, slot: int = -1) -> bool:
-	if not save_ready or lan_coop.controls_game() or area51.detained: return false
+	if not save_ready or lan_coop.controls_game() or area51.cutscene.active(): return false
 	if not autosave and slot not in range(SaveSlots.FIRST_MANUAL,SaveSlots.COUNT): return false
 	return save_slots.write(SaveSlots.AUTOSAVE if autosave else slot,capture_progress(),valid_saved_progress)
 
@@ -6793,6 +6808,10 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
 	if not progress.get("area51_hatch_known",false) is bool: return false
+	if not area51.task_force.valid_case(progress.get("area51_case",{}),progress.day): return false
+	var custody: Variant = progress.get("area51_custody",{})
+	if not area51.valid_custody(custody,progress.day): return false
+	if not custody.is_empty() and (progress.get("jail_release_day",0)>0 or progress.get("inside_escape_pod",false)): return false
 	var diversion_day: Variant = progress.get("area51_diversion_day",0)
 	if not diversion_day is int or diversion_day<0 or diversion_day>progress.day: return false
 	var area51_grace: Variant = progress.get("area51_grace",0.0)
@@ -6999,6 +7018,7 @@ func restore_progress(progress: Dictionary):
 	area51.diversion_day = progress.get("area51_diversion_day",0)
 	area51.hatch_discovered = progress.get("area51_hatch_known",false)
 	area51.task_force.grace = progress.get("area51_grace",0.0)
+	area51.task_force.restore_case(progress.get("area51_case",{}))
 	shop_life.restore(progress.get("shop_life",{}))
 	restore_house_account(progress)
 	weekly_market.update()
@@ -7071,7 +7091,10 @@ func restore_progress(progress: Dictionary):
 		position = clearing if clearing.is_finite() else OuterAreas.FOREST_RECOVERY
 	teleport_player(position)
 	reset_civilian_routes()
-	if progress.get("westwood_jail_day",0)>day and not progress.has("jail_release_day"):
+	var custody: Dictionary = progress.get("area51_custody",{})
+	if not custody.is_empty():
+		area51.restore_custody(custody)
+	elif progress.get("westwood_jail_day",0)>day and not progress.has("jail_release_day"):
 		book_into_jail()
 	elif jail_release_day>day:
 		enter_jail_room()

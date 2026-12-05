@@ -423,33 +423,35 @@ func check_alien_disguise_and_bunker():
 	town.day_time = 30.0
 	town.adventure.attention = 0
 	var cover_site := Vector3(0,0,25)
+	var team: TaskForce = town.area51.task_force
 	town.teleport_player(cover_site)
 	for person in town.adventure.civilian_witnesses(): person.hide()
 	var observer: Node3D = town.local_residents.front()
 	observer.position = cover_site+Vector3(0,0,4)
 	observer.show()
 	town.disguise.tick(2.0)
-	check(town.adventure.attention==0,"Civilian saw through the daytime disguise")
+	check(town.adventure.attention==0 and team.heat==0,"Civilian saw through the daytime disguise")
 	town.day_time = 95.0
 	var wall := Rect2(-2,26.5,4,1.0)
 	town.sight_solids.append(wall)
 	town.disguise.tick(2.0)
-	check(town.adventure.attention==0,"Civilian reported the player through a wall")
+	check(town.adventure.attention==0 and team.heat==0,"Civilian reported the player through a wall")
 	town.sight_solids.erase(wall)
 	town.disguise.tick(1.5)
-	check(town.adventure.attention==1 and town.night_patrol_active(),"Night witness failed to report the player or alert police")
+	check(town.adventure.attention==1 and team.heat==1 and town.night_patrol_active(),"Night witness failed to report the player or alert police")
 
 	town.return_to_escape_pod()
 	check(town.disguise.charging() and town.disguise.ring_effect.visible and not town.escape_pod.inside,"Recall did not start with a visible charge")
 	town.disguise.tick(.8)
 	check(not town.disguise.charging() and not town.escape_pod.inside and town.stick_base.visible,"Visible witness did not interrupt recall")
+	check(team.heat==3 and team.deployment()==2,"A witnessed recall did not leave a second mark on the hidden case")
 	observer.hide()
 	town.disguise.tick(5.1)
 	town.return_to_escape_pod()
 	town.disguise.tick(2.0)
 	check(town.disguise.charging() and not town.escape_pod.inside,"Recall completed before the charge finished")
 	town.disguise.tick(3.0)
-	check(town.escape_pod.inside and not town.disguise.ring_effect.visible,"Unseen recall failed to put the player in the pod")
+	check(town.escape_pod.inside and not town.disguise.ring_effect.visible and team.heat==3,"Unseen recall failed or added heat to the case")
 	town.escape_pod.close()
 
 	var access = town.Area51
@@ -494,18 +496,15 @@ func check_alien_disguise_and_bunker():
 	town.enter_business_room(town.AREA_51)
 	for tick in range(70):
 		town.update_business_room(.1)
-		if town.area51.detained: break
-	check(town.area51.detained,"Vale did not physically reach and capture a stationary intruder")
-	town.leave_business_room(true)
-
+		if town.area51.cutscene.active(): break
+	check(town.area51.cutscene.active(),"Vale did not physically reach and start capturing a stationary intruder")
+	town.reset_for_load()
 	town.teleport_player(cover_site)
-	town.area51.reset()
-	var team: TaskForce = town.area51.task_force
 	town.adventure.attention = 1
-	town.area51.report(cover_site)
+	team.report(cover_site)
 	team.dispatch_delay = 0.0
 	town.area51.tick(.03)
-	var investigator := team.unit_for(TaskForce.Role.INVESTIGATOR)
+	var investigator := team.unit_at(0)
 	if not check(team.units.size()==1 and investigator!=null,"The first report did not dispatch only an investigator"): return
 	investigator.actor.position = cover_site+Vector3(0,0,3.0)
 	town.sight_solids.append(wall)
@@ -516,12 +515,12 @@ func check_alien_disguise_and_bunker():
 	check(town.adventure.attention==2 and team.pursuing(),"An uninterrupted scan did not confirm the player's disguise")
 	team.dispatch_delay = 0.0
 	town.area51.tick(.03)
-	var field_agent := team.unit_for(TaskForce.Role.FIELD_AGENT)
+	var field_agent := team.unit_at(1)
 	if not check(team.units.size()==2 and field_agent!=null,"A confirmed disguise did not dispatch a field agent"): return
 	town.adventure.attention = 3
 	team.dispatch_delay = 0.0
 	town.area51.tick(.03)
-	var specialist := team.unit_for(TaskForce.Role.SPECIALIST)
+	var specialist := team.unit_at(2)
 	if not check(team.units.size()==3 and specialist!=null,"High suspicion did not dispatch the containment specialist"): return
 
 	investigator.actor.position = cover_site+Vector3(25,0,0)
@@ -539,13 +538,55 @@ func check_alien_disguise_and_bunker():
 	town.area51.tick(.3)
 	check(not town.area51.detained and field_agent.hold>0.0,"The field agent did not give a warning before capture")
 	town.area51.tick(.36)
+	var captured_day: int = town.day
+	if not check(town.area51.cutscene.active() and town.active_business<0 and not town.stick_base.visible,
+		"The field agent did not begin a capture scene at the point of contact"): return
+	town.return_to_escape_pod()
+	check(not town.disguise.charging(),"Recall could start during the capture cutscene")
+	town.area51.cutscene.advance(.95)
+	check(town.area51.cutscene.veil.visible and town.view_camera.size<8.0,"The capture cutscene did not move the camera")
+	town.area51.cutscene.advance(3.0)
 	if not check(town.area51.detained and town.active_business==town.AREA_51 and not town.recall_button.visible,
-		"The field agent did not take the player to containment"): return
+		"The field agent did not take the player to containment after the cutscene"): return
 	var bunker: Vector3 = town.business_rooms[town.AREA_51].position
 	town.teleport_player(bunker+town.Area51.VENT)
 	town.object_action(2)
-	check(town.area51.detained,"Containment vent opened before its lock timed out")
-	town.area51.lock_time = 0.0
+	check(town.area51.detained,"Containment vent opened on the day of capture")
+	town.teleport_player(bunker+town.Area51.BUZZER)
+	town.update_business_room(0)
+	town.object_buttons[0].pressed.emit()
+	check(town.area51.intake_done,"The containment intercom did not complete intake")
+	town.teleport_player(bunker+town.Area51.BUNK)
+	town.update_business_room(0)
+	town.object_buttons[1].pressed.emit()
+	check(town.sleeping_transition,"The containment bunk did not start the first night")
+	town.update_sleep_transition(20.0)
+	check(town.day==captured_day+1 and town.area51.detained and not town.recall_button.visible,"The detention did not continue into the second day")
+	town.teleport_player(bunker+town.Area51.VENT)
+	town.object_action(2)
+	check(not town.area51.vent_checked,"The grille could be examined while Vale was watching")
+	town.teleport_player(bunker+town.Area51.BUZZER)
+	town.update_business_room(0)
+	town.object_buttons[0].pressed.emit()
+	town.update_business_room(2.8)
+	town.teleport_player(bunker+town.Area51.VENT)
+	town.update_business_room(0)
+	town.object_buttons[2].pressed.emit()
+	check(town.area51.vent_checked and town.area51.detained,"The second-day vent inspection did not record the escape plan")
+	var held_save: Dictionary = town.capture_progress()
+	var saved_heat := team.heat
+	check(town.valid_saved_progress(held_save),"Containment and the hidden case could not be saved")
+	town.reset_for_load()
+	town.restore_progress(held_save)
+	check(town.area51.detained and town.area51.captured_day==captured_day and town.area51.vent_checked and team.heat==saved_heat,
+		"Loading a save skipped a day of custody or cleared the task force case")
+	town.teleport_player(bunker+town.Area51.BUNK)
+	town.update_business_room(0)
+	town.object_buttons[1].pressed.emit()
+	town.update_sleep_transition(20.0)
+	check(town.day==captured_day+2 and town.area51.detained and team.heat==saved_heat-1,
+		"The second night did not advance town schedules and cool the case by one quiet day")
+	town.teleport_player(bunker+town.Area51.VENT)
 	town.object_action(2)
 	check(town.area51.detained,"Player slipped out while the guard faced the vent")
 	town.teleport_player(bunker+town.Area51.BUZZER)
@@ -580,7 +621,18 @@ func check_alien_disguise_and_bunker():
 	check(town.area51.hatch_discovered,"The discovered hatch did not survive restoring a save")
 	town.teleport_player(cover_site)
 	team.back_off(0.0)
-	town.area51.report(cover_site)
+	team.report(cover_site)
 	team.search_left = .1
 	town.area51.tick(.2)
 	check(team.units.is_empty() and not team.pursuing() and team.grace>0.0,"A cold case did not stand down")
+
+	team.back_off(0.0)
+	town.adventure.attention = 0
+	var quiet_window := team.search_seconds()
+	town.area51.record_sighting(cover_site,10)
+	check(team.deployment()==5 and team.search_seconds()>quiet_window,"The hidden case did not increase the response size and search duration")
+	for slot in range(5):
+		team.dispatch_delay = 0.0
+		town.area51.tick(.03)
+		check(team.unit_at(slot)!=null,"The high-alert team did not deploy slot %d" % slot)
+	check(team.units.size()==5,"The highest response did not dispatch a full team")

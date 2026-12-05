@@ -108,11 +108,11 @@ func nearby_observer(radius: float) -> Node3D:
 		radius = distance
 	return best
 
-func report(at: Vector3, message: String):
+func report(at: Vector3, message: String, weight: int = 1):
 	world.adventure.attention = mini(3,world.adventure.attention+1)
 	report_cooldown = 20.0
 	report_alert = 25.0
-	world.area51.report(at)
+	world.area51.record_sighting(at,weight)
 	note(message)
 
 func start():
@@ -192,7 +192,10 @@ func tick(delta: float):
 		exposure = 0.0
 	if not charging(): return
 	if not world.can_control_after_recall() or is_instance_valid(world.active_officer):
-		interrupt("The officer stopped your recall" if is_instance_valid(world.active_officer) else "Recall interrupted")
+		var officer: Node3D = world.active_officer
+		if is_instance_valid(officer) and officer.position.distance_to(world.alien.position)<13.0 and world.police_has_sight(officer.position,world.alien.position):
+			world.area51.record_sighting(world.alien.position,2)
+		interrupt("The officer stopped your recall" if is_instance_valid(officer) else "Recall interrupted")
 		return
 	elapsed += delta
 	bar.value = elapsed
@@ -206,7 +209,7 @@ func tick(delta: float):
 	seen_recall = seen_recall+delta if observer else maxf(0.0,seen_recall-delta*2.0)
 	if seen_recall>=.72:
 		interrupt("A witness stopped your recall")
-		if report_cooldown<=0.0: report(world.alien.position,"A witness stopped and reported your recall")
+		report(world.alien.position,"A witness stopped and reported your recall",2)
 	elif elapsed>=RECALL_SECONDS:
 		clear_recall()
 		paint(0.0)
