@@ -6,6 +6,7 @@ const NOTIFICATION_MAX_WIDTH := 322.0
 const HUD_MARGIN := 18.0
 const HUD_GAP := 12.0
 const CARD_TOP := 72.0
+const WAYPOINT_GAP := 6.0
 
 class Face extends Control:
 	var on_dark := false
@@ -92,7 +93,14 @@ func setup(game: Node3D, root: Control):
 	quests_button = add_button(controls,"Quests",func(): world.technology.show_quest_routes())
 	firmware_button = add_button(controls,"Firmware",func(): world.technology.show_firmware())
 
-	route_card = make_card(notifications,Color("#e4f1df"),Color("#7bb9a7"))
+	var route_column := add_card_column(root,Control.PRESET_TOP_LEFT)
+	var hud: Control = world.town_hud
+	var layout_route := func():
+		route_column.position = Vector2(hud.position.x,hud.position.y+hud.size.y+WAYPOINT_GAP)
+		route_column.size.x = hud.size.x
+	hud.item_rect_changed.connect(layout_route)
+	layout_route.call()
+	route_card = make_card(route_column,Color("#e4f1df"),Color("#7bb9a7"))
 	route_text = add_line(route_card,16,Color("#31594b"))
 	toggle_button.hide()
 	hide_cards()

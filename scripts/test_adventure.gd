@@ -334,6 +334,7 @@ func check_robot_layout():
 		await process_frame
 		var bubble: Rect2 = robot.speech_card.get_global_rect()
 		var route: Rect2 = robot.route_card.get_global_rect()
+		var hud: Rect2 = town.town_hud.get_global_rect()
 		var recall: Rect2 = town.recall_button.get_global_rect()
 		var face: Rect2 = robot.toggle_button.get_global_rect()
 		var head: Vector2 = town.view_camera.unproject_position(town.alien.position+Vector3.UP*1.55)
@@ -345,8 +346,9 @@ func check_robot_layout():
 		check(recall.has_point(Vector2(bubble.get_center().x,recall.get_center().y))
 			and bubble.position.y>=recall.end.y and bubble.position.y-recall.end.y<14.0,
 			"Live speech did not sit below Return to Escape Pod")
-		check(robot.route_card.visible and is_equal_approx(route.position.x,bubble.position.x) and route.position.y>=bubble.end.y,
-			"The waypoint text did not stack below live speech")
+		check(robot.route_card.visible and is_equal_approx(route.position.x,hud.position.x)
+			and is_equal_approx(route.size.x,hud.size.x) and is_equal_approx(route.position.y,hud.end.y+robot.WAYPOINT_GAP),
+			"The waypoint text did not align below the day and location panel")
 		check(head.x<bubble.position.x-30.0 and feet.y>root.get_visible_rect().size.y*.54,
 			"The follow camera did not leave room for the player")
 		robot.toggle_button.pressed.emit()
@@ -355,7 +357,7 @@ func check_robot_layout():
 		check(robot.card.visible and robot.firmware_button.text=="Firmware" and not ui.panel.visible,
 			"Tapping the robot did not open its own quest controls")
 		var quest: Rect2 = robot.card.get_global_rect()
-		check(absf(quest.get_center().x-face.get_center().x)<1.0 and quest.end.x<bubble.position.x
+		check(absf(quest.get_center().x-face.get_center().x)<1.0 and quest.end.x<bubble.position.x and route.end.x<quest.position.x
 			and quest.position.y>=face.end.y and not quest.has_point(head),"The quest panel overlapped the player or live speech")
 		robot.toggle_button.pressed.emit()
 		robot.tick(30.0)
