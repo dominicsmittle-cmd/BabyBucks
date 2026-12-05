@@ -64,8 +64,7 @@ func check_house_co_intro():
 func check_income():
 	town.day_time = 28.0
 	town.teleport_player(Vector3(-24,0,1.72))
-	town.technology.show_pda()
-	press_story_option("Supplies")
+	town.technology.show_supplies()
 	check(town.technology.description.text.contains("Recycling Center") and town.technology.description.text.contains("tackle shop"),
 		"The PDA omitted one of the two income sources")
 	town.technology.close_panel()
@@ -672,22 +671,22 @@ func check_graywater_bypass():
 	walk_bog(town.Area51.FOG_REPORT)
 	town.area51.tick(0.0)
 	town.area51.hatch_button.pressed.emit()
-	check(town.technology.description.text.contains("Men in Black") and town.technology.description.text.contains("fog"),"The outfall log did not explain Graywater")
+	var robot = town.technology.robot
+	check(robot.hint.text.contains("fog") and not town.technology.panel.visible
+		and town.technology.goals.sewer_log_read,"The outfall log did not start Graywater through the robot")
 	var station: int = cases.next_station(bypass)
 	var destination: Vector3 = story.sites[station].global_position
-	press_story_option("Show next step on map")
+	robot.map_button.pressed.emit()
 	check(town.wall_map_open and town.camera_focus==destination and cases.waypoint.visible,"The outfall log did not mark the service tag")
 	town.close_wall_map()
 	inspect_bog_clue(station)
-	check(town.technology.description.text.contains("W-2"),"The service tag did not identify the west outlet")
-	press_story_option("Show next step on map")
-	check(town.wall_map_open and town.camera_focus==story.sites[cases.next_station(bypass)].global_position,
-		"Reading a clue required reopening the quest to find the next step")
-	town.close_wall_map()
+	check(robot.hint.text.contains("W-2") and not town.technology.panel.visible,"The robot missed the west outlet clue")
+	check(cases.waypoint_target==story.sites[cases.next_station(bypass)].global_position
+		and robot.objective.text.contains("pump note"),"Reading a clue did not advance the route while walking")
 
 	walk_bog(Vector3(138.35,0,-112.6))
 	inspect_bog_clue(cases.next_station(bypass))
-	check(town.technology.description.text.contains("DRAIN"),"The handover note did not identify the pump mode")
+	check(robot.hint.text.contains("DRAIN"),"The handover note did not identify the pump mode")
 	town.technology.close_panel()
 	walk_bog(Vector3(175.15,0,-112.6))
 	inspect_bog_clue(cases.next_station(bypass))

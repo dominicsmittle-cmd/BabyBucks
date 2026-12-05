@@ -11,20 +11,15 @@ var description: Label
 var actions: VBoxContainer
 var body: VBoxContainer
 var goals := preload("res://PdaGoals.gd").new()
+var robot := preload("res://RobotBuddy.gd").new()
+var chart := preload("res://QuestChart.gd").new()
 
 func setup(game: Node3D, root: Control):
 	world = game
 	goals.setup(world)
-	field_button = Button.new()
-	root.add_child(field_button)
-	field_button.text = "PDA"
-	field_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	field_button.offset_left = -71
-	field_button.offset_right = 71
-	field_button.offset_top = 16
-	field_button.offset_bottom = 63
-	field_button.pressed.connect(show_pda)
-	field_button.hide()
+	robot.setup(world,root)
+	field_button = robot.toggle_button
+	chart.setup(world,root)
 	panel = MenuCard.new()
 	root.add_child(panel)
 	body = panel.build_card("PDA",Vector2(570,0))
@@ -55,9 +50,6 @@ func field_safe() -> bool:
 func outdoor_safe() -> bool:
 	return field_safe() and not world.escape_pod.inside and not world.at_home_mode and not world.inside_mode and world.active_business<0
 
-func tick():
-	field_button.visible = field_safe() and not panel.visible and not world.shop_life.panel.visible
-
 func attach_workbench(parent: Node3D, at: Vector3):
 	world.adventure.attach_workbench(parent,at)
 
@@ -65,27 +57,15 @@ func use_pod_workstation():
 	if panel.visible: return
 	world.adventure.show_workstation()
 
-func show_pda():
-	if not field_safe() or panel.visible: return
-	show_pda_home()
-
 func show_pda_home():
 	if not field_safe(): return
-	var next := goals.current_objective()
-	var step := goals.objective_details(next)
-	open_panel("PDA",step.label,goals.summary(step))
-	if step.has("at") and world.active_business<0:
-		add_choice("Show on map",goals.map_objective.bind(next))
-	if next!=goals.NONE:
-		add_choice("Quest details",goals.show_details.bind(next))
-	var links := add_row()
-	add_choice("Quests",show_quests,false,links)
-	add_choice("Supplies",show_supplies,false,links)
-	add_choice("Savings",goals.show_savings,false,links)
+	close_panel()
+	robot.expanded = true
+	robot.sync_view()
 
 func show_quests():
 	var story = world.adventure
-	open_panel("Quests","Pick a quest","")
+	open_panel("Pod log","Found quests","Pick a quest you found in town.")
 	var main := add_row()
 	add_choice("Ship parts",story.show_investigation,false,main)
 	add_choice("Side quests",story.show_side_stories,false,main)
@@ -99,7 +79,7 @@ func show_quests():
 	if story.orbit_complete:
 		add_choice("Relay Nine message" if story.signals.message_read else "New message from Relay Nine",
 			story.show_relay_message,false,footer)
-	add_choice("Back to PDA",show_pda_home,false,footer)
+	add_choice("Close log",close_panel,false,footer)
 
 func add_row() -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -125,6 +105,7 @@ func open_panel(heading: String, subtitle: String, words: String):
 	world.settings_panel.hide()
 	world.stick_base.hide()
 	field_button.hide()
+	robot.clear()
 	world.adventure.hide_action()
 	for button in actions.get_children():
 		actions.remove_child(button)

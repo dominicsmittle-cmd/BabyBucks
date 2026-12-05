@@ -52,7 +52,7 @@ func equip(index: int):
 
 func back_to_pda():
 	world.technology.close_panel()
-	world.technology.show_pda()
+	world.technology.show_pda_home()
 
 func snapshot() -> Dictionary:
 	return {"gear":int(reinforced_rod),"outfits":outfits,"outfit":outfit}

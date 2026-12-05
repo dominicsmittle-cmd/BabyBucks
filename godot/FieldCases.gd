@@ -156,6 +156,9 @@ func brief(part: int):
 
 func inspect(site: int):
 	var pair := stations[site-first_site]
+	var ui = world.technology
+	var id: int = ui.goals.case_objective(pair.x)
+	ui.goals.discover(id,pair.x==graywater_case or not ui.goals.known(ui.goals.objective))
 	if waypoint_site==site: clear_waypoint()
 	if pair.y<0:
 		show_terminal(pair.x)
@@ -163,7 +166,12 @@ func inspect(site: int):
 	var next := state(pair.x)
 	next.evidence |= 1<<pair.y
 	write_state(pair.x,next)
-	show_note(pair.x,pair.y)
+	if pair.x==graywater_case:
+		ui.robot.remind(station_info(pair.x,pair.y).text)
+		if ui.goals.objective==id and not waypoint_target.is_finite():
+			point_to_station(next_station(pair.x))
+	else:
+		show_note(pair.x,pair.y)
 
 func show_note(case_index: int, clue_index: int):
 	var ui = world.technology
@@ -187,7 +195,14 @@ func pin_station(site: int):
 
 func pin_location(target: Vector3, caption: String, site: int = -1):
 	world.adventure.focus_map(target)
-	if not world.wall_map_open: return
+	if world.wall_map_open: set_waypoint(target,caption,site)
+
+func point_to_station(site: int):
+	if site<0 or not station_unlocked(site): return
+	var marker: Node3D = world.adventure.sites[site]
+	set_waypoint(marker.global_position,station_name(site),site)
+
+func set_waypoint(target: Vector3, caption: String, site: int):
 	waypoint_site = site
 	waypoint_target = target
 	waypoint_name = caption
@@ -207,7 +222,7 @@ func refresh_waypoint():
 	var outdoors: bool = world.disguise.outdoors() and world.alien.visible
 	var offset: Vector3 = waypoint_target-world.alien.position
 	var distance := Vector2(offset.x,offset.z).length()
-	waypoint.visible = on_map or (outdoors and distance<22.0)
+	waypoint.visible = (on_map and world.wall_map_route) or (not on_map and outdoors and distance<22.0)
 	waypoint.no_depth_test = on_map
 	waypoint.pixel_size = .026 if on_map else .012
 	if not outdoors or on_map:
@@ -224,7 +239,7 @@ func clear_waypoint():
 	refresh_waypoint()
 
 func show_file(case_index: int):
-	if case_index==graywater_case and not world.area51.fog_known: return
+	if not world.technology.goals.known(world.technology.goals.case_objective(case_index)): return
 	if done(case_index):
 		show_terminal(case_index)
 		return
@@ -306,11 +321,17 @@ func show_town(page: int = 0):
 	var start := SHIP_CASES+page*PAGE_SIZE
 	var finish := mini(start+PAGE_SIZE,graywater_case)
 	open("Town quests","Pick a quest","")
+	var listed := 0
 	for c in range(start,finish):
+		if not world.technology.goals.known(world.technology.goals.case_objective(c)): continue
+		listed += 1
 		var name: String = CASES[c].title
 		if done(c): name += " ✓"
 		world.technology.add_choice(name,show_file.bind(c))
 	var ui = world.technology
+	if listed==0:
+		ui.description.text = "Find clues around town to start more quests."
+		ui.description.show()
 	var row = ui.add_row()
 	ui.add_choice("More town quests" if page==0 else "Previous town quests",show_town.bind(1-page),false,row)
 	ui.add_choice("Back",world.adventure.show_side_stories,false,row)

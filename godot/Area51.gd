@@ -200,7 +200,15 @@ func use_surface_access():
 	if action.is_empty(): return
 	hatch_button.hide()
 	if action=="Read storm-line log":
-		read_fog_account()
+		fog_known = true
+		var ui = world.technology
+		var cases = world.adventure.casebook
+		ui.goals.discover(ui.goals.GRAYWATER,true)
+		ui.goals.sewer_log_read = true
+		if not cases.done(cases.graywater_case):
+			ui.robot.remind("The fog comes from a pump. Find the tag on the west boardwalk." if cases.state(cases.graywater_case).evidence==0 else FOG_ACCOUNT)
+		else:
+			read_fog_account()
 	elif action=="Talk to Hollis":
 		world.bog_town.talk_to_hollis()
 	elif action=="Read maintenance slip":

@@ -473,7 +473,11 @@ func _ready():
 
 func _process(delta):
 	lan_coop.tick(delta)
-	if lan_coop.controls_game(): return
+	if lan_coop.controls_game():
+		technology.robot.toggle_button.hide()
+		technology.robot.card.hide()
+		return
+	technology.robot.tick(delta)
 	if area51.cutscene.active():
 		area51.cutscene.advance(delta)
 		return
@@ -485,6 +489,7 @@ func _process(delta):
 	disguise.tick(delta)
 	neith.tick(delta)
 	adventure.casebook.refresh_waypoint()
+	technology.chart.update_projection()
 	update_rain(delta)
 	if alien.visible and not player_character:
 		var moving: bool = absf(alien.get_node("LeftLeg").rotation.x)>.025
@@ -3082,7 +3087,6 @@ func update_alien(delta: float):
 		return
 	adventure.quarry.tick(delta)
 	if house_co_owner.panel.visible or escape_pod.storage.visible: return
-	technology.tick()
 	adventure.tick(delta)
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible:
 		escape_pod.hide_actions()
@@ -6696,6 +6700,7 @@ func attach_worn_hat():
 	make_hat(worn_hat,hat_equipped)
 
 var wall_map_open := false
+var wall_map_route := false
 var wall_map_close: Button
 
 func setup_wall_map(root: Control):
@@ -6715,10 +6720,13 @@ func setup_wall_map(root: Control):
 	wall_map_close.pressed.connect(close_wall_map)
 	wall_map_close.hide()
 
-func open_wall_map():
+func open_wall_map(navigation: bool = false):
 	if wall_map_open or jailed or emergency_active or police_escort or active_business>=0 or escape_pod.crash_time>=0.0: return
 	for control in [enter_home_button,recycle_button,pickup_button,hat_buy]: control.hide()
 	wall_map_open = true
+	wall_map_route = navigation
+	technology.robot.clear()
+	technology.field_button.hide()
 	stop_player_input()
 	stick_base.hide()
 	inside_button.hide()
@@ -6757,6 +6765,8 @@ func fit_town_map():
 func close_wall_map():
 	if not wall_map_open: return
 	wall_map_open = false
+	wall_map_route = false
+	technology.chart.close()
 	fingers.clear()
 	outer_areas.show_map_names(false)
 	wall_map_close.hide()
@@ -7066,6 +7076,7 @@ func restore_progress(progress: Dictionary):
 	house_co_owner.restore(introduction)
 	town_economy.restore(progress.get("town_economy",{}))
 	adventure.restore(progress.get("adventure",{}))
+	technology.robot.clear()
 	technology.goals.restore(progress.get("pda_goals",{}))
 	bog_town.restore_witness(progress.get("graywater_witness",{}),adventure.casebook.done(adventure.casebook.graywater_case))
 	neith.restore(progress.get("neith_network",{}))

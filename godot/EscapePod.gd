@@ -11,6 +11,9 @@ const WORKSTATION := Vector3(0,0,-1.34)
 const LOCKBOX := Vector3(2.16,0,.62)
 const ALCOVE_TERMINAL := Vector3(4.49,0,1.85)
 const ALCOVE_DOOR := 1.52
+const CHART_TABLE := Vector3(-5.17,0,-.17)
+const CHART_RADIUS := 1.05
+const WEST_PASSAGE := 1.03
 const RESPAWN_TUBE := Vector3(-2.09,0,-1.61)
 const TELEPORT_TUBE := Vector3(2.09,0,-1.61)
 const WORKBENCH_FOOTPRINT := Rect2(-.97,-2.48,1.94,.84)
@@ -173,7 +176,8 @@ func build_room():
 	world.room_piece(room,Vector3(0,-.09,0),Vector3(6.78,.14,5.70),framing)
 	world.room_piece(room,Vector3(0,.004,0),Vector3(6.10,.07,5.15),work_deck)
 	world.room_piece(room,Vector3(0,1.22,-2.61),Vector3(6.15,2.44,.22),hull_tint)
-	world.room_piece(room,Vector3(-3.08,.81,-.14),Vector3(.24,1.62,4.97),hull_tint.darkened(.14))
+	world.room_piece(room,Vector3(-3.08,.81,-.94),Vector3(.24,1.62,3.37),hull_tint.darkened(.14))
+	build_chart_room()
 	side_rail = world.room_piece(room,Vector3(3.11,.28,2.03),Vector3(.18,.52,1.16),framing)
 	world.room_piece(room,Vector3(3.11,.28,-.60),Vector3(.18,.52,4.10),framing)
 	build_alcove()
@@ -224,6 +228,48 @@ func build_room():
 	lamp.light_energy = .86
 	lamp.omni_range = 9
 	room.hide()
+
+func build_chart_room():
+	var deck := Color("#3d5356")
+	world.room_piece(room,Vector3(-5.27,-.12,0),Vector3(4.63,.25,5.16),deck)
+	world.room_piece(room,Vector3(-5.27,1.04,-2.62),Vector3(4.64,2.10,.24),DARK)
+	world.room_piece(room,Vector3(-7.62,.90,-.10),Vector3(.22,1.80,5.18),DARK)
+	world.room_piece(room,Vector3(-5.27,.24,2.57),Vector3(4.60,.47,.15),METAL)
+	for x in [-7.15,-6.24,-5.33,-4.42,-3.51]:
+		glow(room,Vector3(x,.025,1.89),Vector3(.57,.023,.042),Color("#779f9c"))
+	world.room_piece(room,Vector3(-6.48,.35,-2.37),Vector3(1.35,.68,.31),METAL)
+	world.room_piece(room,Vector3(-4.30,.35,-2.37),Vector3(1.28,.68,.31),METAL)
+	for x in [-6.95,-4.77,-3.60]:
+		glow(room,Vector3(x,1.43,-2.46),Vector3(.65,.065,.035),VIOLET)
+	for piece in [[.49,.65,.35,DARK],[CHART_RADIUS,.16,.79,METAL],[.94,.036,.89,Color("#163938")]]:
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = piece[0]
+		mesh.bottom_radius = piece[0]
+		mesh.height = piece[1]
+		mesh.radial_segments = 32
+		world.mesh_at(mesh,CHART_TABLE+Vector3.UP*float(piece[2]),piece[3],room)
+	# The screen on the table echoes the river and crossroads on the full map.
+	for i in range(-3,4):
+		var x := i*.22
+		var length := sqrt(.79-x*x)*2.0
+		glow(room,CHART_TABLE+Vector3(x,.913,0),Vector3(.014,.013,length),Color("#558a83"))
+	for i in range(-5,6):
+		var x := i*.145
+		glow(room,CHART_TABLE+Vector3(x,.919,sin(x*4.0)*.22),Vector3(.15,.021,.07),LIGHT)
+	var title := Label3D.new()
+	room.add_child(title)
+	title.position = CHART_TABLE+Vector3(0,1.28,-.8)
+	title.text = "QUEST TABLE"
+	title.font_size = 42
+	title.pixel_size = .010
+	title.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	title.modulate = LIGHT
+	var lamp := OmniLight3D.new()
+	room.add_child(lamp)
+	lamp.position = CHART_TABLE+Vector3(0,2.75,.25)
+	lamp.light_color = LIGHT
+	lamp.light_energy = .62
+	lamp.omni_range = 5.4
 
 func build_alcove():
 	alcove = Node3D.new()
@@ -406,7 +452,9 @@ func near_home_hatch() -> bool:
 func use_station():
 	if not inside or world.technology.panel.visible or storage.visible: return
 	var p: Vector3 = world.alien.position-ORIGIN
-	if near_workstation(p):
+	if near_chart(p):
+		world.technology.chart.open()
+	elif near_workstation(p):
 		world.technology.use_pod_workstation()
 	elif near_alcove(p):
 		world.neith.show_alcove()
@@ -437,8 +485,9 @@ func update_view():
 	world.recall_button.hide()
 	door.text = "Climb upstairs" if world.starter_home else "Climb to the lot"
 	if not storage.visible and not world.technology.panel.visible: door.show()
-	var focus := ORIGIN+Vector3(.72 if alcove.visible else 0.0,.4,0)
-	world.view_camera.size = 10.5 if alcove.visible else 8.9
+	var local_x: float = world.alien.position.x-ORIGIN.x
+	var focus := ORIGIN+Vector3(clampf(local_x*.52,-3.25,.72 if alcove.visible else 0.0),.4,0)
+	world.view_camera.size = 11.2 if local_x< -2.0 or alcove.visible else 9.5
 	world.view_camera.position = focus+Vector3(4,8.6,12)
 	world.view_camera.look_at(focus)
 	world.alien_status.text = "Escape pod"
@@ -463,8 +512,9 @@ func update_room(delta: float):
 		use_door()
 		return
 	var near_work := near_workstation(local)
-	station.visible = near_work or near_alcove(local) or near_lockbox(local)
-	station.text = "Read convoy archive" if near_alcove(local) else ("Use alien workstation" if near_work else "Open lockbox")
+	station.visible = near_work or near_alcove(local) or near_lockbox(local) or near_chart(local)
+	if near_chart(local): station.text = "Open quest table"
+	else: station.text = "Read convoy archive" if near_alcove(local) else ("Use alien workstation" if near_work else "Open lockbox")
 	update_view()
 
 func near_workstation(local: Vector3) -> bool:
@@ -476,11 +526,14 @@ func near_lockbox(local: Vector3) -> bool:
 func near_alcove(local: Vector3) -> bool:
 	return alcove.visible and local.x>3.13 and local.distance_to(ALCOVE_TERMINAL)<.95
 
+func near_chart(local: Vector3) -> bool:
+	return local.x< -3.67 and local.distance_to(CHART_TABLE)<1.85
+
 func walk_in_room(local: Vector3, step: Vector3) -> Vector3:
 	var sections := maxi(1,ceili(step.length()/.18))
 	var stride := step/float(sections)
 	for i in range(sections):
-		var next := Vector3(clampf(local.x+stride.x,-2.68,5.13 if alcove.visible else 2.68),local.y,local.z)
+		var next := Vector3(clampf(local.x+stride.x,-7.24,5.13 if alcove.visible else 2.68),local.y,local.z)
 		if room_floor_open(next): local = next
 		next = Vector3(local.x,local.y,clampf(local.z+stride.z,-2.14,2.39))
 		if room_floor_open(next): local = next
@@ -491,6 +544,8 @@ func walk_in_room(local: Vector3, step: Vector3) -> Vector3:
 
 func room_floor_open(local: Vector3) -> bool:
 	var floor_point := Vector2(local.x,local.z)
+	if local.x< -2.68 and local.x> -3.46 and local.z<WEST_PASSAGE: return false
+	if floor_point.distance_to(Vector2(CHART_TABLE.x,CHART_TABLE.z))<CHART_RADIUS+WALK_CLEARANCE: return false
 	if local.x>2.68 and (not alcove.visible or local.z<ALCOVE_DOOR): return false
 	if WORKBENCH_FOOTPRINT.grow(WALK_CLEARANCE).has_point(floor_point): return false
 	if LOCKBOX_FOOTPRINT.grow(WALK_CLEARANCE).has_point(floor_point): return false

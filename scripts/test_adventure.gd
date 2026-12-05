@@ -183,8 +183,8 @@ func check_neith_network():
 	check(town.valid_saved_progress(wallet_save),"Bought alien gear could not be saved")
 	restore_game(wallet_save)
 	check(network.connected and network.shards==1 and network.gear==7 and town.escape_pod.alcove.visible,"Reloading lost the market invite, shards, or pod annex")
-	town.technology.show_pda()
-	choose("Supplies")
+	town.technology.show_pda_home()
+	town.technology.robot.gear_button.pressed.emit()
 	choose("Use holo veil")
 	check(network.veil_day==town.day and town.disguise.calibration>30.0,"The purchased veil did not steady the disguise")
 	town.escape_pod.enter()
@@ -338,6 +338,9 @@ func check_field_cases():
 	story.show_side_stories()
 	choose("Town quests")
 	choose("More town quests")
+	check(town.technology.actions.find_children("*","Button",true,false).size()==2,"The quest browser showed unstarted town quests")
+	story.casebook.inspect(story.casebook.station_index(Cases.CASES.size()-2,0))
+	story.casebook.show_town(1)
 	choose("The Lantern Keeper")
 	check(town.technology.panel.heading.text=="The Lantern Keeper","The second quest page could not be opened")
 	close_panel()
@@ -544,36 +547,79 @@ func check_ruins_routes():
 
 func check_pda():
 	var before_pin: Dictionary = town.capture_progress()
-	town.teleport_player(town.alien_home+Vector3(5,0,0))
-	town.technology.show_pda()
-	check(town.technology.title.text.contains("shift incident report"),"The PDA opened without a next step")
-	check(town.technology.panel.find_children("*","ScrollContainer",true,false).is_empty(),"The PDA required scrolling")
-	var station := story.casebook.next_station(Part.REGULATOR)
-	var target: Vector3 = story.sites[station].global_position
-	choose("Show on map")
-	check(town.wall_map_open and town.camera_focus==target,"The PDA did not map the next objective directly")
+	var ui = town.technology
+	var chart = ui.chart
+	var robot = ui.robot
+	var goals = ui.goals
+	var cases = story.casebook
+	open_pod_chart()
+	check(chart.active and chart.entry_buttons.is_empty() and chart.quest_entries().is_empty(),"A fresh chart gave away undiscovered quests")
+	chart.clue_button.pressed.emit()
+	check(chart.entry_buttons.is_empty(),"The chart gave away an unread clue")
 	town.close_wall_map()
-	town.technology.show_pda()
-	choose("Quests")
-	choose("Ship parts")
-	check(town.technology.actions.find_children("*","Button",true,false).size()==5,"The ship parts page did not fit all options together")
-	choose("Fuel regulator")
-	choose("Track quest")
-	choose("Savings")
+	town.escape_pod.close()
+
+	var chart_station: int = cases.station_index(Part.REGULATOR,0)
+	var target: Vector3 = story.sites[chart_station].global_position
+	inspect(chart_station)
+	close_panel()
+	var next: int = cases.next_station(Part.REGULATOR)
+	var next_target: Vector3 = story.sites[next].global_position
+	open_pod_chart()
+	var entries: Array[Dictionary] = chart.quest_entries()
+	if check(entries.size()==1 and entries[0].id==Part.REGULATOR and entries[0].at==next_target,"The chart did not reveal just the quest you started"):
+		var pin: Button = chart.entry_buttons[0]
+		var start := pin.position
+		town.pan_camera(Vector2(16,8))
+		chart.update_projection()
+		check(pin.visible and start.distance_to(pin.position)>1.0,"The quest pin did not move with the table map")
+		pin.pressed.emit()
+		chart.track_button.pressed.emit()
+		check(not chart.active and cases.waypoint_target==next_target,"Following from the table did not set the next route")
+	else:
+		town.close_wall_map()
+	open_pod_chart()
+	chart.clue_button.pressed.emit()
+	var clues: Array[Dictionary] = chart.clue_entries()
+	if check(clues.size()==1 and clues[0].at==target,"The table did not store just the clue you read"):
+		chart.entry_buttons[0].pressed.emit()
+		check(chart.detail.text.contains("LOWER RETURN"),"The recorded chart clue lost its text")
+	town.close_wall_map()
+	town.escape_pod.close()
+
+	town.open_interior()
+	town.open_wall_map()
+	cases.refresh_waypoint()
+	check(town.wall_map_open and not chart.active and not cases.waypoint.visible,"The upstairs map showed the downstairs quest pins")
+	town.close_wall_map()
+	town.close_interior()
+	ui.goals.show_savings()
 	choose("Salvaged shed")
 	town.recycling_cash = 4.25
 	town.collected_litter[2] = 2
 	var remembered: Dictionary = town.capture_progress()
-	check(town.valid_saved_progress(remembered),"The pinned PDA state was not saveable")
+	check(town.valid_saved_progress(remembered),"The chart discovery state was not saveable")
 	restore_game(remembered)
-	town.technology.field_button.pressed.emit()
-	var reminder: String = town.technology.description.text
-	check(town.technology.title.text.contains("shift incident report") and reminder.contains("Quarry") and reminder.contains("$4.25 of $7") and reminder.contains("2 of 3 cardboard"),
-		"One tap after loading did not restore the objective destination or savings")
-	choose("Show on map")
-	check(town.wall_map_open and town.camera_focus==target,"The restored objective could not be mapped in one tap")
+	check(goals.savings==goals.SHED and chart.quest_entries().size()==1 and chart.clue_entries().size()==1,
+		"Reloading lost the savings goal or revealed hidden quests")
+	town.teleport_player(town.alien_home+Vector3(5,0,0))
+	ui.field_button.pressed.emit()
+	check(robot.card.visible and not ui.panel.visible and town.stick_base.visible
+		and robot.objective.text.contains("pressure test chart"),"The robot did not show one hint with movement still enabled")
+	robot.map_button.pressed.emit()
+	check(town.wall_map_open and not chart.active and town.camera_focus==next_target,"The robot did not open one route directly")
 	town.close_wall_map()
 	restore_game(before_pin)
+
+func open_pod_chart():
+	town.escape_pod.enter()
+	var from := Vector3(0,0,1.61)
+	var end: Vector3 = town.escape_pod.walk_in_room(from,Vector3(-5.17,0,0))
+	check(end.distance_to(Vector3(-5.17,0,1.61))<.10,"The west room passage was blocked")
+	town.teleport_player(Pod.ORIGIN+end)
+	town.escape_pod.update_room(0.0)
+	check(town.escape_pod.station.visible and town.escape_pod.station.text=="Open quest table","The round table was not reachable")
+	town.escape_pod.station.pressed.emit()
 
 func check_optional_stories():
 	var cash: int = town.cash_cents()
@@ -777,8 +823,7 @@ func check_orbit():
 	var legacy_landing := launched.duplicate(true)
 	legacy_landing.adventure.erase("signals")
 	restore_game(legacy_landing)
-	town.technology.show_pda()
-	choose("Quests")
+	town.technology.show_quests()
 	choose("New message from Relay Nine")
 	check(town.technology.description.text.contains("Old Pump Court"),"An existing orbit save missed the new lead")
 	close_panel()

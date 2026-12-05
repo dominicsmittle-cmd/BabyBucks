@@ -278,6 +278,7 @@ func show_site(index: int):
 	if index>=casebook.first_site:
 		casebook.inspect(index)
 		return
+	discover_site(index)
 	var part := recovery_site_part(index)
 	if part>=0 and (recovered&bit(part))==0 and not casebook.done(part):
 		casebook.brief(part)
@@ -300,10 +301,10 @@ func show_site(index: int):
 		Site.MINE_BYPASS:
 			show_service_controls()
 		Site.RUINS_PUMP:
-			reveal(index,"A wave marks the first dial. Beneath it is a survey sketch of the watchtower with a channel running into the hill. The sketch is initialed E.R.")
+			reveal(index,recorded_clue_text(index))
 			if orbit_complete: notes.add_choice("Open the surveyor’s log",show_survey_log)
 		Site.RUINS_GARDEN:
-			reveal(index,"The garden carving shows a star above a second socket. Its inscription reads: 'Water below. Home above.'")
+			reveal(index,recorded_clue_text(index))
 		Site.RUINS_VAULT:
 			show_watchtower()
 		Site.RUINS_CISTERN:
@@ -329,9 +330,9 @@ func show_site(index: int):
 		Site.BOG_LANDING:
 			show_ferry_landing()
 		Site.BOG_FIRST_TAG:
-			reveal(index,"Tag 27. Rook picked up a heat exchanger from the night ferry. The tag was transferred to a rack farther north along the east arm.")
+			reveal(index,recorded_clue_text(index))
 		Site.BOG_SECOND_TAG:
-			reveal(index,"Tag 31. Rack 27 carries a false front. Lift the spare planks to find the heat exchanger in the channel beneath the rack.")
+			reveal(index,recorded_clue_text(index))
 		Site.BOG_PILINGS:
 			show_part(index,Part.RADIATOR,"Salt marks outline a hidden compartment. Two cargo tags on the east boardwalk say how to open the rack.")
 			if saw(Site.BOG_FIRST_TAG) and saw(Site.BOG_SECOND_TAG): offer_part(index,Part.RADIATOR,"Lift the false front")
@@ -339,18 +340,18 @@ func show_site(index: int):
 			show_part(index,Part.RADIATOR,"The knock comes from a loose return valve. Beneath the workbench, a service hatch opens into the same compartment as the salvage rack.")
 			offer_part(index,Part.RADIATOR,"Open the service compartment")
 		Site.RANGER_STATION:
-			reveal(index,"The ranger heard calls from an empty lookout. Read the marker at the first bend.")
+			reveal(index,recorded_clue_text(index))
 		Site.RANGER_POST:
-			reveal(index,"The marker says the crew unhooked the red wire when the relay went out of service. The orange and green wires still feed the trail lamps.")
+			reveal(index,recorded_clue_text(index))
 		Site.RANGER_RELAY:
 			notes.open_panel("The Empty Lookout","Forest relay","You took the shielding pattern from the relay." if ranger_done else "A ranger sealed the schematic in the relay. One wire was disconnected before it was shut. Choose it to open the inspection hatch.")
 			if not ranger_done:
 				for option in ["Red wire","Orange wire","Green wire"]:
 					notes.add_choice(option,choose_riddle.bind(index,option))
 		Site.GRAVE_LEDGER:
-			reveal(index,"A ferry captain left a recorder for the families. The cemetery ledger says the last crossing was at dusk. The crew is listed under the ferry memorial.")
+			reveal(index,recorded_clue_text(index))
 		Site.GRAVE_STONE:
-			reveal(index,"Under the ferry crew's names, a second line reads: 'We made it across. Leave the lamp burning for the next boat.' An old recorder sits beside the last headstone.")
+			reveal(index,recorded_clue_text(index))
 			if ferry_ending==1:
 				notes.add_choice("Read the captain’s recording",read_ferry_recording)
 		Site.GRAVE_RECORDER:
@@ -364,6 +365,53 @@ func show_site(index: int):
 					notes.add_choice("Keep the recording private",finish_ferry.bind(2),not ready)
 	if index in [Site.MINE_FEED,Site.MINE_COOLANT,Site.MINE_CORE,Site.BOG_PILINGS,Site.BOG_MAINTENANCE,Site.CLIFF_WINCH,Site.RANGER_RELAY] or (index==Site.GRAVE_RECORDER and ferry_ending==0):
 		notes.add_choice("Close",notes.close_panel)
+
+func discover_site(index: int):
+	var goals = world.technology.goals
+	var quest: int = goals.NONE
+	match index:
+		Site.MINE_FEED, Site.MINE_COOLANT, Site.MINE_CORE, Site.MINE_SCHEDULE, Site.MINE_HATCH, Site.MINE_BYPASS: quest = Part.REGULATOR
+		Site.RUINS_PUMP, Site.RUINS_GARDEN, Site.RUINS_VAULT, Site.RUINS_CISTERN, Site.RUINS_HATCH, Site.RUINS_COMPUTER: quest = Part.COMPUTER
+		Site.CLIFF_SURVEY, Site.CLIFF_RELAY, Site.CLIFF_VALLEY, Site.CLIFF_WINCH: quest = Part.ANTENNA
+		Site.BOG_PILINGS, Site.BOG_LANDING, Site.BOG_FIRST_TAG, Site.BOG_SECOND_TAG, Site.BOG_MAINTENANCE: quest = Part.RADIATOR
+		Site.RANGER_STATION, Site.RANGER_POST, Site.RANGER_RELAY: quest = goals.RANGER
+		Site.GRAVE_LEDGER, Site.GRAVE_STONE, Site.GRAVE_RECORDER: quest = goals.FERRY
+	goals.discover(quest,not goals.known(goals.objective))
+
+func recorded_clue_text(site: int) -> String:
+	match site:
+		Site.RANGER_STATION: return "The ranger heard calls from an empty lookout. Read the marker at the first bend."
+		Site.RANGER_POST: return "The crew disconnected the red wire. Orange and green still power the lamps."
+		Site.GRAVE_LEDGER: return "The captain left a recording for the families. Read the ferry crew’s memorial."
+		Site.GRAVE_STONE: return "We made it across. Leave the lamp burning for the next boat."
+		Site.RUINS_PUMP: return "A wave marks the first dial. E.R. drew a channel from the watchtower into the hill."
+		Site.RUINS_GARDEN: return "A star marks the second dial. Water below. Home above."
+		Site.BOG_FIRST_TAG: return "Tag 27. The heat exchanger went to a rack farther north along the east arm."
+		Site.BOG_SECOND_TAG: return "Rack 27 has a false front. Lift the spare planks to find the heat exchanger."
+		Site.CLIFF_SURVEY, Site.CLIFF_VALLEY: return "The middle band has two sharp pulses. Compare both overlooks for the sheltered winch."
+	return ""
+
+func has_ship_clue(part: int) -> bool:
+	match part:
+		Part.REGULATOR: return saw(Site.MINE_FEED) or saw(Site.MINE_COOLANT)
+		Part.COMPUTER: return saw(Site.RUINS_PUMP) or saw(Site.RUINS_GARDEN)
+		Part.ANTENNA: return saw(Site.CLIFF_SURVEY) or saw(Site.CLIFF_VALLEY)
+		Part.RADIATOR: return saw(Site.BOG_FIRST_TAG) or saw(Site.BOG_SECOND_TAG) or signals.listening() or signals.dock_found()
+	return false
+
+func side_quest_step(ranger: bool) -> Dictionary:
+	var next := Site.RANGER_STATION if ranger else Site.GRAVE_LEDGER
+	if ranger:
+		if saw(Site.RANGER_POST): next = Site.RANGER_RELAY
+		elif saw(Site.RANGER_STATION): next = Site.RANGER_POST
+	else:
+		if saw(Site.GRAVE_LEDGER) and saw(Site.GRAVE_STONE): next = Site.GRAVE_RECORDER
+		elif saw(Site.GRAVE_LEDGER): next = Site.GRAVE_STONE
+	var action := "Read the "
+	if next==Site.RANGER_RELAY: action = "Check the "
+	if next==Site.GRAVE_RECORDER: action = "Listen to the "
+	return {"label":action+site_name(next).to_lower(),"bring":"Pinewatch Forest" if ranger else "Old cemetery",
+		"at":sites[next].global_position}
 
 func show_ferry_landing():
 	var notes = world.technology
@@ -435,6 +483,7 @@ func detach_antenna(band: int):
 func show_relay_message():
 	if not orbit_complete: return
 	signals.message_read = true
+	world.technology.goals.discover(world.technology.goals.RELAY,true)
 	var words := "Pilot Seven, go back to the Old Pump Court. Lift the brass flange on the survey stone. The person who left your computer kept a log there."
 	if signals.answer_found: words = "You found Elin Rook’s survey log beneath the brass flange at the Old Pump Court. Her entry traces the warning to a signal she received two days early."
 	var notes = world.technology
@@ -665,15 +714,20 @@ func next_day():
 
 func show_investigation():
 	var ui = world.technology
-	ui.open_panel("Ship parts","%d of %d installed" % [seen_count(installed),PARTS.size()],"")
-	for group in range(2):
+	var found: Array[int] = []
+	for part in range(PARTS.size()):
+		if ui.goals.known(part): found.append(part)
+	var words := "Read a clue or visit a wreck site to find a lead." if found.is_empty() else ""
+	ui.open_panel("Ship parts","%d of %d installed" % [seen_count(installed),PARTS.size()],words)
+	for index in range(0,found.size(),2):
 		var row = ui.add_row()
-		for part in range(group*2,group*2+2):
+		for part in found.slice(index,index+2):
 			ui.add_choice(PARTS[part]+(" ✓" if installed&bit(part) else ""),show_lead.bind(part),false,row)
 	ui.add_choice("Back to quests",ui.show_quests)
 
 func show_lead(part: int):
 	var ui = world.technology
+	if not ui.goals.known(part): return
 	var step: Dictionary = ui.goals.objective_details(part)
 	ui.open_panel(PARTS[part],step.label,step.get("bring",""))
 	if step.has("at") and world.active_business<0:
@@ -758,7 +812,7 @@ func recovery_step(part: int) -> Dictionary:
 func focus_map(map_target: Vector3):
 	if not world.technology.field_safe() or world.active_business>=0: return
 	world.technology.close_panel()
-	world.open_wall_map()
+	world.open_wall_map(true)
 	if not world.wall_map_open: return
 	world.camera_focus = map_target
 	world.view_camera.position = map_target+world.map_offset()
@@ -767,9 +821,11 @@ func focus_map(map_target: Vector3):
 
 func show_side_stories():
 	var notes = world.technology
-	notes.open_panel("Side quests","Pick a quest","")
-	notes.add_choice("The Empty Lookout"+(" ✓" if ranger_done else ""),show_ranger_lead)
-	notes.add_choice("The Last Ferry"+(" ✓" if ferry_ending else ""),show_ferry_lead)
+	notes.open_panel("Side quests","Found in town","")
+	if notes.goals.known(notes.goals.RANGER):
+		notes.add_choice("The Empty Lookout"+(" ✓" if ranger_done else ""),show_ranger_lead)
+	if notes.goals.known(notes.goals.FERRY):
+		notes.add_choice("The Last Ferry"+(" ✓" if ferry_ending else ""),show_ferry_lead)
 	var row = notes.add_row()
 	notes.add_choice("Town quests",casebook.show_town,false,row)
 	notes.add_choice("Keepsakes",casebook.show_keepsakes,false,row)
@@ -830,7 +886,10 @@ func show_workstation():
 	if ranger_done and not shroud: notes.add_choice("Craft signal shroud · 2 scrap metal",craft_shroud,world.collected_litter[3]<SHROUD_COST)
 	var row = notes.add_row()
 	notes.add_choice("Alien Lost & Found",world.neith.show_board,false,row)
-	notes.add_choice("Ship parts",show_investigation,false,row)
+	notes.add_choice("Pod log",notes.show_quests,false,row)
+	var storage = notes.add_row()
+	notes.add_choice("Supplies",notes.show_supplies,false,storage)
+	notes.add_choice("Savings",notes.goals.show_savings,false,storage)
 
 func install(part: int):
 	if not at_workstation() or part not in range(PARTS.size()) or not recovered&bit(part) or installed&bit(part): return
