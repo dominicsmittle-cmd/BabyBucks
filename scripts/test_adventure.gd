@@ -10,6 +10,7 @@ const Orbit := preload("res://AlienOrbit.gd")
 const Signals := preload("res://SignalInvestigations.gd")
 const Cases := preload("res://FieldCases.gd")
 const Encounters := preload("res://QuestEncounters.gd")
+const Activities := preload("res://TownActivities.gd")
 const Site := Adventure.Site
 const Part := Adventure.Part
 
@@ -82,6 +83,7 @@ func run():
 	await check_robot_layout()
 	check_neith_network()
 	check_firmware()
+	check_town_activities()
 	check_optional_stories()
 	check_ship_in_any_order()
 	check_orbit()
@@ -95,6 +97,177 @@ func check_sites():
 		var at := Vector3(site.global_position.x,town.ground_height(site.global_position),site.global_position.z)
 		check(not town.world_blocked(at,Vector3.INF) and not town.OuterAreas.in_district_water(at),
 			"Story location is blocked or underwater: %s %s" % [story.site_name(i),at])
+
+func use_town_activity(at: Vector3, expected: String):
+	town.teleport_player(at)
+	var activities = town.town_activities
+	activities.tick(0.0)
+	if check(activities.button.visible and activities.button.text==expected,"Town activity unavailable: "+expected):
+		activities.button.pressed.emit()
+
+func check_town_activities():
+	var original: Dictionary = town.capture_progress()
+	var activities = town.town_activities
+	var goals = town.technology.goals
+	town.day = 1
+	town.day_time = 45.0
+	town.recycling_cash = 20.0
+	var old_progress: Dictionary = town.capture_progress()
+	old_progress.erase("town_activities")
+	check(town.valid_saved_progress(old_progress),"An older save without activities was rejected")
+	for at in [Activities.OWNER,Activities.DOG_BANK,Activities.GRATE,Activities.BORROW_START,Activities.BORROWER,
+		Activities.OLD_PLATFORM,Activities.OVERLOOK,Activities.RACK,activities.hunt_board(),activities.porch_position()]:
+		check(town.item_ground_is_clear(at),"A town activity is blocked: "+str(at))
+	for set_cards: Array in Activities.PHOTO_SETS:
+		for card: Array in set_cards:
+			check(town.item_ground_is_clear(card[1]),"A photo landmark is blocked: "+str(card[1]))
+
+	town.teleport_player(Activities.OWNER+Vector3(0,0,5))
+	activities.tick(0.0)
+	check(activities.wave_target.visible,"Nora did not call out to the player")
+	use_town_activity(Activities.OWNER,"Talk to Nora")
+	choose("I’ll find Biscuit")
+	check(goals.is_active_quest(goals.DOG_CASE),"Biscuit did not appear in the robot quest list")
+	use_town_activity(Activities.DOG_BANK,"Call Biscuit")
+	town.teleport_player(Activities.DOG_BANK+Vector3(3,0,0))
+	activities.tick(.35)
+	check(activities.dog.visible and activities.dog.position.distance_to(Activities.DOG_BANK)>.5,"Biscuit did not follow the player")
+	use_town_activity(Activities.GRATE,"Listen at the drain")
+	close_panel()
+	use_town_activity(Activities.OWNER,"Bring Biscuit home")
+	choose("Check the drain after dusk")
+	check(town.recycling_cash==24.0,"Returning the dog did not pay Nora’s reward")
+	use_town_activity(Activities.GRATE,"Inspect the drain")
+	check(town.technology.title.text=="Come back after dusk","The echo was available before dusk")
+	close_panel()
+	town.day_time = 105.0
+	use_town_activity(Activities.GRATE,"Inspect the drain")
+	choose("One long bark")
+	check(not goals.finished(goals.DOG_CASE),"The wrong bark pattern repaired the relay")
+	choose("Two short barks")
+	check(goals.finished(goals.DOG_CASE) and town.technology.description.text.contains("north ridge"),"The alien transmission was not unlocked")
+	close_panel()
+
+	use_town_activity(activities.porch_position(),"Porch lantern")
+	choose("Install porch lantern")
+	check(town.lot.porch_light.visible,"Installing the porch lantern did not light it")
+	choose("Turn off lantern")
+	activities.tick(0.0)
+	check(not town.lot.porch_light.visible and not activities.friend.visible,"The unlit porch still drew a visitor")
+	use_town_activity(activities.porch_position(),"Porch lantern")
+	choose("Light the lantern")
+	var bait: int = town.fishing_bait
+	use_town_activity(activities.friend.position,"Talk to Mara")
+	close_panel()
+	activities.tick(0.0)
+	check(town.fishing_bait==bait+2 and not activities.friend.visible,"The porch visit didn’t grant its one-time gift")
+
+	town.house_owned[25] = true
+	use_town_activity(Activities.MARKET_AT[1]+Vector3(0,0,1.35),"Wick’s Night Trades")
+	choose("Trade Herb Pots")
+	check(town.house_owned.has(55) and not town.house_owned.has(25),"Wick did not exchange the spare decoration")
+	close_panel()
+	town.day = 2
+	town.hat_owned.assign([0])
+	town.hat_equipped = -1
+	use_town_activity(Activities.MARKET_AT[1]+Vector3(0,0,1.35),"Wick’s Night Trades")
+	choose("Trade "+town.hat_names[0])
+	check(town.house_owned.has(60) and town.hat_owned.is_empty(),"Wick did not rotate to hats")
+	close_panel()
+	town.fish_catch.append(1920)
+	use_town_activity(Activities.MARKET_AT[0]+Vector3(0,0,1.35),"Bree’s Fish Swap")
+	choose("Trade Trophy Bluegill (1920g)")
+	check(town.house_owned.has(26) and town.fish_catch.is_empty(),"Bree did not exchange the trophy fish")
+	close_panel()
+
+	town.day_time = 35.0
+	use_town_activity(Activities.BORROW_START,"Talk to Mae")
+	choose("Find Casey")
+	use_town_activity(Activities.BORROWER,"Ask Casey about the compass")
+	choose("Take the compass")
+	use_town_activity(Activities.BORROW_START,"Talk to Mae")
+	choose("Explain the mix-up")
+	check(goals.finished(goals.BORROWED_FACE) and activities.state.borrow_truth,"Mae did not remember the honest handoff")
+	close_panel()
+
+	use_town_activity(activities.hunt_board(),"Weekly photo hunt")
+	choose("Take this week’s photos")
+	check(not goals.objective_details(goals.PHOTO_HUNT).has("at"),"The photo hunt gave away its location")
+	close_panel()
+	for i in range(3):
+		use_town_activity(activities.hunt_target(),"Check photo with robot")
+		close_panel()
+	check(activities.state.hunt_prizes==1 and goals.finished(goals.PHOTO_HUNT),"Completing the photo set did not grant a souvenir")
+	town.day = 8
+	use_town_activity(activities.hunt_board(),"Weekly photo hunt")
+	choose("Take this week’s photos")
+	check(activities.hunt_target()==Activities.PHOTO_SETS[1][0][1],"The weekly photo clues did not rotate")
+	close_panel()
+
+	var fuel: int = town.ShopLife.Venue.GAS
+	town.enter_business_room(fuel)
+	var counter: Vector3 = town.business_rooms[fuel].position+Activities.COUNTER_STAND
+	use_town_activity(counter,"Ask Tom about a shift")
+	choose("Cover the counter")
+	use_town_activity(counter,"Serve Ada")
+	choose("Serve plain coffee")
+	close_panel()
+	var saved_shift: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(saved_shift),"The in-progress shift could not be saved")
+	restore_game(saved_shift)
+	town.enter_business_room(fuel)
+	use_town_activity(counter,"Serve Cal")
+	choose("Look by the seat")
+	use_town_activity(town.business_rooms[fuel].position+Activities.KEYS,"Pick up Cal’s keys")
+	close_panel()
+	use_town_activity(counter,"Serve June")
+	var before: float = town.recycling_cash
+	choose("Put it on a tab")
+	check(town.recycling_cash==before+5.75 and goals.finished(goals.TOM_SHIFT),"The shift did not pay wages and the coffee tip")
+	close_panel()
+	town.day += 1
+	activities.tick(2.0)
+	use_town_activity(activities.customers[2].global_position,"Talk to June")
+	check(town.technology.description.text.contains("paid Tom back"),"June forgot the coffee tab")
+	close_panel()
+	town.leave_business_room()
+
+	town.discovered_bus_stops = town.STARTER_BUS_STOPS
+	var platform: Vector3 = town.BUS_STOPS[3].shelter
+	town.teleport_player(platform+Vector3(5,0,-2))
+	town.follow_player(0.0)
+	check(town.nearest_bus_stop()==-1,"The discovery test started too close to the bus stop")
+	town.discover_visible_bus_stops()
+	check(town.discovered_bus_stops&(1<<3) and not town.discovered_bus_stops&(1<<7),"The bus list missed a visible stop or added an offscreen one")
+	town.teleport_player(town.BUS_STOPS[0].shelter)
+	town.request_bus(3)
+	town.bus_detour = true
+	town.finish_bus_boarding()
+	town.update_bus(200.0)
+	check(activities.shelter_waiting and town.technology.panel.heading.text=="Old Overlook","The scenic bus did not offer the old shelter")
+	choose("Stay on the bus")
+	town.update_bus(200.0)
+	check(town.alien.visible and town.alien.position==platform,"Continuing the detour skipped the selected destination")
+	town.cancel_bus_trip()
+	town.teleport_player(town.BUS_STOPS[0].shelter)
+	town.request_bus(3)
+	town.bus_detour = true
+	town.finish_bus_boarding()
+	town.update_bus(200.0)
+	choose("Get off at Old Overlook")
+	check(town.alien.visible and town.alien.position.distance_to(Activities.OLD_PLATFORM)<1.0,"Getting off did not bring the player to the old shelter")
+	activities.tick(0.0)
+	use_town_activity(activities.traveler.position,"Talk to Leena")
+	close_panel()
+	use_town_activity(Activities.RACK,"Browse old postcards")
+	choose("Keep the postcard")
+	check(activities.state.postcard,"The postcard was not saved")
+	var completed: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(completed),"Activity rewards could not be saved")
+	restore_game(completed)
+	check(activities.state.postcard and activities.state.hunt_prizes==1 and activities.state.tab==1
+		and goals.finished(goals.DOG_CASE),"Reloading lost a town reward or a quest decision")
+	restore_game(original)
 
 func check_neith_network():
 	var fresh: Dictionary = town.capture_progress()

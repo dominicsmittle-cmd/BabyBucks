@@ -1,5 +1,7 @@
 extends RefCounted
 
+signal panel_opening
+
 const MenuCard := preload("res://MenuCard.gd")
 const ThemeArt := preload("res://CozyTheme.gd")
 const Robot := preload("res://RobotBuddy.gd")
@@ -157,6 +159,7 @@ func show_pack():
 	add_choice("Back to Firmware",show_firmware)
 
 func open_panel(heading: String, subtitle: String, words: String, robot_style: bool = false):
+	panel_opening.emit()
 	world.stop_player_input()
 	world.close_fishing()
 	world.settings_panel.hide()

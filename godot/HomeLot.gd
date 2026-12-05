@@ -13,6 +13,7 @@ var fixtures := 0
 var center: Vector3
 var room_trim: Node3D
 var extras: Node3D
+var porch_light: OmniLight3D
 func setup(game: Node3D):
 	world = game
 	var at: Vector2 = world.tent_footprint.get_center()
@@ -53,6 +54,7 @@ func rebuild():
 	extras = Node3D.new()
 	world.add_child(extras)
 	extras.position = center
+	porch_light = null
 	room_trim = Node3D.new()
 	world.interior_room.add_child(room_trim)
 	world.tent.visible = world.starter_home
@@ -63,7 +65,7 @@ func rebuild():
 		for i in range(7):
 			var pos := Vector3(sin(i*.75)*.20,.105,front+1.3+float(i)*.65)
 			world.room_piece(extras,pos,Vector3(1.46,.13,.48),Color("#a8977d").lightened(float(i%3)*.08))
-	if fixtures&LANTERN and not world.house_installed.has(8):
+	if fixtures&LANTERN:
 		var pos := Vector3(-1.24,0,front+1.05)
 		world.room_piece(extras,pos+Vector3(0,.76,0),Vector3(.13,1.52,.13),Color("#675346"))
 		world.ball(pos+Vector3(0,1.54,0),Vector3(.35,.41,.35),Color("#ffdb78"),extras)
@@ -73,9 +75,12 @@ func rebuild():
 		light.light_color = Color("#ffbf6e")
 		light.light_energy = .8
 		light.omni_range = 4.8
+		porch_light = light
+		porch_light.visible = world.town_activities.state.lantern_on
 	for slot in world.house_installed:
 		var id: int = world.house_installed[slot]
 		Catalog.make(world,room_trim if Catalog.is_indoor(id) else extras,id,front)
+	world.town_activities.build_souvenir(room_trim)
 	world.interior_bed.visible = not world.house_installed.has(0)
 	if is_instance_valid(world.interior_pillow): world.interior_pillow.visible = world.interior_bed.visible
 	world.interior_rug.visible = not world.house_installed.has(1)

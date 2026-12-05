@@ -36,6 +36,7 @@ var map_button: Button
 var waypoint_button: Button
 var quests_button: Button
 var firmware_button: Button
+var photo_button: Button
 var expanded := false
 var police := ""
 var containment := ""
@@ -90,6 +91,7 @@ func setup(game: Node3D, root: Control):
 	controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	map_button = add_button(controls,"Map",map_next)
 	waypoint_button = add_button(controls,"Waypoint",restore_waypoint)
+	photo_button = add_button(controls,"Photo",func(): world.town_activities.show_hunt())
 	quests_button = add_button(controls,"Quests",func(): world.technology.show_quest_routes())
 	firmware_button = add_button(controls,"Firmware",func(): world.technology.show_firmware())
 
@@ -257,6 +259,7 @@ func sync_view():
 		quest_title.text = ui.goals.quest_name(current) if current>=0 else "Current quest"
 		objective.text = step.get("label","")
 		var needs_waypoint: bool = step.has("at") and world.adventure.casebook.waypoint_target!=step.at
+		photo_button.visible = current==ui.goals.PHOTO_HUNT
 		waypoint_button.visible = needs_waypoint
 		map_button.visible = step.has("at") and not needs_waypoint and world.active_business<0
 		quests_button.visible = current>=0

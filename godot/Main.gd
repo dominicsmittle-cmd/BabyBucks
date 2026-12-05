@@ -465,7 +465,9 @@ func _ready():
 
 func _process(delta):
 	lan_coop.tick(delta)
+	town_activities.hide_prompt()
 	if lan_coop.controls_game():
+		town_activities.hide_outdoor_actors()
 		technology.robot.toggle_button.hide()
 		technology.robot.hide_cards()
 		return
@@ -477,8 +479,10 @@ func _process(delta):
 		area51.step_emergence(delta)
 		return
 	update_alien(delta)
+	town_activities.tick(delta)
 	area51.tick(delta)
 	disguise.tick(delta)
+	discover_visible_bus_stops()
 	neith.tick(delta)
 	technology.goals.update_tracked_route()
 	adventure.casebook.refresh_waypoint()
@@ -2972,6 +2976,7 @@ func setup_alien():
 	disguise.setup(self,root)
 	lan_coop.setup(self,root)
 	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
+	town_activities.setup(self,root)
 	camera_focus = alien.position
 	follow_player(0.0)
 
@@ -3373,6 +3378,8 @@ func stop_player_input():
 enum BusState { IDLE, COMING, WAITING, BOARDING, RIDING, LEAVING }
 
 const BusMenu := preload("res://BusMenu.gd")
+const TownActivities := preload("res://TownActivities.gd")
+var town_activities := TownActivities.new()
 const BUS_DETOUR_CHANCE := .10
 
 enum BusBranch { WESTWOOD, FORGOTTEN_TOWN, SOUTHSIDE, PINEWATCH, MAPLE_LAKE, MARKET, CLIFFS, TACKLE, OLD_TOWN, QUARRY }
@@ -3439,6 +3446,16 @@ func discover_bus_stop(index: int):
 	recycle_notice_time = 5.0
 	refresh_recycling_hud()
 
+func discover_visible_bus_stops():
+	if not technology.outdoor_safe() or not alien.visible or escape_pod.crash_time>=0.0 \
+		or technology.panel.visible or settings_panel.visible or house_co_owner.panel.visible: return
+	var screen := get_viewport().get_visible_rect()
+	for index in range(bus_stop_markers.size()):
+		if discovered_bus_stops&(1<<index): continue
+		var sign_at := bus_stop_markers[index].global_position
+		if not view_camera.is_position_behind(sign_at) and screen.has_point(view_camera.unproject_position(sign_at)):
+			discover_bus_stop(index)
+
 func can_board_waiting_bus() -> bool:
 	return bus_state==BusState.WAITING and bus_door.position.z<-.87 and not (
 		at_home_mode or inside_mode or escape_pod.inside or active_business>=0 or emergency_active
@@ -3483,7 +3500,7 @@ func finish_bus_boarding():
 	var from := bus_docks[bus_departure]
 	var destination := bus_docks[bus_destination]
 	if bus_detour:
-		set_bus_points(bus_scenic_route(from,destination))
+		set_bus_points(town_activities.scenic_route(bus_scenic_route(from,destination)))
 	else:
 		set_bus_route(from,destination)
 
@@ -3579,6 +3596,7 @@ func update_bus(delta: float) -> bool:
 			var stop: Dictionary = BUS_STOPS[bus_destination]
 			alien_status.text = "Scenic detour → "+stop.name if bus_detour else "Town bus → "+stop.name
 			if advance_vehicle_route(bus_vehicle,delta,18.5 if bus_detour else 15.5):
+				if town_activities.stop_at_shelter(): return true
 				bus_platform_stop = bus_destination
 				leave_bus_stop(bus_destination)
 				teleport_player(NorthsideCliffs.on_ground(stop.shelter))
@@ -3610,6 +3628,7 @@ func clear_bus_stop_marker(stop_index: int):
 	bus_stop_markers[stop_index].modulate = TransitArt.CREAM
 
 func cancel_bus_trip():
+	town_activities.reset_bus_stop()
 	bus_platform_stop = -1
 	clear_bus_stop_marker(bus_departure)
 	if is_instance_valid(bus_vehicle): bus_vehicle.queue_free()
@@ -6824,6 +6843,7 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fish
 
 func capture_progress() -> Dictionary:
 	var progress := {"shop_life":shop_life.snapshot(),"lot_fixtures":lot.fixtures,
+		"town_activities":town_activities.snapshot(),
 		"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
 		"pda_goals":technology.goals.snapshot(),"graywater_witness":bog_town.witness_snapshot(),
@@ -6893,6 +6913,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 		if progress.get("lot_level",0)!=0 or progress.get("lot_fixtures",0)!=0: return false
 	if not valid_house_account(progress) or not town_economy.valid_snapshot(progress.get("town_economy",{})): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
+	if not town_activities.valid_snapshot(progress.get("town_activities",{}),progress.day): return false
 	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
 	if not technology.goals.valid_snapshot(progress.get("pda_goals",{})): return false
 	if not bog_town.valid_witness(progress.get("graywater_witness",{}),progress.day): return false
@@ -7116,6 +7137,7 @@ func restore_progress(progress: Dictionary):
 	area51.task_force.grace = progress.get("area51_grace",0.0)
 	area51.task_force.restore_case(progress.get("area51_case",{}))
 	shop_life.restore(progress.get("shop_life",{}))
+	town_activities.restore(progress.get("town_activities",{}))
 	restore_house_account(progress)
 	weekly_market.update()
 	plaza_merchant.update()
