@@ -475,6 +475,7 @@ func _process(delta):
 	update_alien(delta)
 	area51.tick(delta)
 	disguise.tick(delta)
+	adventure.casebook.refresh_waypoint()
 	update_rain(delta)
 	if alien.visible and not player_character:
 		var moving: bool = absf(alien.get_node("LeftLeg").rotation.x)>.025
@@ -3007,6 +3008,9 @@ func can_control_after_recall() -> bool:
 
 func return_to_escape_pod():
 	if adventure.launch.visible or disguise.charging() or area51.detained: return
+	if active_business==AREA_51 and area51.alarm_left>0.0:
+		disguise.note("Recall blocked while the bunker alarm is active")
+		return
 	if escape_pod.crash_time>=0.0 or sleeping_transition or house_co_owner.panel.visible: return
 	if water.in_recovery() or cliff_fall_elapsed>=0.0 or forced_player_motion(): return
 	if wall_map_open: close_wall_map()
@@ -6726,6 +6730,7 @@ func capture_progress() -> Dictionary:
 		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
 		"area51_diversion_day":area51.diversion_day,"area51_grace":area51.task_force.grace,
+		"area51_hatch_known":area51.hatch_discovered,
 		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
 		"house_co_intro":house_co_owner.introduction,"pod_storage":escape_pod.snapshot()}
 	for field in SAVE_FIELDS:
@@ -6740,7 +6745,7 @@ func capture_progress() -> Dictionary:
 	if active_business==QUARRY_MINE:
 		progress.position = adventure.quarry.hatch_exit() if adventure.quarry.service_arrival else WestDistricts.MINE_EXIT
 	if active_business==RUINS_VAULT: progress.position = adventure.vault_surface_exit()
-	if active_business==AREA_51: progress.position = Area51.HATCH+Vector3(0,0,1.05)
+	if active_business==AREA_51: progress.position = Area51.LADDER_EXIT
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
 	progress.land_layout = 6
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:
@@ -6787,6 +6792,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if not valid_house_account(progress) or not town_economy.valid_snapshot(progress.get("town_economy",{})): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
+	if not progress.get("area51_hatch_known",false) is bool: return false
 	var diversion_day: Variant = progress.get("area51_diversion_day",0)
 	if not diversion_day is int or diversion_day<0 or diversion_day>progress.day: return false
 	var area51_grace: Variant = progress.get("area51_grace",0.0)
@@ -6991,6 +6997,7 @@ func restore_progress(progress: Dictionary):
 	town_economy.restore(progress.get("town_economy",{}))
 	adventure.restore(progress.get("adventure",{}))
 	area51.diversion_day = progress.get("area51_diversion_day",0)
+	area51.hatch_discovered = progress.get("area51_hatch_known",false)
 	area51.task_force.grace = progress.get("area51_grace",0.0)
 	shop_life.restore(progress.get("shop_life",{}))
 	restore_house_account(progress)

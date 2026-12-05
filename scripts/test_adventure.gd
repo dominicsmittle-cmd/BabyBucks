@@ -123,6 +123,29 @@ func check_field_cases():
 		"The new investigation map target was incorrect")
 	town.close_wall_map()
 	var quarry: Dictionary = Cases.CASES[Part.REGULATOR]
+	var chart := story.casebook.station_index(Part.REGULATOR,1)
+	var foundry: Vector3 = story.sites[chart].global_position
+	var verge := Vector3(foundry.x,0,103.9)
+	var approached: Vector3 = town.solid_walk(verge,foundry-verge)
+	check(approached.distance_to(foundry)<.2,"Foundry chart is blocked from the Warehouse Road verge")
+	story.casebook.show_file(Part.REGULATOR)
+	choose("Pressure test chart")
+	check(town.technology.description.text.contains("Warehouse Road"),"The chart has no street directions")
+	choose("Show on map")
+	check(town.wall_map_open and town.camera_focus==foundry and story.casebook.waypoint.visible,
+		"The PDA did not visibly pin the pressure test chart on the town map")
+	town.close_wall_map()
+	town.teleport_player(verge)
+	story.casebook.refresh_waypoint()
+	check(town.town_hud.waypoint.visible and town.town_hud.waypoint.text.contains("Pressure test chart"),
+		"The chart waypoint disappeared on closing the map")
+	town.teleport_player(approached)
+	story.tick()
+	check(story.closest_site()==chart and story.action.visible,"The chart was not interactable after walking in")
+	story.action.pressed.emit()
+	check(story.casebook.waypoint_site==-1 and town.technology.description.text.contains("two bars"),
+		"Inspecting the marked foundry chart did not record the clue")
+	close_panel()
 	inspect(story.casebook.station_index(Part.REGULATOR,-1))
 	story.casebook.answer(Part.REGULATOR,0,1)
 	check(not story.casebook.done(Part.REGULATOR),"The clamp console accepted a guessed solution before the field work")

@@ -1,7 +1,9 @@
 extends RefCounted
 
-const HATCH := Vector3(-78.35,0,-107.8)
-const VENT_EXIT := Vector3(-76.5,0,-111.6)
+const WORK_ORDER := Vector3(-116.9,0,-119.72)
+const HATCH := Vector3(-122.0,0,-122.25)
+const LADDER_EXIT := Vector3(-121.12,0,-122.05)
+const VENT_EXIT := Vector3(-128.4,0,-124.1)
 const CELL := Vector3(-2.75,0,-1.85)
 const VENT := Vector3(-3.82,0,-2.85)
 const CONSOLE := Vector3(2.78,0,-1.65)
@@ -10,6 +12,8 @@ const DIVERSION_SECONDS := 40.0
 const BUZZER := Vector3(-1.35,0,-1.26)
 const GUARD_POST := Vector3(-2.85,0,-.28)
 const SERVICE_DESK := Vector3(2.38,0,.34)
+const LOCKERS := Rect2(-2.39,.82,.78,1.77)
+const ROOM_SOLIDS := [Rect2(-4.9,-4.0,4.31,3.49),Rect2(.83,-3.91,3.61,1.87),Rect2(3.07,1.14,1.5,1.89),LOCKERS]
 const GUARD_ROUTE := [GUARD_POST, Vector3(-.25,0,-.22), SERVICE_DESK, Vector3(-.25,0,1.22)]
 const TaskForce := preload("res://TaskForce.gd")
 
@@ -23,39 +27,64 @@ var guard_stop := 0
 var guard_pause := 0.0
 var technician_call := 0.0
 var intrusion := 0.0
+var hold_time := 0.0
+var alarm_left := 0.0
+var last_seen := Vector3.ZERO
+var incident := false
+var alarm_light: OmniLight3D
+var hatch_discovered := false
 var detained := false
 var lock_time := 0.0
 var diversion_day := 0
 
 func setup(game: Node3D, root: Control):
 	world = game
-	var utility := Node3D.new()
-	world.add_child(utility)
-	utility.position = HATCH
-	world.room_piece(utility,Vector3(0,.75,-1.1),Vector3(2.6,1.50,1.7),Color("#70817a"))
-	world.room_piece(utility,Vector3(0,1.54,-1.1),Vector3(2.77,.16,1.85),Color("#505e58"))
-	world.room_piece(utility,Vector3(0,.69,-.22),Vector3(1.52,1.32,.14),Color("#374741"))
-	world.room_piece(utility,Vector3(0,.11,.34),Vector3(1.72,.18,.86),Color("#a9a99e"))
-	world.room_piece(utility,Vector3(.51,.83,-.13),Vector3(.18,.25,.065),Color("#a5bfab"))
-	for i in range(4):
-		world.room_piece(utility,Vector3(-.18,.94+i*.11,-.13),Vector3(.62,.037,.061),Color("#263c36"))
-	world.register_world_solid(Rect2(HATCH.x-1.3,HATCH.z-1.95,2.6,1.73),true)
+	build_service_garden()
 	hatch_button = Button.new()
 	root.add_child(hatch_button)
 	hatch_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	hatch_button.position += Vector2(-251,-184)
 	hatch_button.size = Vector2(221,56)
-	hatch_button.text = "Inspect utility hatch"
-	hatch_button.pressed.connect(enter_hatch)
+	hatch_button.text = "Read maintenance slip"
+	hatch_button.pressed.connect(use_surface_access)
 	hatch_button.hide()
 	task_force.setup(world,HATCH)
 	var room: Node3D = world.business_rooms[world.AREA_51]
 	guard = task_force.make_actor(room,GUARD_POST,Color("#2d3543"),3,5,"agent")
 	technician = task_force.make_actor(room,Vector3(3.76,0,-1.55),Color("#829ca2"),7,8,"worker")
-	analyst = task_force.make_actor(room,Vector3(3.4,0,1.91),Color("#566968"),4,19,"investigator")
+	analyst = task_force.make_actor(room,Vector3(2.78,0,1.88),Color("#566968"),4,19,"investigator")
 	analyst.rotation.y = -PI*.5
+	alarm_light = OmniLight3D.new()
+	room.add_child(alarm_light)
+	alarm_light.position = Vector3(0,2.1,-3.4)
+	alarm_light.light_color = Color("#ff6046")
+	alarm_light.light_energy = 1.14
+	alarm_light.omni_range = 7.0
+	alarm_light.hide()
 	for member in [[guard,"Guard Vale"],[technician,"Technician Lin"],[analyst,"Analyst Reyes"]]:
 		task_force.make_marker(member[0],member[1],Color("#e9e7cb")).show()
+
+func build_service_garden():
+	var ground := Color("#8a806c")
+	var mulch := Color("#716a59")
+	var hedge := Color("#526745")
+	world.box(Vector3(-119.5,.014,-121.24),Vector3(12.0,.064,3.9),ground)
+	world.box(Vector3(-122.33,.06,-122.25),Vector3(3.85,.07,2.4),mulch)
+	for bed in [Rect2(-125.0,-123.74,6.60,.73),Rect2(-124.95,-121.25,4.2,.76),Rect2(-125.6,-123.65,.78,2.7)]:
+		var middle: Vector2 = bed.get_center()
+		world.box(Vector3(middle.x,.19,middle.y),Vector3(bed.size.x,.35,bed.size.y),Color("#817967"))
+		world.box(Vector3(middle.x,.67,middle.y),Vector3(maxf(.24,bed.size.x-.10),.88,maxf(.24,bed.size.y-.12)),hedge)
+		world.register_world_solid(bed,true)
+		for i in range(ceili(maxf(bed.size.x,bed.size.y))):
+			var along := (float(i)+.5)/ceilf(maxf(bed.size.x,bed.size.y))
+			var x: float = lerpf(bed.position.x,bed.end.x,along) if bed.size.x>bed.size.y else middle.x
+			var z: float = lerpf(bed.position.y,bed.end.y,along) if bed.size.y>bed.size.x else middle.y
+			world.ball(Vector3(x,.87+.11*sin(float(i)),z),Vector3(.87,.66,.74),hedge.lightened(.09*float(i%3)))
+	world.box(HATCH+Vector3(0,.103,0),Vector3(.88,.054,.72),Color("#5a5c53"))
+	for x in [-.29,-.15,0.0,.15,.29]:
+		world.box(HATCH+Vector3(x,.135,0),Vector3(.041,.017,.57),Color("#717065"))
+	world.box(WORK_ORDER+Vector3(0,.42,-.46),Vector3(.57,.84,.45),Color("#72766f"))
+	world.box(WORK_ORDER+Vector3(0,.76,-.213),Vector3(.34,.22,.03),Color("#d2cba6"))
 
 static func build_room(game: Node3D, room: Node3D):
 	var wall := Color("#3d5155")
@@ -105,15 +134,29 @@ static func build_room(game: Node3D, room: Node3D):
 	game.room_piece(room,Vector3(3.83,.9,2.09),Vector3(1.22,.08,1.56),metal)
 	game.room_piece(room,Vector3(3.77,.95,2.08),Vector3(.72,.043,.8),Color("#a8bbad"))
 	game.room_piece(room,Vector3(0,.03,3.63),Vector3(2.16,.06,.65),Color("#aaba9d"))
+	var lockers := LOCKERS.get_center()
+	game.room_piece(room,Vector3(lockers.x,.93,lockers.y),Vector3(LOCKERS.size.x,1.86,LOCKERS.size.y),wall)
+	for z in [1.11,1.68,2.25]:
+		game.room_piece(room,Vector3(-1.986,.91,z),Vector3(.034,1.47,.51),metal)
+		game.room_piece(room,Vector3(-1.955,1.02,z-.12),Vector3(.045,.17,.057),Color("#b3c5bc"))
+	game.room_piece(room,Vector3(0,2.22,-3.62),Vector3(.33,.13,.14),Color("#b46a55"))
 
-func can_enter() -> bool:
-	return world.disguise.outdoors() and world.disguise.playable() and world.can_control_after_recall() and not world.disguise.charging() and world.door_delay<=0.0 and world.alien.position.distance_to(HATCH)<1.8
+func surface_action() -> String:
+	if not world.disguise.outdoors() or not world.disguise.playable() or not world.can_control_after_recall() or world.disguise.charging() or world.door_delay>0.0: return ""
+	if not hatch_discovered and world.alien.position.distance_to(WORK_ORDER)<1.24: return "Read maintenance slip"
+	if hatch_discovered and world.alien.position.distance_to(HATCH)<.93: return "Lift drain cover"
+	return ""
 
-func enter_hatch():
-	if not can_enter(): return
+func use_surface_access():
+	var action := surface_action()
+	if action.is_empty(): return
 	hatch_button.hide()
-	world.enter_business_room(world.AREA_51)
-	world.disguise.note("Area 51 • You found a concealed ladder under the hatch")
+	if action=="Read maintenance slip":
+		hatch_discovered = true
+		world.disguise.note("The slip says to lift the drain cover in the gap at the west end of this hedge.",9.0)
+	else:
+		world.enter_business_room(world.AREA_51)
+		world.disguise.note("Area 51 • Unauthorized access. Stay out of sight.")
 
 func local_position() -> Vector3:
 	return world.alien.position-world.business_rooms[world.AREA_51].position
@@ -123,9 +166,11 @@ func room_step(from: Vector3, to: Vector3) -> Vector3:
 		to.x = clampf(to.x,-4.48,-1.14)
 		to.z = clampf(to.z,-3.42,CELL_FRONT-.22)
 		return to
-	if Rect2(-4.9,-4.0,4.31,3.49).has_point(Vector2(to.x,to.z)): return from
-	if Rect2(.83,-3.91,3.61,1.87).has_point(Vector2(to.x,to.z)): return from
-	if Rect2(3.07,1.14,1.5,1.89).has_point(Vector2(to.x,to.z)): return from
+	return clear_room_step(from,to)
+
+func clear_room_step(from: Vector3, to: Vector3) -> Vector3:
+	for barrier: Rect2 in ROOM_SOLIDS:
+		if barrier.has_point(Vector2(to.x,to.z)): return from
 	return to
 
 func enter_room():
@@ -137,11 +182,16 @@ func enter_room():
 	technician.rotation.y = PI
 	technician_call = 0.0
 	intrusion = 0.0
+	hold_time = 0.0
+	alarm_left = 0.0
+	incident = false
+	analyst.rotation.y = -PI*.5
+	alarm_light.hide()
 
 func room_actions(delta: float) -> Array:
-	update_staff(delta)
 	var local := local_position()
 	if detained:
+		update_staff(delta)
 		lock_time = maxf(0.0,lock_time-delta)
 		var watched := guard_watches(VENT)
 		var at_vent := local.distance_to(VENT)<1.38
@@ -155,18 +205,76 @@ func room_actions(delta: float) -> Array:
 		var buzzer_action := "Call the technician" if at_buzzer and technician_call<=0.0 else ""
 		var vent_action := "Slip out the vent" if at_vent and lock_time<=0.0 and not watched else ""
 		return [buzzer_action,"",vent_action]
-	if guard_watches(local):
-		intrusion += delta
-		if intrusion>=1.6:
-			capture()
-			return ["","",""]
-	else:
-		intrusion = maxf(0.0,intrusion-delta*2.0)
-	world.alien_status.text = "Guard spotted you • Step out of sight" if intrusion>.28 else "Area 51 • Field office"
-	var at_console := local.distance_to(CONSOLE)<1.4
+	if react_to_intruder(local,delta): return ["","",""]
+	var at_console := local.distance_to(CONSOLE)<1.4 and alarm_left<=0.0
 	return ["Read case file" if at_console else "",
 		"Send false lead" if at_console and diversion_day!=world.day else "",
-		"Climb to the surface"]
+		"Climb to the surface" if local.z>2.3 and absf(local.x)<1.25 else ""]
+
+func react_to_intruder(local: Vector3, delta: float) -> bool:
+	var saw_guard := staff_sees(guard,local,4.65)
+	var saw_analyst := staff_sees(analyst,local,4.35)
+	var seen := saw_guard or saw_analyst
+	if alarm_left<=0.0:
+		update_staff(delta)
+		intrusion = intrusion+delta if seen else maxf(0.0,intrusion-delta*1.7)
+		world.alien_status.text = "Staff checking the entrance • Find cover" if intrusion>.29 else "Area 51 • Field office"
+		if intrusion<1.35: return false
+		incident = true
+		alarm_left = 5.0
+		world.disguise.interrupt("The bunker alarm interrupted recall")
+		world.disguise.note("Staff spotted you • Vale is coming. Hide or get back to the ladder.",6.0)
+	if seen:
+		last_seen = local
+		alarm_left = 5.0
+	else:
+		alarm_left = maxf(0.0,alarm_left-delta)
+		if alarm_left<=0.0:
+			intrusion = 0.0
+			hold_time = 0.0
+			guard_pause = 0.0
+			alarm_light.hide()
+			world.disguise.note("Vale lost sight of you",4.0)
+			return false
+	alarm_light.show()
+	world.alien_status.text = "Area 51 • Intruder alarm"
+	if saw_analyst:
+		var facing := local-analyst.position
+		analyst.rotation.y = atan2(facing.x,facing.z)
+	step_staff(technician,Vector3(3.83,0,-1.91),1.6,delta)
+	chase_intruder(last_seen,delta)
+	var close_enough := guard.position.distance_to(local)<1.06 and not behind_lockers(guard.position,local)
+	hold_time = hold_time+delta if close_enough and seen else maxf(0.0,hold_time-delta*2.0)
+	if hold_time<.53: return false
+	capture()
+	return true
+
+func behind_lockers(from: Vector3, to: Vector3) -> bool:
+	var a := Vector2(from.x,from.z)
+	var b := Vector2(to.x,to.z)
+	var corners := [LOCKERS.position,Vector2(LOCKERS.end.x,LOCKERS.position.y),LOCKERS.end,Vector2(LOCKERS.position.x,LOCKERS.end.y)]
+	for i in range(corners.size()):
+		if Geometry2D.segment_intersects_segment(a,b,corners[i],corners[(i+1)%corners.size()])!=null: return true
+	return false
+
+func staff_sees(actor: Node3D, at: Vector3, radius: float) -> bool:
+	var offset := at-actor.position
+	if offset.length_squared()>radius*radius or behind_lockers(actor.position,at): return false
+	var facing := Vector3(sin(actor.rotation.y),0,cos(actor.rotation.y))
+	return offset.length_squared()<.4 or facing.dot(offset.normalized())>.38
+
+func chase_intruder(destination: Vector3, delta: float):
+	var old := guard.position
+	var offset := destination-old
+	var step := offset.limit_length(3.25*delta)
+	var next := clear_room_step(old,old+Vector3(step.x,0,0))
+	next = clear_room_step(next,next+Vector3(0,0,step.z))
+	if next.distance_squared_to(old)<step.length_squared()*.09 and step.length_squared()>.00001:
+		for side in [Vector3(-step.z,0,step.x),Vector3(step.z,0,-step.x)]:
+			next = clear_room_step(old,old+side)
+			if next!=old: break
+	step_staff(guard,next,3.25,delta)
+
 
 func guard_watches(at: Vector3) -> bool:
 	var offset := at-guard.position
@@ -212,9 +320,9 @@ func room_action(index: int):
 			world.disguise.note("You slipped out through the service vent • The task force is regrouping")
 		return
 	if index==2:
-		world.leave_business_room()
+		if local.z>2.3 and absf(local.x)<1.25: world.leave_business_room()
 		return
-	if local.distance_to(CONSOLE)>=1.4: return
+	if local.distance_to(CONSOLE)>=1.4 or alarm_left>0.0: return
 	if index==0:
 		var attention: int = world.adventure.attention
 		var assigned: Array[String] = ["No active assignment","Witness investigator","Investigator and field agent","Investigator, field agent, and signal specialist"]
@@ -231,9 +339,17 @@ func surface_exit(vent: bool) -> Vector3:
 	detained = false
 	lock_time = 0.0
 	technician_call = 0.0
-	if vent: task_force.back_off(28.0)
+	if vent:
+		task_force.back_off(28.0)
+	elif incident:
+		world.adventure.attention = maxi(2,world.adventure.attention)
+		task_force.report(LADDER_EXIT)
+		world.disguise.note("Area 51 reported the break-in • Agents are checking behind the mall")
+	alarm_left = 0.0
+	incident = false
+	alarm_light.hide()
 	world.recall_button.show()
-	return VENT_EXIT if vent else HATCH+Vector3(0,0,1.05)
+	return VENT_EXIT if vent else LADDER_EXIT
 
 func report(at: Vector3):
 	task_force.report(at)
@@ -246,6 +362,7 @@ func reset():
 	detained = false
 	lock_time = 0.0
 	diversion_day = 0
+	hatch_discovered = false
 	enter_room()
 	hatch_button.hide()
 	world.town_hud.show_containment("")
@@ -266,6 +383,8 @@ func capture():
 	world.disguise.note("Captured • Watch the guard's patrol. You can call the technician from the cell.",8.0)
 
 func tick(delta: float):
-	hatch_button.visible = can_enter()
+	var action := surface_action()
+	hatch_button.visible = not action.is_empty()
+	if hatch_button.visible: hatch_button.text = action
 	if task_force.update(delta): capture()
 	world.town_hud.show_containment(task_force.status)

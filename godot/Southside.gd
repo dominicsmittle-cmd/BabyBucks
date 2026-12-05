@@ -8,6 +8,7 @@ const POLICE_START := Vector3(-145,0,24)
 const PREVIOUS_AREA := Rect2(OLD_AREA.position+Vector2(-166,0),OLD_AREA.size)
 const PREVIOUS_SHIFT := Vector3(-36,0,12)
 const BAY := Vector3(42,0,94)+OFFSET
+const FOUNDRY_CHART := Vector3(-157,0,99.4)
 const WALKWAY := Vector3(36,0,95.8)+OFFSET
 const MEMBER_SPOTS := [Vector3(22,0,102)+OFFSET,Vector3(29,0,99.2)+OFFSET,Vector3(20,0,94.5)+OFFSET,Vector3(13,0,101)+OFFSET]
 const NAMES := ["Mona Two-Coats","Sal the Receipt","No-Shoes Nico","Vinny Velvet"]
@@ -69,6 +70,7 @@ static func build(world: Node3D) -> Curve3D:
 	world.destination_sign("SWAP DELIVERIES",DELIVERY_BAY+Vector3(.5,1.65,3.0),28)
 	var yard := world.box(Vector3(42,.089,94.6)+OFFSET,Vector3(9,.14,6),Color("#7c8278")) as MeshInstance3D
 	yard.material_override = world.district_art.surface("concrete",Color("#77796f"))
+	build_foundry_yard(world)
 	for i in range(SHOP_DOORS.size()):
 		var threshold: Vector3 = SHOP_DOORS[i]
 		var plaza: Vector3 = [Vector3(15,0,105)+OFFSET,Vector3(38,0,98)+OFFSET,Vector3(-12,0,106)+OFFSET,Vector3(32,0,142)+OFFSET][i]
@@ -110,6 +112,24 @@ static func build(world: Node3D) -> Curve3D:
 	world.destination_sign("SOUTHSIDE • WAREHOUSE ROAD",Vector3(-156,1.88,70),35)
 	world.destination_sign("WAREHOUSE YARD",SWAP_STALL+Vector3(0,2.82,-3.8),45)
 	return route
+
+static func build_foundry_yard(world: Node3D):
+	var slab: MeshInstance3D = world.box(Vector3(-159,.03,98.6),Vector3(8,.18,6.6),Color("#a39882"))
+	slab.material_override = world.district_art.surface("concrete",Color("#a39882"))
+	world.landscape.walk(world,PackedVector3Array([Vector3(-157,0,102),Vector3(-157,0,103.4)]),.85,.106)
+	var brick := Color("#8e5948")
+	var wall: MeshInstance3D = world.box(Vector3(-159,.74,95.85),Vector3(7.7,1.48,.55),brick)
+	wall.material_override = world.district_art.surface("brick",brick)
+	world.register_world_solid(Rect2(-162.85,95.575,7.7,.55),true)
+	for x in [-161.65,-159.2]:
+		var furnace: MeshInstance3D = world.box(Vector3(x,.78,96.55),Vector3(1.30,1.56,1.18),brick)
+		furnace.material_override = wall.material_override
+		world.box(Vector3(x,1.66,96.55),Vector3(1.46,.21,1.32),Color("#6d5146"))
+		world.box(Vector3(x,.46,97.16),Vector3(.65,.58,.09),Color("#483936"))
+		world.register_world_solid(Rect2(x-.65,95.96,1.30,1.18),true)
+	world.box(Vector3(-163,.61,99.2),Vector3(.27,1.22,3.6),brick)
+	world.box(Vector3(-161.7,.26,100.7),Vector3(1.1,.52,.75),Color("#827b69"))
+	world.destination_sign("OLD FOUNDRY YARD",Vector3(-158.1,1.92,98.3),39)
 
 static func warehouse(world: Node3D, center: Vector3, size: Vector3, tint: Color, title: String):
 	var building := Node3D.new()

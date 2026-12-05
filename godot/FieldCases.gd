@@ -13,6 +13,8 @@ var stations: Array[Vector2i] = []
 var case_starts: Array[int] = []
 var lamps: Array[StandardMaterial3D] = []
 var records := {}
+var waypoint: Label3D
+var waypoint_site := -1
 
 func setup(game: Node3D):
 	world = game
@@ -23,6 +25,15 @@ func setup(game: Node3D):
 		for e in range(entry.evidence.size()):
 			add_station(c,e,entry.evidence[e])
 		add_station(c,-1,entry.terminal)
+	waypoint = Label3D.new()
+	world.add_child(waypoint)
+	waypoint.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	waypoint.font_size = 44
+	waypoint.pixel_size = .025
+	waypoint.outline_size = 12
+	waypoint.modulate = Color("#ffe2a0")
+	waypoint.no_depth_test = true
+	waypoint.hide()
 
 func add_station(case_index: int, clue_index: int, info: Dictionary):
 	var marker := Node3D.new()
@@ -43,11 +54,19 @@ func add_station(case_index: int, clue_index: int, info: Dictionary):
 		material.emission_enabled = true
 		material.emission_energy_multiplier = .64
 		lamps.append(material)
+	elif case_index==0 and clue_index==1:
+		for x in [-.45,.45]:
+			world.room_piece(marker,Vector3(x,.58,0),Vector3(.11,1.16,.12),INK)
+		world.room_piece(marker,Vector3(0,.99,0),Vector3(1.21,.70,.15),tint)
+		world.room_piece(marker,Vector3(0,1.01,.089),Vector3(.96,.45,.027),Color("#f6dbac"))
+		for y in [.89,.99,1.09]:
+			world.room_piece(marker,Vector3(.06,y,.108),Vector3(.57,.020,.016),INK)
+		world.room_piece(marker,Vector3(-.339,1.045,.111),Vector3(.14,.23,.024),BRASS)
 	else:
 		world.room_piece(marker,Vector3(0,.37,0),Vector3(.16,.74,.17),INK)
 		world.room_piece(marker,Vector3(0,.67,0),Vector3(.65,.31,.15),tint)
 		world.room_piece(marker,Vector3(0,.68,.084),Vector3(.48,.17,.027),Color("#e2cfab"))
-	world.adventure.add_marker(marker,info.name,1.13)
+	world.adventure.add_marker(marker,info.name,1.73 if case_index==0 and clue_index==1 else 1.13)
 
 func station_name(site: int) -> String:
 	var pair := stations[site-first_site]
@@ -90,6 +109,7 @@ func brief(part: int):
 
 func inspect(site: int):
 	var pair := stations[site-first_site]
+	if waypoint_site==site: clear_waypoint()
 	if pair.y<0:
 		show_terminal(pair.x)
 		return
@@ -101,12 +121,52 @@ func inspect(site: int):
 func show_note(case_index: int, clue_index: int):
 	var info := station_info(case_index,clue_index)
 	var encountered: bool = clue_index<0 or (state(case_index).evidence&(1<<clue_index))!=0
-	var words: String = info.text if encountered else "Visit this location to examine the clue."
+	var words: String = info.text if encountered else info.get("directions","Visit this location to examine the clue.")
 	open(info.name,info.where,words)
 	if world.active_business<0:
-		world.technology.add_choice("Show on map",world.adventure.focus_map.bind(world.adventure.sites[station_index(case_index,clue_index)].global_position))
+		var site := station_index(case_index,clue_index)
+		world.technology.add_choice("Show on map",pin_station.bind(site))
+		if waypoint_site==site: world.technology.add_choice("Clear waypoint",clear_note_waypoint.bind(case_index,clue_index))
 	world.technology.add_choice("Back to case file",show_file.bind(case_index))
 	world.technology.add_choice("Close",world.technology.close_panel)
+
+func pin_station(site: int):
+	var marker: Node3D = world.adventure.sites[site]
+	world.adventure.focus_map(marker.global_position)
+	if not world.wall_map_open: return
+	waypoint_site = site
+	waypoint.global_position = marker.global_position+Vector3(0,2.18,0)
+	waypoint.text = station_name(site)+"\n▼"
+	refresh_waypoint()
+
+func refresh_waypoint():
+	if waypoint_site<0:
+		waypoint.hide()
+		world.town_hud.show_waypoint("")
+		return
+	var on_map: bool = world.wall_map_open
+	var outdoors: bool = world.disguise.outdoors() and world.alien.visible
+	var target: Vector3 = world.adventure.sites[waypoint_site].global_position
+	var offset: Vector3 = target-world.alien.position
+	var distance := Vector2(offset.x,offset.z).length()
+	waypoint.visible = on_map or (outdoors and distance<22.0)
+	waypoint.no_depth_test = on_map
+	waypoint.pixel_size = .026 if on_map else .012
+	if not outdoors or on_map:
+		world.town_hud.show_waypoint("")
+		return
+	var compass := ["N","NE","E","SE","S","SW","W","NW"]
+	var heading := posmod(roundi(atan2(offset.x,-offset.z)*4.0/PI),8)
+	var range_text := "%d m %s" % [roundi(distance),compass[heading]] if distance>=3.0 else "Nearby"
+	world.town_hud.show_waypoint(station_name(waypoint_site)+" • "+range_text)
+
+func clear_waypoint():
+	waypoint_site = -1
+	refresh_waypoint()
+
+func clear_note_waypoint(case_index: int, clue_index: int):
+	clear_waypoint()
+	show_note(case_index,clue_index)
 
 func show_file(case_index: int):
 	var entry: Dictionary = CASES[case_index]
@@ -221,6 +281,7 @@ func valid_snapshot(data: Variant) -> bool:
 	return true
 
 func restore(data: Dictionary):
+	clear_waypoint()
 	records = data.duplicate(true)
 	for c in range(CASES.size()):
 		var tint := Color("#87d3a5") if done(c) else BRASS

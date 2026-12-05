@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Southside := preload("res://Southside.gd")
+
 const CASES := [
 	{
 		"id":"quarry_pressure","title":"The Last Shift",
@@ -7,7 +9,8 @@ const CASES := [
 		"evidence":[
 			{"name":"Shift incident report","where":"Quarry service shed · West of the trailhead","at":Vector3(-95,0,87.7),
 				"text":"The upper line carried air after the cave-in. Pressure stayed trapped in the lower line. Mara circled LOWER RETURN on the incident sheet."},
-			{"name":"Pressure test chart","where":"Old foundry yard · Southside","at":Vector3(-155,0,95),
+			{"name":"Pressure test chart","where":"Southside · Old Foundry Yard","at":Southside.FOUNDRY_CHART,
+				"directions":"Follow Warehouse Road into Southside. Look for the two old brick furnaces on the north side of the road, opposite the warehouse yard. The chart is on the board facing the street.",
 				"text":"The brass clamp opens at two bars. At one bar the gasket binds. At three bars the service latch stays shut."},
 			{"name":"Drain inspection stamp","where":"Quarry east rim · Maple Lake approach","at":Vector3(-49,0,105.4),
 				"text":"The return drain was fitted with a ceramic elbow. The repair note says the elbow must stay wet until the pressure settles."},

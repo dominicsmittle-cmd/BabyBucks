@@ -9,6 +9,7 @@ var trash: Label
 var notice: Label
 var alert: Label
 var containment: Label
+var waypoint: Label
 var meter: DayMeter
 
 func _ready():
@@ -47,7 +48,8 @@ func _ready():
 	alert = make_label(content,15,Color("#8c332c"))
 	containment = make_label(content,15,Color("#8c332c"))
 	notice = make_label(content,15,Color("#39675a"))
-	for line in [alert,containment,notice]:
+	waypoint = make_label(content,15,Color("#6f5232"))
+	for line in [alert,containment,notice,waypoint]:
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		line.hide()
 
@@ -73,3 +75,8 @@ func show_resources(amount: float, collected: int, message: String):
 func show_containment(message: String):
 	containment.text = message
 	containment.visible = not message.is_empty()
+
+
+func show_waypoint(message: String):
+	waypoint.text = message
+	waypoint.visible = not message.is_empty()

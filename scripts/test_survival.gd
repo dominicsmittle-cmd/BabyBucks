@@ -452,19 +452,51 @@ func check_alien_disguise_and_bunker():
 	check(town.escape_pod.inside and not town.disguise.ring_effect.visible,"Unseen recall failed to put the player in the pod")
 	town.escape_pod.close()
 
-	var at: Vector3 = town.Area51.HATCH
+	var access = town.Area51
 	town.day_time = 46.0
 	town.door_delay = 0.0
-	var front_walk := at+Vector3(0,0,5.0)
-	var approach: Vector3 = town.solid_walk(front_walk,Vector3(0,0,-4.0))
-	check(approach.distance_to(at+Vector3.FORWARD*-1.0)<.3,"Mall service path to the hatch is blocked")
-	town.teleport_player(approach)
+	town.teleport_player(Vector3(-78.35,0,-106.8))
 	town.area51.tick(0.0)
-	check(town.area51.hatch_button.visible,"Hidden bunker hatch cannot be reached")
+	check(not town.area51.hatch_button.visible,"The old roadside bunker entrance still has a prompt")
+	town.teleport_player(access.HATCH)
+	town.area51.tick(0.0)
+	check(not town.area51.hatch_button.visible,"The drain cover revealed the entrance before the maintenance clue")
+	town.teleport_player(access.WORK_ORDER)
+	town.area51.tick(0.0)
+	check(town.area51.hatch_button.visible and town.area51.hatch_button.text=="Read maintenance slip","The concealed access clue is missing")
 	town.area51.hatch_button.pressed.emit()
-	check(town.active_business==town.AREA_51,"Utility hatch did not open the bunker")
-	town.leave_business_room()
-	check(town.active_business<0 and town.item_ground_is_clear(town.alien.position),"Bunker ladder put the player in scenery")
+	check(town.area51.hatch_discovered and town.active_business<0,"Reading the slip did not discover the hatch on the surface")
+	var before: Vector3 = access.WORK_ORDER
+	for target: Vector3 in [Vector3(-118.4,0,-122.25),access.HATCH]:
+		var reached: Vector3 = town.solid_walk(before,target-before)
+		check(reached.distance_to(target)<.15,"The garden path from the slip to the drain cover is blocked")
+		before = reached
+	town.teleport_player(before)
+	town.area51.tick(0.0)
+	check(town.area51.hatch_button.visible and town.area51.hatch_button.text=="Lift drain cover","The discovered hatch did not offer entry")
+	town.area51.hatch_button.pressed.emit()
+	if not check(town.active_business==town.AREA_51,"Drain cover did not open the bunker"): return
+	var room_spawn: Vector3 = town.area51.local_position()
+	var guard_spawn: Vector3 = town.area51.guard.position
+	var shelter := Vector3(-3.55,0,1.5)
+	check(not town.area51.staff_sees(town.area51.analyst,shelter,8.0),"The analyst spotted the player through the lockers")
+	for tick in range(17):
+		town.update_business_room(.1)
+	check(town.area51.alarm_left>0.0 and town.area51.alarm_light.visible,"Bunker staff ignored a player standing at the entrance")
+	check(town.area51.guard.position.distance_to(room_spawn)<guard_spawn.distance_to(room_spawn),
+		"Vale did not move toward the detected trespasser")
+	town.return_to_escape_pod()
+	check(not town.disguise.charging(),"The active bunker alarm allowed immediate recall")
+	town.object_buttons[2].pressed.emit()
+	check(town.active_business<0 and town.item_ground_is_clear(town.alien.position),"Retreating up the ladder did not leave the bunker safely")
+	check(town.adventure.attention>=2 and town.area51.task_force.radio_target==access.LADDER_EXIT,"Staff did not radio the escaped intruder to the field team")
+
+	town.enter_business_room(town.AREA_51)
+	for tick in range(70):
+		town.update_business_room(.1)
+		if town.area51.detained: break
+	check(town.area51.detained,"Vale did not physically reach and capture a stationary intruder")
+	town.leave_business_room(true)
 
 	town.teleport_player(cover_site)
 	town.area51.reset()
@@ -539,11 +571,13 @@ func check_alien_disguise_and_bunker():
 	check(town.area51.diversion_day==town.day and is_equal_approx(team.grace,40.0),"The terminal did not redirect the task force")
 	town.update_business_room(0.0)
 	check(not town.object_buttons[1].visible,"The diversion was available again on the same day")
+	town.area51.hatch_discovered = true
 	var saved: Dictionary = town.capture_progress()
 	check(town.valid_saved_progress(saved),"The diversion produced an invalid save")
 	town.reset_for_load()
 	town.restore_progress(saved)
 	check(town.area51.diversion_day==town.day and is_equal_approx(team.grace,40.0),"The diversion did not survive restoring a save")
+	check(town.area51.hatch_discovered,"The discovered hatch did not survive restoring a save")
 	town.teleport_player(cover_site)
 	team.back_off(0.0)
 	town.area51.report(cover_site)
