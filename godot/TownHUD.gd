@@ -4,8 +4,6 @@ const DayMeter := preload("res://DayMeter.gd")
 
 var day_heading: Label
 var status: Label
-var cash: Label
-var trash: Label
 var meter: DayMeter
 
 func _ready():
@@ -33,12 +31,6 @@ func _ready():
 	day_heading = make_label(content,14,Color("#895536"))
 	status = make_label(content,21,Color("#412f27"))
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var stats := HBoxContainer.new()
-	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.add_child(stats)
-	cash = make_label(stats,17,Color("#285b46"))
-	cash.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	trash = make_label(stats,16,Color("#5d5245"))
 	meter = DayMeter.new()
 	content.add_child(meter)
 
@@ -53,7 +45,3 @@ func make_label(parent: Control, font_size: int, tint: Color) -> Label:
 func show_day(day: int, phase: String, fraction: float):
 	day_heading.text = "DAY %d  •  %s" % [day,phase.to_upper()]
 	meter.set_time(fraction)
-
-func show_resources(amount: float, collected: int):
-	cash.text = "Cash  $%.2f" % amount
-	trash.text = "Trash  %d/30" % collected

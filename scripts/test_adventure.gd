@@ -78,7 +78,9 @@ func run():
 	check_ruins_routes()
 	check_signals_routes()
 	check_pda()
+	await check_robot_layout()
 	check_neith_network()
+	check_firmware()
 	check_optional_stories()
 	check_ship_in_any_order()
 	check_orbit()
@@ -191,7 +193,7 @@ func check_neith_network():
 	restore_game(wallet_save)
 	check(network.connected and network.shards==1 and network.gear==7 and town.escape_pod.alcove.visible,"Reloading lost the market invite, shards, or pod annex")
 	town.technology.show_pda_home()
-	town.technology.robot.gear_button.pressed.emit()
+	town.technology.robot.firmware_button.pressed.emit()
 	choose("Use holo veil")
 	check(network.veil_day==town.day and town.disguise.calibration>30.0,"The purchased veil did not steady the disguise")
 	town.escape_pod.enter()
@@ -206,6 +208,92 @@ func check_neith_network():
 	check(town.valid_saved_progress(fresh),"The new economy rejected a Build 213 save")
 	restore_game(fresh)
 	check(not network.connected and network.shards==0 and not town.escape_pod.alcove.visible,"Loading a legacy save kept another save’s alien equipment")
+
+func check_firmware():
+	var fresh: Dictionary = town.capture_progress()
+	var ui = town.technology
+	var network = town.neith
+	town.recycling_cash = 20.0
+	var baseline: float = 0.0
+	ui.robot.remind("Radio test.")
+	baseline = ui.robot.speech_time
+	ui.robot.clear()
+	network.shards = 3
+	enter_neith_market()
+	open_neith_stall(1)
+	choose("Robot firmware")
+	choose("v1.1 Signal Buffer")
+	network.buy_firmware(network.SIGNAL_BUFFER)
+	check(network.firmware==network.BASE_FIRMWARE and network.shards==3,"The shop sold firmware without enough shards")
+	network.shards = 8
+	network.show_firmware_version(network.SIGNAL_BUFFER)
+	choose("Buy firmware")
+	check(network.firmware==network.SIGNAL_BUFFER and network.shards==4,"Signal Buffer did not spend four shards")
+	network.buy_firmware(network.SIGNAL_BUFFER)
+	check(network.shards==4,"A second firmware purchase charged for the same version")
+	ui.robot.remind("Radio test.")
+	check(is_equal_approx(ui.robot.speech_time,baseline*1.5),"Signal Buffer did not extend messages")
+	choose("Back to firmware")
+	choose("v1.2 Trail Guide")
+	check(ui.title.text.contains("4 Pyrite Shards"),"The Trail Guide price did not credit the installed firmware")
+	choose("Buy firmware")
+	check(network.firmware==network.TRAIL_GUIDE and network.shards==0 and town.cash_cents()==2000,"The upgrade charged the wrong currency or amount")
+	close_panel()
+	leave_neith_market()
+
+	var profile: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(profile),"Purchased firmware could not be saved")
+	restore_game(profile)
+	check(network.firmware==network.TRAIL_GUIDE,"The installed firmware was lost on load")
+	var target: Vector3 = town.alien.position+Vector3(35.0,0,0)
+	story.casebook.set_waypoint(target,"Test beacon",-1)
+	check(story.casebook.waypoint.visible,"Trail Guide did not extend the waypoint marker range")
+	town.teleport_player(target-Vector3(15.0,0,0))
+	story.casebook.refresh_waypoint()
+	check(ui.robot.hint.text.contains("close to test beacon"),"Trail Guide did not announce the nearby waypoint")
+	ui.show_firmware()
+	choose("Replay last message")
+	check(not ui.panel.visible and ui.robot.speech_card.visible and ui.robot.hint.text.contains("test beacon"),
+		"Firmware did not replay the last robot message")
+	var invalid := profile.duplicate(true)
+	invalid.neith_network.firmware = -1
+	check(not town.valid_saved_progress(invalid),"The save accepted an invalid firmware version")
+	profile.neith_network.erase("firmware")
+	restore_game(profile)
+	check(network.firmware==network.BASE_FIRMWARE,"An older save did not get the factory firmware")
+	restore_game(fresh)
+
+func check_robot_layout():
+	var ui = town.technology
+	var robot = ui.robot
+	var old_size := root.size
+	town.recycle_notice_time = 0.0
+	var line := "Recall is charging. Keep walking to the service trail and watch for someone approaching from the road."
+	for aspect in [Vector2i(960,540),Vector2i(1600,720)]:
+		root.size = aspect
+		robot.clear()
+		robot.remind(line)
+		await process_frame
+		await process_frame
+		await process_frame
+		var bubble: Rect2 = robot.speech_card.get_global_rect()
+		var face: Rect2 = robot.toggle_button.get_global_rect()
+		check(robot.speech_card.is_visible_in_tree() and robot.hint.text==line and not robot.card.visible,
+			"Live speech opened the quest panel or failed to show")
+		check(bubble.size.x>=340.0 and bubble.size.y<180.0 and robot.hint.size.x>=315.0,
+			"The speech panel collapsed into a column")
+		check(absf(face.get_center().x-bubble.get_center().x)<1.0 and bubble.position.y>=face.end.y
+			and bubble.position.y-face.end.y<14.0,"The speech panel did not stay directly below the robot (%s vs %s)" % [bubble,face])
+		robot.toggle_button.pressed.emit()
+		await process_frame
+		await process_frame
+		check(robot.card.visible and robot.firmware_button.text=="Firmware" and not ui.panel.visible,
+			"Tapping the robot did not open its own quest controls")
+		check(robot.card.get_global_rect().position.y>=bubble.end.y,"The quest panel covered live speech")
+		robot.toggle_button.pressed.emit()
+		robot.tick(30.0)
+		check(not robot.speech_card.visible and not robot.card.visible,"Expired speech or the closed quest panel stayed open")
+	root.size = old_size
 
 func enter_neith_market():
 	town.door_delay = 0.0
@@ -662,10 +750,15 @@ func check_pda():
 	check(town.wall_map_open and not chart.active and not cases.waypoint.visible,"The upstairs map showed the downstairs quest pins")
 	town.close_wall_map()
 	town.close_interior()
-	ui.show_supplies()
-	check(not ui.description.text.contains("Cash") and not ui.description.text.contains("Trash"),"Gear repeated the corner hub")
-	for button in ui.actions.find_children("*","Button",true,false):
-		check(button.text!="Goals","Gear still linked to the retired Goals menu")
+	ui.show_firmware()
+	check(ui.panel.heading.text=="Firmware" and ui.firmware_icon.visible
+		and ui.firmware_resources.text.contains("Cash") and ui.firmware_resources.text.contains("Trash"),
+		"Firmware did not show the robot and the stats from the corner HUD")
+	for label in town.town_hud.find_children("*","Label",true,false):
+		check(not label.text.contains("Cash") and not label.text.contains("Trash"),"The corner HUD retained resource counters")
+	choose("Pack")
+	check(ui.panel.heading.text=="Pack" and ui.description.text.contains("Bait") and not ui.firmware_resources.visible,
+		"The supplies display and Firmware stats were not separate")
 	close_panel()
 	var remembered: Dictionary = town.capture_progress()
 	remembered.pda_goals.savings = 1

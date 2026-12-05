@@ -10,9 +10,17 @@ const DAILY_TRADES := 4
 const RECALL_COIL := 1
 const HOLO_VEIL := 2
 const RELAY_ALCOVE := 4
+const BASE_FIRMWARE := 0
+const SIGNAL_BUFFER := 1
+const TRAIL_GUIDE := 2
+const FIRMWARE := [
+	{"name":"v1.0 Field OS","price":0,"effect":"Quest guidance and live field messages."},
+	{"name":"v1.1 Signal Buffer","price":4,"effect":"Messages stay up 50% longer. Replay the last message from Firmware."},
+	{"name":"v1.2 Trail Guide","price":8,"effect":"Keep Signal Buffer and spot tracked waypoints from 38 m. The robot calls out when you get close."},
+]
 const EQUIPMENT := [
 	{"id":RECALL_COIL,"name":"Recall coil","shards":8,"cash":300,"effect":"Charge your recall in 3.2 seconds. A witness can still interrupt it."},
-	{"id":HOLO_VEIL,"name":"Holo veil","shards":6,"cash":0,"effect":"Use once per day from the PDA to steady your nighttime disguise for 34 seconds."},
+	{"id":HOLO_VEIL,"name":"Holo veil","shards":6,"cash":0,"effect":"Use once per day from the robot’s Firmware screen to steady your nighttime disguise for 34 seconds."},
 	{"id":RELAY_ALCOVE,"name":"Relay alcove","shards":12,"cash":600,"effect":"Open a new room in your pod with a Lost & Found terminal and the Neith convoy archive."},
 ]
 const JOBS := [
@@ -50,6 +58,7 @@ var site_positions: Array[Array] = []
 var connected := false
 var shards := 0
 var gear := 0
+var firmware := BASE_FIRMWARE
 var job := -1
 var step := 0
 var settled_day := 0
@@ -321,7 +330,9 @@ func show_gear():
 	for index in range(EQUIPMENT.size()):
 		var item: Dictionary = EQUIPMENT[index]
 		ui.add_choice(item.name+(" ✓" if has_gear(item.id) else ""),show_item.bind(index))
-	ui.add_choice("Close",ui.close_panel)
+	var footer: HBoxContainer = ui.add_row()
+	ui.add_choice("Robot firmware",show_firmware_shop,false,footer)
+	ui.add_choice("Close",ui.close_panel,false,footer)
 
 func show_item(index: int):
 	if not at_stall(1) or index not in range(EQUIPMENT.size()): return
@@ -343,6 +354,39 @@ func buy_gear(index: int):
 	world.escape_pod.sync_alcove()
 	show_item(index)
 
+func show_firmware_shop():
+	if not at_stall(1): return
+	var ui = world.technology
+	ui.open_panel("Sera’s firmware counter",wallet(),"Installed  •  "+str(FIRMWARE[firmware].name),true)
+	for version in range(SIGNAL_BUFFER,FIRMWARE.size()):
+		var name: String = FIRMWARE[version].name
+		if version<=firmware: name += "  ✓"
+		ui.add_choice(name,show_firmware_version.bind(version))
+	ui.add_choice("Back to outfitter",show_gear)
+
+func show_firmware_version(version: int):
+	if not at_stall(1) or version not in range(SIGNAL_BUFFER,FIRMWARE.size()): return
+	var ui = world.technology
+	var cost := upgrade_cost(version)
+	var subtitle := "%d Pyrite Shards" % cost
+	if version<=firmware:
+		subtitle = "Installed" if version==firmware else "Included in "+str(FIRMWARE[firmware].name)
+	ui.open_panel(FIRMWARE[version].name,subtitle,FIRMWARE[version].effect,true)
+	if version>firmware:
+		ui.add_choice("Buy firmware",buy_firmware.bind(version),shards<cost)
+	ui.add_choice("Back to firmware",show_firmware_shop)
+
+func upgrade_cost(version: int) -> int:
+	return maxi(0,int(FIRMWARE[version].price)-int(FIRMWARE[firmware].price))
+
+func buy_firmware(version: int):
+	if not at_stall(1) or version not in range(firmware+1,FIRMWARE.size()): return
+	var cost := upgrade_cost(version)
+	if shards<cost: return
+	shards -= cost
+	firmware = version
+	show_firmware_version(version)
+
 func activate_veil():
 	if not has_gear(HOLO_VEIL) or veil_day==world.day or not world.technology.outdoor_safe(): return
 	veil_day = world.day
@@ -351,12 +395,14 @@ func activate_veil():
 	world.technology.close_panel()
 
 func snapshot() -> Dictionary:
-	return {"connected":connected,"shards":shards,"gear":gear,"job":job,"step":step,
+	return {"connected":connected,"shards":shards,"gear":gear,"firmware":firmware,"job":job,"step":step,
 		"settled_day":settled_day,"trade_day":trade_day,"trade_count":trade_count,"veil_day":veil_day}
 
 func valid_snapshot(data: Variant, day: int) -> bool:
 	if not data is Dictionary: return false
 	if not data.get("connected",false) is bool: return false
+	var version: Variant = data.get("firmware",BASE_FIRMWARE)
+	if not version is int or version not in range(FIRMWARE.size()): return false
 	for field: String in ["settled_day","trade_day","veil_day"]:
 		var date: Variant = data.get(field,0)
 		if not date is int or date<0 or date>day: return false
@@ -374,6 +420,7 @@ func restore(data: Dictionary):
 	connected = data.get("connected",false)
 	shards = data.get("shards",0)
 	gear = data.get("gear",0)
+	firmware = data.get("firmware",BASE_FIRMWARE)
 	job = data.get("job",-1)
 	step = data.get("step",0)
 	settled_day = data.get("settled_day",0)

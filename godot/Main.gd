@@ -475,7 +475,7 @@ func _process(delta):
 	lan_coop.tick(delta)
 	if lan_coop.controls_game():
 		technology.robot.toggle_button.hide()
-		technology.robot.card.hide()
+		technology.robot.hide_cards()
 		return
 	technology.robot.tick(delta)
 	if area51.cutscene.active():
@@ -3748,7 +3748,7 @@ func show_notice(message: String):
 	refresh_recycling_hud()
 
 func refresh_recycling_hud():
-	town_hud.show_resources(recycling_cash,litter_count())
+	technology.refresh_firmware_resources()
 
 var at_home_mode := false
 var enter_home_button: Button

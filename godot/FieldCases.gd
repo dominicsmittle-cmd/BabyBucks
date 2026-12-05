@@ -20,6 +20,7 @@ var waypoint: Label3D
 var waypoint_site := -1
 var waypoint_target := Vector3.INF
 var waypoint_name := ""
+var waypoint_alerted := false
 
 func setup(game: Node3D):
 	world = game
@@ -310,6 +311,7 @@ func point_to_station(site: int):
 	set_waypoint(marker.global_position,station_name(site),site)
 
 func set_waypoint(target: Vector3, caption: String, site: int):
+	if waypoint_target!=target: waypoint_alerted = false
 	waypoint_site = site
 	waypoint_target = target
 	waypoint_name = caption
@@ -329,7 +331,9 @@ func refresh_waypoint():
 	var outdoors: bool = world.disguise.outdoors() and world.alien.visible
 	var offset: Vector3 = waypoint_target-world.alien.position
 	var distance := Vector2(offset.x,offset.z).length()
-	waypoint.visible = (on_map and world.wall_map_route) or (not on_map and outdoors and distance<22.0)
+	var guide: bool = world.neith.firmware>=world.neith.TRAIL_GUIDE
+	var marker_range := 38.0 if guide else 22.0
+	waypoint.visible = (on_map and world.wall_map_route) or (not on_map and outdoors and distance<marker_range)
 	waypoint.no_depth_test = on_map
 	waypoint.pixel_size = .026 if on_map else .012
 	if not outdoors or on_map:
@@ -338,7 +342,11 @@ func refresh_waypoint():
 	var compass := ["N","NE","E","SE","S","SW","W","NW"]
 	var heading := posmod(roundi(atan2(offset.x,-offset.z)*4.0/PI),8)
 	var range_text := "%d m %s" % [roundi(distance),compass[heading]] if distance>=3.0 else "Nearby"
-	world.technology.robot.set_route(waypoint_name+"  ·  "+range_text)
+	var ui = world.technology
+	ui.robot.set_route(waypoint_name+"  ·  "+range_text)
+	if guide and not waypoint_alerted and distance<=18.0 and not ui.panel.visible and ui.outdoor_safe() and ui.robot.speech_time<=0.0:
+		waypoint_alerted = true
+		ui.robot.remind("You’re close to "+waypoint_name.to_lower()+".")
 
 func clear_waypoint():
 	waypoint_site = -1

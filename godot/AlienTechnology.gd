@@ -1,6 +1,8 @@
 extends RefCounted
 
 const MenuCard := preload("res://MenuCard.gd")
+const ThemeArt := preload("res://CozyTheme.gd")
+const Robot := preload("res://RobotBuddy.gd")
 const STORM_INTERVAL := 4
 
 var world: Node3D
@@ -10,8 +12,12 @@ var title: Label
 var description: Label
 var actions: VBoxContainer
 var body: VBoxContainer
+var normal_frame: StyleBox
+var robot_frame: StyleBox
+var firmware_icon: Control
+var firmware_resources: Label
 var goals := preload("res://PdaGoals.gd").new()
-var robot := preload("res://RobotBuddy.gd").new()
+var robot := Robot.new()
 var chart := preload("res://QuestChart.gd").new()
 
 func setup(game: Node3D, root: Control):
@@ -24,6 +30,17 @@ func setup(game: Node3D, root: Control):
 	root.add_child(panel)
 	body = panel.build_card("PDA",Vector2(570,0))
 	panel.closed.connect(close_panel)
+	normal_frame = body.get_parent().get_theme_stylebox("panel")
+	robot_frame = ThemeArt.surface(Color("#213638"),Color("#77baa7"),16,17)
+	var face := Robot.Face.new()
+	face.on_dark = true
+	firmware_icon = face
+	firmware_icon.custom_minimum_size = Vector2(42,42)
+	firmware_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var header := panel.heading.get_parent()
+	header.add_child(firmware_icon)
+	header.move_child(firmware_icon,0)
+	firmware_icon.hide()
 	title = Label.new()
 	title.add_theme_font_size_override("font_size",23)
 	body.add_child(title)
@@ -31,6 +48,11 @@ func setup(game: Node3D, root: Control):
 	description.custom_minimum_size.x = 460
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(description)
+	firmware_resources = Label.new()
+	firmware_resources.add_theme_font_size_override("font_size",19)
+	firmware_resources.add_theme_color_override("font_color",Color("#98dac8"))
+	body.add_child(firmware_resources)
+	firmware_resources.hide()
 	actions = VBoxContainer.new()
 	body.add_child(actions)
 	panel.hide()
@@ -91,15 +113,31 @@ func widen_note():
 	body.get_parent().custom_minimum_size.x = 570
 	description.add_theme_font_size_override("font_size",18)
 
-func show_supplies():
-	open_panel("Gear","","Fishing rod  %s\nFish  %d  •  Bait  %d\nPeanut butter bait  %d" %
-		["Packed" if world.fishing_pole else "None",world.fish_catch.size(),world.fishing_bait,world.peanut_butter_bait])
-	if world.town_economy.outfits>0: add_choice("Owned outfits",world.town_economy.show_wardrobe)
+func show_firmware():
+	if not field_safe(): return
+	var version: Dictionary = world.neith.FIRMWARE[world.neith.firmware]
+	open_panel("Firmware",version.name,version.effect,true)
+	firmware_resources.show()
+	refresh_firmware_resources()
+	if world.neith.firmware>=world.neith.SIGNAL_BUFFER:
+		add_choice("Replay last message",robot.replay,robot.last_message.is_empty())
 	if world.neith.has_gear(world.neith.HOLO_VEIL) and outdoor_safe():
 		add_choice("Use holo veil",world.neith.activate_veil,world.neith.veil_day==world.day)
-	add_choice("Back to robot",show_pda_home)
+	var footer := add_row()
+	add_choice("Pack",show_pack,false,footer)
+	add_choice("Back to robot",show_pda_home,false,footer)
 
-func open_panel(heading: String, subtitle: String, words: String):
+func refresh_firmware_resources():
+	if not is_instance_valid(firmware_resources) or not firmware_resources.is_visible_in_tree(): return
+	firmware_resources.text = "Cash  $%.2f   •   Trash  %d/30" % [world.recycling_cash,world.litter_count()]
+
+func show_pack():
+	open_panel("Pack","","Fishing rod  %s\nFish  %d  •  Bait  %d\nPeanut butter bait  %d" %
+		["Packed" if world.fishing_pole else "None",world.fish_catch.size(),world.fishing_bait,world.peanut_butter_bait],true)
+	if world.town_economy.outfits>0: add_choice("Owned outfits",world.town_economy.show_wardrobe)
+	add_choice("Back to Firmware",show_firmware)
+
+func open_panel(heading: String, subtitle: String, words: String, robot_style: bool = false):
 	world.stop_player_input()
 	world.close_fishing()
 	world.settings_panel.hide()
@@ -110,6 +148,12 @@ func open_panel(heading: String, subtitle: String, words: String):
 	for button in actions.get_children():
 		actions.remove_child(button)
 		button.queue_free()
+	firmware_resources.hide()
+	firmware_icon.visible = robot_style
+	body.get_parent().add_theme_stylebox_override("panel",robot_frame if robot_style else normal_frame)
+	panel.heading.add_theme_color_override("font_color",Color("#f7efdb") if robot_style else ThemeArt.INK)
+	title.add_theme_color_override("font_color",Color("#9edac8") if robot_style else ThemeArt.INK)
+	description.add_theme_color_override("font_color",Color("#e6f3e6") if robot_style else ThemeArt.INK)
 	panel.heading.text = heading
 	title.text = subtitle
 	title.visible = not subtitle.is_empty()

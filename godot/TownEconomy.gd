@@ -38,7 +38,7 @@ func show_wardrobe():
 	journal.add_choice("Custom clothes",equip_from_pda.bind(-1),outfit<0)
 	for i in range(OUTFITS.size()):
 		if outfits&(1<<i): journal.add_choice(OUTFITS[i][0],equip_from_pda.bind(i),outfit==i)
-	journal.add_choice("Back to PDA",back_to_pda)
+	journal.add_choice("Back to pack",journal.show_pack)
 
 func equip_from_pda(index: int):
 	if not world.technology.field_safe(): return
@@ -49,10 +49,6 @@ func equip(index: int):
 	if index>=0 and (index>=OUTFITS.size() or outfits&(1<<index)==0): return
 	outfit = index
 	world.paint_player_appearance()
-
-func back_to_pda():
-	world.technology.close_panel()
-	world.technology.show_pda_home()
 
 func snapshot() -> Dictionary:
 	return {"gear":int(reinforced_rod),"outfits":outfits,"outfit":outfit}

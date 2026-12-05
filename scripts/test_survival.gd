@@ -72,9 +72,9 @@ func check_house_co_intro():
 func check_income():
 	town.day_time = 28.0
 	town.teleport_player(Vector3(-24,0,1.72))
-	town.technology.show_supplies()
+	town.technology.show_pack()
 	check(town.technology.description.text.contains("Fish") and town.technology.description.text.contains("Bait")
-		and not town.technology.description.text.contains("Cash"),"Gear did not show its own inventory")
+		and not town.technology.description.text.contains("Cash"),"The pack did not show its own inventory")
 	town.technology.close_panel()
 
 	if town.litter.is_empty(): town.spawn_litter()
