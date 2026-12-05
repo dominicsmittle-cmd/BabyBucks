@@ -30,8 +30,8 @@ static func build(world: Node3D, room: Node3D):
 	world.room_piece(room,Vector3(0,.025,.84),Vector3(1.73,.038,6.61),Color("#854e46"))
 	for x in [-.77,.77]:
 		world.room_piece(room,Vector3(x,.051,.84),Vector3(.045,.015,6.54),Color("#d9ae78"))
-	sign(room,Vector3(0,2.24,-4.52),"HISTORY HALL",35)
-	sign(room,Vector3(0,.44,4.43),"EXIT",27)
+	add_sign(room,Vector3(0,2.24,-4.52),"HISTORY HALL",35)
+	add_sign(room,Vector3(0,.44,4.43),"EXIT",27)
 	for exhibit in range(DISPLAYS.size()):
 		build_display(world,room,exhibit)
 
@@ -53,7 +53,7 @@ static func build_display(world: Node3D, room: Node3D, index: int):
 	world.room_piece(room,at+Vector3(0,.31,0),Vector3(1.37,.62,1.07),WOOD)
 	world.room_piece(room,at+Vector3(0,.65,0),Vector3(1.49,.13,1.16),STONE.lightened(.26))
 	world.room_piece(room,at+Vector3(0,.52,.55),Vector3(.66,.16,.054),COPPER)
-	sign(room,at+Vector3(0,1.05,.64),NAMES[index],25)
+	add_sign(room,at+Vector3(0,1.05,.64),NAMES[index],25)
 	var bronze := Color("#809484") if index==0 else Color("#a28661")
 	match index:
 		0,1:
@@ -82,7 +82,7 @@ static func build_display(world: Node3D, room: Node3D, index: int):
 			for i in range(3):
 				world.room_piece(room,at+Vector3((i-1)*.15,.90,.28),Vector3(.13,.021,.19),COPPER.lightened(i*.15))
 
-static func sign(room: Node3D, position: Vector3, words: String, size: int):
+static func add_sign(room: Node3D, position: Vector3, words: String, size: int):
 	var label := Label3D.new()
 	room.add_child(label)
 	label.position = position

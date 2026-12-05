@@ -164,7 +164,7 @@ func savings_summary() -> String:
 
 func show_savings():
 	var ui = world.technology
-	ui.open_panel("Savings","Pick something to save for","")
+	ui.open_panel("Goals","Pick something to save for",savings_summary())
 	for index in range(SAVINGS.size()):
 		ui.add_choice(SAVINGS[index]+(" ✓" if index==savings else ""),set_savings.bind(index))
 	var footer = ui.add_row()

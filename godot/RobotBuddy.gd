@@ -109,7 +109,6 @@ func sync_view():
 	objective.text = step.label
 	hint.visible = hint_time>0.0
 	map_button.visible = step.has("at") and world.active_business<0
-	gear_button.visible = world.neith.has_gear(world.neith.HOLO_VEIL) and ui.outdoor_safe()
 
 func map_next():
 	var goals = world.technology.goals

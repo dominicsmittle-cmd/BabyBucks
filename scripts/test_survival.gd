@@ -6,6 +6,7 @@ const Pod := preload("res://EscapePod.gd")
 const TaskForce := preload("res://TaskForce.gd")
 const Mirror := preload("res://AppearanceMenu.gd")
 const Shop := preload("res://ShopLife.gd")
+const Catalog := preload("res://HouseCatalog.gd")
 
 var failures := 0
 var town: Node3D
@@ -399,6 +400,8 @@ func check_bed_sleep():
 	town.escape_pod.reset()
 	town.starter_home = true
 	town.lot.rebuild()
+	town.house_owned[Catalog.TACKLE_TIN] = true
+	town.house_installed[Catalog.slot(Catalog.TACKLE_TIN)] = Catalog.TACKLE_TIN
 	for id in [-1,0,1,2,3,4]:
 		if id>=0:
 			town.house_owned[id] = true
@@ -409,16 +412,19 @@ func check_bed_sleep():
 		town.update_walkable_home(0.0)
 		check(town.object_buttons[0].text=="Sleep" and town.object_buttons[0].visible,"Reachable bed has no sleep action: %d" % id)
 		var morning: int = town.day+1
+		var bait: int = town.fishing_bait
 		var pillow: Vector3 = town.home_bed_pillow()
 		town.object_buttons[0].pressed.emit()
 		check_bed_pose(pillow,"home bed %d" % id)
 		if id==3: check(not town.lot.room_trim.find_child("BedCanopy",true,false).visible,"Four-poster canopy obscured the sleep pose")
 		town.update_sleep_transition(1.3)
 		check(town.day==morning and town.day_time==0 and town.sleep_overlay.color.a==1.0,"Home sleep did not advance dawn under the fade")
+		check(town.fishing_bait==bait+2,"The tackle tin did not restock after sleeping at home")
 		town.update_sleep_transition(1.6)
 		check(town.alien.position.is_equal_approx(town.home_bed_approach()) and is_zero_approx(town.alien.rotation.x)
 			and not town.sleeping_transition and town.stick_base.visible,"Player did not stand beside the selected bed")
 		if id==3: check(town.lot.room_trim.find_child("BedCanopy",true,false).visible,"Four-poster canopy did not return in the morning")
+		check(town.fishing_bait==bait+2,"The tackle tin restocked again while waking up")
 		town.leave_home_mode()
 	town.recycling_cash = 6.5
 	open_counter(Shop.Venue.MOTEL)

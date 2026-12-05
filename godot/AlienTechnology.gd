@@ -97,7 +97,9 @@ func show_supplies():
 	if world.town_economy.outfits>0: add_choice("Owned outfits",world.town_economy.show_wardrobe)
 	if world.neith.has_gear(world.neith.HOLO_VEIL) and outdoor_safe():
 		add_choice("Use holo veil",world.neith.activate_veil,world.neith.veil_day==world.day)
-	add_choice("Back to PDA",show_pda_home)
+	var navigation := add_row()
+	add_choice("Goals",goals.show_savings,false,navigation)
+	add_choice("Back to PDA",show_pda_home,false,navigation)
 
 func open_panel(heading: String, subtitle: String, words: String):
 	world.stop_player_input()
