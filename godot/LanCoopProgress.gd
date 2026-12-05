@@ -109,10 +109,8 @@ static func valid(world: Node3D, quests: Variant, day: int) -> bool:
 	if quests.size() != current.size(): return false
 	for key in current:
 		if not quests.has(key) or typeof(quests[key]) != typeof(current[key]): return false
-	var story: Dictionary = world.adventure.snapshot()
-	for key in STORY_FLAGS + ["ferry","cases","ruins","signals"]:
-		story[key] = quests[key]
-	story.quarry.bypass = quests.bypass
+	var story := select(quests,STORY_FLAGS + ["ferry","cases","ruins","signals"])
+	story.quarry = {"bypass":quests.bypass}
 	if not world.adventure.valid_snapshot(story): return false
 	# The casebook validator knows the domain of each record. Reject extra IDs.
 	var known := {}
@@ -120,14 +118,13 @@ static func valid(world: Node3D, quests: Variant, day: int) -> bool:
 		known[entry.id] = true
 	for id in quests.cases:
 		if not known.has(id): return false
-	var activities: Dictionary = world.town_activities.snapshot()
+	var activities: Dictionary = Activities.STATE_DEFAULTS.duplicate()
 	for group in QUEST_GROUPS:
 		if quests[group].size() != QUEST_GROUPS[group].size(): return false
 		for key in QUEST_GROUPS[group]:
 			if not quests[group].has(key): return false
 			activities[key] = quests[group][key]
-	var relay: Dictionary = world.neith.snapshot()
-	relay.connected = quests.connected
+	var relay := {"connected":quests.connected}
 	if quests.assignment.size() != NETWORK_FIELDS.size(): return false
 	for key in NETWORK_FIELDS:
 		if not quests.assignment.has(key): return false

@@ -359,6 +359,8 @@ func build_crash_props():
 	for cloud in dust: cloud.hide()
 
 func start_crash():
+	close()
+	world.recall_button.hide()
 	world.house_co_owner.prepare_crash()
 	crash_time = 0.0
 	world.stop_player_input()

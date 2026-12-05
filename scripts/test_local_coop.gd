@@ -57,7 +57,9 @@ func run():
 	host.fishing_bait = 3
 	host.town_activities.state.dog = Activities.Dog.SEARCH
 	host.technology.goals.discover(host.technology.goals.DOG_CASE)
-	guest.day = 2
+	guest.day = 23
+	guest.town_activities.state.porch_day = 22
+	guest.neith.trade_day = 22
 	guest.recycling_cash = 71.5
 	guest.hat_owned.append(3)
 	guest.equip_hat(3)
