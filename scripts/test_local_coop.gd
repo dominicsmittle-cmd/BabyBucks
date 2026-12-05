@@ -276,6 +276,7 @@ func run():
 	guest.escape_pod.skip.pressed.emit()
 	guest.escape_pod.use_door()
 	check(not guest.world_blocked(guest.alien.position,Vector3.INF),"The west-lot exit intersects an obstacle")
+	guest.house_co_owner.close_greeting()
 	var antenna: int = host.adventure.Part.ANTENNA
 	var relay_test: Dictionary = host.adventure.LEAD_EVENTS[antenna]
 	while host.day<relay_test.day: host.apply_day_advance()
@@ -286,6 +287,30 @@ func run():
 	await cycle(host,guest,30)
 	check(guest.adventure.lead_available(antenna) and not guest.technology.goals.known(antenna),
 		"Player 2 missed the host’s relay test or discovered its quest automatically")
+	guest.teleport_player(guest.adventure.event_scenes.event_position(antenna,false))
+	await cycle(host,guest,6)
+	check(guest.world_cutscenes.active() and not host.world_cutscenes.active(),"The event did not play only for the guest who approached it")
+	if guest.world_cutscenes.active(): guest.world_cutscenes.skip.pressed.emit()
+	check(guest.adventure.event_scenes.seen&(1<<antenna) and not host.adventure.event_scenes.seen&(1<<antenna),
+		"The guest’s watched event changed the host’s event history")
+	var stabilizer: int = host.adventure.Part.STABILIZER
+	var salvage: Dictionary = host.adventure.LEAD_EVENTS[stabilizer]
+	while host.day<salvage.day: host.apply_day_advance()
+	host.day_time = salvage.time+.1
+	await cycle(host,guest,30)
+	var route: Array = guest.adventure.FIELD_ROUTES[stabilizer]
+	for site: int in route.slice(0,2):
+		guest.teleport_player(guest.adventure.sites[site].global_position)
+		guest.adventure.show_site(site)
+		guest.technology.close_panel()
+	guest.teleport_player(guest.adventure.sites[route[2]].global_position)
+	guest.adventure.recover_part(route[2],stabilizer)
+	if guest.world_cutscenes.active(): guest.world_cutscenes.skip.pressed.emit()
+	guest.technology.close_panel()
+	await cycle(host,guest,30)
+	var ship_quest: int = host.technology.goals.part_quest(stabilizer)
+	check(host.adventure.recovered&(1<<stabilizer) and host.technology.goals.known(ship_quest),
+		"The guest’s new component and lead did not sync to the host")
 	guest_lan.finish_leave()
 	check(guest.escape_pod.crash_time>=0.0,"Leaving did not restore the guest’s unfinished solo intro")
 	host_lan.finish_leave()

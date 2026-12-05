@@ -210,9 +210,13 @@ func show_board():
 	world.town_activities.choice("Town events",show_town_events)
 	world.town_activities.close_choice()
 
-func show_town_events():
+func show_town_events(page: int = 0):
 	if not world.technology.outdoor_safe() or not world.town_activities.near(BOARD_FRONT,1.6): return
-	world.town_activities.note("Town events","Community Plaza",world.adventure.town_event_notices())
+	world.town_activities.note("Town events","Community Plaza",world.adventure.town_event_notices(page))
+	if page>0:
+		world.town_activities.choice("Earlier events",show_town_events.bind(page-1))
+	if (page+1)*world.adventure.EVENTS_PER_PAGE<world.adventure.LEAD_EVENTS.size():
+		world.town_activities.choice("More town events",show_town_events.bind(page+1))
 	world.town_activities.close_choice()
 
 func show_opinions():

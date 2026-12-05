@@ -508,6 +508,9 @@ func _process(delta):
 	if lan_coop.playing(): lan_coop.restore_plaza_residents()
 	update_alien(delta)
 	if lan_coop.playing(): lan_coop.hide_solo_plaza_residents()
+	if adventure.event_scenes.update(delta):
+		resident_life.invitation.hide()
+		return
 	plaza_market_story.update_view()
 	town_activities.tick(delta)
 	soundscape.offer_tower()
@@ -5343,6 +5346,9 @@ func update_sleep_transition(delta: float):
 	stick_base.show()
 	stop_player_input()
 	apply_home_actions(["","",""])
+	adventure.event_scenes.sleep_finished(sleep_start_day,autosave_after_sleep)
+
+func autosave_after_sleep():
 	if autosave_enabled and save_ready:
 		recycle_notice = "Game saved" if save_progress(true) else "Autosave failed"
 		recycle_notice_time = 5

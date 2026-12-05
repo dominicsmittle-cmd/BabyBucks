@@ -97,6 +97,7 @@ func run():
 
 	check_sites()
 	check_ship_lead_events()
+	check_event_cutscenes()
 	check_encounter_availability()
 	check_field_cases()
 	check_quarry_routes()
@@ -110,12 +111,13 @@ func run():
 	check_town_activities()
 	check_optional_stories()
 	check_ship_in_any_order()
+	check_extra_ship_parts()
 	check_orbit()
 	check_ship_endings()
 	check_town_legacy()
 	check_odd_jobs()
 	check_yard_sales()
-	if failures==0: print("Ship lead events and investigations, town quests, Neith’s Undermarket, playable orbit, post-story activities, odd jobs, and yard sales passed.")
+	if failures==0: print("Ship event cutscenes, six components, launch, save migration, and town quests passed.")
 	quit(0 if failures==0 else 1)
 
 func check_sites():
@@ -697,6 +699,10 @@ func check_ship_lead_events():
 	town.town_activities.button.pressed.emit()
 	check(town.technology.description.text.contains("Day 8") and town.technology.description.text.contains("Day 17"),
 		"The board did not post the opening dates")
+	choose("More town events")
+	check(town.technology.description.text.contains("Day 22") and town.technology.description.text.contains("Day 28"),
+		"The salvage and search events are missing from the calendar")
+	choose("Earlier events")
 	close_panel()
 	for i in range(parts.size()):
 		var part: int = parts[i]
@@ -738,6 +744,56 @@ func check_ship_lead_events():
 	restore_game(old)
 	check(story.lead_available(Part.COMPUTER) and story.lead_available(Part.RADIATOR)
 		and story.installed==1<<Part.ANTENNA,"An existing lead, clue, or installation was lost before its new event date")
+	restore_game(fresh)
+
+func check_event_cutscenes():
+	var fresh: Dictionary = town.capture_progress()
+	var events := story.event_scenes
+	var camera := town.view_camera as Camera3D
+	var scene: WorldScenes = town.world_cutscenes
+	for part: int in Adventure.LEAD_EVENTS:
+		var event: Dictionary = Adventure.LEAD_EVENTS[part]
+		town.day = event.day
+		town.day_time = event.time-1.0
+		town.teleport_player(events.event_position(part,false))
+		town._process(.016)
+		check(not scene.active(),"A town event cutscene played before it opened")
+		town.day_time = event.time
+		town._process(.016)
+		if not check(scene.active() and scene.kind==WorldScenes.Scene.EVENT and scene.caption.text==event.name,
+			"Approaching an open event did not play its cutscene: "+event.name):
+			restore_game(fresh)
+			continue
+		var prior: Transform3D = scene.camera_start
+		var position: Vector3 = town.alien.position
+		var item_start := events.item.position
+		town._process(1.4)
+		check(not camera.transform.is_equal_approx(prior) and events.item.position.distance_to(item_start)>.2,
+			"The event did not animate its prop and stage a camera shot")
+		if part==Part.ANTENNA:
+			town._process(4.2)
+		else:
+			scene.skip.pressed.emit()
+		check(not scene.active() and events.stage_root==null and camera.transform.is_equal_approx(prior)
+			and town.alien.position==position,"The event did not restore gameplay after finishing")
+		var watched: Dictionary = town.capture_progress()
+		check(town.valid_saved_progress(watched),"A watched event failed save validation")
+		restore_game(watched)
+		check(events.seen&story.bit(part) and not events.try_play(false),"Reloading allowed a watched event to replay")
+		check(not town.technology.goals.known(town.technology.goals.part_quest(part)),
+			"Watching an event started a quest without inspecting the lead")
+		restore_game(fresh)
+	town.day = Adventure.LEAD_EVENTS[Part.ANTENNA].day
+	town.day_time = Adventure.LEAD_EVENTS[Part.ANTENNA].time-1.0
+	town.open_interior()
+	town.rest_at_home()
+	for i in range(60):
+		town._process(.1)
+		if scene.active(): break
+	check(scene.active() and not town.sleeping_transition and not town.sleep_overlay.visible
+		and scene.caption.text.begins_with("Town bulletin"),"Sleeping past the relay test did not play the fallback cutaway")
+	if scene.active(): scene.skip.pressed.emit()
+	check(events.seen&story.bit(Part.ANTENNA) and town.inside_mode,"The sleep cutaway moved the player or lost the watched event")
 	restore_game(fresh)
 
 func check_encounter_availability():
@@ -1297,7 +1353,50 @@ func check_ship_in_any_order():
 	recover_with_scene("Recover computer and play recording")
 	close_panel()
 	town.leave_business_room()
-	check(story.recovered==Adventure.PART_MASK,"The four paths did not converge on a full set of components")
+	check(story.recovered==Adventure.ORIGINAL_PART_MASK,"The original four investigations no longer supplied their parts")
+
+func check_extra_ship_parts():
+	var goals = town.technology.goals
+	var original: Dictionary = town.capture_progress()
+	var legacy := original.duplicate(true)
+	legacy.adventure.installed = Adventure.ORIGINAL_PART_MASK
+	legacy.adventure.orbit = true
+	legacy.adventure.erase("event_scenes")
+	check(town.valid_saved_progress(legacy),"A four-system save that reached orbit could not load")
+	restore_game(legacy)
+	check(story.flight_ready() and story.orbit_complete and story.installed==Adventure.ORIGINAL_PART_MASK,
+		"Adding new systems relocked an existing flight")
+	restore_game(original)
+	for part: int in Adventure.FIELD_ROUTES:
+		var route: Array = Adventure.FIELD_ROUTES[part]
+		var id: int = goals.part_quest(part)
+		var event: Dictionary = Adventure.LEAD_EVENTS[part]
+		town.day = event.day
+		town.day_time = event.time-1.0
+		check(not story.site_context(route[0]) and not goals.known(id),"A new component appeared before its event")
+		town.day_time = event.time+.1
+		check(not story.site_context(route[1]) and not story.site_context(route[2]),"The log could be skipped")
+		inspect(route[0])
+		close_panel()
+		check(goals.known(id) and goals.track_quest(id) and story.casebook.waypoint_target==story.sites[route[1]].global_position,
+			"The extra lead could not be tracked to its first clue")
+		inspect(route[2])
+		story.recover_part(route[2],part)
+		check(not story.recovered&story.bit(part),"A component could be recovered before its marker")
+		close_panel()
+		inspect(route[1])
+		close_panel()
+		goals.update_tracked_route()
+		check(story.casebook.waypoint_target==story.sites[route[2]].global_position,"Reading the marker did not advance the route")
+		var half_done: Dictionary = town.capture_progress()
+		check(town.valid_saved_progress(half_done),"The new route could not be saved in progress")
+		restore_game(half_done)
+		inspect(route[2])
+		recover_with_scene("Open the crate" if part==Part.STABILIZER else "Release the coupler")
+		close_panel()
+		var next: Dictionary = goals.objective_details(id)
+		check(story.recovered&story.bit(part) and next.at==town.escape_pod.hole(),"The new part did not route back to the ship")
+	check(story.recovered==Adventure.PART_MASK,"The pod cannot recover all six parts")
 
 func check_orbit():
 	var saved: Dictionary = town.capture_progress()
@@ -1312,7 +1411,13 @@ func check_orbit():
 	choose("Install high-gain antenna")
 	choose("Fuel regulator · Ready")
 	choose("Install fuel regulator")
-	check(story.installed==Adventure.PART_MASK,"The ship did not accept parts in a different order")
+	check(story.installed==Adventure.ORIGINAL_PART_MASK and not story.flight_ready(),"The original four systems launched a new flight")
+	choose("Power coupler · Ready")
+	choose("Install power coupler")
+	check(not story.flight_ready(),"Five systems enabled the launch")
+	choose("Inertial stabilizer · Ready")
+	choose("Install inertial stabilizer")
+	check(story.installed==Adventure.PART_MASK and story.flight_ready(),"Installing all six systems did not unlock flight")
 	story.attention = 2
 	town.day_time = 108.0
 	check(town.night_patrol_active(),"High attention did not bring the patrol out earlier")

@@ -17,6 +17,8 @@ const PHOTO_HUNT := BORROWED_FACE+1
 const NEIGHBOR_FAVOR := PHOTO_HUNT+1
 const LEGEND_START := NEIGHBOR_FAVOR+1
 const TownLegacy := preload("res://TownLegacy.gd")
+# Append the ship leads after the two original legends to preserve saved quest IDs.
+const NEW_PART_START := LEGEND_START+2
 const ACTIVITY_NAMES := ["The Dog That Came Home Twice","One Shift at Tom’s","Borrowed Face","Town Scavenger Hunt"]
 var world: Node3D
 var objective := NONE
@@ -35,7 +37,15 @@ func current_objective() -> int:
 	return NONE
 
 func quest_count() -> int:
-	return LEGEND_START+TownLegacy.LEGENDS.size()
+	return NEW_PART_START+world.adventure.PARTS.size()-FIRST_TOWN_CASE
+
+func part_quest(part: int) -> int:
+	return part if part<FIRST_TOWN_CASE else NEW_PART_START+part-FIRST_TOWN_CASE
+
+func ship_part(id: int) -> int:
+	if id in range(FIRST_TOWN_CASE): return id
+	if id>=NEW_PART_START and id<quest_count(): return id-NEW_PART_START+FIRST_TOWN_CASE
+	return -1
 
 func discover(id: int, follow_when_idle: bool = false) -> bool:
 	if id not in range(quest_count()): return false
@@ -56,10 +66,14 @@ func active_quests() -> Array[int]:
 
 func known(id: int) -> bool:
 	if id not in range(quest_count()): return false
+	var story = world.adventure
+	var part := ship_part(id)
+	if part>=0:
+		if bool(discovered&(1<<id)) or bool(story.recovered&story.bit(part)): return true
+		return story.casebook.state(part).evidence!=0 if part<FIRST_TOWN_CASE else story.has_ship_clue(part)
 	if id==NEIGHBOR_FAVOR: return world.resident_life.active_favor()
 	if id>=LEGEND_START: return world.town_legacy.state.legend_steps[id-LEGEND_START]>0
 	if id>=DOG_CASE: return world.town_activities.quest_known(id)
-	var story = world.adventure
 	match id:
 		GRAYWATER:
 			return world.area51.fog_known or story.casebook.state(story.casebook.graywater_case).evidence!=0
@@ -71,12 +85,11 @@ func known(id: int) -> bool:
 			return bool(discovered&(1<<id)) or story.ferry_ending!=0 or story.saw(story.Site.GRAVE_LEDGER) or story.saw(story.Site.GRAVE_STONE)
 		RELAY:
 			return story.signals.message_read or story.signals.answer_found
-	if id<FIRST_TOWN_CASE:
-		return bool(discovered&(1<<id)) or bool(story.recovered&story.bit(id)) \
-			or story.casebook.state(id).evidence!=0
 	return bool(discovered&(1<<id)) or story.casebook.state(id-TOWN_START+FIRST_TOWN_CASE).evidence!=0
 
 func quest_name(id: int) -> String:
+	var part := ship_part(id)
+	if part>=0: return world.adventure.PARTS[part]
 	if id==NEIGHBOR_FAVOR: return world.resident_life.favor_title()
 	if id>=LEGEND_START: return TownLegacy.LEGENDS[id-LEGEND_START].name
 	if id>=DOG_CASE: return ACTIVITY_NAMES[id-DOG_CASE]
@@ -86,14 +99,15 @@ func quest_name(id: int) -> String:
 		RANGER: return "The Empty Lookout"
 		FERRY: return "The Last Ferry"
 		RELAY: return "Relay Nine"
-	if id<FIRST_TOWN_CASE: return world.adventure.PARTS[id]
 	return Cases.CASES[id-TOWN_START+FIRST_TOWN_CASE].title
 
 func archive_location(id: int) -> Vector3:
+	var story = world.adventure
+	var part := ship_part(id)
+	if part>=FIRST_TOWN_CASE: return story.recovery_map_target(part)
 	if id==NEIGHBOR_FAVOR: return world.resident_life.favor_location()
 	if id>=LEGEND_START: return TownLegacy.COMMUNITY_DESK+Vector3(id-LEGEND_START,0,0)
 	if id>=DOG_CASE: return world.town_activities.quest_start(id)
-	var story = world.adventure
 	match id:
 		GRAYWATER: return world.Area51.FOG_REPORT
 		LOST_FOUND: return world.escape_pod.hole()
@@ -104,10 +118,11 @@ func archive_location(id: int) -> Vector3:
 	return story.sites[story.casebook.station_index(index,0)].global_position
 
 func finished(next: int) -> bool:
+	var part := ship_part(next)
+	if part>=0: return bool(world.adventure.installed&world.adventure.bit(part))
 	if next==NEIGHBOR_FAVOR: return not world.resident_life.active_favor()
 	if next>=LEGEND_START: return world.town_legacy.legend_finished(next-LEGEND_START)
 	if next>=DOG_CASE: return world.town_activities.quest_finished(next)
-	if next in range(FIRST_TOWN_CASE): return bool(world.adventure.installed&world.adventure.bit(next))
 	if next==GRAYWATER: return world.bog_town.hollis_heard
 	if next==LOST_FOUND: return world.neith.job<0
 	if next==RANGER: return world.adventure.ranger_done
@@ -123,18 +138,20 @@ func case_objective(case_index: int) -> int:
 func objective_details(next: int) -> Dictionary:
 	var story = world.adventure
 	if not known(next): return {"label":"Explore town for leads."}
+	var index := ship_part(next)
+	if index>=0:
+		var part: String = story.PARTS[index]
+		if story.installed&story.bit(index): return {"label":part+" installed"}
+		if story.recovered&story.bit(index):
+			return {"label":"Install the "+part.to_lower(),
+				"bring":"Fit the part at the ship repair console.","at":world.escape_pod.hole()}
+		if index<FIRST_TOWN_CASE:
+			var site: int = story.casebook.next_station(index)
+			if site>=0: return station_details(site)
+		return story.recovery_step(index)
 	if next==NEIGHBOR_FAVOR: return world.resident_life.favor_details()
 	if next>=LEGEND_START: return world.town_legacy.legend_step(next-LEGEND_START)
 	if next>=DOG_CASE: return world.town_activities.quest_step(next)
-	if next in range(story.PARTS.size()):
-		var part: String = story.PARTS[next]
-		if story.installed&story.bit(next): return {"label":part+" installed"}
-		if story.recovered&story.bit(next):
-			return {"label":"Install the "+part.to_lower(),
-				"bring":"Fit the part at the ship repair console.","at":world.escape_pod.hole()}
-		var site: int = story.casebook.next_station(next)
-		if site>=0: return station_details(site)
-		return story.recovery_step(next)
 	if next==GRAYWATER:
 		if not world.area51.fog_known: return {"label":"Operation Graywater"}
 		var site: int = story.casebook.next_station(story.casebook.graywater_case)
@@ -149,10 +166,10 @@ func objective_details(next: int) -> Dictionary:
 		if finished(next): return {"label":"Elin’s story saved"}
 		return {"label":"Read the surveyor’s log","bring":"Old Pump Court","at":story.sites[story.Site.RUINS_PUMP].global_position}
 	if next>=TOWN_START:
-		var index := next-TOWN_START+FIRST_TOWN_CASE
-		var site: int = story.casebook.next_station(index)
+		var case_index := next-TOWN_START+FIRST_TOWN_CASE
+		var site: int = story.casebook.next_station(case_index)
 		if site>=0: return station_details(site)
-		return {"label":Cases.CASES[index].title+" complete"}
+		return {"label":Cases.CASES[case_index].title+" complete"}
 	if world.neith.job<0:
 		return {"label":"Check for new jobs","bring":"Use the Lost & Found at your pod.","at":world.escape_pod.hole()}
 	if world.neith.finished():
@@ -170,7 +187,10 @@ func station_details(site: int) -> Dictionary:
 		"at":story.sites[site].global_position,"site":site}
 
 func show_details(next: int):
-	if next>=LEGEND_START:
+	var part := ship_part(next)
+	if part>=0:
+		world.adventure.show_lead(part)
+	elif next>=LEGEND_START:
 		world.town_legacy.show_legend(next-LEGEND_START,false)
 	elif next==PHOTO_HUNT:
 		world.town_activities.show_hunt()
@@ -182,8 +202,6 @@ func show_details(next: int):
 		if next==NEIGHBOR_FAVOR and world.resident_life.active_favor():
 			world.technology.add_choice("Leave this favor",world.resident_life.drop_favor)
 		world.technology.add_choice("Close",world.technology.close_panel)
-	elif next in range(FIRST_TOWN_CASE):
-		world.adventure.show_lead(next)
 	elif next==GRAYWATER:
 		world.area51.read_fog_account()
 	elif next==LOST_FOUND:

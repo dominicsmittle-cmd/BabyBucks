@@ -4,13 +4,14 @@ const Motion := preload("res://ResidentMotion.gd")
 const SHOT_SIZE := 5.8
 const BLEND_TIME := .46
 
-enum Scene { REUNION, HANDOFF, RECOVERY }
-enum Prop { COFFEE, COMPASS, REGULATOR, COMPUTER, ANTENNA, RADIATOR }
+enum Scene { REUNION, HANDOFF, RECOVERY, EVENT }
+enum Prop { COFFEE, COMPASS, REGULATOR, COMPUTER, ANTENNA, RADIATOR, STABILIZER, COUPLER }
 
 var world: Node3D
 var layer: CanvasLayer
 var caption: Label
 var skip: Button
+var fade: ColorRect
 var bars: Array[ColorRect] = []
 var kind: Scene
 var elapsed := -1.0
@@ -27,6 +28,9 @@ var handoff_spot: Vector3
 var reaction: String
 var on_finish: Callable
 var barked := false
+var event_focus: Vector3
+var event_animate: Callable
+var event_close: Callable
 
 func setup(game: Node3D, theme: Theme):
 	world = game
@@ -38,6 +42,12 @@ func setup(game: Node3D, theme: Theme):
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	overlay.theme = theme
+	fade = ColorRect.new()
+	overlay.add_child(fade)
+	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fade.color = Color.BLACK
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fade.hide()
 	for top in [true,false]:
 		var bar := ColorRect.new()
 		overlay.add_child(bar)
@@ -94,6 +104,16 @@ func recovery(item: Prop, site: Vector3, part_name: String, finished: Callable):
 	prop = make_prop(item)
 	prop.position = pickup_at
 
+func town_event(at: Vector3, title: String, line: String, time: float, animate_stage: Callable, cleanup_stage: Callable, finished: Callable):
+	begin(Scene.EVENT,null,4.1,title,finished)
+	event_focus = at
+	event_animate = animate_stage
+	event_close = cleanup_stage
+	reaction = line
+	world.update_daylight(time)
+	fade.modulate.a = 0.0
+	fade.show()
+
 func begin(scene: Scene, partner: Node3D, seconds: float, opening: String, finished: Callable):
 	kind = scene
 	actor = partner
@@ -116,6 +136,9 @@ func begin(scene: Scene, partner: Node3D, seconds: float, opening: String, finis
 
 func advance(delta: float):
 	elapsed = minf(elapsed+delta,duration)
+	if kind==Scene.EVENT:
+		advance_event()
+		return
 	var player: Node3D = world.alien
 	var focus: Vector3
 	if kind==Scene.REUNION:
@@ -139,6 +162,25 @@ func advance(delta: float):
 	camera.transform = camera_start.interpolate_with(shot,blend)
 	camera.size = lerpf(camera_size,SHOT_SIZE,blend)
 	for bar in bars: bar.modulate.a = blend
+	if elapsed>=duration: finish()
+
+func advance_event():
+	event_animate.call(elapsed)
+	if elapsed>=1.12: caption.text = reaction
+	var edge := minf(elapsed,duration-elapsed)
+	var camera: Camera3D = world.view_camera
+	var cut := .22
+	var transfer := smoothstep(0.0,cut,edge)*(1.0-smoothstep(cut,.52,edge))
+	fade.modulate.a = transfer
+	for bar in bars: bar.modulate.a = smoothstep(.18,.48,edge)
+	if edge>=cut:
+		var side := Vector3(.33,.64,.69).normalized()
+		var drift := Vector3(-.38,0,.14)*smoothstep(.45,3.6,elapsed)
+		camera.transform = Transform3D(Basis.IDENTITY,event_focus+side*25.0+drift).looking_at(event_focus)
+		camera.size = lerpf(7.0,5.6,smoothstep(.35,3.65,elapsed))
+	else:
+		camera.transform = camera_start
+		camera.size = camera_size
 	if elapsed>=duration: finish()
 
 func stage_handoff(delta: float) -> Vector3:
@@ -250,6 +292,16 @@ func make_prop(item: Prop) -> Node3D:
 			world.room_piece(model,Vector3.ZERO,Vector3(.68,.24,.34),Color("#456b7d"))
 			for x in [-.27,-.16,-.05,.06,.17,.28]:
 				world.room_piece(model,Vector3(x,0,0),Vector3(.046,.32,.42),Color("#abd1d5"))
+		Prop.STABILIZER:
+			var ring := TorusMesh.new()
+			ring.inner_radius = .17
+			ring.outer_radius = .29
+			world.mesh_at(ring,Vector3.ZERO,Color("#d5a85b"),model).rotation.x = PI*.5
+			world.ball(Vector3.ZERO,Vector3(.27,.27,.27),Color("#c7e6d9"),model)
+		Prop.COUPLER:
+			world.room_piece(model,Vector3.ZERO,Vector3(.52,.27,.28),Color("#46877e"))
+			for x in [-.15,0,.15]:
+				world.room_piece(model,Vector3(x,0,.19),Vector3(.075,.16,.17),Color("#c5d7af"))
 	return model
 
 func finish():
@@ -276,6 +328,12 @@ func reset():
 		activities.dog.hide()
 		activities.dog_model.position.y = 0.0
 		activities.dog_model.rotation.z = 0.0
+	elif kind==Scene.EVENT:
+		event_close.call()
+		event_close = Callable()
+		event_animate = Callable()
+		fade.hide()
+		world.update_daylight()
 	world.view_camera.transform = camera_start
 	world.view_camera.size = camera_size
 	layer.hide()
