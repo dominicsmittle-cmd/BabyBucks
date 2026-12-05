@@ -73,8 +73,8 @@ func check_income():
 	town.day_time = 28.0
 	town.teleport_player(Vector3(-24,0,1.72))
 	town.technology.show_supplies()
-	check(town.technology.description.text.contains("Recycling Center") and town.technology.description.text.contains("tackle shop"),
-		"The PDA omitted one of the two income sources")
+	check(town.technology.description.text.contains("Fish") and town.technology.description.text.contains("Bait")
+		and not town.technology.description.text.contains("Cash"),"Gear did not show its own inventory")
 	town.technology.close_panel()
 
 	if town.litter.is_empty(): town.spawn_litter()
@@ -701,7 +701,7 @@ func check_graywater_bypass():
 	inspect_bog_clue(station)
 	check(robot.hint.text.contains("W-2") and not town.technology.panel.visible,"The robot missed the west outlet clue")
 	check(cases.waypoint_target==story.sites[cases.next_station(bypass)].global_position
-		and robot.objective.text.contains("pump note"),"Reading a clue did not advance the route while walking")
+		and robot.route.to_lower().contains("pump note"),"Reading a clue did not advance the route while walking")
 
 	walk_bog(Vector3(138.35,0,-112.6))
 	inspect_bog_clue(cases.next_station(bypass))

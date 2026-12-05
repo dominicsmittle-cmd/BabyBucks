@@ -2,7 +2,6 @@ extends RefCounted
 
 const Pod := preload("res://EscapePod.gd")
 const Hall := preload("res://HistoryHall.gd")
-const Catalog := preload("res://HouseCatalog.gd")
 const Cases := preload("res://FieldCaseCatalog.gd")
 const NONE := -1
 const GRAYWATER := 4
@@ -12,14 +11,8 @@ const FIRST_TOWN_CASE := 4
 const RANGER := TOWN_START+6
 const FERRY := RANGER+1
 const RELAY := FERRY+1
-const FISHING := 0
-const TENT_GEAR := 1
-const RESERVE := 2
-const SAVINGS := ["Fishing rod and bait","Tackle tin for the tent","$25 cash reserve"]
-
 var world: Node3D
 var objective := NONE
-var savings := NONE
 var discovered := 0
 var sewer_log_read := false
 
@@ -28,7 +21,6 @@ func setup(game: Node3D):
 
 func current_objective() -> int:
 	if known(objective) and not finished(objective): return objective
-	var story = world.adventure
 	if world.neith.job>=0: return LOST_FOUND
 	for id in range(quest_count()):
 		if known(id) and not finished(id): return id
@@ -58,7 +50,7 @@ func known(id: int) -> bool:
 			return story.signals.message_read or story.signals.answer_found
 	if id<FIRST_TOWN_CASE:
 		return bool(discovered&(1<<id)) or bool(story.recovered&story.bit(id)) \
-			or story.casebook.state(id).evidence!=0 or story.has_ship_clue(id)
+			or story.casebook.state(id).evidence!=0
 	return bool(discovered&(1<<id)) or story.casebook.state(id-TOWN_START+FIRST_TOWN_CASE).evidence!=0
 
 func quest_name(id: int) -> String:
@@ -98,7 +90,7 @@ func case_objective(case_index: int) -> int:
 
 func objective_details(next: int) -> Dictionary:
 	var story = world.adventure
-	if not known(next): return {"label":"Look for a clue in town."}
+	if not known(next): return {"label":"Explore town for leads."}
 	if next in range(story.PARTS.size()):
 		var part: String = story.PARTS[next]
 		if story.installed&story.bit(next): return {"label":part+" installed"}
@@ -142,35 +134,6 @@ func station_details(site: int) -> Dictionary:
 	return {"label":story.casebook.station_instruction(site),"bring":story.casebook.station_destination(site),
 		"at":story.sites[site].global_position,"site":site}
 
-func summary(details: Dictionary) -> String:
-	var lines := PackedStringArray()
-	if details.has("bring"): lines.append(details.bring)
-	if savings!=NONE: lines.append(savings_summary())
-	return "\n".join(lines)
-
-func savings_summary() -> String:
-	var cash: int = world.cash_cents()
-	match savings:
-		FISHING:
-			if world.fishing_pole and world.fishing_bait>0: return "Fishing gear is ready."
-			var needed: float = (0.0 if world.fishing_pole else world.ROD_PRICE)+(0.0 if world.fishing_bait>0 else world.BAIT_PRICE)
-			return "Fishing gear • $%.2f of $%.2f" % [cash/100.0,needed]
-		TENT_GEAR:
-			if world.house_owned.has(Catalog.TACKLE_TIN): return "Tackle tin purchased."
-			return "Tackle tin • $%.2f of $%.2f" % [cash/100.0,Catalog.PRODUCTS[Catalog.TACKLE_TIN][1]/100.0]
-		RESERVE:
-			return "Save $25 • $%.2f so far" % (cash/100.0)
-	return ""
-
-func show_savings():
-	var ui = world.technology
-	ui.open_panel("Goals","Pick something to save for",savings_summary())
-	for index in range(SAVINGS.size()):
-		ui.add_choice(SAVINGS[index]+(" ✓" if index==savings else ""),set_savings.bind(index))
-	var footer = ui.add_row()
-	if savings!=NONE: ui.add_choice("Clear goal",set_savings.bind(NONE),false,footer)
-	ui.add_choice("Back to PDA",ui.show_pda_home,false,footer)
-
 func show_details(next: int):
 	if next in range(FIRST_TOWN_CASE):
 		world.adventure.show_lead(next)
@@ -190,10 +153,6 @@ func follow_quest(next: int):
 	objective = next
 	world.technology.show_pda_home()
 
-func set_savings(next: int):
-	savings = next
-	world.technology.show_pda_home()
-
 func map_objective(next: int):
 	var details := objective_details(next)
 	if details.has("at"):
@@ -201,18 +160,20 @@ func map_objective(next: int):
 		if world.wall_map_open: objective = next
 
 func snapshot() -> Dictionary:
-	return {"objective":objective,"savings":savings,"discovered":discovered,"sewer_log_read":sewer_log_read}
+	return {"objective":objective,"discovered":discovered,"sewer_log_read":sewer_log_read,"encounters":true}
 
 func valid_snapshot(data: Variant) -> bool:
 	if not data is Dictionary: return false
 	var pin: Variant = data.get("objective",NONE)
-	var goal: Variant = data.get("savings",NONE)
 	var seen: Variant = data.get("discovered",0)
-	return pin is int and pin in range(NONE,quest_count()) and goal is int and goal in range(NONE,SAVINGS.size()) \
+	return pin is int and pin in range(NONE,quest_count()) \
 		and seen is int and seen>=0 and seen<(1<<quest_count()) and data.get("sewer_log_read",false) is bool
 
 func restore(data: Dictionary):
 	objective = data.get("objective",NONE)
-	savings = data.get("savings",NONE)
 	discovered = data.get("discovered",0)
+	if not data.get("encounters",false):
+		var story = world.adventure
+		for id in range(FIRST_TOWN_CASE):
+			if story.has_ship_clue(id): discover(id)
 	sewer_log_read = data.get("sewer_log_read",false)

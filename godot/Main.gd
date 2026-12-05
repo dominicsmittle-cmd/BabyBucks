@@ -2853,7 +2853,6 @@ func setup_alien():
 	town_hud = TownHUD.new()
 	root.add_child(town_hud)
 	alien_status = town_hud.status
-	police_status = town_hud.alert
 	refresh_day_hud()
 	refresh_recycling_hud()
 	alien_status.text = "Home • Tent"
@@ -3749,7 +3748,7 @@ func show_notice(message: String):
 	refresh_recycling_hud()
 
 func refresh_recycling_hud():
-	town_hud.show_resources(recycling_cash,litter_count(),recycle_notice if recycle_notice_time>0 else "")
+	town_hud.show_resources(recycling_cash,litter_count())
 
 var at_home_mode := false
 var enter_home_button: Button
@@ -4267,7 +4266,6 @@ var pursuit_time := 0.0
 var lost_sight_time := 0.0
 var blocked_officer_time := 0.0
 var police_cooldown := 0.0
-var police_status: Label
 var jailed := false
 var escort_vehicle: Node3D
 const JailRoom := preload("res://JailRoom.gd")
@@ -4329,8 +4327,7 @@ func start_police_stop(at: Vector3, watcher: Node3D = null):
 	blocked_officer_time = 0.0
 	pursuit_time = CHASE_SECONDS
 	update_officer_hat()
-	police_status.text = "Officer approaching • Stay put to cooperate"
-	police_status.show()
+	technology.robot.police = "Officer approaching • Stay put to cooperate"
 
 func update_officer_hat():
 	var tint := Color("#ff3e4a") if int(floor(clock*4.0))%2==0 else Color("#327aff")
@@ -4345,7 +4342,7 @@ func end_police_contact(cooldown: float = 0.0, notice: String = ""):
 	watch_on_duty = null
 	chasing_police = false
 	police_cooldown = maxf(police_cooldown,cooldown)
-	if is_instance_valid(police_status): police_status.hide()
+	technology.robot.police = ""
 	if not notice.is_empty():
 		recycle_notice = notice
 		recycle_notice_time = 5.0
@@ -4425,8 +4422,7 @@ func update_police_contact(delta: float, player_step: Vector3):
 		if pursuit_time<=0.0:
 			end_police_contact(16.0,"The officer called off the chase")
 			return
-		police_status.text = "Police chase • %ds" % ceili(pursuit_time)
-		if not visible: police_status.text = "Out of sight • Keep moving"
+		technology.robot.police = "Police chase • %ds" % ceili(pursuit_time) if visible else "Out of sight • Keep moving"
 	if visible and distance<=POLICE_REACH:
 		finish_police_stop(chasing_police,active_officer.position)
 		return
@@ -4475,8 +4471,7 @@ func begin_police_escort(pos: Vector3):
 	escort_vehicle.position = road_position(pos)
 	if not imported_prop("police",Vector3.ZERO,3.3,escort_vehicle):
 		room_piece(escort_vehicle,Vector3(0,.65,0),Vector3(1.6,1.2,3.3),Color("#344d73"))
-	police_status.text = "Detained • Riding to the station"
-	police_status.show()
+	technology.robot.police = "Detained • Riding to the station"
 
 func detain_at_westwood():
 	if jailed or emergency_active or police_escort: return
@@ -4503,7 +4498,7 @@ func enter_jail_room():
 	stick_base.show()
 	for control in [pickup_button,recycle_button,inside_button,recall_button,enter_home_button]:
 		control.hide()
-	police_status.hide()
+	technology.robot.police = ""
 	southside.hide_action()
 	jail_room.show_room()
 
@@ -4531,7 +4526,7 @@ func clear_jail_sentence():
 
 func release_jail(destination: Vector3 = alien_home):
 	clear_jail_sentence()
-	police_status.hide()
+	technology.robot.police = ""
 	alien.show()
 	stick_base.show()
 	teleport_player(destination)
@@ -7105,7 +7100,7 @@ func restore_progress(progress: Dictionary):
 	house_co_owner.restore(introduction)
 	town_economy.restore(progress.get("town_economy",{}))
 	adventure.restore(progress.get("adventure",{}))
-	technology.robot.clear()
+	technology.robot.reset()
 	technology.goals.restore(progress.get("pda_goals",{}))
 	bog_town.restore_witness(progress.get("graywater_witness",{}),adventure.casebook.done(adventure.casebook.graywater_case))
 	neith.restore(progress.get("neith_network",{}))

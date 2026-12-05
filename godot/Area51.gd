@@ -427,7 +427,7 @@ func reset():
 	emergence = 0.0
 	enter_room()
 	hatch_button.hide()
-	world.town_hud.show_containment("")
+	world.technology.robot.containment = ""
 
 func capture(agent: Node3D):
 	if cutscene.active() or detained or emergence>0.0: return
@@ -564,7 +564,7 @@ func clear_identity():
 	world.adventure.quarry.added_attention = 0
 	world.disguise.report_alert = 0.0
 	world.disguise.report_cooldown = 0.0
-	world.town_hud.show_containment("")
+	world.technology.robot.containment = ""
 
 func tick(delta: float):
 	if cutscene.active(): return
@@ -577,4 +577,4 @@ func tick(delta: float):
 		return
 	var agent := task_force.update(delta)
 	if is_instance_valid(agent): capture(agent)
-	world.town_hud.show_containment(task_force.status)
+	world.technology.robot.containment = task_force.status

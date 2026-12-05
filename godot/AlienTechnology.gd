@@ -92,14 +92,12 @@ func widen_note():
 	description.add_theme_font_size_override("font_size",18)
 
 func show_supplies():
-	open_panel("PDA","Supplies","Cash $%.2f\nFish %d  •  Bait %d\nTrash %d/30\nSuspicion %d/3\n\nSell your catch at a tackle shop. Take litter to the Recycling Center." %
-		[world.recycling_cash,world.fish_catch.size(),world.fishing_bait,world.litter_count(),world.adventure.attention])
+	open_panel("Gear","","Fishing rod  %s\nFish  %d  •  Bait  %d\nPeanut butter bait  %d" %
+		["Packed" if world.fishing_pole else "None",world.fish_catch.size(),world.fishing_bait,world.peanut_butter_bait])
 	if world.town_economy.outfits>0: add_choice("Owned outfits",world.town_economy.show_wardrobe)
 	if world.neith.has_gear(world.neith.HOLO_VEIL) and outdoor_safe():
 		add_choice("Use holo veil",world.neith.activate_veil,world.neith.veil_day==world.day)
-	var navigation := add_row()
-	add_choice("Goals",goals.show_savings,false,navigation)
-	add_choice("Back to PDA",show_pda_home,false,navigation)
+	add_choice("Back to robot",show_pda_home)
 
 func open_panel(heading: String, subtitle: String, words: String):
 	world.stop_player_input()

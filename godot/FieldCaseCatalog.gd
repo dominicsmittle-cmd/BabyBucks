@@ -41,7 +41,7 @@ const CASES := [
 	{
 		"id":"ruins_archive","title":"The Buried Survey",
 		"evidence":[
-			{"name":"Survey index","where":"Historic Old Town · History desk walkway","at":Vector3(-223.5,0,-53.1),
+			{"name":"Survey index","where":"Historic Old Town · History Hall front wall","at":Vector3(-225.4,0,-58.32),
 				"text":"The original survey was stamped with a reed. Later public copies used a tower. Only the original can configure the hidden cradle."},
 			{"name":"Ridge sighting stone","where":"Overgrown Ruins · West of the Sunken Garden","at":Vector3(-135.1,0,-171.1),
 				"text":"A channel and a well line up with the two survey slots. The channel was cut first. The well was added to correct drift in the far slot."},
@@ -77,7 +77,7 @@ const CASES := [
 	{
 		"id":"eastbank_manifest","title":"Under the Waterline",
 		"evidence":[
-			{"name":"Night ferry waybill","where":"Eastbank · Tackle shop approach","at":Vector3(221.25,0,-87.5),
+			{"name":"Night ferry waybill","where":"Eastbank · Foggy east boardwalk","at":Vector3(213.46,0,-107.0),
 				"text":"Rook’s repaired heat exchanger shipped as crate 27. The crew hid it under a shipment labeled gear housing, with a blue stripe on the crate."},
 			{"name":"Sling load card","where":"Eastbank · West arm of the boardwalk","at":Vector3(139.5,0,-112.65),
 				"text":"Anything with an internal coil must travel upright. Tip it onto its side and the coil slides into the hinge."},
@@ -97,7 +97,7 @@ const CASES := [
 		"evidence":[
 			{"name":"Unclaimed letter","where":"Post office · Rear public walkway","at":Vector3(45.5,0,37.4),
 				"text":"A letter for Tessa says: ‘I still leave your violet on the library step.’ The number 16 has been crossed out twice."},
-			{"name":"Renumbering notice","where":"Historic Old Town · History desk frontage","at":Vector3(-229,0,-53.0),
+			{"name":"Renumbering notice","where":"Historic Old Town · History Hall front wall","at":Vector3(-228.65,0,-58.32),
 				"text":"The library closed years ago. Its keeper Tessa moved to the old reading room beside the community plaza."},
 		],
 		"terminal":{"name":"Reading room letterbox","where":"Community plaza · Along the north side of the green","at":Vector3(12.8,0,60.6),
@@ -147,7 +147,7 @@ const CASES := [
 	{
 		"id":"blue_hour","title":"Blue Hour","reward":"Hand-painted sky card",
 		"evidence":[
-			{"name":"Painter’s color card","where":"Westwood Market · Public road frontage","at":Vector3(-89.8,0,-74.9),
+			{"name":"Painter’s color card","where":"Historic Old Town · By the well","at":Vector3(-214.9,0,-58.7),
 				"text":"The painter used slate for the hills and a warm edge for the final window. The window held on to sunset after the hill went blue."},
 			{"name":"Evening sketch","where":"Northside Cliffs · Summit picnic area","at":Vector3(6.2,0,-182.4),
 				"text":"The finished sketch leaves the hill quiet and cool. The window on the left is a warm amber. The right window was already dark."},
@@ -160,7 +160,7 @@ const CASES := [
 	{
 		"id":"lantern_keeper","title":"The Lantern Keeper","reward":"Green lantern lens",
 		"evidence":[
-			{"name":"Keeper’s inventory","where":"Overgrown Ruins · Sunken Garden east trail","at":Vector3(-114.8,0,-175.0),
+			{"name":"Keeper’s inventory","where":"Cemetery · Main approach","at":Vector3(-211,0,15.3),
 				"text":"The red lens meant a road was closed. The green lens meant the path was still open to anyone walking home."},
 			{"name":"Evening memorial ribbon","where":"Cemetery · Outside the side gate","at":Vector3(-176.3,0,60.5),
 				"text":"The keeper always left a green light for late workers. This ribbon was tied here by a night-shift family."},

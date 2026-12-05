@@ -143,6 +143,13 @@ func build_site(index: int):
 	elif index==Site.RUINS_CISTERN:
 		world.room_piece(marker,Vector3(0,.16,0),Vector3(1.32,.32,1.17),Color("#687565"))
 		world.room_piece(marker,Vector3(0,.33,0),Vector3(.96,.036,.83),Color("#445e59"))
+	elif index in [Site.RANGER_STATION,Site.GRAVE_LEDGER]:
+		var actor := Node3D.new()
+		marker.add_child(actor)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 5733+index
+		var tint := Color("#68855c") if index==Site.RANGER_STATION else Color("#786c8c")
+		world.build_cozy_person(actor,tint,rng)
 	elif index==Site.MINE_SCHEDULE:
 		world.room_piece(marker,Vector3(0,.56,0),Vector3(.13,1.12,.17),metal)
 		world.room_piece(marker,Vector3(0,1.1,0),Vector3(.93,.69,.14),Color("#896447"))
@@ -260,6 +267,8 @@ func site_context(index: int) -> bool:
 	if underground_site(index): return world.active_business==world.QUARRY_MINE
 	if index==Site.RUINS_HATCH and not ruins.hatch_available(): return false
 	if index==Site.BOG_MAINTENANCE and not signals.dock_found(): return false
+	if index in [Site.RANGER_POST,Site.RANGER_RELAY] and not world.technology.goals.known(world.technology.goals.RANGER): return false
+	if index==Site.GRAVE_STONE and not world.technology.goals.known(world.technology.goals.FERRY): return false
 	if index>=casebook.first_site and not casebook.station_unlocked(index): return false
 	return not world.escape_pod.inside and not world.at_home_mode and not world.inside_mode and world.active_business<0
 
@@ -268,22 +277,33 @@ func can_inspect(index: int) -> bool:
 		and world.alien.position.distance_to(sites[index].global_position)<REACH
 
 func tick(delta: float = 0.0):
-	var ready: bool = not world.technology.panel.visible and not world.shop_life.panel.visible and world.technology.field_safe()
+	var ready: bool = not world.technology.panel.visible and not world.shop_life.panel.visible and not world.house_co_owner.panel.visible \
+		and world.technology.field_safe()
 	ruins.tick(ready)
 	signals.tick(delta,ready)
+	casebook.encounters.update_encounters(delta,ready)
 	if not ready:
 		hide_action()
 		return
+	var encounter := casebook.encounters.offered
+	if encounter>=0:
+		action.text = casebook.Encounters.STARTS[encounter].action
+		action.show()
+		return
 	var index := closest_site(true)
 	action.visible = index>=0
-	if action.visible: action.text = "Inspect "+site_name(index).to_lower()
+	if not action.visible: return
+	match index:
+		Site.RANGER_STATION: action.text = "Talk to the lookout ranger"
+		Site.GRAVE_LEDGER: action.text = "Talk to the ferry caretaker"
+		_: action.text = "Inspect "+site_name(index).to_lower()
 
 func closest_site(update_labels: bool = false) -> int:
 	var nearest := -1
 	var distance := REACH*REACH
 	for i in range(sites.size()):
 		var gap: float = world.alien.position.distance_squared_to(sites[i].global_position) if site_context(i) else INF
-		if update_labels: labels[i].visible = gap<8.0*8.0
+		if update_labels: labels[i].hide()
 		if gap<distance:
 			distance = gap
 			nearest = i
@@ -293,6 +313,9 @@ func hide_action():
 	if action: action.hide()
 
 func interact():
+	if casebook.encounters.offered>=0:
+		casebook.encounters.open_offer()
+		return
 	var index := closest_site()
 	if index>=0 and not world.technology.panel.visible and not world.shop_life.panel.visible and can_inspect(index):
 		show_site(index)
@@ -309,7 +332,6 @@ func show_site(index: int):
 	if index>=casebook.first_site:
 		casebook.inspect(index)
 		return
-	discover_site(index)
 	var part := recovery_site_part(index)
 	if part>=0 and (recovered&bit(part))==0 and not casebook.done(part):
 		casebook.brief(part)
@@ -371,7 +393,7 @@ func show_site(index: int):
 			show_part(index,Part.RADIATOR,"The knock comes from a loose return valve. Beneath the workbench, a service hatch opens into the same compartment as the salvage rack.")
 			offer_part(index,Part.RADIATOR,"Open the service compartment")
 		Site.RANGER_STATION:
-			reveal(index,recorded_clue_text(index))
+			talk_to_local(index,true)
 		Site.RANGER_POST:
 			reveal(index,recorded_clue_text(index))
 		Site.RANGER_RELAY:
@@ -380,7 +402,7 @@ func show_site(index: int):
 				for option in ["Red wire","Orange wire","Green wire"]:
 					notes.add_choice(option,choose_riddle.bind(index,option))
 		Site.GRAVE_LEDGER:
-			reveal(index,recorded_clue_text(index))
+			talk_to_local(index,false)
 		Site.GRAVE_STONE:
 			reveal(index,recorded_clue_text(index))
 			if ferry_ending==1:
@@ -397,17 +419,23 @@ func show_site(index: int):
 	if index in [Site.MINE_FEED,Site.MINE_COOLANT,Site.MINE_CORE,Site.BOG_PILINGS,Site.BOG_MAINTENANCE,Site.CLIFF_WINCH,Site.RANGER_RELAY] or (index==Site.GRAVE_RECORDER and ferry_ending==0):
 		notes.add_choice("Close",notes.close_panel)
 
-func discover_site(index: int):
+func talk_to_local(index: int, ranger: bool):
+	var ui = world.technology
+	if saw(index):
+		reveal(index,recorded_clue_text(index))
+		return
+	var speaker := "Lookout ranger" if ranger else "Ferry caretaker"
+	var words := "Last night somebody called down from the lookout. Nobody’s been up there for days. Can you check the trail?" if ranger \
+		else "The captain left one last recording. The crew never agreed who should hear it. Would you find out what he wanted?"
+	ui.open_panel(speaker,"",words)
+	ui.add_choice("I’ll help",start_local_story.bind(index,ranger))
+	ui.add_choice("Later",ui.close_panel)
+
+func start_local_story(index: int, ranger: bool):
+	if not can_inspect(index): return
 	var goals = world.technology.goals
-	var quest: int = goals.NONE
-	match index:
-		Site.MINE_FEED, Site.MINE_COOLANT, Site.MINE_CORE, Site.MINE_SCHEDULE, Site.MINE_HATCH, Site.MINE_BYPASS: quest = Part.REGULATOR
-		Site.RUINS_PUMP, Site.RUINS_GARDEN, Site.RUINS_VAULT, Site.RUINS_CISTERN, Site.RUINS_HATCH, Site.RUINS_COMPUTER: quest = Part.COMPUTER
-		Site.CLIFF_SURVEY, Site.CLIFF_RELAY, Site.CLIFF_VALLEY, Site.CLIFF_WINCH: quest = Part.ANTENNA
-		Site.BOG_PILINGS, Site.BOG_LANDING, Site.BOG_FIRST_TAG, Site.BOG_SECOND_TAG, Site.BOG_MAINTENANCE: quest = Part.RADIATOR
-		Site.RANGER_STATION, Site.RANGER_POST, Site.RANGER_RELAY: quest = goals.RANGER
-		Site.GRAVE_LEDGER, Site.GRAVE_STONE, Site.GRAVE_RECORDER: quest = goals.FERRY
-	goals.discover(quest,not goals.known(goals.objective))
+	goals.discover(goals.RANGER if ranger else goals.FERRY,true)
+	reveal(index,recorded_clue_text(index))
 
 func recorded_clue_text(site: int) -> String:
 	match site:
@@ -746,7 +774,7 @@ func show_investigation():
 	var found: Array[int] = []
 	for part in range(PARTS.size()):
 		if ui.goals.known(part): found.append(part)
-	var words := "Read a clue or visit a wreck site to find a lead." if found.is_empty() else ""
+	var words := "Talk to people and watch for unusual events around town." if found.is_empty() else ""
 	ui.open_panel("Ship parts","%d of %d installed" % [seen_count(installed),PARTS.size()],words)
 	for index in range(0,found.size(),2):
 		var row = ui.add_row()

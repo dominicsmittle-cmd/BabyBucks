@@ -6,6 +6,7 @@ const SHIP_CASES := 4
 const PAGE_SIZE := 3
 const INK := Color("#4d615d")
 const BRASS := Color("#b59667")
+const Encounters := preload("res://QuestEncounters.gd")
 
 var graywater_case := CASES.size()-1
 var world: Node3D
@@ -14,6 +15,7 @@ var stations: Array[Vector2i] = []
 var case_starts: Array[int] = []
 var lamps: Array[StandardMaterial3D] = []
 var records := {}
+var encounters := Encounters.new()
 var waypoint: Label3D
 var waypoint_site := -1
 var waypoint_target := Vector3.INF
@@ -21,6 +23,7 @@ var waypoint_name := ""
 
 func setup(game: Node3D):
 	world = game
+	encounters.setup(world)
 	first_site = world.adventure.sites.size()
 	for c in range(CASES.size()):
 		var entry: Dictionary = CASES[c]
@@ -50,29 +53,103 @@ func add_station(case_index: int, clue_index: int, info: Dictionary):
 	var terminal := clue_index==-1
 	var tint := Color("#54766a") if case_index<SHIP_CASES else Color("#8d6d5a")
 	if terminal:
-		world.room_piece(marker,Vector3(0,.31,0),Vector3(.79,.62,.41),tint)
-		world.room_piece(marker,Vector3(0,.65,0),Vector3(1.10,.13,.64),INK)
-		var light: MeshInstance3D = world.room_piece(marker,Vector3(0,.68,.35),Vector3(.29,.076,.061),BRASS)
-		var material := light.material_override as StandardMaterial3D
-		material.emission_enabled = true
-		material.emission_energy_multiplier = .64
-		lamps.append(material)
-		if case_index==graywater_case:
-			for x in [-.34,.34]:
-				world.room_piece(marker,Vector3(x,.22,.49),Vector3(.17,.21,.89),INK)
-	elif case_index==0 and clue_index==1:
-		for x in [-.45,.45]:
-			world.room_piece(marker,Vector3(x,.58,0),Vector3(.11,1.16,.12),INK)
-		world.room_piece(marker,Vector3(0,.99,0),Vector3(1.21,.70,.15),tint)
-		world.room_piece(marker,Vector3(0,1.01,.089),Vector3(.96,.45,.027),Color("#f6dbac"))
-		for y in [.89,.99,1.09]:
-			world.room_piece(marker,Vector3(.06,y,.108),Vector3(.57,.020,.016),INK)
-		world.room_piece(marker,Vector3(-.339,1.045,.111),Vector3(.14,.23,.024),BRASS)
+		build_terminal(marker,case_index,tint)
+	elif clue_index==0 and case_index<graywater_case:
+		encounters.decorate_start(marker,case_index)
 	else:
-		world.room_piece(marker,Vector3(0,.37,0),Vector3(.16,.74,.17),INK)
-		world.room_piece(marker,Vector3(0,.67,0),Vector3(.65,.31,.15),tint)
-		world.room_piece(marker,Vector3(0,.68,.084),Vector3(.48,.17,.027),Color("#e2cfab"))
-	world.adventure.add_marker(marker,info.name,1.73 if case_index==0 and clue_index==1 else 1.13)
+		build_clue(marker,case_index,clue_index,tint)
+	world.adventure.add_marker(marker,info.name,1.42)
+
+func build_terminal(marker: Node3D, case_index: int, tint: Color):
+	var face := Vector3(0,.70,.30)
+	match case_index:
+		4:
+			world.room_piece(marker,Vector3(0,.55,0),Vector3(.13,1.10,.14),Color("#857158"))
+			world.room_piece(marker,Vector3(0,1.07,0),Vector3(.69,.42,.48),Color("#5d8071"))
+			world.room_piece(marker,Vector3(0,1.12,.25),Vector3(.40,.075,.022),INK)
+			face = Vector3(0,.98,.25)
+		5:
+			world.room_piece(marker,Vector3(0,.36,0),Vector3(1.24,.72,.57),Color("#785e45"))
+			world.room_piece(marker,Vector3(0,.75,0),Vector3(1.38,.10,.72),tint)
+			world.room_piece(marker,Vector3(0,.85,.13),Vector3(.62,.13,.39),INK)
+			face = Vector3(0,.922,.213)
+		6:
+			world.room_piece(marker,Vector3(0,.33,0),Vector3(.99,.65,.69),Color("#806249"))
+			var bell := CylinderMesh.new()
+			bell.top_radius = .19
+			bell.bottom_radius = .41
+			bell.height = .44
+			world.mesh_at(bell,Vector3(0,.88,0),BRASS,marker)
+			face = Vector3(0,.52,.35)
+		7:
+			for x in [-.58,.58]:
+				world.room_piece(marker,Vector3(x,.26,0),Vector3(.12,.52,.44),Color("#71654f"))
+			world.room_piece(marker,Vector3(0,.51,0),Vector3(1.54,.13,.51),Color("#ae835d"))
+			for y in [.73,.91]:
+				world.room_piece(marker,Vector3(0,y,-.24),Vector3(1.54,.125,.105),Color("#b99471"))
+			face = Vector3(0,.53,.267)
+		8:
+			for x in [-.41,.41]:
+				world.room_piece(marker,Vector3(x,.76,0),Vector3(.10,1.53,.11),Color("#775845"))
+			world.room_piece(marker,Vector3(0,1.19,.04),Vector3(1.09,.75,.16),BRASS)
+			world.room_piece(marker,Vector3(0,1.19,.133),Vector3(.93,.57,.031),Color("#91a0aa"))
+			world.room_piece(marker,Vector3(0,1.02,.157),Vector3(.92,.21,.018),Color("#596470"))
+			face = Vector3(.21,1.13,.16)
+		9:
+			world.room_piece(marker,Vector3(0,.67,0),Vector3(.19,1.33,.19),INK)
+			world.room_piece(marker,Vector3(0,1.35,0),Vector3(.51,.44,.47),tint)
+			world.room_piece(marker,Vector3(0,1.61,0),Vector3(.62,.13,.54),INK)
+			face = Vector3(0,1.38,.25)
+		_:
+			world.room_piece(marker,Vector3(0,.30,0),Vector3(.95,.61,.52),tint)
+			world.room_piece(marker,Vector3(0,.64,0),Vector3(1.16,.13,.69),INK)
+			for x in [-.36,.34]:
+				world.room_piece(marker,Vector3(x,.726,-.072),Vector3(.12,.10,.15),BRASS)
+			if case_index==graywater_case:
+				for x in [-.38,.38]:
+					world.room_piece(marker,Vector3(x,.21,.48),Vector3(.17,.22,.93),INK)
+	var light: MeshInstance3D = world.room_piece(marker,face,Vector3(.23,.063,.028),BRASS)
+	var material := light.material_override as StandardMaterial3D
+	material.emission_enabled = true
+	material.emission_energy_multiplier = .64
+	lamps.append(material)
+
+func build_clue(marker: Node3D, case_index: int, clue_index: int, tint: Color):
+	# The clues sit on objects that belong at their locations.
+	match case_index:
+		0:
+			if clue_index==1:
+				for x in [-.52,.52]:
+					world.room_piece(marker,Vector3(x,.71,0),Vector3(.12,1.40,.12),INK)
+				world.room_piece(marker,Vector3(0,1.23,0),Vector3(1.27,.73,.14),Color("#725640"))
+				world.room_piece(marker,Vector3(.09,1.23,.075),Vector3(.65,.45,.029),Color("#ead6a4"))
+				for y in [1.14,1.24,1.34]:
+					world.room_piece(marker,Vector3(.1,y,.10),Vector3(.52,.02,.019),INK)
+			else:
+				world.room_piece(marker,Vector3(0,.22,0),Vector3(.77,.42,.61),Color("#6e776b"))
+				world.room_piece(marker,Vector3(.15,.45,.036),Vector3(.37,.02,.28),BRASS)
+		1:
+			world.ball(Vector3(0,.30,0),Vector3(.86,.61,.63),Color("#778276"),marker)
+			var insert: MeshInstance3D = world.room_piece(marker,Vector3(.043,.49,.16),Vector3(.37,.16,.062),Color("#b2a268"))
+			insert.rotation.x = -.28
+		2:
+			world.room_piece(marker,Vector3(.20,.50,0),Vector3(.10,1.01,.11),INK)
+			world.room_piece(marker,Vector3(-.02,.82,.07),Vector3(.45,.29,.08),tint)
+			world.room_piece(marker,Vector3(-.10,.78,.13),Vector3(.27,.04,.012),Color("#dbbe86"))
+		4:
+			world.room_piece(marker,Vector3(0,1.30,-.53),Vector3(.71,.57,.051),Color("#dbc29a"))
+			for y in [1.16,1.27,1.38]:
+				world.room_piece(marker,Vector3(0,y,-.499),Vector3(.48,.02,.016),INK)
+		5,7,8:
+			world.room_piece(marker,Vector3(0,.53,0),Vector3(.88,.12,.62),Color("#a07c5e"))
+			for x in [-.32,.32]:
+				world.room_piece(marker,Vector3(x,.25,0),Vector3(.12,.50,.46),Color("#6b5548"))
+			world.room_piece(marker,Vector3(.14,.60,.035),Vector3(.37,.027,.27),Color("#ead7a8"))
+			world.room_piece(marker,Vector3(-.24,.62,-.13),Vector3(.25,.16,.18),tint)
+		_:
+			world.room_piece(marker,Vector3(0,.26,0),Vector3(.73,.48,.61),tint)
+			world.room_piece(marker,Vector3(0,.51,0),Vector3(.78,.09,.65),INK)
+			world.room_piece(marker,Vector3(.16,.34,.32),Vector3(.30,.16,.028),BRASS)
 
 func station_name(site: int) -> String:
 	var pair := stations[site-first_site]
@@ -112,7 +189,9 @@ func station_index(case_index: int, clue_index: int) -> int:
 	return case_starts[case_index]+(entry.evidence.size() if clue_index<0 else clue_index)
 
 func station_unlocked(site: int) -> bool:
-	return stations[site-first_site].x!=graywater_case or world.area51.fog_known
+	var pair := stations[site-first_site]
+	if pair.x==graywater_case: return world.area51.fog_known
+	return encounters.accepted(pair.x)
 
 func next_station(case_index: int) -> int:
 	if done(case_index): return -1
@@ -149,17 +228,41 @@ func linked_title(part: int) -> String:
 	return CASES[part].title
 
 func brief(part: int):
+	var ui = world.technology
 	var title := linked_title(part)
-	world.technology.open_panel("Recovery interlock","Investigation incomplete",
-		"Finish %s to release this ship part. The case file lists the evidence and the control station." % title)
-	world.technology.add_choice(title,show_file.bind(part))
+	var started := encounters.accepted(part)
+	var words: String
+	if started:
+		words = "Finish %s to release this ship part." % title
+	else:
+		words = [
+			"Someone was checking the old service report by the west side of the quarry trailhead.",
+			"Look for the missing-survey poster on the front wall of History Hall.",
+			"Someone with a repeater folder was running near the cliffs trail entrance.",
+			"Take the east boardwalk into the mist. Watch for the ferry lamp.",
+		][part]
+	ui.open_panel("Recovery interlock","Investigation incomplete",words)
+	if started: ui.add_choice(title,show_file.bind(part))
+	ui.add_choice("Close",ui.close_panel)
+
+func start_from_encounter(case_index: int):
+	var goals = world.technology.goals
+	goals.discover(goals.case_objective(case_index),true)
+	var next := state(case_index)
+	next.evidence |= 1
+	write_state(case_index,next)
+	clear_waypoint()
+	point_to_station(next_station(case_index))
+	show_note(case_index,0,true)
 
 func inspect(site: int):
+	if not station_unlocked(site): return
 	var pair := stations[site-first_site]
 	var ui = world.technology
 	var id: int = ui.goals.case_objective(pair.x)
 	ui.goals.discover(id,pair.x==graywater_case or not ui.goals.known(ui.goals.objective))
-	if waypoint_site==site: clear_waypoint()
+	var following := waypoint_site==site
+	if following: clear_waypoint()
 	if pair.y<0:
 		show_terminal(pair.x)
 		return
@@ -171,14 +274,18 @@ func inspect(site: int):
 		if ui.goals.objective==id and not waypoint_target.is_finite():
 			point_to_station(next_station(pair.x))
 	else:
+		if following and ui.goals.objective==id: point_to_station(next_station(pair.x))
 		show_note(pair.x,pair.y)
 
-func show_note(case_index: int, clue_index: int):
+func show_note(case_index: int, clue_index: int, opening: bool = false):
 	var ui = world.technology
 	var info := station_info(case_index,clue_index)
 	var encountered: bool = clue_index<0 or (state(case_index).evidence&(1<<clue_index))!=0
 	var words: String = info.text if encountered else info.get("directions","Find this clue at the marked spot.")
-	open(info.name,"Clue found" if encountered else "Look for this clue",words)
+	if opening:
+		open(CASES[case_index].title,"First clue · "+str(info.name),words)
+	else:
+		open(info.name,"Clue found" if encountered else "Look for this clue",words)
 	if encountered and not done(case_index): add_next_step(case_index)
 	elif not encountered and world.active_business<0:
 		ui.add_choice("Show on map",pin_station.bind(station_index(case_index,clue_index)))
@@ -216,7 +323,7 @@ func clear_location(target: Vector3):
 func refresh_waypoint():
 	if not waypoint_target.is_finite():
 		waypoint.hide()
-		world.town_hud.show_waypoint("")
+		world.technology.robot.set_route("")
 		return
 	var on_map: bool = world.wall_map_open
 	var outdoors: bool = world.disguise.outdoors() and world.alien.visible
@@ -226,12 +333,12 @@ func refresh_waypoint():
 	waypoint.no_depth_test = on_map
 	waypoint.pixel_size = .026 if on_map else .012
 	if not outdoors or on_map:
-		world.town_hud.show_waypoint("")
+		world.technology.robot.set_route("")
 		return
 	var compass := ["N","NE","E","SE","S","SW","W","NW"]
 	var heading := posmod(roundi(atan2(offset.x,-offset.z)*4.0/PI),8)
 	var range_text := "%d m %s" % [roundi(distance),compass[heading]] if distance>=3.0 else "Nearby"
-	world.town_hud.show_waypoint(waypoint_name+" • "+range_text)
+	world.technology.robot.set_route(waypoint_name+"  ·  "+range_text)
 
 func clear_waypoint():
 	waypoint_site = -1
@@ -330,7 +437,7 @@ func show_town(page: int = 0):
 		world.technology.add_choice(name,show_file.bind(c))
 	var ui = world.technology
 	if listed==0:
-		ui.description.text = "Find clues around town to start more quests."
+		ui.description.text = "People and events around town can start new quests."
 		ui.description.show()
 	var row = ui.add_row()
 	ui.add_choice("More town quests" if page==0 else "Previous town quests",show_town.bind(1-page),false,row)
@@ -372,5 +479,6 @@ func valid_snapshot(data: Variant) -> bool:
 func restore(data: Dictionary):
 	clear_waypoint()
 	records = data.duplicate(true)
+	encounters.reset()
 	for c in range(CASES.size()):
 		sync_station(c)

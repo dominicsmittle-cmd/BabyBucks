@@ -5,19 +5,22 @@ const OPENING := Vector2(1.23,.94)
 const EXIT := HOLE+Vector3(0,0,2.23)
 const ORIGIN := Vector3(-110,0,325)
 const HOME_HATCH := Vector3(0,0,0)
-const HATCH := Vector3(0,0,2.26)
+const HATCH := Vector3(0,0,3.53)
+const DECK_BOUNDS := Rect2(-7.45,-2.20,10.63,6.14)
+const CAMERA_FOCUS := Vector3(-1.38,.46,.76)
+const CAMERA_OFFSET := Vector3(3.85,11.0,13.1)
+const CAMERA_SCALE := 12.25
 const WORKSTATION := Vector3(0,0,-1.34)
-const RADIO := Vector3(2.16,0,.62)
-const ALCOVE_TERMINAL := Vector3(4.49,0,1.85)
-const ALCOVE_DOOR := 1.52
+const RADIO := Vector3(2.73,0,.80)
+const ALCOVE_TERMINAL := Vector3(4.49,0,2.69)
+const ALCOVE_DOOR := 1.77
 const CHART_TABLE := Vector3(-5.17,0,-.17)
 const CHART_RADIUS := 1.05
-const WEST_PASSAGE := 1.03
 const RESPAWN_TUBE := Vector3(-2.09,0,-1.61)
 const TELEPORT_TUBE := Vector3(2.09,0,-1.61)
 const WORKBENCH_FOOTPRINT := Rect2(-.97,-2.48,1.94,.84)
-const RADIO_FOOTPRINT := Rect2(1.53,.215,1.26,.81)
-const WALK_CLEARANCE := .29
+const RADIO_FOOTPRINT := Rect2(2.15,.43,1.17,.74)
+const WALK_CLEARANCE := .25
 const TUBE_RADIUS := .69
 const METAL := Color("#53796e")
 const DARK := Color("#273a3b")
@@ -155,45 +158,42 @@ func build_room():
 	room_light.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	room_light.ambient_light_color = Color("#c9ddd9")
 	room_light.ambient_light_energy = .49
-	var framing := Color("#56676d")
-	var work_deck := Color("#414e55")
-	var hull_tint := Color("#30464f")
-	world.room_piece(room,Vector3(0,-.22,0),Vector3(6.70,.43,5.63),hull_tint)
-	world.room_piece(room,Vector3(0,-.09,0),Vector3(6.78,.14,5.70),framing)
-	world.room_piece(room,Vector3(0,.004,0),Vector3(6.10,.07,5.15),work_deck)
-	world.room_piece(room,Vector3(0,1.22,-2.61),Vector3(6.15,2.44,.22),hull_tint)
-	world.room_piece(room,Vector3(-3.08,.81,-.94),Vector3(.24,1.62,3.37),hull_tint.darkened(.14))
+	var steel := Color("#56747c")
+	var edge := Color("#2b4553")
+	world.room_piece(room,Vector3(-2.15,-.26,.85),Vector3(11.50,.48,6.98),edge)
+	world.room_piece(room,Vector3(-2.15,-.067,.85),Vector3(11.42,.14,6.91),steel)
+	for column in range(11):
+		var x := -7.16+column*1.004
+		var tint := Color("#456062") if column<5 else Color("#465862")
+		for row in range(6):
+			var z := -1.97+row*1.00
+			world.room_piece(room,Vector3(x,.016,z),Vector3(.956,.042,.954),tint.lightened(.04*(row%2)))
+	world.room_piece(room,Vector3(-2.15,1.07,-2.53),Vector3(11.5,2.14,.24),edge)
+	world.room_piece(room,Vector3(-2.15,2.15,-2.47),Vector3(11.56,.15,.42),steel)
+	world.room_piece(room,Vector3(-7.82,.66,.85),Vector3(.20,1.32,6.72),edge)
+	world.room_piece(room,Vector3(3.51,.32,-.60),Vector3(.20,.64,4.13),steel)
+	side_rail = world.room_piece(room,Vector3(3.51,.24,2.85),Vector3(.20,.48,2.78),steel)
+	for x in [-7.64,-6.68,-4.36,-2.94,-1.26,1.26,3.35]:
+		world.room_piece(room,Vector3(x,1.07,-2.34),Vector3(.17,2.14,.16),steel)
+	for x in [-5.55,-3.75,-2.04,0.0,2.03]:
+		glow(room,Vector3(x,1.91,-2.36),Vector3(1.14,.037,.033),LIGHT)
+	for span in [Vector3(-4.41,.061,3.72),Vector3(1.88,.061,3.72)]:
+		glow(room,span,Vector3(2.55,.020,.040),Color("#7eaeb7"))
+	for x in [-.42,.42]:
+		for row in range(3):
+			glow(room,Vector3(x,.045,2.11+row*.27),Vector3(.142,.015,.077),Color("#dfbd7a"))
 	build_chart_room()
-	side_rail = world.room_piece(room,Vector3(3.11,.28,2.03),Vector3(.18,.52,1.16),framing)
-	world.room_piece(room,Vector3(3.11,.28,-.60),Vector3(.18,.52,4.10),framing)
 	build_alcove()
-	world.room_piece(room,Vector3(0,2.49,-2.56),Vector3(6.41,.16,.37),framing)
-	for x in [-2.82,-1.29,1.29,2.82]:
-		var brace: MeshInstance3D = world.room_piece(room,Vector3(x,1.21,-2.43),Vector3(.19,2.43,.27),framing)
-		brace.rotation.z = -.085*signf(x)
-	for x in [-2.03,0.0,2.03]:
-		world.room_piece(room,Vector3(x,1.29,-2.45),Vector3(1.48,2.16,.086),hull_tint.lightened(.09))
-		world.room_piece(room,Vector3(x,.63,-2.395),Vector3(1.11,.80,.061),hull_tint.darkened(.18))
-		glow(room,Vector3(x,2.38,-2.36),Vector3(1.12,.036,.035),Color("#7ab5b1"))
-	for side in [-1.0,1.0]:
-		var edge: float = side*2.56
-		glow(room,Vector3(edge,.049,.98),Vector3(.045,.016,2.75),Color("#70a8a1"))
-		for row in range(5):
-			world.room_piece(room,Vector3(side*1.26,.042,-1.66+row*.87),Vector3(2.39,.019,.78),work_deck.lightened(.07+.028*(row%2)))
-		for row in range(4):
-			world.room_piece(room,Vector3(side*.57,.062,1.55-row*.28),Vector3(.17,.016,.076),Color("#c3ac78"))
-	for x in [-.20,0.0,.20]:
-		glow(room,Vector3(x,.057,1.68),Vector3(.072,.021,.29),LIGHT)
 	build_tube(RESPAWN_TUBE,LIGHT,"RECOVERY")
 	build_tube(TELEPORT_TUBE,VIOLET,"RELAY")
 	build_repair_console()
 	build_convoy_radio()
-	build_hatch(room,HATCH,.11)
+	build_hatch(room,HATCH,.08)
 	var lamp := OmniLight3D.new()
 	room.add_child(lamp)
-	lamp.position = Vector3(1.0,3.0,.5)
+	lamp.position = Vector3(1.0,3.2,1.0)
 	lamp.light_color = Color("#c8e7d9")
-	lamp.light_energy = .86
+	lamp.light_energy = .88
 	lamp.omni_range = 9
 	room.hide()
 
@@ -241,17 +241,11 @@ func build_convoy_radio():
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 
 func build_chart_room():
-	var deck := Color("#3d5356")
-	world.room_piece(room,Vector3(-5.27,-.12,0),Vector3(4.63,.25,5.16),deck)
-	world.room_piece(room,Vector3(-5.27,1.04,-2.62),Vector3(4.64,2.10,.24),DARK)
-	world.room_piece(room,Vector3(-7.62,.90,-.10),Vector3(.22,1.80,5.18),DARK)
-	world.room_piece(room,Vector3(-5.27,.24,2.57),Vector3(4.60,.47,.15),METAL)
-	for x in [-7.15,-6.24,-5.33,-4.42,-3.51]:
-		glow(room,Vector3(x,.025,1.89),Vector3(.57,.023,.042),Color("#779f9c"))
-	world.room_piece(room,Vector3(-6.48,.35,-2.37),Vector3(1.35,.68,.31),METAL)
-	world.room_piece(room,Vector3(-4.30,.35,-2.37),Vector3(1.28,.68,.31),METAL)
-	for x in [-6.95,-4.77,-3.60]:
-		glow(room,Vector3(x,1.43,-2.46),Vector3(.65,.065,.035),VIOLET)
+	for x in [-7.02,-3.35]:
+		glow(room,Vector3(x,.047,.35),Vector3(.045,.028,3.29),LIGHT)
+	for x in [-6.58,-5.18,-3.78]:
+		world.room_piece(room,Vector3(x,.35,-2.39),Vector3(1.13,.61,.27),METAL)
+		glow(room,Vector3(x,.60,-2.24),Vector3(.42,.046,.018),VIOLET)
 	for piece in [[.49,.65,.35,DARK],[CHART_RADIUS,.16,.79,METAL],[.94,.036,.89,Color("#163938")]]:
 		var mesh := CylinderMesh.new()
 		mesh.top_radius = piece[0]
@@ -285,12 +279,12 @@ func build_chart_room():
 func build_alcove():
 	alcove = Node3D.new()
 	room.add_child(alcove)
-	world.room_piece(alcove,Vector3(4.10,-.12,1.67),Vector3(2.70,.23,2.02),METAL)
-	world.room_piece(alcove,Vector3(4.10,.72,.68),Vector3(2.70,1.44,.13),DARK)
-	world.room_piece(alcove,Vector3(5.44,.56,1.68),Vector3(.16,1.12,2.0),DARK)
-	world.room_piece(alcove,Vector3(4.49,.40,1.10),Vector3(1.12,.78,.56),METAL)
-	glow(alcove,Vector3(4.49,.92,1.12),Vector3(.68,.24,.14),VIOLET)
-	glow(alcove,Vector3(3.48,.012,2.17),Vector3(.95,.029,.10),LIGHT)
+	world.room_piece(alcove,Vector3(4.48,-.12,2.84),Vector3(1.94,.24,2.85),METAL)
+	world.room_piece(alcove,Vector3(4.49,.62,1.43),Vector3(1.93,1.24,.14),DARK)
+	world.room_piece(alcove,Vector3(5.49,.42,2.84),Vector3(.15,.84,2.8),DARK)
+	world.room_piece(alcove,Vector3(4.49,.35,1.78),Vector3(1.09,.68,.48),METAL)
+	glow(alcove,Vector3(4.49,.73,1.83),Vector3(.68,.20,.13),VIOLET)
+	glow(alcove,Vector3(3.55,.025,2.82),Vector3(.056,.029,1.21),LIGHT)
 	alcove.hide()
 
 func sync_alcove():
@@ -495,10 +489,9 @@ func update_view():
 	world.recall_button.hide()
 	door.text = "Climb upstairs" if world.starter_home else "Climb to the lot"
 	if not world.technology.panel.visible: door.show()
-	var local_x: float = world.alien.position.x-ORIGIN.x
-	var focus := ORIGIN+Vector3(clampf(local_x*.52,-3.25,.72 if alcove.visible else 0.0),.4,0)
-	world.view_camera.size = 11.2 if local_x< -2.0 or alcove.visible else 9.5
-	world.view_camera.position = focus+Vector3(4,8.6,12)
+	var focus := ORIGIN+CAMERA_FOCUS
+	world.view_camera.size = CAMERA_SCALE
+	world.view_camera.position = focus+CAMERA_OFFSET
 	world.view_camera.look_at(focus)
 	world.alien_status.text = "Escape pod"
 	world.refresh_recycling_hud()
@@ -517,8 +510,8 @@ func update_room(delta: float):
 	world.alien.get_node("LeftLeg").rotation.x = sin(world.alien_stride)*.55*motion.length()
 	world.alien.get_node("RightLeg").rotation.x = -sin(world.alien_stride)*.55*motion.length()
 	world.sync_cozy_arms(world.alien)
-	if local.z<1.78: hatch_armed = true
-	if hatch_armed and local.z>2.12 and absf(local.x)<.68 and direction.z>.12:
+	if local.z<HATCH.z-.54: hatch_armed = true
+	if hatch_armed and local.z>HATCH.z-.12 and absf(local.x)<.68 and direction.z>.12:
 		use_door()
 		return
 	var near_work := near_workstation(local)
@@ -537,15 +530,15 @@ func near_alcove(local: Vector3) -> bool:
 	return alcove.visible and local.x>3.13 and local.distance_to(ALCOVE_TERMINAL)<.95
 
 func near_chart(local: Vector3) -> bool:
-	return local.x< -3.67 and local.distance_to(CHART_TABLE)<1.85
+	return local.distance_to(CHART_TABLE)<1.91
 
 func walk_in_room(local: Vector3, step: Vector3) -> Vector3:
 	var sections := maxi(1,ceili(step.length()/.18))
 	var stride := step/float(sections)
 	for i in range(sections):
-		var next := Vector3(clampf(local.x+stride.x,-7.24,5.13 if alcove.visible else 2.68),local.y,local.z)
+		var next := Vector3(clampf(local.x+stride.x,DECK_BOUNDS.position.x,5.19 if alcove.visible else DECK_BOUNDS.end.x),local.y,local.z)
 		if room_floor_open(next): local = next
-		next = Vector3(local.x,local.y,clampf(local.z+stride.z,-2.14,2.39))
+		next = Vector3(local.x,local.y,clampf(local.z+stride.z,DECK_BOUNDS.position.y,DECK_BOUNDS.end.y))
 		if room_floor_open(next): local = next
 		if arrival_tube!=Vector3.INF and Vector2(local.x-arrival_tube.x,local.z-arrival_tube.z).length()>=TUBE_RADIUS+WALK_CLEARANCE:
 			arrival_tube = Vector3.INF
@@ -554,9 +547,9 @@ func walk_in_room(local: Vector3, step: Vector3) -> Vector3:
 
 func room_floor_open(local: Vector3) -> bool:
 	var floor_point := Vector2(local.x,local.z)
-	if local.x< -2.68 and local.x> -3.46 and local.z<WEST_PASSAGE: return false
 	if floor_point.distance_to(Vector2(CHART_TABLE.x,CHART_TABLE.z))<CHART_RADIUS+WALK_CLEARANCE: return false
-	if local.x>2.68 and (not alcove.visible or local.z<ALCOVE_DOOR): return false
+	if local.x>DECK_BOUNDS.end.x and (not alcove.visible or local.z<ALCOVE_DOOR): return false
+	if alcove.visible and Rect2(3.93,1.47,1.12,.56).grow(WALK_CLEARANCE).has_point(floor_point): return false
 	if WORKBENCH_FOOTPRINT.grow(WALK_CLEARANCE).has_point(floor_point): return false
 	if RADIO_FOOTPRINT.grow(WALK_CLEARANCE).has_point(floor_point): return false
 	for tube in [RESPAWN_TUBE,TELEPORT_TUBE]:

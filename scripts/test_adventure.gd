@@ -9,6 +9,7 @@ const Ruins := preload("res://RuinsInvestigation.gd")
 const Orbit := preload("res://AlienOrbit.gd")
 const Signals := preload("res://SignalInvestigations.gd")
 const Cases := preload("res://FieldCases.gd")
+const Encounters := preload("res://QuestEncounters.gd")
 const Site := Adventure.Site
 const Part := Adventure.Part
 
@@ -71,6 +72,7 @@ func run():
 	story = town.adventure
 
 	check_sites()
+	check_encounter_availability()
 	check_field_cases()
 	check_quarry_routes()
 	check_ruins_routes()
@@ -194,7 +196,7 @@ func check_neith_network():
 	check(network.veil_day==town.day and town.disguise.calibration>30.0,"The purchased veil did not steady the disguise")
 	town.escape_pod.enter()
 	var pod: Vector3 = Pod.ORIGIN
-	var local_alcove: Vector3 = town.escape_pod.walk_in_room(Vector3(0,0,1.86),Vector3(4.48,0,0))
+	var local_alcove: Vector3 = town.escape_pod.walk_in_room(Vector3(0,0,Pod.ALCOVE_TERMINAL.z),Vector3(Pod.ALCOVE_TERMINAL.x,0,0))
 	town.teleport_player(pod+local_alcove)
 	town.escape_pod.update_room(0.0)
 	town.escape_pod.station.pressed.emit()
@@ -280,9 +282,58 @@ func approach_main_mine():
 	town.door_delay = 0.0
 	town.check_business_door(.1,Vector3.FORWARD)
 
+func start_field_case(index: int):
+	var scenes := story.casebook.encounters
+	if scenes.accepted(index): return
+	var time: float = town.day_time
+	var rain: bool = town.rain_today
+	if index in [Encounters.BELL,Encounters.PAINTER]: town.day_time = 111.0
+	if index==Encounters.PICNIC: town.rain_today = true
+	if index==Encounters.RUNNER:
+		for i in range(100):
+			town.teleport_player(scenes.endpoint(index)+Vector3(.53,0,0))
+			story.tick(.15)
+			if scenes.offered==index: break
+	else:
+		town.teleport_player(scenes.endpoint(index)+Vector3(.53,0,0))
+		story.tick(3.0 if index==Encounters.FOG else .016)
+	if check(scenes.offered==index and story.action.visible,"Case opening was unreachable: "+str(index)):
+		story.action.pressed.emit()
+		check(not scenes.accepted(index),"Viewing the opener started the quest before acceptance")
+		choose("I’ll help" if Encounters.STARTS[index].kind in ["person","runner"] else "Follow this lead")
+		check(scenes.accepted(index) and story.casebook.state(index).evidence==1,"The opening did not record the quest and its first clue")
+	town.day_time = time
+	town.rain_today = rain
+
+func check_encounter_availability():
+	var fresh: Dictionary = town.capture_progress()
+	var scenes := story.casebook.encounters
+	var dry_cases := [Encounters.BELL,Encounters.PICNIC,Encounters.PAINTER,Encounters.LANTERN]
+	town.day_time = 32.0
+	town.rain_today = false
+	for index: int in dry_cases:
+		town.teleport_player(scenes.endpoint(index)+Vector3(.53,0,0))
+		story.tick(.02)
+		check(scenes.offered!=index and not scenes.accepted(index),"A conditional encounter appeared early: "+str(index))
+	var case_index := Encounters.FOG
+	town.teleport_player(scenes.endpoint(case_index)+Vector3(.53,0,0))
+	story.tick(.2)
+	check(scenes.offered!=case_index and not scenes.accepted(case_index),"The ferry lamp appeared before entering the mist")
+	start_field_case(case_index)
+	close_panel()
+	restore_game(fresh)
+	start_field_case(Encounters.POSTAL)
+	close_panel()
+	restore_game(fresh)
+	start_field_case(Encounters.SURVEY)
+	close_panel()
+	restore_game(fresh)
+
 func finish_field_case(case_index: int):
 	var entry: Dictionary = Cases.CASES[case_index]
-	for clue in range(entry.evidence.size()-1,-1,-1):
+	start_field_case(case_index)
+	close_panel()
+	for clue in range(entry.evidence.size()-1,0,-1):
 		inspect(story.casebook.station_index(case_index,clue))
 		close_panel()
 	inspect(story.casebook.station_index(case_index,-1))
@@ -303,12 +354,15 @@ func check_field_cases():
 	restore_game(fresh)
 	inspect(Site.CLIFF_RELAY)
 	check(town.technology.panel.heading.text=="Recovery interlock","The easy relay skipped the new field investigation")
-	choose("The Third Echo")
-	check(town.technology.title.text=="Next step" and town.technology.description.text.contains("repeater service slip"),
-		"The interlock did not give the first clue")
-	check(not town.technology.description.text.contains("echo generator"),"The PDA spilled a clue before the player visited it")
+	check(town.technology.description.text.contains("running near the cliffs"),"The interlock did not hint at the in-world encounter")
+	check(not town.technology.goals.known(Part.ANTENNA),"Touching a control panel started the quest")
+	close_panel()
+	start_field_case(Part.ANTENNA)
+	choose("Quest details")
+	check(town.technology.title.text=="Next step" and town.technology.description.text.contains("wind ribbon log"),
+		"The cliffside encounter did not lead to the next clue")
 	choose("Show next step on map")
-	check(town.wall_map_open and town.camera_focus==story.sites[story.casebook.station_index(Part.ANTENNA,0)].global_position,
+	check(town.wall_map_open and town.camera_focus==story.sites[story.casebook.station_index(Part.ANTENNA,1)].global_position,
 		"The new investigation map target was incorrect")
 	town.close_wall_map()
 	var quarry: Dictionary = Cases.CASES[Part.REGULATOR]
@@ -317,7 +371,7 @@ func check_field_cases():
 	var verge := Vector3(foundry.x,0,103.9)
 	var approached: Vector3 = town.solid_walk(verge,foundry-verge)
 	check(approached.distance_to(foundry)<.2,"Foundry chart is blocked from the Warehouse Road verge")
-	inspect(story.casebook.station_index(Part.REGULATOR,0))
+	start_field_case(Part.REGULATOR)
 	choose("Quest details")
 	check(town.technology.description.text.contains("Warehouse Road"),"The next clue has no street directions")
 	choose("Show next step on map")
@@ -326,20 +380,20 @@ func check_field_cases():
 	town.close_wall_map()
 	town.teleport_player(verge)
 	story.casebook.refresh_waypoint()
-	check(town.town_hud.waypoint.visible and town.town_hud.waypoint.text.contains("Pressure test chart"),
+	check(town.technology.robot.route_text.visible and town.technology.robot.route.contains("Pressure test chart"),
 		"The chart waypoint disappeared on closing the map")
 	town.teleport_player(approached)
 	story.tick()
 	check(story.closest_site()==chart and story.action.visible,"The chart was not interactable after walking in")
 	story.action.pressed.emit()
-	check(story.casebook.waypoint_site==-1 and town.technology.description.text.contains("two bars"),
-		"Inspecting the marked foundry chart did not record the clue")
+	check(story.casebook.waypoint_site==story.casebook.next_station(Part.REGULATOR) and town.technology.description.text.contains("two bars"),
+		"Inspecting the foundry chart did not record the clue and advance the robot’s route")
 	close_panel()
 	inspect(story.casebook.station_index(Part.REGULATOR,-1))
 	story.casebook.answer(Part.REGULATOR,0,1)
 	check(not story.casebook.done(Part.REGULATOR),"The clamp console accepted a guessed solution before the field work")
 	close_panel()
-	for clue in [2,0,1]:
+	for clue in [2,1]:
 		inspect(story.casebook.station_index(Part.REGULATOR,clue))
 		close_panel()
 	inspect(story.casebook.station_index(Part.REGULATOR,-1))
@@ -360,7 +414,9 @@ func check_field_cases():
 	choose("Town quests")
 	choose("More town quests")
 	check(town.technology.actions.find_children("*","Button",true,false).size()==2,"The quest browser showed unstarted town quests")
-	story.casebook.inspect(story.casebook.station_index(Cases.CASES.size()-2,0))
+	story.ferry_ending = 1
+	close_panel()
+	start_field_case(Encounters.LANTERN)
 	story.casebook.show_town(1)
 	choose("The Lantern Keeper")
 	check(town.technology.panel.heading.text=="The Lantern Keeper","The second quest page could not be opened")
@@ -574,7 +630,7 @@ func check_pda():
 
 	var chart_station: int = cases.station_index(Part.REGULATOR,0)
 	var target: Vector3 = story.sites[chart_station].global_position
-	inspect(chart_station)
+	start_field_case(Part.REGULATOR)
 	close_panel()
 	var next: int = cases.next_station(Part.REGULATOR)
 	var next_target: Vector3 = story.sites[next].global_position
@@ -606,15 +662,17 @@ func check_pda():
 	check(town.wall_map_open and not chart.active and not cases.waypoint.visible,"The upstairs map showed the downstairs quest pins")
 	town.close_wall_map()
 	town.close_interior()
-	ui.goals.show_savings()
-	choose("Tackle tin for the tent")
-	town.recycling_cash = 4.25
-	town.collected_litter[2] = 2
+	ui.show_supplies()
+	check(not ui.description.text.contains("Cash") and not ui.description.text.contains("Trash"),"Gear repeated the corner hub")
+	for button in ui.actions.find_children("*","Button",true,false):
+		check(button.text!="Goals","Gear still linked to the retired Goals menu")
+	close_panel()
 	var remembered: Dictionary = town.capture_progress()
-	check(town.valid_saved_progress(remembered),"The chart discovery state was not saveable")
+	remembered.pda_goals.savings = 1
+	check(town.valid_saved_progress(remembered),"A save with an old savings goal was rejected")
 	restore_game(remembered)
-	check(goals.savings==goals.TENT_GEAR and chart.quest_entries().size()==1 and chart.clue_entries().size()==1,
-		"Reloading lost the savings goal or revealed hidden quests")
+	check(not goals.snapshot().has("savings") and chart.quest_entries().size()==1 and chart.clue_entries().size()==1,
+		"Reloading lost a discovered quest or retained retired savings")
 	town.teleport_player(town.alien_home+Vector3(5,0,0))
 	ui.field_button.pressed.emit()
 	check(robot.card.visible and not ui.panel.visible and town.stick_base.visible
@@ -626,17 +684,23 @@ func check_pda():
 
 func open_pod_chart():
 	town.escape_pod.enter()
-	var from := Vector3(0,0,1.61)
-	var end: Vector3 = town.escape_pod.walk_in_room(from,Vector3(-5.17,0,0))
-	check(end.distance_to(Vector3(-5.17,0,1.61))<.10,"The west room passage was blocked")
+	var camera_at: Vector3 = town.view_camera.position
+	var zoom: float = town.view_camera.size
+	var from := Vector3(0,0,.18)
+	var across: Vector3 = town.escape_pod.walk_in_room(from,Vector3(-3.70,0,0))
+	check(across.distance_to(Vector3(-3.70,0,.18))<.10,"The old wall still blocked the middle of the deck")
+	var end: Vector3 = town.escape_pod.walk_in_room(Vector3(0,0,1.61),Vector3(Pod.CHART_TABLE.x,0,0))
 	town.teleport_player(Pod.ORIGIN+end)
 	town.escape_pod.update_room(0.0)
+	check(town.view_camera.position.is_equal_approx(camera_at) and is_equal_approx(zoom,town.view_camera.size),
+		"The pod camera moved when crossing the deck")
 	check(town.escape_pod.station.visible and town.escape_pod.station.text=="Open quest table","The round table was not reachable")
 	town.escape_pod.station.pressed.emit()
 
 func check_optional_stories():
 	var cash: int = town.cash_cents()
 	inspect(Site.RANGER_STATION)
+	choose("I’ll help")
 	close_panel()
 	inspect(Site.RANGER_POST)
 	close_panel()
@@ -649,9 +713,10 @@ func check_optional_stories():
 	inspect(Site.GRAVE_RECORDER)
 	check(town.technology.actions.get_child(0).disabled,"The recorder accepted a decision before clues were found")
 	close_panel()
-	inspect(Site.GRAVE_STONE)
-	close_panel()
 	inspect(Site.GRAVE_LEDGER)
+	choose("I’ll help")
+	close_panel()
+	inspect(Site.GRAVE_STONE)
 	close_panel()
 	inspect(Site.GRAVE_RECORDER)
 	choose("Keep the recording private")
