@@ -28,12 +28,14 @@ var answer_found := false
 func setup(game: Node3D):
 	world = game
 	hear_knock = AudioStreamPlayer3D.new()
+	hear_knock.bus = &"Sound Effects"
 	world.add_child(hear_knock)
 	hear_knock.stream = sound(3,141.0,true)
 	hear_knock.unit_size = 8.0
 	hear_knock.max_distance = 31.0
 	hear_knock.volume_db = -8.0
 	radio = AudioStreamPlayer.new()
+	radio.bus = &"Sound Effects"
 	world.add_child(radio)
 	radio.volume_db = -9.0
 	for i in range(BANDS.size()): tones.append(sound(PULSE_COUNTS[i],280.0+154.0*i,false))

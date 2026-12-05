@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Motion := preload("res://ResidentMotion.gd")
+
 const Plaza := preload("res://CommunityPlaza.gd")
 const Catalog := preload("res://HouseCatalog.gd")
 const Fish := preload("res://FishingCatch.gd")
@@ -111,6 +113,7 @@ func setup(game: Node3D, root: Control):
 	relay_led = world.room_piece(grate,Vector3(.34,.17,.29),Vector3(.13,.06,.09),Color("#86ffe1"))
 	relay_led.hide()
 	bark = AudioStreamPlayer.new()
+	bark.bus = &"Sound Effects"
 	world.add_child(bark)
 	plain_bark = make_bark()
 	drain_echo = make_bark(true)
@@ -210,6 +213,7 @@ func tick(delta: float):
 		tick_outdoors()
 
 func tick_outdoors():
+	if world.odd_jobs.offer_activity(self) or world.yard_sales.offer_activity(self) or world.town_legacy.offer_activity(self): return
 	if near(OWNER,2.4) and state.dog in [Dog.OFFER,Dog.REUNITE]:
 		offer("Talk to Nora" if state.dog==Dog.OFFER else "Bring Biscuit home",talk_to_owner)
 	elif state.dog==Dog.SEARCH and near(dog.position):
@@ -245,14 +249,14 @@ func update_actors(delta: float, outdoors: bool):
 	wave_target.visible = owner.visible and state.dog==Dog.OFFER and near(OWNER,8.5)
 	if wave_target.visible:
 		owner.rotation.y = atan2(world.alien.position.x-OWNER.x,world.alien.position.z-OWNER.z)
-		var arm := owner.get_node("RightArm") as Node3D
-		arm.rotation.x = -1.62+sin(world.clock*8.0)*.26
-	else:
-		owner.get_node("RightArm").rotation.x = 0.0
+	Motion.set_pose(owner,Motion.Pose.WAVE if wave_target.visible else Motion.Pose.IDLE)
+	world.sync_cozy_arms(owner)
+	Motion.animate_mesh(owner,world.clock,1.0 if wave_target.visible else 0.0)
 	neighbor.visible = outdoors and state.borrow!=Borrow.BORROWER
 	borrower.visible = outdoors and state.borrow==Borrow.BORROWER
 	dog.visible = outdoors and state.dog in [Dog.SEARCH,Dog.FOLLOW,Dog.REUNITE]
-	if dog.visible and state.dog in [Dog.FOLLOW,Dog.REUNITE]: follow_dog(delta)
+	if dog.visible and state.dog in [Dog.FOLLOW,Dog.REUNITE] and world.lan_coop.follows_local_dog():
+		follow_dog(delta)
 	elif state.dog==Dog.SEARCH:
 		dog.position = DOG_BANK
 	relay_led.visible = state.dog>=Dog.ECHO
@@ -311,7 +315,7 @@ func talk_to_owner():
 			close())
 	elif state.dog==Dog.REUNITE and dog.position.distance_to(OWNER)<4.6:
 		state.dog = Dog.ECHO
-		world.recycling_cash += 4.0
+		if not world.lan_coop.is_guest(): world.recycling_cash += 4.0
 		note("Biscuit is home","Nora • +$4.00","Thank you! He’s been barking at that drain all week. Someone heard it bark back last night, too.")
 		choice("Check the drain after dusk",func():
 			state.echo_follow = true
@@ -456,7 +460,7 @@ func finish_shift(tab: bool):
 	state.shift = Shift.PAID
 	state.shift_day = world.day
 	var pay: float = (500+int(state.coffee_tip))/100.0
-	world.recycling_cash += pay
+	if not world.lan_coop.is_guest(): world.recycling_cash += pay
 	note("Tom","Shift complete • +$%.2f" % pay,"I’m back. Thanks for handling the counter. Here’s your pay and Ada’s tip." if state.coffee_tip>0 else "I’m back. Thanks for handling the counter. Here’s your pay.")
 	close_choice()
 
@@ -492,7 +496,7 @@ func finish_borrow(clear_up: bool):
 	if state.borrow!=Borrow.RETURN: return
 	state.borrow = Borrow.DONE
 	state.borrow_truth = clear_up
-	world.recycling_cash += 2.0
+	if not world.lan_coop.is_guest(): world.recycling_cash += 2.0
 	note("Mae","Compass returned • +$2.00","I’ll tell Casey I got it back. Now I know whose hello I missed, too." if clear_up else "I’m just glad it found its way home. I’ll put this toward your next bus fare.")
 	close_choice()
 
@@ -760,8 +764,9 @@ func match_photo():
 	if state.hunt_step<3:
 		show_hunt()
 		return
-	state.hunt_prizes += 1
-	state.hunt_display = true
+	if not world.lan_coop.is_guest():
+		state.hunt_prizes += 1
+		state.hunt_display = true
 	world.lot.rebuild()
 	note("Photo set complete","Souvenir earned","Your robot made a little landmark plaque from this week’s photos. It’s on display inside your tent.")
 	close_choice()

@@ -35,7 +35,9 @@ var room: Node3D
 var alcove: Node3D
 var side_rail: MeshInstance3D
 var room_light := Environment.new()
+var surface_offset := Vector3.ZERO
 var crater: Node3D
+var crater_art: Node3D
 var hull: Node3D
 var exhaust: Node3D
 var impact_ring: MeshInstance3D
@@ -83,24 +85,56 @@ func build_crater():
 	crater = Node3D.new()
 	world.add_child(crater)
 	crater.position = HOLE
+	rebuild_crater()
+
+func rebuild_crater():
+	if is_instance_valid(crater_art):
+		crater_art.hide()
+		crater_art.queue_free()
+	crater_art = Node3D.new()
+	crater.add_child(crater_art)
+	make_crater(crater_art,surface_offset!=Vector3.ZERO)
+
+func make_crater(parent: Node3D, over_ground: bool = false):
 	var shape := SurfaceTool.new()
 	shape.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(40):
 		var angle := float(i)*TAU/40.0
 		var next := float(i+1)*TAU/40.0
-		var a := Vector3(cos(angle)*OPENING.x,-.04,sin(angle)*OPENING.y)
-		var b := Vector3(cos(next)*OPENING.x,-.04,sin(next)*OPENING.y)
-		for p in [a,b,Vector3(0,-.98,0)]:
+		var rim := .023 if over_ground else -.04
+		var a := Vector3(cos(angle)*OPENING.x,rim,sin(angle)*OPENING.y)
+		var b := Vector3(cos(next)*OPENING.x,rim,sin(next)*OPENING.y)
+		for p in [a,b,Vector3(0,.004 if over_ground else -.98,0)]:
 			shape.set_normal(Vector3.UP)
+			shape.set_color(Color("#49372a") if p.y==rim else Color("#1e1b1a"))
 			shape.add_vertex(p)
-	var earth: MeshInstance3D = world.mesh_at(shape.commit(),Vector3.ZERO,Color("#342d25"),crater)
+	var earth: MeshInstance3D = world.mesh_at(shape.commit(),Vector3.ZERO,Color.WHITE,parent)
+	earth.material_override.vertex_color_use_as_albedo = true
 	earth.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 	earth.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	for i in range(17):
 		var angle := float(i)*TAU/17.0
 		var p := Vector3(cos(angle)*(OPENING.x+.15),.014,sin(angle)*(OPENING.y+.12))
-		world.ball(p,Vector3(.47+.13*sin(i),.19,.34),Color("#716046").darkened(float(i%4)*.09),crater)
-	world.register_world_solid(Rect2(Vector2(HOLE.x,HOLE.z)-OPENING*.72,OPENING*1.44),false)
+		world.ball(p,Vector3(.47+.13*sin(i),.19,.34),Color("#716046").darkened(float(i%4)*.09),parent)
+
+func move_surface(offset: Vector3):
+	if offset==surface_offset: return
+	surface_offset = offset
+	crater.position = hole()
+	rebuild_crater()
+	impact_ring.position = hole()+Vector3.UP*.11
+
+func hole() -> Vector3:
+	return HOLE+surface_offset
+
+func surface_exit() -> Vector3:
+	return EXIT+surface_offset
+
+func blocks_surface(point: Vector2, previous: Vector2) -> bool:
+	if world.starter_home: return false
+	var center := hole()
+	var bounds := Rect2(Vector2(center.x,center.z)-OPENING*.72,OPENING*1.44).grow(.23)
+	return bounds.has_point(point) and not bounds.has_point(previous)
 
 func sync_surface():
 	crater.visible = not world.starter_home
@@ -325,6 +359,8 @@ func build_crash_props():
 	for cloud in dust: cloud.hide()
 
 func start_crash():
+	close()
+	world.recall_button.hide()
 	world.house_co_owner.prepare_crash()
 	crash_time = 0.0
 	world.stop_player_input()
@@ -337,13 +373,13 @@ func start_crash():
 	skip.show()
 	flash.show()
 	advance_crash(0.0)
-	world.alien_status.text = "Day 1 • Crash landing"
+	world.alien_status.text = "Crash landing • Player 2" if surface_offset!=Vector3.ZERO else "Day 1 • Crash landing"
 
 func advance_crash(delta: float):
 	crash_time += delta
 	var t := clampf(crash_time/IMPACT,0,1)
 	var after := maxf(0,crash_time-IMPACT)
-	var flight := HOLE+Vector3(-35,31,-14)*(1-t)+Vector3(0,16*sin(t*PI),-5*sin(t*PI))
+	var flight := hole()+Vector3(-35,31,-14)*(1-t)+Vector3(0,16*sin(t*PI),-5*sin(t*PI))
 	hull.position = flight+Vector3.UP*lerpf(1.3,-2.4,smoothstep(0.0,.58,after))
 	hull.rotation = Vector3(.35*sin(t*PI),t*TAU*.69,-.97+.86*t)
 	exhaust.scale.y = 1.0+.16*sin(crash_time*27.0)
@@ -357,19 +393,19 @@ func advance_crash(delta: float):
 		var angle := i*TAU/dust.size()
 		var spread := .67+effect*(2.1+float(i%4)*.53)
 		dust[i].visible = after>0 and effect<1.0
-		dust[i].position = HOLE+Vector3(cos(angle)*spread,.20+sin(effect*PI*.80)*(.7+float(i%5)*.23),sin(angle)*spread)
+		dust[i].position = hole()+Vector3(cos(angle)*spread,.20+sin(effect*PI*.80)*(.7+float(i%5)*.23),sin(angle)*spread)
 		dust[i].scale = Vector3.ONE*(.68+effect*1.70)
 		dust[i].material_override.albedo_color.a = .7*(1.0-effect*effect)
 	flash.color = Color("#fff1cf") if after>0 else Color.BLACK
 	flash.color.a = .61*(1-smoothstep(0.0,.25,after)) if after>0 else .54*(1-smoothstep(0.0,.48,crash_time))
-	var look := flight.lerp(HOLE,smoothstep(.34,.98,t))
+	var look := flight.lerp(hole(),smoothstep(.34,.98,t))
 	var pullback := 26.0-10.5*smoothstep(.12,1.0,t)
 	var shake := .56*(1-smoothstep(0.0,.55,after)) if after>0 else 0.0
 	if crash_time>=SETTLED:
 		if world.house_co_owner.run_to_crater(delta):
 			finish_crash()
 			return
-		look = HOLE.lerp(world.house_co_owner.person.position,.42)
+		look = hole().lerp(world.house_co_owner.person.position,.42)
 	world.camera_focus = look
 	world.view_camera.size = pullback
 	world.view_camera.position = look+Vector3(32,71,105)+Vector3(sin(after*71.0),cos(after*59.0),0)*shake
@@ -386,6 +422,7 @@ func finish_crash():
 
 func stop_crash_visuals():
 	hull.hide()
+	exhaust.hide()
 	skip.hide()
 	flash.hide()
 	impact_ring.hide()
@@ -420,23 +457,23 @@ func use_door():
 			world.open_interior()
 			world.teleport_player(world.interior_origin+HOME_HATCH+Vector3(0,0,.63))
 		else:
-			world.teleport_player(EXIT)
+			world.teleport_player(surface_exit())
 			world.view_camera.size = 17.0
 			world.follow_player(0.0)
 			world.house_co_owner.greet_at_crater()
-	elif world.technology.outdoor_safe() and not world.starter_home and world.alien.position.distance_to(EXIT)<1.6:
+	elif world.technology.outdoor_safe() and not world.starter_home and world.alien.position.distance_to(surface_exit())<1.6:
 		enter()
 
 func tap_hatch(screen: Vector2) -> bool:
 	if not world.technology.field_safe() or crash_time>=0.0: return false
-	var target := HOLE
+	var target := hole()
 	if inside:
 		target = ORIGIN+HATCH
 		if world.alien.position.distance_to(target)>1.45: return false
 	elif world.inside_mode:
 		if not near_home_hatch(): return false
 		target = world.interior_origin+HOME_HATCH
-	elif not world.technology.outdoor_safe() or world.starter_home or world.alien.position.distance_to(EXIT)>=1.6:
+	elif not world.technology.outdoor_safe() or world.starter_home or world.alien.position.distance_to(surface_exit())>=1.6:
 		return false
 	if world.view_camera.unproject_position(target).distance_to(screen)>42.0: return false
 	if world.inside_mode: use_home_hatch()
@@ -557,7 +594,7 @@ func room_floor_open(local: Vector3) -> bool:
 	return true
 
 func update_outside():
-	door.visible = not world.starter_home and world.alien.position.distance_to(EXIT)<1.55 and world.technology.outdoor_safe()
+	door.visible = not world.starter_home and world.alien.position.distance_to(surface_exit())<1.55 and world.technology.outdoor_safe()
 	door.text = "Climb into the pod"
 
 func valid_legacy_storage(data: Variant) -> bool:

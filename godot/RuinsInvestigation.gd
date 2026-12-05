@@ -82,6 +82,7 @@ func piece(at: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
 
 func setup():
 	playback = AudioStreamPlayer.new()
+	playback.bus = &"Sound Effects"
 	world.add_child(playback)
 	playback.stream = preload("res://RuinsTransmission.ogg")
 	playback.volume_db = -4.0

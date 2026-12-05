@@ -51,15 +51,18 @@ func prepare_crash():
 	arrival_index = 0
 	leaving = false
 
+func arrival(index: int) -> Vector3:
+	return ARRIVAL[index]+world.escape_pod.surface_offset
+
 func run_to_crater(delta: float) -> bool:
 	if person.get_parent()!=world:
 		person.reparent(world,false)
-		person.position = ARRIVAL[0]
+		person.position = arrival(0)
 		person.rotation.z = 0
 		arrival_index = 1
 	world.clock += delta
-	if world.walk_npc(person,ARRIVAL[arrival_index],delta,5.8):
-		person.position = ARRIVAL[arrival_index]
+	if world.walk_npc(person,arrival(arrival_index),delta,5.8):
+		person.position = arrival(arrival_index)
 		arrival_index += 1
 		if arrival_index==ARRIVAL.size():
 			return true
@@ -67,7 +70,7 @@ func run_to_crater(delta: float) -> bool:
 
 func wait_at_crater():
 	if person.get_parent()!=world: person.reparent(world,false)
-	person.position = ARRIVAL[-1]
+	person.position = arrival(-1)
 	person.rotation.y = PI/2
 	callout.show()
 
@@ -87,7 +90,7 @@ func update_outside(delta: float):
 	if person.get_parent()!=world or panel.visible: return
 	if introduction==Introduction.WAITING and world.alien.position.distance_to(person.position)<3.0 and world.technology.outdoor_safe():
 		greet_at_crater()
-	elif leaving and world.walk_npc(person,ARRIVAL[arrival_index],delta,3.65):
+	elif leaving and world.walk_npc(person,arrival(arrival_index),delta,3.65):
 		arrival_index -= 1
 		if arrival_index<0: return_to_shop()
 
