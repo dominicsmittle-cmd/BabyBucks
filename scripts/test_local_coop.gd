@@ -53,6 +53,12 @@ func run():
 	guest.plaza_merchant.update()
 	var solo_guest_plaza: PackedByteArray = guest.lan_coop.plaza.snapshot()
 	var solo_guest_board: String = guest.weekly_market.board_status.text
+	var host_resident: Node3D = host.local_residents[0]
+	var guest_resident: Node3D = guest.local_residents[0]
+	host_resident.position = Vector3(-6,0,62)
+	guest_resident.position = Vector3(18,0,68)
+	host_resident.show()
+	guest_resident.show()
 	var host_lan: Coop = host.lan_coop
 	var guest_lan: Coop = guest.lan_coop
 	check(host.can_start_coop() and guest.can_start_coop(),"Outdoor co-op must be accessible")
@@ -89,6 +95,7 @@ func run():
 		quit(1)
 		return
 	check(host_lan.remote.visible and guest_lan.remote.visible,"The two avatars did not appear")
+	check(not host_resident.visible and not guest_resident.visible,"Unshared solo townspeople appeared in the co-op plaza")
 	check(host_lan.remote_look[0] == 6 and host_lan.remote_look[6] == 4,"The guest look and hat did not replicate")
 	check(host.alien.position.distance_to(guest.alien.position) < 3.2,"The avatars did not meet at the plaza")
 	check(not host.world_blocked(host.alien.position,Vector3.INF) and not guest.world_blocked(guest.alien.position,Vector3.INF),"A plaza spawn intersects an obstacle")
@@ -135,6 +142,7 @@ func run():
 	await cycle(host,guest,20)
 	check(host_lan.session.state == Session.State.HOSTING and guest_lan.session.state == Session.State.IDLE,"The host could not reopen the guest slot")
 	check(host.capture_progress() == host_solo and guest.capture_progress() == guest_solo,"Co-op changed single-player progress")
+	check(host_resident.visible and guest_resident.visible,"Plaza residents did not return to solo play after co-op")
 	check(guest_lan.plaza.snapshot()==solo_guest_plaza and guest.weekly_market.board_status.text==solo_guest_board,"The guest's solo plaza was not restored")
 	check(not guest.world_blocked(guest.weekly_market.BOOTH,Vector3.INF),"Co-op booth collision leaked into solo play")
 	guest_lan.join_button.pressed.emit()

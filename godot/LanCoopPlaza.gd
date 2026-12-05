@@ -12,7 +12,7 @@ var displays: Array[Node3D] = []
 var actors: Array[Node3D] = []
 var solo_displays: Array[bool] = []
 var solo_actor_transforms: Array[Transform3D] = []
-var hidden_pickups: Array[Node3D] = []
+var hidden_solo_nodes: Array[Node3D] = []
 
 func setup(game: Node3D):
 	world = game
@@ -67,11 +67,12 @@ func enter(data: PackedByteArray):
 	world.rain_mesh.visible = (data[8] & RAIN_FLAG) != 0
 	world.update_daylight(data.decode_float(4))
 	var plaza_and_sidewalk := Plaza.AREA.grow(2.0)
-	for pickup: Node3D in world.litter:
-		var at := Vector2(pickup.position.x,pickup.position.z)
-		if pickup.visible and plaza_and_sidewalk.has_point(at):
-			hidden_pickups.append(pickup)
-			pickup.hide()
+	# Outings can put solo household members in the shared plaza when a room starts.
+	for node: Node3D in world.litter+world.local_residents:
+		var at := Vector2(node.position.x,node.position.z)
+		if node.visible and plaza_and_sidewalk.has_point(at):
+			hidden_solo_nodes.append(node)
+			node.hide()
 
 func leave():
 	var market: Market = world.weekly_market
@@ -80,8 +81,8 @@ func leave():
 		displays[i].visible = solo_displays[i]
 	for i in range(actors.size()):
 		actors[i].transform = solo_actor_transforms[i]
-	for pickup in hidden_pickups:
-		pickup.show()
+	for node in hidden_solo_nodes:
+		if is_instance_valid(node): node.show()
 	solo_displays.clear()
 	solo_actor_transforms.clear()
-	hidden_pickups.clear()
+	hidden_solo_nodes.clear()
