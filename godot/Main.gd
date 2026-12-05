@@ -481,6 +481,7 @@ func _process(delta):
 	town_activities.hide_prompt()
 	if lan_coop.controls_game():
 		town_activities.hide_outdoor_actors()
+		resident_life.hide_request_items()
 		technology.robot.toggle_button.hide()
 		technology.robot.hide_cards()
 		return
@@ -1495,7 +1496,7 @@ func update_local_residents(delta: float):
 		var route := local_routes[i]
 		var citizen := resident_life.resident_for(p)
 		var evening := resident_life.evening(citizen) if citizen else 88.0+float(i%7)*.8
-		var head_home := day_time>=evening or (citizen!=null and citizen.purpose==ResidentLife.Need.SHELTER)
+		var head_home := day_time>=evening or (citizen!=null and resident_life.wants_home(citizen))
 		if citizen and resident_life.update_outing(citizen,delta,head_home): continue
 		if head_home:
 			if citizen and resident_life.paused(citizen,delta): continue

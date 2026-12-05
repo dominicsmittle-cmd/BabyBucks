@@ -2,14 +2,14 @@ extends RefCounted
 ## Optional pedestrian outings branching from the four houses beside the plaza.
 
 const Motion := preload("res://ResidentMotion.gd")
-enum Destination { BOARD, LUNCH, BENCHES, MARKET, VISIT }
+enum Destination { BOARD, LUNCH, BENCHES, MARKET, VISIT, DUTY, ERRAND, LOCAL_REST }
 
 const SITES := [
 	Vector3(-7.4,0,62.0), Vector3(-13.8,0,67.3),
 	Vector3(16.8,0,68.1), Vector3(15.5,0,63.0),
 ]
-const NAMES := ["plaza notice board","west plaza","plaza benches","plaza market","neighbor’s block"]
-const EXPRESSIONS := [Motion.Pose.READ,Motion.Pose.EAT,Motion.Pose.REST,Motion.Pose.BROWSE,Motion.Pose.WAVE]
+const NAMES := ["plaza notice board","west plaza","plaza benches","plaza market","neighbor’s block","usual work spot","neighborhood path","nearby resting spot"]
+const EXPRESSIONS := [Motion.Pose.READ,Motion.Pose.EAT,Motion.Pose.REST,Motion.Pose.BROWSE,Motion.Pose.WAVE,Motion.Pose.WORK,Motion.Pose.BROWSE,Motion.Pose.REST]
 const STOP_SECONDS := 17.0
 const DESCRIPTIONS := [
 	"I came to see what’s on the notice board.",
@@ -17,6 +17,9 @@ const DESCRIPTIONS := [
 	"I’m meeting the neighbors by the benches.",
 	"I’m looking to see what’s at the market today.",
 	"I’m visiting someone who lives down the street.",
+	"I’m getting a few things done before lunch.",
+	"I came out to take care of an errand.",
+	"I’m taking a break close to home.",
 ]
 
 class Outing:
@@ -25,6 +28,7 @@ class Outing:
 	var next_point := 0
 	var direction := 1
 	var leave_at := 0.0
+	var stay_seconds := STOP_SECONDS
 	var blocked_time := 0.0
 
 static func has_plaza_access(route: PackedVector3Array) -> bool:
@@ -54,6 +58,23 @@ static func visit(from: Vector3, host: Vector3, member: int) -> Outing:
 	outing.next_point = 1
 	return outing
 
+static func local_stop(world: Node3D, home: PackedVector3Array, destination: int, member: int) -> Outing:
+	var anchor := home[int(home.size()/2)]
+	var previous := home[maxi(0,int(home.size()/2)-1)]
+	var heading := anchor-previous
+	heading.y = 0.0
+	var forward := heading.normalized() if heading.length_squared()>.1 else Vector3.RIGHT
+	var side := Vector3(-forward.z,0,forward.x)
+	var distance := 2.8 if destination==Destination.DUTY else (4.7 if destination==Destination.ERRAND else 1.8)
+	for sign_in_lane in [1.0,-1.0]:
+		var stop: Vector3 = anchor+forward*distance+side*(.6+member*.75)*sign_in_lane
+		var outing := Outing.new()
+		outing.destination = destination
+		outing.route = PackedVector3Array([anchor,stop])
+		outing.next_point = 1
+		if first_leg_clear(world,outing): return outing
+	return null
+
 static func first_leg_clear(world: Node3D, outing: Outing) -> bool:
 	if not outing: return false
 	# Check the authored route when starting. Follow the live ground collision during travel.
@@ -80,7 +101,7 @@ static func advance(world: Node3D, actor: Node3D, outing: Outing, clock: float, 
 	if offset.length_squared()<.11*.11:
 		if outing.direction<0 and outing.next_point==0: return true
 		if outing.direction>0 and outing.next_point==outing.route.size()-1:
-			if outing.leave_at<=0.0: outing.leave_at = clock+STOP_SECONDS
+			if outing.leave_at<=0.0: outing.leave_at = clock+outing.stay_seconds
 			world.animate_walking_pose(actor,0.0)
 			if clock>=outing.leave_at: turn_back(outing)
 			return false

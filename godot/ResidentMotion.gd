@@ -1,10 +1,13 @@
 extends RefCounted
 ## Shared procedural poses for the existing humanoid rigs and mesh characters.
 
-enum Pose { IDLE, WAVE, TALK, LISTEN, WORK, REST, EAT, STARTLED, ARGUE, HUDDLE, RADIO, LAUGH, READ, BROWSE, AGREE }
+enum Pose { IDLE, WAVE, TALK, LISTEN, WORK, REST, EAT, STARTLED, ARGUE, HUDDLE, RADIO, LAUGH, READ, BROWSE, AGREE,
+	TEND, REPAIR }
 
 static func head(pose: int, time: float) -> Vector3:
 	match pose:
+		Pose.TEND: return Vector3(.28,.24*sin(time*3.1),.05)
+		Pose.REPAIR: return Vector3(.18+.08*sin(time*6.1),-.09,.12)
 		Pose.LAUGH: return Vector3(-.17+.11*sin(time*10.0),.06,sin(time*5.3)*.1)
 		Pose.READ: return Vector3(-.08+.15*sin(time*1.6),.23*sin(time*2.0),.07)
 		Pose.BROWSE: return Vector3(.27,.38*sin(time*2.1),-.07)
@@ -23,6 +26,8 @@ static func head(pose: int, time: float) -> Vector3:
 static func arm(pose: int, time: float, side: int) -> Vector3:
 	var beat := sin(time*5.5)
 	match pose:
+		Pose.TEND: return Vector3(-.63-.34*sin(time*3.4+side*.8),0,.15)
+		Pose.REPAIR: return Vector3(-.78-.29*sin(time*6.1)*float(side),0,.10)
 		Pose.LAUGH: return Vector3(-.53+.12*sin(time*9.7+side),0,.16)
 		Pose.READ: return Vector3(-.18,0,.04)
 		Pose.BROWSE:
@@ -45,6 +50,8 @@ static func arm(pose: int, time: float, side: int) -> Vector3:
 
 static func forearm(pose: int, time: float, side: int) -> float:
 	match pose:
+		Pose.TEND: return .31+.19*sin(time*3.4+side*.8)
+		Pose.REPAIR: return .5+.52*sin(time*6.1+side*.6)
 		Pose.LAUGH: return .68 if side==0 else .42
 		Pose.READ: return .3
 		Pose.BROWSE: return .44 if side==1 else .17

@@ -77,7 +77,7 @@ func known(id: int) -> bool:
 	return bool(discovered&(1<<id)) or story.casebook.state(id-TOWN_START+FIRST_TOWN_CASE).evidence!=0
 
 func quest_name(id: int) -> String:
-	if id==NEIGHBOR_FAVOR: return "A word with a neighbor"
+	if id==NEIGHBOR_FAVOR: return world.resident_life.favor_title()
 	if id>=LEGEND_START: return TownLegacy.LEGENDS[id-LEGEND_START].name
 	if id>=DOG_CASE: return ACTIVITY_NAMES[id-DOG_CASE]
 	match id:
@@ -179,6 +179,8 @@ func show_details(next: int):
 		var words := str(step.label)
 		if next==NEIGHBOR_FAVOR and step.has("bring"): words += "\n"+str(step.bring)
 		world.technology.open_panel(quest_name(next),"Town activity",words)
+		if next==NEIGHBOR_FAVOR and world.resident_life.active_favor():
+			world.technology.add_choice("Leave this favor",world.resident_life.drop_favor)
 		world.technology.add_choice("Close",world.technology.close_panel)
 	elif next in range(FIRST_TOWN_CASE):
 		world.adventure.show_lead(next)
