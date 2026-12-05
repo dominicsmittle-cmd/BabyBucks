@@ -2,6 +2,8 @@ extends SceneTree
 
 const GAME := preload("res://Main.tscn")
 const Life := preload("res://ResidentLife.gd")
+const Bonds := preload("res://ResidentBonds.gd")
+const Day := preload("res://ResidentDay.gd")
 const Trips := preload("res://ResidentTrips.gd")
 const Motion := preload("res://ResidentMotion.gd")
 
@@ -45,8 +47,10 @@ func run():
 	check_outings(life)
 	check_neighbor_visit(life)
 	check_social_play(life)
+	check_weekly_bonds(life)
+	check_practical_favors(life)
 	check_gestures()
-	if failures==0: print("Resident trips, neighbor visits, follow-up meetups, robot favor routes, gossip, disguise, saves and gestures passed.")
+	if failures==0: print("Resident trips, multi-week friendships, rivalries, practical favors, robot tracking, saves and gestures passed.")
 	quit(0 if failures==0 else 1)
 
 func check_schedules(life: Life):
@@ -247,6 +251,83 @@ func check_social_play(life: Life):
 	check(town.disguise.nearby_observer(8.5,true)==from.actor,"The closer trusted resident hid another witness")
 	town.disguise.tick(3.0)
 	check(town.area51.task_force.heat>heat,"The second witness could not report a disguise slip")
+
+func check_weekly_bonds(life: Life):
+	var friend := life.relationship_id(life.residents[4].id,life.residents[5].id)
+	var rival := life.relationship_id(life.residents[6].id,life.residents[7].id)
+	var book := Bonds.new()
+	for i in range(8): book.record_encounter(friend,1,2)
+	check(book.status(friend,1)==Bonds.Status.ACQUAINTANCE,"One day of repeated conversations manufactured a friendship")
+	for day in [1,8,15]:
+		book.record_encounter(friend,day,2)
+		book.record_encounter(rival,day,-2)
+	check(book.status(friend,15)==Bonds.Status.FRIEND and book.status(rival,15)==Bonds.Status.RIVAL,
+		"Separate weeks of encounters did not establish distinct long-term relationships")
+	check(book.valid_snapshot(book.snapshot(),15,life.valid_pair),"The long-term relationship record would not save")
+	var reader := Bonds.new()
+	reader.restore(book.snapshot())
+	check(reader.status(friend,23)==Bonds.Status.FRIEND and reader.status(rival,23)==Bonds.Status.RIVAL,
+		"Loading lost friendships or rivalries already formed")
+	reader.record_repair(rival,23)
+	check(reader.status(rival,23)==Bonds.Status.ACQUAINTANCE,"Making amends did not soften a rivalry")
+	check(reader.status(friend,37)==Bonds.Status.ACQUAINTANCE,"An inactive friendship never faded")
+	reader.age(45)
+	check(not reader.records.has(friend),"Stale relationship state was never removed")
+
+func check_practical_favors(life: Life):
+	town.reset_for_load()
+	town.settings_panel.hide()
+	town.weekly_market.update()
+	var from: Life.Resident = life.by_id["10/0"]
+	var to: Life.Resident = life.by_id["10/1"]
+	from.actor.position = Vector3(-26,0,57.4)
+	to.actor.position = Vector3(-23,0,57.4)
+	town.alien.show()
+	from.actor.show()
+	to.actor.show()
+	for kind in [Life.FavorKind.LOST_ITEM,Life.FavorKind.CLEANUP,Life.FavorKind.SUPPLIES]:
+		town.day += 1
+		town.day_time = 40.0
+		life.new_day(town.day)
+		town.teleport_player(from.actor.position+Vector3(0,0,.8))
+		var cash: int = town.cash_cents()
+		if not check(life.create_activity_request(from,to,kind,2),"Could not place a practical favor in the town"): continue
+		life.talk(from)
+		choose("I’ll ask")
+		var goals = town.technology.goals
+		check(goals.NEIGHBOR_FAVOR in goals.active_quests(),"The accepted practical favor did not reach the robot")
+		var find_count := life.requests.target_count(kind)
+		if find_count>0:
+			for item in range(find_count):
+				var at := life.favor_location()
+				check(at.is_finite(),"A world-object favor had no reachable waypoint")
+				town.teleport_player(at+Vector3(0,0,.72))
+				town.town_activities.hide_prompt()
+				town.adventure.hide_action()
+				life.offer_dialogue()
+				check(town.town_activities.button.visible and town.town_activities.button.text.begins_with("Pick up"),
+					"The world-object favor could not be used with the town action")
+				town.town_activities.button.pressed.emit()
+				if item==0:
+					var state := life.snapshot()
+					check(life.valid_snapshot(state,town.day),"Partway world-object favor failed save validation")
+					var recorded: int = life.favor.found
+					life.restore(state)
+					check(life.favor.found==recorded,"Loading an in-progress favor duplicated its item")
+		else:
+			town.teleport_player(to.actor.position+Vector3(0,0,.8))
+			life.talk(to)
+			choose("Hand over parcel")
+			choose("Back to "+life.display_name(from))
+		check(life.favor.stage==Life.Favor.RETURN,"Practical favor did not reach its hand-in")
+		town.teleport_player(from.actor.position+Vector3(0,0,.8))
+		life.talk(from)
+		match kind:
+			Life.FavorKind.LOST_ITEM: choose("Return "+life.requests.ITEMS[from.job])
+			Life.FavorKind.CLEANUP: choose("Finish cleanup")
+			Life.FavorKind.SUPPLIES: choose("Confirm delivery")
+		check(life.favor.is_empty() and town.cash_cents()==cash+life.requests.reward(kind),"Completing a favor failed to pay exactly once")
+		town.technology.close_panel()
 
 func check_gestures():
 	var actor: Node3D = town.shop_owners[0]
