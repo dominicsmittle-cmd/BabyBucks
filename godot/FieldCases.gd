@@ -78,6 +78,27 @@ func station_name(site: int) -> String:
 	var pair := stations[site-first_site]
 	return station_info(pair.x,pair.y).name
 
+func station_instruction(site: int) -> String:
+	var pair := stations[site-first_site]
+	var name := station_name(site).to_lower()
+	return ("Use the " if pair.y<0 else "Read the ")+name
+
+func next_step_text(case_index: int) -> String:
+	var site := next_station(case_index)
+	if site<0: return ""
+	var pair := stations[site-first_site]
+	var info := station_info(pair.x,pair.y)
+	return station_instruction(site)+".
+"+str(info.get("directions",info.where))
+
+func follow_next_step(case_index: int):
+	var site := next_station(case_index)
+	if site<0: return
+	pin_station(site)
+	if world.wall_map_open:
+		var goals = world.technology.goals
+		goals.objective = goals.case_objective(case_index)
+
 func station_destination(site: int) -> String:
 	var pair := stations[site-first_site]
 	return station_info(pair.x,pair.y).where.get_slice(" · ",0)
@@ -145,16 +166,19 @@ func inspect(site: int):
 	show_note(pair.x,pair.y)
 
 func show_note(case_index: int, clue_index: int):
+	var ui = world.technology
 	var info := station_info(case_index,clue_index)
 	var encountered: bool = clue_index<0 or (state(case_index).evidence&(1<<clue_index))!=0
-	var words: String = info.text if encountered else info.get("directions","Visit this location to examine the clue.")
-	open(info.name,info.where,words)
+	var words: String = info.text if encountered else info.get("directions","Find this clue at the marked spot.")
+	open(info.name,"Clue found" if encountered else "Look for this clue",words)
+	if encountered and not done(case_index): add_next_step(case_index)
+	elif not encountered and world.active_business<0:
+		ui.add_choice("Show on map",pin_station.bind(station_index(case_index,clue_index)))
+	ui.add_choice("Quest details",show_file.bind(case_index))
+
+func add_next_step(case_index: int):
 	if world.active_business<0:
-		var site := station_index(case_index,clue_index)
-		world.technology.add_choice("Show on map",pin_station.bind(site))
-		if waypoint_site==site: world.technology.add_choice("Clear waypoint",clear_note_waypoint.bind(case_index,clue_index))
-	world.technology.add_choice("Back to case file",show_file.bind(case_index))
-	world.technology.add_choice("Close",world.technology.close_panel)
+		world.technology.add_choice("Show next step on map",follow_next_step.bind(case_index))
 
 func pin_station(site: int):
 	if not station_unlocked(site): return
@@ -199,35 +223,36 @@ func clear_waypoint():
 	waypoint_target = Vector3.INF
 	refresh_waypoint()
 
-func clear_note_waypoint(case_index: int, clue_index: int):
-	clear_waypoint()
-	show_note(case_index,clue_index)
-
 func show_file(case_index: int):
 	if case_index==graywater_case and not world.area51.fog_known: return
+	if done(case_index):
+		show_terminal(case_index)
+		return
 	var entry: Dictionary = CASES[case_index]
-	var saved := state(case_index)
-	var found := 0
-	for step in range(entry.evidence.size()):
-		if saved.evidence&(1<<step): found += 1
-	var status := "%d/%d clues" % [found,entry.evidence.size()]
-	if done(case_index): status = "Complete"
-	var words: String = entry.hook
-	if done(case_index) and entry.has("reward"): words = "Keepsake earned • "+str(entry.reward)
-	open(entry.title,status,words)
-	for e in range(entry.evidence.size()):
-		var caption: String = entry.evidence[e].name
-		if saved.evidence&(1<<e): caption += " ✓"
-		world.technology.add_choice(caption,show_note.bind(case_index,e))
-	if done(case_index): world.technology.add_choice("Read outcome",show_terminal.bind(case_index))
-	else: world.technology.add_choice(entry.terminal.name,show_note.bind(case_index,-1))
+	var ui = world.technology
+	open(entry.title,"Next step",next_step_text(case_index))
+	add_next_step(case_index)
+	var row = ui.add_row()
+	if state(case_index).evidence!=0: ui.add_choice("Clues found",show_clues.bind(case_index),false,row)
+	var goals = ui.goals
+	ui.add_choice("Track quest",goals.follow_quest.bind(goals.case_objective(case_index)),false,row)
+	ui.add_choice("Back",return_to_list.bind(case_index))
+
+func show_clues(case_index: int):
+	var entry: Dictionary = CASES[case_index]
+	var ui = world.technology
+	open(entry.title,"Clues found","")
+	for index in range(entry.evidence.size()):
+		if state(case_index).evidence&(1<<index): ui.add_choice(entry.evidence[index].name,show_note.bind(case_index,index))
+	ui.add_choice("Quest details",show_file.bind(case_index))
+
+func return_to_list(case_index: int):
 	if case_index<SHIP_CASES:
-		world.technology.add_choice("Back to ship part",world.adventure.show_lead.bind(case_index))
+		world.adventure.show_lead(case_index)
 	elif case_index==graywater_case:
-		world.technology.add_choice("Back to Operation Graywater",world.area51.read_fog_account)
+		world.area51.read_fog_account()
 	else:
-		var page := 0 if case_index<SHIP_CASES+PAGE_SIZE else 1
-		world.technology.add_choice("Back to town quests",show_town.bind(page))
+		show_town((case_index-SHIP_CASES)/PAGE_SIZE)
 
 func show_terminal(case_index: int, rejected: bool = false):
 	var entry: Dictionary = CASES[case_index]
@@ -237,20 +262,25 @@ func show_terminal(case_index: int, rejected: bool = false):
 		if entry.has("reward"): words += "\n\nKeepsake added • "+str(entry.reward)
 		open(entry.title,"Complete",words)
 	elif not all_clues(case_index):
-		open(entry.title,entry.terminal.name,"The field notes are incomplete. Find the other clues before making a choice.")
+		open(entry.title,"Find the missing clue",next_step_text(case_index))
+		add_next_step(case_index)
 	else:
 		var step: int = state(case_index).step
 		var task: Dictionary = entry.tasks[step]
 		var words: String = task.get("prompt",entry.terminal.text)
-		if rejected: words = "That combination didn’t work. Check the field notes.\n\n"+words
+		if rejected: words = "Try again. Check your clues.\n"+words
 		var subtitle: String = entry.terminal.name
 		if entry.tasks.size()>1: subtitle = "Calibration %d/%d" % [step+1,entry.tasks.size()]
 		open(entry.title,subtitle,words)
 		for option in range(task.choices.size()):
 			world.technology.add_choice(task.choices[option],answer.bind(case_index,step,option))
-	world.technology.add_choice("Review field notes",show_file.bind(case_index))
-	if not all_clues(case_index) or done(case_index):
-		world.technology.add_choice("Close",world.technology.close_panel)
+	if done(case_index):
+		var ui = world.technology
+		var row = ui.add_row()
+		ui.add_choice("Clues found",show_clues.bind(case_index),false,row)
+		ui.add_choice("Back",return_to_list.bind(case_index),false,row)
+	elif state(case_index).evidence!=0:
+		world.technology.add_choice("Clues found",show_clues.bind(case_index))
 
 func answer(case_index: int, step: int, option: int):
 	if not world.adventure.can_inspect(station_index(case_index,-1)) or done(case_index) or not all_clues(case_index): return
@@ -275,17 +305,15 @@ func open(title: String, subtitle: String, words: String):
 func show_town(page: int = 0):
 	var start := SHIP_CASES+page*PAGE_SIZE
 	var finish := mini(start+PAGE_SIZE,graywater_case)
-	open("Town quests","%d/%d complete" % [keepsakes().size(),graywater_case-SHIP_CASES],
-		"Mysteries and favors around town.")
+	open("Town quests","Pick a quest","")
 	for c in range(start,finish):
 		var name: String = CASES[c].title
 		if done(c): name += " ✓"
 		world.technology.add_choice(name,show_file.bind(c))
-	if page==0:
-		world.technology.add_choice("More town quests",show_town.bind(1))
-	else:
-		world.technology.add_choice("Previous town quests",show_town.bind(0))
-	world.technology.add_choice("Back to side stories",world.adventure.show_side_stories)
+	var ui = world.technology
+	var row = ui.add_row()
+	ui.add_choice("More town quests" if page==0 else "Previous town quests",show_town.bind(1-page),false,row)
+	ui.add_choice("Back",world.adventure.show_side_stories,false,row)
 
 func keepsakes() -> PackedStringArray:
 	var items := PackedStringArray()

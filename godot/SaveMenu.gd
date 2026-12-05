@@ -5,6 +5,7 @@ signal save_requested(slot: int)
 signal new_game_requested
 
 const Slots := preload("res://SaveSlots.gd")
+const ARCHIVE_PAGE_SIZE := 5
 
 var entries: VBoxContainer
 var list_view: Control
@@ -12,11 +13,14 @@ var confirm_view: VBoxContainer
 var message: Label
 var confirm_action: Button
 var archive_button: Button
+var previous_button: Button
+var next_button: Button
 var new_button: Button
 var feedback: Label
 var data: Dictionary
 var writing := false
 var archived := false
+var archive_page := 0
 var pending_slot := -1
 
 func build():
@@ -28,14 +32,10 @@ func build():
 	feedback.add_theme_color_override("font_color",MUTED)
 	feedback.hide()
 	list_view.add_child(feedback)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0,308)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	list_view.add_child(scroll)
 	entries = VBoxContainer.new()
 	entries.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	entries.add_theme_constant_override("separation",5)
-	scroll.add_child(entries)
+	list_view.add_child(entries)
 	var actions := HBoxContainer.new()
 	list_view.add_child(actions)
 	new_button = button(actions,"New game")
@@ -45,8 +45,11 @@ func build():
 	archive_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	archive_button.pressed.connect(func():
 		archived = not archived
-		populate()
-		show_list())
+		show_archive_page(0))
+	previous_button = button(actions,"Previous")
+	previous_button.pressed.connect(func(): show_archive_page(archive_page-1))
+	next_button = button(actions,"Next")
+	next_button.pressed.connect(func(): show_archive_page(archive_page+1))
 
 	confirm_view = VBoxContainer.new()
 	confirm_view.add_theme_constant_override("separation",15)
@@ -72,6 +75,7 @@ func open_saves(saved: Dictionary, save_mode: bool):
 	data = saved
 	writing = save_mode
 	archived = false
+	archive_page = 0
 	feedback.hide()
 	populate()
 	show_list()
@@ -83,7 +87,9 @@ func populate():
 		entries.remove_child(child)
 		child.queue_free()
 	var list: Array = data.archive if archived else data.slots
-	for index in range(list.size()):
+	var start := archive_page*ARCHIVE_PAGE_SIZE if archived else 0
+	var finish := mini(start+ARCHIVE_PAGE_SIZE,list.size()) if archived else list.size()
+	for index in range(start,finish):
 		var entry: Dictionary = list[index]
 		var row := Button.new()
 		row.custom_minimum_size.y = 55
@@ -139,6 +145,13 @@ func show_list():
 	new_button.visible = not writing and not archived
 	archive_button.visible = not writing and not data.archive.is_empty()
 	archive_button.text = "Back to slots" if archived else "Older saves"
+	previous_button.visible = archived and archive_page>0
+	next_button.visible = archived and (archive_page+1)*ARCHIVE_PAGE_SIZE<data.archive.size()
+
+func show_archive_page(page: int):
+	archive_page = page
+	populate()
+	show_list()
 
 func show_new_game():
 	pending_slot = -1

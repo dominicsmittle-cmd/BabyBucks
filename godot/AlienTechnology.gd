@@ -10,8 +10,6 @@ var title: Label
 var description: Label
 var actions: VBoxContainer
 var body: VBoxContainer
-var quick_actions: HBoxContainer
-var action_scroll: ScrollContainer
 var goals := preload("res://PdaGoals.gd").new()
 
 func setup(game: Node3D, root: Control):
@@ -29,7 +27,7 @@ func setup(game: Node3D, root: Control):
 	field_button.hide()
 	panel = MenuCard.new()
 	root.add_child(panel)
-	body = panel.build_card("PDA",Vector2(500,0))
+	body = panel.build_card("PDA",Vector2(570,0))
 	panel.closed.connect(close_panel)
 	title = Label.new()
 	title.add_theme_font_size_override("font_size",23)
@@ -38,16 +36,8 @@ func setup(game: Node3D, root: Control):
 	description.custom_minimum_size.x = 460
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(description)
-	quick_actions = HBoxContainer.new()
-	body.add_child(quick_actions)
-	action_scroll = ScrollContainer.new()
-	action_scroll.custom_minimum_size = Vector2(460,186)
-	action_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	body.add_child(action_scroll)
 	actions = VBoxContainer.new()
 	body.add_child(actions)
-	quick_actions.hide()
-	action_scroll.hide()
 	panel.hide()
 
 func field_safe() -> bool:
@@ -81,66 +71,41 @@ func show_pda():
 
 func show_pda_home():
 	if not field_safe(): return
+	var next := goals.current_objective()
+	var step := goals.objective_details(next)
+	open_panel("PDA",step.label,goals.summary(step))
+	if step.has("at") and world.active_business<0:
+		add_choice("Show on map",goals.map_objective.bind(next))
+	if next!=goals.NONE:
+		add_choice("Quest details",goals.show_details.bind(next))
+	var links := add_row()
+	add_choice("Quests",show_quests,false,links)
+	add_choice("Supplies",show_supplies,false,links)
+	add_choice("Savings",goals.show_savings,false,links)
+
+func show_quests():
 	var story = world.adventure
-	var pinned := goals.objective_details()
-	open_panel("PDA","Ship investigation • %d/4 installed" % story.seen_count(story.installed),goals.summary(pinned))
-	body.get_parent().custom_minimum_size.x = 570
-	description.add_theme_font_size_override("font_size",20)
-	quick_control("Pin objective",goals.show_objectives)
-	quick_control("Map objective",goals.map_objective,not pinned.has("at") or world.active_business>=0)
-	quick_control("Savings goal",goals.show_savings)
-	quick_actions.show()
-	use_action_scroll()
-	var links := HBoxContainer.new()
-	links.add_theme_constant_override("separation",8)
-	actions.add_child(links)
-	for link in [["Side stories",story.show_side_stories],["Supplies",show_supplies]]:
-		var button := panel.button(links,link[0])
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.pressed.connect(link[1])
-	if world.neith.connected:
-		var network := panel.button(links,"Lost & Found")
-		network.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		network.pressed.connect(world.neith.show_board)
-	for part in range(story.PARTS.size()):
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation",8)
-		actions.add_child(row)
-		var bit: int = story.bit(part)
-		var details := panel.button(row,story.PARTS[part])
-		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		details.pressed.connect(story.show_lead.bind(part))
-		var installed: bool = (story.installed&bit)!=0
-		var recovered: bool = (story.recovered&bit)!=0
-		var site: int = story.casebook.next_station(part)
-		var caption := "Installed" if installed else ("Install at pod" if recovered else ("Map next clue" if site>=0 else "Map recovery"))
-		var guide := panel.button(row,caption)
-		guide.custom_minimum_size.x = 141.0
-		guide.disabled = installed or (not recovered and world.active_business>=0)
-		if recovered:
-			guide.pressed.connect(story.show_lead.bind(part))
-		elif site>=0:
-			guide.pressed.connect(story.casebook.pin_station.bind(site))
-		else:
-			guide.pressed.connect(story.show_on_map.bind(part))
-	if world.area51.fog_known:
-		add_choice("Operation Graywater",world.area51.read_fog_account)
+	open_panel("Quests","Pick a quest","")
+	var main := add_row()
+	add_choice("Ship parts",story.show_investigation,false,main)
+	add_choice("Side quests",story.show_side_stories,false,main)
+	if world.area51.fog_known or world.neith.connected:
+		var stories := add_row()
+		if world.area51.fog_known:
+			add_choice("Graywater",world.area51.read_fog_account,false,stories)
+		if world.neith.connected:
+			add_choice("Lost & Found",world.neith.show_board,false,stories)
+	var footer := add_row()
 	if story.orbit_complete:
-		add_choice("Relay Nine message" if story.signals.message_read else "New message from Relay Nine",story.show_relay_message)
+		add_choice("Relay Nine message" if story.signals.message_read else "New message from Relay Nine",
+			story.show_relay_message,false,footer)
+	add_choice("Back to PDA",show_pda_home,false,footer)
 
-func use_action_scroll():
-	if actions.get_parent()!=action_scroll:
-		actions.reparent(action_scroll,false)
-	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	action_scroll.scroll_vertical = 0
-	action_scroll.show()
-
-func quick_control(label: String, action: Callable, disabled: bool = false):
-	var button := panel.button(quick_actions,label)
-	button.custom_minimum_size.y = 42
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.disabled = disabled
-	button.pressed.connect(action)
+func add_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",8)
+	actions.add_child(row)
+	return row
 
 func widen_note():
 	body.get_parent().custom_minimum_size.x = 570
@@ -161,25 +126,21 @@ func open_panel(heading: String, subtitle: String, words: String):
 	world.stick_base.hide()
 	field_button.hide()
 	world.adventure.hide_action()
-	quick_actions.hide()
-	for button in quick_actions.get_children():
-		quick_actions.remove_child(button)
-		button.queue_free()
-	if actions.get_parent()!=body: actions.reparent(body,false)
-	action_scroll.hide()
 	for button in actions.get_children():
 		actions.remove_child(button)
 		button.queue_free()
 	panel.heading.text = heading
 	title.text = subtitle
-	body.get_parent().custom_minimum_size.x = 500
+	title.visible = not subtitle.is_empty()
+	body.get_parent().custom_minimum_size.x = 570
 	description.remove_theme_font_size_override("font_size")
 	description.text = words
 	description.visible = not words.is_empty()
 	panel.show()
 
-func add_choice(label: String, callback: Callable, disabled: bool = false):
-	var button := panel.button(actions,label)
+func add_choice(label: String, callback: Callable, disabled: bool = false, row: HBoxContainer = null):
+	var button := panel.button(actions if row==null else row,label)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.add_theme_font_size_override("font_size",17)
 	button.disabled = disabled
 	button.pressed.connect(callback)

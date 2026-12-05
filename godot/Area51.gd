@@ -7,7 +7,7 @@ const HATCH := Compound.HATCH
 const LADDER_EXIT := Compound.LADDER_EXIT
 const VENT_EXIT := Compound.VENT_EXIT
 const FOG_REPORT := Vector3(130.16,0,-138.74)
-const FOG_ACCOUNT := "Operation Graywater started the fog in Eastbank. The Men in Black opened the old storm line and fed their mist into the bog to hide crash debris and keep witnesses away. The fog never stayed inside the perimeter."
+const FOG_ACCOUNT := "The Men in Black made the fog to hide crash debris. It spread through the sewer into Eastbank."
 const CELL := Vector3(-2.45,0,-2.12)
 const BUNK := Vector3(-2.72,0,-1.86)
 const BUNK_PILLOW := Vector3(-3.73,.42,-2.64)
@@ -89,24 +89,35 @@ func build_fog_report():
 
 func read_fog_account():
 	fog_known = true
+	var ui = world.technology
 	var cases = world.adventure.casebook
 	var stage: int = cases.next_station(cases.graywater_case)
 	var words := FOG_ACCOUNT
+	var subtitle := "Stop the fog pump"
+	var porch_open: bool = world.bog_town.porch_open()
 	if stage>=0:
-		words += "\n\nFollow the west boardwalk service tags to the live bypass."
-	elif not world.bog_town.porch_open():
-		words += "\n\nThe west outlet is off. Check the boarded house near the outfall tomorrow morning."
-	world.technology.open_panel("Operation Graywater","Eastbank storm line • Internal log",words)
-	world.technology.widen_note()
-	world.technology.add_choice("The Graywater Bypass" if stage>=0 else "The Graywater Bypass ✓",cases.show_file.bind(cases.graywater_case))
-	if stage>=0 and world.active_business<0:
-		world.technology.add_choice("Map next clue",cases.pin_station.bind(stage))
-	if stage<0 and world.bog_town.porch_open() and world.active_business<0:
-		world.technology.add_choice("Map Hollis’s porch",world.bog_town.map_porch)
-	if world.bog_town.hollis_heard:
-		world.technology.add_choice("Read Hollis’s account",world.bog_town.show_hollis_account)
+		words += "\n\n"+cases.next_step_text(cases.graywater_case)
+	elif world.bog_town.hollis_heard:
+		subtitle = "Quest complete"
+	elif porch_open:
+		subtitle = "Talk to Hollis"
+		words = "Visit the porch by the sewer during the day."
 	else:
-		world.technology.add_choice("Close",world.technology.close_panel)
+		subtitle = "Visit Hollis tomorrow"
+		words = "The fog is clearing. Visit the house by the sewer in the morning."
+	ui.open_panel("Operation Graywater",subtitle,words)
+	if stage>=0:
+		cases.add_next_step(cases.graywater_case)
+		if cases.state(cases.graywater_case).evidence!=0:
+			ui.add_choice("Clues found",cases.show_clues.bind(cases.graywater_case))
+	elif porch_open and world.active_business<0 and not world.bog_town.hollis_heard:
+		ui.add_choice("Map Hollis’s porch",world.bog_town.map_porch)
+	if world.bog_town.hollis_heard:
+		ui.add_choice("Read Hollis’s story",world.bog_town.show_hollis_account)
+	var row = ui.add_row()
+	if not world.bog_town.hollis_heard:
+		ui.add_choice("Track quest",ui.goals.follow_quest.bind(ui.goals.GRAYWATER),false,row)
+	ui.add_choice("Back to quests",ui.show_quests,false,row)
 
 static func build_room(game: Node3D, room: Node3D):
 	var wall := Color("#3d5155")

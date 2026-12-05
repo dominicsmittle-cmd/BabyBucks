@@ -134,12 +134,13 @@ func show_board():
 		for index in offers():
 			ui.add_choice(JOBS[index].name,show_job.bind(index))
 	else:
-		ui.description.text = "New offers arrive tomorrow." if settled_day==world.day else "Accept assignments from the pod workstation or Iven’s market relay."
+		ui.description.text = "Check back tomorrow for more jobs." if settled_day==world.day else "Pick up a job at your pod or from Iven at the market."
 		ui.description.show()
-	ui.add_choice("Neith evacuation log",show_origin)
+	var row = ui.add_row()
 	if world.active_business<0:
-		ui.add_choice("Map hidden market hatch",map_hatch)
-	ui.add_choice("Close",ui.close_panel)
+		ui.add_choice("Map hidden market hatch",map_hatch,false,row)
+	ui.add_choice("Neith evacuation log",show_origin,false,row)
+	ui.add_choice("Back to quests",ui.show_quests)
 
 func offers() -> Array[int]:
 	var first := posmod(world.day-1,DECOY)
@@ -150,26 +151,32 @@ func show_job(index: int):
 	var assignment: Dictionary = JOBS[index]
 	var ui = world.technology
 	var words: String = assignment.brief
+	var caption: String = "%d Pyrite Shards • %s" % [assignment.pay,assignment.sender]
 	if job==index and finished():
-		words = "Take the parcel to Iven at the Undermarket relay." if index==DELIVERY else "Assignment complete. Collect your reward at the pod workstation or from Iven."
+		words = "Bring the parcel to Iven at the market." if index==DELIVERY else "Pick up your reward at the pod or from Iven."
 	elif job==index:
-		words += "\n\nNext • "+str(assignment.steps[step][1])
-	ui.open_panel(assignment.name,"%s · %s · %d Pyrite Shards" % [assignment.kind,assignment.sender,assignment.pay],words)
+		caption = assignment.steps[step][1]
+		words = assignment.steps[step][2]
+	ui.open_panel(assignment.name,caption,words)
 	if job==index:
 		if finished():
 			ui.add_choice("Collect %d Pyrite Shards" % assignment.pay,claim,not can_claim())
 			if job==DELIVERY and world.active_business<0: ui.add_choice("Map hidden market hatch",map_hatch)
+			elif not can_claim() and world.active_business<0:
+				ui.add_choice("Show on map",ui.goals.map_objective.bind(ui.goals.LOST_FOUND))
 		elif world.active_business<0:
-			ui.add_choice("Map next stop",map_job)
-		if at_relay(): ui.add_choice("Drop assignment",drop_job)
+			ui.add_choice("Show on map",map_job)
 	elif job<0 and settled_day!=world.day and at_relay() and index in offers():
 		ui.add_choice("Accept assignment",accept.bind(index))
-	ui.add_choice("Back to Lost & Found",show_board)
+	var row = ui.add_row()
+	if job==index and at_relay(): ui.add_choice("Drop assignment",drop_job,false,row)
+	ui.add_choice("Back to Lost & Found",show_board,false,row)
 
 func accept(index: int):
 	if not connected or not at_relay() or job>=0 or settled_day==world.day or index not in offers(): return
 	job = index
 	step = 0
+	world.technology.goals.objective = world.technology.goals.LOST_FOUND
 	update_sites()
 	show_job(index)
 

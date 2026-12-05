@@ -54,7 +54,7 @@ const SITE_POINTS := [
 ]
 const PART_MASK := (1<<(Part.RADIATOR+1))-1
 const READ_MASK := (1<<Site.MINE_FEED)|(1<<Site.MINE_COOLANT)|(1<<Site.RUINS_PUMP)|(1<<Site.RUINS_GARDEN) \
-	|(1<<Site.CLIFF_SURVEY)|(1<<Site.RANGER_POST)|(1<<Site.GRAVE_LEDGER)|(1<<Site.GRAVE_STONE) \
+	|(1<<Site.CLIFF_SURVEY)|(1<<Site.RANGER_STATION)|(1<<Site.RANGER_POST)|(1<<Site.GRAVE_LEDGER)|(1<<Site.GRAVE_STONE) \
 	|(1<<Site.BOG_FIRST_TAG)|(1<<Site.BOG_SECOND_TAG)|(1<<Site.CLIFF_VALLEY)
 const MAX_ATTENTION := 3
 const SHROUD_COST := 2
@@ -339,7 +339,7 @@ func show_site(index: int):
 			show_part(index,Part.RADIATOR,"The knock comes from a loose return valve. Beneath the workbench, a service hatch opens into the same compartment as the salvage rack.")
 			offer_part(index,Part.RADIATOR,"Open the service compartment")
 		Site.RANGER_STATION:
-			story("The Empty Lookout","A ranger logged radio calls coming from an empty lookout. The entry names a trail marker at the first bend and a relay farther uphill. She left instructions for a shield in the relay housing.")
+			reveal(index,"The ranger heard calls from an empty lookout. Read the marker at the first bend.")
 		Site.RANGER_POST:
 			reveal(index,"The marker says the crew unhooked the red wire when the relay went out of service. The orange and green wires still feed the trail lamps.")
 		Site.RANGER_RELAY:
@@ -664,48 +664,52 @@ func next_day():
 	quarry.next_day()
 
 func show_investigation():
-	var notes = world.technology
-	var installed_count := seen_count(installed)
-	var heading := "Ship investigation"
-	var words := "Investigate the four leads in any order. Once you recover a part, install it at the pod workstation."
-	if installed==PART_MASK:
-		words = "All four systems are installed. Check launch readiness at the pod workstation."
-	if orbit_complete: words = "You reached orbit. Your flight record is saved at the workstation."
-	notes.open_panel(heading,"%d/%d installed  •  Attention %d/%d" % [installed_count,PARTS.size(),attention,MAX_ATTENTION],words)
-	for part in range(PARTS.size()):
-		var state: String = "Installed" if installed&bit(part) else ("Recovered" if recovered&bit(part) else REGIONS[part])
-		notes.add_choice(PARTS[part]+" · "+state,show_lead.bind(part))
-	notes.add_choice("Back to PDA",notes.show_pda_home)
+	var ui = world.technology
+	ui.open_panel("Ship parts","%d of %d installed" % [seen_count(installed),PARTS.size()],"")
+	for group in range(2):
+		var row = ui.add_row()
+		for part in range(group*2,group*2+2):
+			ui.add_choice(PARTS[part]+(" ✓" if installed&bit(part) else ""),show_lead.bind(part),false,row)
+	ui.add_choice("Back to quests",ui.show_quests)
 
 func show_lead(part: int):
-	var notes = world.technology
-	var words: String = HINTS[part]
-	if recovered&bit(part)!=0: words = "Recovered. Install it at the pod workstation." if installed&bit(part)==0 else "You installed this component."
-	if part==Part.REGULATOR and quarry.regulator_stowed: words = "The regulator is in the pod lockbox. Take it out when you’re ready to install it."
-	if part==Part.RADIATOR and not (recovered&bit(part)) and signals.listening():
-		words = "Tracing the Eastbank knocks. Follow the next ripple or mark it on the map. Stay on the boards."
-	if part==Part.RADIATOR and (recovered&bit(part))!=0:
-		words += " The repair stamp shows E.R. pressure-tested it before your crash."
-	if part==Part.ANTENNA and both_cliff_readings() and not (recovered&bit(part)):
-		words = "Both overlooks picked up the same two-pulse carrier. The sheltered winch below the ridge can reel in the antenna."
-	notes.open_panel(PARTS[part],REGIONS[part],words)
-	var case_title := "Field case · "+casebook.linked_title(part)
-	if casebook.done(part): case_title += " ✓"
-	notes.add_choice(case_title,casebook.show_file.bind(part))
-	if world.active_business<0 and (recovered&bit(part)==0 or part==Part.COMPUTER):
-		notes.add_choice("Show area on map",show_on_map.bind(part))
-		if part==Part.REGULATOR: notes.add_choice("Show service hatch on map",focus_map.bind(sites[Site.MINE_HATCH].global_position))
-		if part==Part.COMPUTER: notes.add_choice("Show cistern on map",focus_map.bind(sites[Site.RUINS_CISTERN].global_position))
-		if part==Part.ANTENNA:
-			notes.add_choice("Show exposed relay on map",focus_map.bind(sites[Site.CLIFF_RELAY].global_position))
-			if both_cliff_readings(): notes.add_choice("Show winch on map",focus_map.bind(sites[Site.CLIFF_WINCH].global_position))
-			else: notes.add_choice("Show summit on map",focus_map.bind(sites[Site.CLIFF_SURVEY].global_position))
-		if part==Part.RADIATOR and signals.listening(): notes.add_choice("Show next knock on map",focus_map.bind(signals.next_knock()))
-		if part==Part.RADIATOR and signals.dock_found(): notes.add_choice("Show maintenance dock on map",focus_map.bind(sites[Site.BOG_MAINTENANCE].global_position))
-	if part==Part.COMPUTER and recovered&bit(part)!=0:
-		notes.add_choice("Flight computer recording",show_flight_recording.bind(true))
-	if part==Part.REGULATOR: notes.add_choice("Quarry witness log",show_quarry_report)
-	notes.add_choice("Back to PDA",notes.show_pda_home)
+	var ui = world.technology
+	var step: Dictionary = ui.goals.objective_details(part)
+	ui.open_panel(PARTS[part],step.label,step.get("bring",""))
+	if step.has("at") and world.active_business<0:
+		ui.add_choice("Show on map",ui.goals.map_objective.bind(part))
+	var row = ui.add_row()
+	ui.add_choice("Track quest",ui.goals.follow_quest.bind(part),false,row)
+	if not casebook.done(part):
+		ui.add_choice("Find clues",casebook.show_file.bind(part),false,row)
+	var footer = ui.add_row()
+	ui.add_choice("Other routes",show_part_extras.bind(part),false,footer)
+	ui.add_choice("Back to ship parts",show_investigation,false,footer)
+
+func show_part_extras(part: int):
+	var ui = world.technology
+	ui.open_panel(PARTS[part],"Other routes",HINTS[part])
+	if world.active_business<0 and not recovered&bit(part):
+		var row = ui.add_row()
+		ui.add_choice("Map area",show_on_map.bind(part),false,row)
+		match part:
+			Part.REGULATOR:
+				ui.add_choice("Map service hatch",focus_map.bind(sites[Site.MINE_HATCH].global_position),false,row)
+			Part.COMPUTER:
+				ui.add_choice("Map cistern",focus_map.bind(sites[Site.RUINS_CISTERN].global_position),false,row)
+			Part.ANTENNA:
+				ui.add_choice("Map east relay",focus_map.bind(sites[Site.CLIFF_RELAY].global_position),false,row)
+				var target: int = Site.CLIFF_WINCH if both_cliff_readings() else Site.CLIFF_SURVEY
+				ui.add_choice("Map winch" if both_cliff_readings() else "Map lookout",focus_map.bind(sites[target].global_position),false,row)
+			Part.RADIATOR:
+				if signals.listening(): ui.add_choice("Map next knock",focus_map.bind(signals.next_knock()),false,row)
+				if signals.dock_found(): ui.add_choice("Map hidden dock",focus_map.bind(sites[Site.BOG_MAINTENANCE].global_position),false,row)
+	var footer = ui.add_row()
+	if part==Part.COMPUTER and recovered&bit(part):
+		ui.add_choice("Flight computer recording",show_flight_recording.bind(true),false,footer)
+	if part==Part.REGULATOR:
+		ui.add_choice("Quarry witness log",show_quarry_report,false,footer)
+	ui.add_choice("Back",show_lead.bind(part),false,footer)
 
 func show_quarry_report():
 	var notes = world.technology
@@ -724,6 +728,33 @@ func recovery_map_target(part: int) -> Vector3:
 	if part==Part.RADIATOR: target = sites[Site.BOG_LANDING].global_position
 	return target
 
+func recovery_step(part: int) -> Dictionary:
+	match part:
+		Part.REGULATOR:
+			if quarry.after_hours():
+				return {"label":"Find the quarry’s east ladder","bring":"The main gate is closed at night.","at":sites[Site.MINE_HATCH].global_position}
+			return {"label":"Go to the quarry entrance","bring":"The regulator is inside the mine.","at":District.QUARRY_GATE}
+		Part.COMPUTER:
+			if not saw(Site.RUINS_PUMP):
+				return {"label":"Read the pump carving","bring":"Old Pump Court","at":sites[Site.RUINS_PUMP].global_position}
+			if not saw(Site.RUINS_GARDEN):
+				return {"label":"Read the garden carving","bring":"Sunken Garden","at":sites[Site.RUINS_GARDEN].global_position}
+			return {"label":"Open the watchtower vault","bring":"Use the carvings to set the two dials.","at":sites[Site.RUINS_VAULT].global_position}
+		Part.ANTENNA:
+			if both_cliff_readings():
+				return {"label":"Use the sheltered winch","bring":"Northside Cliffs","at":sites[Site.CLIFF_WINCH].global_position}
+			return {"label":"Tune the east relay","bring":"Find the signal with two pulses.","at":sites[Site.CLIFF_RELAY].global_position}
+		Part.RADIATOR:
+			if signals.dock_found():
+				return {"label":"Open the dock’s service box","bring":"Eastbank maintenance dock","at":sites[Site.BOG_MAINTENANCE].global_position}
+			if signals.listening():
+				return {"label":"Follow the next knock","bring":"Stay on the boardwalk.","at":signals.next_knock()}
+			for tag in [Site.BOG_FIRST_TAG,Site.BOG_SECOND_TAG]:
+				if not saw(tag):
+					return {"label":"Read "+site_name(tag).to_lower(),"bring":"Eastbank boardwalk","at":sites[tag].global_position}
+			return {"label":"Open the salvage rack","bring":"Eastbank boardwalk","at":sites[Site.BOG_PILINGS].global_position}
+	return {}
+
 func focus_map(map_target: Vector3):
 	if not world.technology.field_safe() or world.active_business>=0: return
 	world.technology.close_panel()
@@ -736,25 +767,44 @@ func focus_map(map_target: Vector3):
 
 func show_side_stories():
 	var notes = world.technology
-	notes.open_panel("Side stories","","Local mysteries with their own rewards.")
-	notes.add_choice("The Empty Lookout"+(" · Complete" if ranger_done else ""),show_ranger_lead)
-	notes.add_choice("The Last Ferry"+(" · Complete" if ferry_ending else ""),show_ferry_lead)
-	notes.add_choice("Town quests",casebook.show_town)
-	notes.add_choice("Keepsakes",casebook.show_keepsakes)
-	notes.add_choice("Back to PDA",notes.show_pda_home)
+	notes.open_panel("Side quests","Pick a quest","")
+	notes.add_choice("The Empty Lookout"+(" ✓" if ranger_done else ""),show_ranger_lead)
+	notes.add_choice("The Last Ferry"+(" ✓" if ferry_ending else ""),show_ferry_lead)
+	var row = notes.add_row()
+	notes.add_choice("Town quests",casebook.show_town,false,row)
+	notes.add_choice("Keepsakes",casebook.show_keepsakes,false,row)
+	notes.add_choice("Back to quests",notes.show_quests)
 
 func show_ranger_lead():
 	var notes = world.technology
-	var words := "Look for the ranger's log at the Pinewatch trailhead. The marker at the first bend points toward the relay."
+	var next := Site.RANGER_STATION
+	var words := "Read the ranger’s log at the Pinewatch trailhead."
+	if saw(Site.RANGER_STATION):
+		next = Site.RANGER_POST
+		words = "Read the marker at the first bend."
+	if saw(Site.RANGER_POST):
+		next = Site.RANGER_RELAY
+		words = "Use the clue from the marker to open the relay."
 	if ranger_done: words = "Shielding pattern recovered. Craft the signal shroud at the pod workstation."
 	notes.open_panel("The Empty Lookout","Pinewatch Forest",words)
+	if not ranger_done and world.active_business<0:
+		notes.add_choice("Show on map",casebook.pin_location.bind(sites[next].global_position,site_name(next)))
 	notes.add_choice("Back to side stories",show_side_stories)
 
 func show_ferry_lead():
 	var notes = world.technology
-	var words := "Read the ledger beside the cemetery gate. The memorial in the first rows remembers a crew and their last crossing."
+	var next := Site.GRAVE_LEDGER
+	var words := "Read the ledger beside the cemetery gate."
+	if saw(Site.GRAVE_LEDGER):
+		next = Site.GRAVE_STONE
+		words = "Read the ferry crew’s memorial."
+	if saw(Site.GRAVE_LEDGER) and saw(Site.GRAVE_STONE):
+		next = Site.GRAVE_RECORDER
+		words = "Listen to the old ferry recorder."
 	if ferry_ending!=0: words = "The captain’s recording is safe. Your Harbor Signal Jacket is in the PDA wardrobe."
 	notes.open_panel("The Last Ferry","Old cemetery",words)
+	if ferry_ending==0 and world.active_business<0:
+		notes.add_choice("Show on map",casebook.pin_location.bind(sites[next].global_position,site_name(next)))
 	notes.add_choice("Back to side stories",show_side_stories)
 
 func at_workstation() -> bool:
@@ -769,14 +819,18 @@ func show_workstation():
 	if quarry.regulator_stowed: words = "Take the fuel regulator out of the pod lockbox when you’re ready to install it."
 	if installed==PART_MASK: words = "All systems online. Check the launch panel when you’re ready to leave."
 	notes.open_panel("Alien workstation","%d/%d installed" % [seen_count(installed),PARTS.size()],words)
+	var install_row: HBoxContainer
+	var count := 0
 	for part in range(PARTS.size()):
-		if pending&bit(part)!=0 and (part!=Part.REGULATOR or not quarry.regulator_stowed):
-			notes.add_choice("Install "+PARTS[part].to_lower(),install.bind(part))
+		if pending&bit(part)==0 or (part==Part.REGULATOR and quarry.regulator_stowed): continue
+		if count%2==0: install_row = notes.add_row()
+		notes.add_choice("Install "+PARTS[part].to_lower(),install.bind(part),false,install_row)
+		count += 1
 	if installed==PART_MASK: notes.add_choice("Launch controls",show_launch_controls)
 	if ranger_done and not shroud: notes.add_choice("Craft signal shroud · 2 scrap metal",craft_shroud,world.collected_litter[3]<SHROUD_COST)
-	notes.add_choice("Alien Lost & Found",world.neith.show_board)
-	notes.add_choice("Ship investigation",show_investigation)
-	notes.add_choice("Close",notes.close_panel)
+	var row = notes.add_row()
+	notes.add_choice("Alien Lost & Found",world.neith.show_board,false,row)
+	notes.add_choice("Ship parts",show_investigation,false,row)
 
 func install(part: int):
 	if not at_workstation() or part not in range(PARTS.size()) or not recovered&bit(part) or installed&bit(part): return

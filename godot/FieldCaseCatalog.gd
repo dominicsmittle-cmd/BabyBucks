@@ -4,25 +4,23 @@ const Southside := preload("res://Southside.gd")
 
 const GRAYWATER := {
 	"id":"graywater_bypass","title":"The Graywater Bypass",
-	"hook":"Area 51 left an auxiliary fog pump running in Eastbank. Follow the bypass records and shut down the branch that feeds the sewer outfall.",
 	"evidence":[
-		{"name":"Bypass service tag","where":"Eastbank · West boardwalk entrance","at":Vector3(138.35,0,-130.8),
-			"directions":"From the sewer outfall, head east to the west boardwalk. The service tag is near the end of the north spur.",
-			"text":"Outlet W-2 sends mist to the west storm drain. The other outlets feed the main Eastbank network. The tag marks W-2 as the only branch you can shut off here."},
-		{"name":"Pump handover note","where":"Eastbank · Main boardwalk","at":Vector3(149.2,0,-112.6),
-			"directions":"Follow the west boardwalk south to the fork, then turn east along the long crossing.",
-			"text":"The crew left the bypass in RECIRCULATE to keep the fog flowing. Switch to DRAIN before closing the outlet or the control will open it again."},
+		{"name":"Pump tag","where":"Eastbank · West boardwalk entrance","at":Vector3(138.35,0,-130.8),
+			"directions":"Find the tag where the west boardwalk starts.",
+			"text":"W-2 sends fog to the sewer. That’s the pump to stop."},
+		{"name":"Pump note","where":"Eastbank · Main boardwalk","at":Vector3(149.2,0,-112.6),
+			"directions":"Follow the boardwalk south. Turn east at the fork.",
+			"text":"Choose DRAIN to stop the fog. RECIRCULATE keeps it going."},
 	],
-	"terminal":{"name":"Graywater bypass controls","where":"Eastbank · North fork of the main boardwalk","at":Vector3(175.15,0,-116.8),
-		"text":"The bypass pipes run under the boards. Match the outlet and switch position using the service tag and handover note."},
-	"tasks":[{"choices":["W-2, then Drain","W-2, then Recirculate","Main network, then Drain"],"answer":0}],
-	"result":"The W-2 pump winds down and the fog thins around the west outfall. The main Eastbank network is still running. Your PDA saves the maintenance record and the proof that Area 51 built it.",
+	"terminal":{"name":"Pump controls","where":"Eastbank · North fork of the main boardwalk","at":Vector3(175.15,0,-116.8),
+		"text":"Which pump and setting will stop the fog by the sewer?"},
+	"tasks":[{"choices":["W-2, then Drain","W-2, then Recirculate","Main pump, then Drain"],"answer":0}],
+	"result":"The fog is clearing by the sewer. Visit the house by the pipe tomorrow morning.",
 }
 
 const CASES := [
 	{
 		"id":"quarry_pressure","title":"The Last Shift",
-		"hook":"Work out why the Quarry’s regulator was sealed and how to release its safety clamp.",
 		"evidence":[
 			{"name":"Shift incident report","where":"Quarry service shed · West of the trailhead","at":Vector3(-95,0,87.7),
 				"text":"The upper line carried air after the cave-in. Pressure stayed trapped in the lower line. Mara circled LOWER RETURN on the incident sheet."},
@@ -42,7 +40,6 @@ const CASES := [
 	},
 	{
 		"id":"ruins_archive","title":"The Buried Survey",
-		"hook":"Rebuild the old survey’s calibration so the flight computer’s cradle will release.",
 		"evidence":[
 			{"name":"Survey index","where":"Historic Old Town · History desk walkway","at":Vector3(-223.5,0,-53.1),
 				"text":"The original survey was stamped with a reed. Later public copies used a tower. Only the original can configure the hidden cradle."},
@@ -61,7 +58,6 @@ const CASES := [
 	},
 	{
 		"id":"cliff_harmonics","title":"The Third Echo",
-		"hook":"Separate the real carrier from two relay echoes before the antenna can be uncoupled.",
 		"evidence":[
 			{"name":"Repeater service slip","where":"Northside Cliffs · Trail entrance","at":Vector3(-22.1,0,-84.5),
 				"text":"The east repeater duplicates the strongest sound. When a pair arrives together, use the weaker reading. The strong reading is the echo."},
@@ -80,7 +76,6 @@ const CASES := [
 	},
 	{
 		"id":"eastbank_manifest","title":"Under the Waterline",
-		"hook":"Reconstruct a ferry shipment and reopen the transfer sling that holds the radiator.",
 		"evidence":[
 			{"name":"Night ferry waybill","where":"Eastbank · Tackle shop approach","at":Vector3(221.25,0,-87.5),
 				"text":"Rook’s repaired heat exchanger shipped as crate 27. The crew hid it under a shipment labeled gear housing, with a blue stripe on the crate."},
@@ -99,7 +94,6 @@ const CASES := [
 	},
 	{
 		"id":"wrong_address","title":"Wrong Address","reward":"Pressed violet bookmark",
-		"hook":"Trace an undelivered letter to the person who kept waiting for it.",
 		"evidence":[
 			{"name":"Unclaimed letter","where":"Post office · Rear public walkway","at":Vector3(45.5,0,37.4),
 				"text":"A letter for Tessa says: ‘I still leave your violet on the library step.’ The number 16 has been crossed out twice."},
@@ -113,7 +107,6 @@ const CASES := [
 	},
 	{
 		"id":"last_picture","title":"The Last Picture","reward":"Pinewatch photo print",
-		"hook":"Help a ranger restore the final photo on a weather-damaged roll.",
 		"evidence":[
 			{"name":"Camera trap sleeve","where":"Pinewatch · Along the ranger trail","at":Vector3(133.6,0,78.3),
 				"text":"The last frame shows a crooked pine and two pale stones. The sleeve says it was taken at the station facing the rising sun."},
@@ -127,7 +120,6 @@ const CASES := [
 	},
 	{
 		"id":"bell_below","title":"The Bell Below","reward":"Brass ferry striker",
-		"hook":"Find out why the ferry crew buried its spare bell, then decide where it belongs.",
 		"evidence":[
 			{"name":"Bellmaker’s tally","where":"Eastbank · North boardwalk entrance","at":Vector3(113.4,0,-143.4),
 				"text":"The original bell cracked on the last crossing. This one is the practice bell the crew used to teach new deckhands."},
@@ -141,7 +133,6 @@ const CASES := [
 	},
 	{
 		"id":"spare_seat","title":"The Spare Seat","reward":"Carved maple leaf",
-		"hook":"Find out who the lake caretaker saved a seat for every Sunday.",
 		"evidence":[
 			{"name":"Sunday picnic note","where":"Maple Lake · North picnic walk","at":Vector3(7.4,0,86.3),
 				"text":"The extra chair was for a traveler who never knew where they would be on Sundays. The caretaker’s only request was to leave it by the water."},
@@ -155,7 +146,6 @@ const CASES := [
 	},
 	{
 		"id":"blue_hour","title":"Blue Hour","reward":"Hand-painted sky card",
-		"hook":"Finish a painter’s lost color study using notes from opposite sides of town.",
 		"evidence":[
 			{"name":"Painter’s color card","where":"Westwood Market · Public road frontage","at":Vector3(-89.8,0,-74.9),
 				"text":"The painter used slate for the hills and a warm edge for the final window. The window held on to sunset after the hill went blue."},
@@ -169,7 +159,6 @@ const CASES := [
 	},
 	{
 		"id":"lantern_keeper","title":"The Lantern Keeper","reward":"Green lantern lens",
-		"hook":"Piece together the last instructions of the keeper who walked home after every closing.",
 		"evidence":[
 			{"name":"Keeper’s inventory","where":"Overgrown Ruins · Sunken Garden east trail","at":Vector3(-114.8,0,-175.0),
 				"text":"The red lens meant a road was closed. The green lens meant the path was still open to anyone walking home."},

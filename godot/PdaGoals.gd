@@ -2,9 +2,12 @@ extends RefCounted
 
 const Pod := preload("res://EscapePod.gd")
 const Market := preload("res://NeithMarket.gd")
+const Cases := preload("res://FieldCaseCatalog.gd")
 const NONE := -1
 const GRAYWATER := 4
 const LOST_FOUND := 5
+const TOWN_START := 6
+const FIRST_TOWN_CASE := 4
 const FISHING := 0
 const SHED := 1
 const RESERVE := 2
@@ -17,79 +20,107 @@ var savings := NONE
 func setup(game: Node3D):
 	world = game
 
-func objective_details() -> Dictionary:
+func current_objective() -> int:
+	if objective!=NONE and not finished(objective): return objective
 	var story = world.adventure
-	if objective==NONE: return {"label":"Choose an objective"}
-	if objective in range(story.PARTS.size()):
-		var part: String = story.PARTS[objective]
-		if story.installed&story.bit(objective): return {"label":part+" installed"}
-		if story.recovered&story.bit(objective):
-			var bring := "Take the regulator from the pod lockbox." if objective==0 and story.quarry.regulator_stowed else "Bring the recovered part."
-			return {"label":part+" • Pod workstation","bring":bring,"at":Pod.HOLE}
-		var site: int = story.casebook.next_station(objective)
-		if site>=0: return station_details(site,"Bring the PDA.")
-		return {"label":part+" • "+story.REGIONS[objective],"bring":"Bring the clues you collected.","at":story.recovery_map_target(objective)}
-	if objective==GRAYWATER:
+	if world.neith.job>=0: return LOST_FOUND
+	if world.area51.fog_known and not world.bog_town.hollis_heard: return GRAYWATER
+	for part in range(story.PARTS.size()):
+		if not story.installed&story.bit(part): return part
+	return NONE
+
+func finished(next: int) -> bool:
+	if next in range(FIRST_TOWN_CASE): return bool(world.adventure.installed&world.adventure.bit(next))
+	if next==GRAYWATER: return world.bog_town.hollis_heard
+	if next==LOST_FOUND: return world.neith.job<0
+	return next>=TOWN_START and world.adventure.casebook.done(next-TOWN_START+FIRST_TOWN_CASE)
+
+func case_objective(case_index: int) -> int:
+	if case_index<FIRST_TOWN_CASE: return case_index
+	if case_index==world.adventure.casebook.graywater_case: return GRAYWATER
+	return TOWN_START+case_index-FIRST_TOWN_CASE
+
+func objective_details(next: int) -> Dictionary:
+	var story = world.adventure
+	if next==NONE: return {"label":"All ship parts installed","bring":"Pick a quest or visit the pod to launch."}
+	if next in range(story.PARTS.size()):
+		var part: String = story.PARTS[next]
+		if story.installed&story.bit(next): return {"label":part+" installed"}
+		if story.recovered&story.bit(next):
+			var bring := "Take the regulator out of the lockbox." if next==0 and story.quarry.regulator_stowed else "Install the part at the pod workstation."
+			return {"label":"Install the "+part.to_lower(),"bring":bring,"at":Pod.HOLE}
+		var site: int = story.casebook.next_station(next)
+		if site>=0: return station_details(site)
+		return story.recovery_step(next)
+	if next==GRAYWATER:
 		if not world.area51.fog_known: return {"label":"Operation Graywater"}
 		var site: int = story.casebook.next_station(story.casebook.graywater_case)
-		if site>=0: return station_details(site,"Bring the PDA.")
-		if world.bog_town.hollis_heard: return {"label":"Hollis’s account saved"}
-		return {"label":"Hollis’s porch • Eastbank","bring":"Visit in daylight after the fog clears.","at":world.bog_town.PORCH}
+		if site>=0: return station_details(site)
+		if world.bog_town.hollis_heard: return {"label":"Hollis’s story saved"}
+		if not world.bog_town.porch_open(): return {"label":"Visit Hollis tomorrow","bring":"Go to the house by the sewer in the morning."}
+		return {"label":"Talk to Hollis","bring":"Visit the porch in Eastbank during the day.","at":world.bog_town.PORCH}
+	if next>=TOWN_START:
+		var index := next-TOWN_START+FIRST_TOWN_CASE
+		var site: int = story.casebook.next_station(index)
+		if site>=0: return station_details(site)
+		return {"label":Cases.CASES[index].title+" complete"}
 	if world.neith.job<0:
-		return {"label":"Lost & Found • Pod workstation","bring":"Check the relay for assignments.","at":Pod.HOLE}
+		return {"label":"Check for new jobs","bring":"Use the Lost & Found at your pod.","at":Pod.HOLE}
 	if world.neith.finished():
 		var delivery: bool = world.neith.job==world.neith.DELIVERY
-		return {"label":"Iven’s relay • Undermarket" if delivery else "Lost & Found • Pod workstation",
-			"bring":"Bring the sealed parcel." if delivery else "Collect your Pyrite Shards.","at":Market.HATCH if delivery else Pod.HOLE}
+		return {"label":"Deliver the sealed parcel" if delivery else "Pick up your reward",
+			"bring":"Talk to Iven in the Undermarket." if delivery else "Use the Lost & Found at your pod.",
+			"at":Market.HATCH if delivery else Pod.HOLE}
 	var active: Dictionary = world.neith.JOBS[world.neith.job]
 	var stop: Array = active.steps[world.neith.step]
-	return {"label":"%s • %s" % [stop[1],stop[2]],"bring":"Bring the PDA.","at":world.neith.target()}
+	return {"label":str(stop[1]),"bring":str(stop[2]),"at":world.neith.target()}
 
-func station_details(site: int, bring: String) -> Dictionary:
+func station_details(site: int) -> Dictionary:
 	var story = world.adventure
-	var route: String = "%s • %s" % [story.site_name(site),story.casebook.station_destination(site)]
-	return {"label":route,"bring":bring,"at":story.sites[site].global_position}
+	return {"label":story.casebook.station_instruction(site),"bring":story.casebook.station_destination(site),
+		"at":story.sites[site].global_position,"site":site}
 
 func summary(details: Dictionary) -> String:
-	var line: String = details.label
-	if details.has("bring"): line += "\n"+str(details.bring)
-	return line+"\n"+savings_summary()
+	var lines := PackedStringArray()
+	if details.has("bring"): lines.append(details.bring)
+	if savings!=NONE: lines.append(savings_summary())
+	return "\n".join(lines)
 
 func savings_summary() -> String:
-	if savings==NONE: return "Choose a savings goal"
 	var cash: int = world.cash_cents()
 	match savings:
 		FISHING:
-			if world.fishing_pole and world.fishing_bait>0: return "Fishing rod and bait • Ready"
+			if world.fishing_pole and world.fishing_bait>0: return "Fishing gear is ready."
 			var needed: float = (0.0 if world.fishing_pole else world.ROD_PRICE)+(0.0 if world.fishing_bait>0 else world.BAIT_PRICE)
-			return "Tackle shop • $%.2f / $%.2f for fishing gear" % [cash/100.0,needed]
+			return "Fishing gear • $%.2f of $%.2f" % [cash/100.0,needed]
 		SHED:
-			if world.lot.level>0: return "Salvaged shed • Built"
-			return "Home computer • $%.2f / $7 and %d / 3 cardboard for the shed" % [cash/100.0,world.collected_litter[2]]
+			if world.lot.level>0: return "Shed built."
+			return "Shed • $%.2f of $7 and %d of 3 cardboard" % [cash/100.0,world.collected_litter[2]]
 		RESERVE:
-			return "Cash reserve • $%.2f / $25" % (cash/100.0)
+			return "Save $25 • $%.2f so far" % (cash/100.0)
 	return ""
-
-func show_objectives():
-	var ui = world.technology
-	ui.open_panel("Pin one objective","PDA","")
-	for part in range(world.adventure.PARTS.size()):
-		var name: String = world.adventure.PARTS[part]
-		ui.add_choice(name+(" ✓" if objective==part else ""),set_objective.bind(part))
-	if world.area51.fog_known: ui.add_choice("Operation Graywater",set_objective.bind(GRAYWATER))
-	if world.neith.connected: ui.add_choice("Alien Lost & Found",set_objective.bind(LOST_FOUND))
-	if objective!=NONE: ui.add_choice("Clear objective",set_objective.bind(NONE))
-	ui.use_action_scroll()
 
 func show_savings():
 	var ui = world.technology
-	ui.open_panel("Track one savings goal","PDA","")
+	ui.open_panel("Savings","Pick something to save for","")
 	for index in range(SAVINGS.size()):
 		ui.add_choice(SAVINGS[index]+(" ✓" if index==savings else ""),set_savings.bind(index))
-	if savings!=NONE: ui.add_choice("Clear savings goal",set_savings.bind(NONE))
-	ui.add_choice("Back to PDA",ui.show_pda_home)
+	var footer = ui.add_row()
+	if savings!=NONE: ui.add_choice("Clear goal",set_savings.bind(NONE),false,footer)
+	ui.add_choice("Back to PDA",ui.show_pda_home,false,footer)
 
-func set_objective(next: int):
+func show_details(next: int):
+	if next in range(FIRST_TOWN_CASE):
+		world.adventure.show_lead(next)
+	elif next==GRAYWATER:
+		world.area51.read_fog_account()
+	elif next==LOST_FOUND:
+		if world.neith.job>=0: world.neith.show_job(world.neith.job)
+		else: world.neith.show_board()
+	elif next>=TOWN_START:
+		world.adventure.casebook.show_file(next-TOWN_START+FIRST_TOWN_CASE)
+
+func follow_quest(next: int):
 	objective = next
 	world.technology.show_pda_home()
 
@@ -97,9 +128,11 @@ func set_savings(next: int):
 	savings = next
 	world.technology.show_pda_home()
 
-func map_objective():
-	var details := objective_details()
-	if details.has("at"): world.adventure.casebook.pin_location(details.at,details.label)
+func map_objective(next: int):
+	var details := objective_details(next)
+	if details.has("at"):
+		world.adventure.casebook.pin_location(details.at,details.label,details.get("site",-1))
+		if world.wall_map_open: objective = next
 
 func snapshot() -> Dictionary:
 	return {"objective":objective,"savings":savings}
@@ -108,7 +141,8 @@ func valid_snapshot(data: Variant) -> bool:
 	if not data is Dictionary: return false
 	var pin: Variant = data.get("objective",NONE)
 	var goal: Variant = data.get("savings",NONE)
-	return pin is int and pin in range(NONE,LOST_FOUND+1) and goal is int and goal in range(NONE,SAVINGS.size())
+	return pin is int and pin in range(NONE,TOWN_START+Cases.CASES.size()-FIRST_TOWN_CASE-1) \
+		and goal is int and goal in range(NONE,SAVINGS.size())
 
 func restore(data: Dictionary):
 	objective = data.get("objective",NONE)

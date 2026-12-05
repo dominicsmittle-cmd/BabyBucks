@@ -65,8 +65,7 @@ func check_income():
 	town.day_time = 28.0
 	town.teleport_player(Vector3(-24,0,1.72))
 	town.technology.show_pda()
-	var links: HBoxContainer = town.technology.actions.get_child(0)
-	links.get_child(1).pressed.emit()
+	press_story_option("Supplies")
 	check(town.technology.description.text.contains("Recycling Center") and town.technology.description.text.contains("tackle shop"),
 		"The PDA omitted one of the two income sources")
 	town.technology.close_panel()
@@ -279,6 +278,17 @@ func check_slots_and_bus():
 	check(slots.write(2,next,town.valid_saved_progress),"Manual save write failed")
 	var after_manual: Dictionary = slots.read(town.valid_saved_progress)
 	check(after_manual.slots[0]==saved.slots[0] and slots.newest(after_manual).progress.recycling_cash==10.0,"A manual save changed the autosave")
+	var many_saves := saved.duplicate(true)
+	for i in range(7): many_saves.archive.append(history[0])
+	town.load_menu.open_saves(many_saves,false)
+	town.load_menu.archive_button.pressed.emit()
+	check(town.load_menu.entries.get_child_count()==5 and town.load_menu.next_button.visible,"The archive did not show five saves at a time")
+	town.load_menu.next_button.pressed.emit()
+	check(town.load_menu.entries.get_child_count()==3 and town.load_menu.previous_button.visible and not town.load_menu.next_button.visible,
+		"The last three older saves were unreachable without scrolling")
+	town.load_menu.archive_button.pressed.emit()
+	check(town.load_menu.entries.get_child_count()==slots.COUNT,"Leaving the older saves did not restore the main slots")
+	town.load_menu.hide()
 	DirAccess.remove_absolute(slots.path)
 
 	town.cancel_bus_trip()
@@ -665,12 +675,15 @@ func check_graywater_bypass():
 	check(town.technology.description.text.contains("Men in Black") and town.technology.description.text.contains("fog"),"The outfall log did not explain Graywater")
 	var station: int = cases.next_station(bypass)
 	var destination: Vector3 = story.sites[station].global_position
-	press_story_option("Map next clue")
+	press_story_option("Show next step on map")
 	check(town.wall_map_open and town.camera_focus==destination and cases.waypoint.visible,"The outfall log did not mark the service tag")
 	town.close_wall_map()
 	inspect_bog_clue(station)
 	check(town.technology.description.text.contains("W-2"),"The service tag did not identify the west outlet")
-	town.technology.close_panel()
+	press_story_option("Show next step on map")
+	check(town.wall_map_open and town.camera_focus==story.sites[cases.next_station(bypass)].global_position,
+		"Reading a clue required reopening the quest to find the next step")
+	town.close_wall_map()
 
 	walk_bog(Vector3(138.35,0,-112.6))
 	inspect_bog_clue(cases.next_station(bypass))
@@ -678,7 +691,7 @@ func check_graywater_bypass():
 	town.technology.close_panel()
 	walk_bog(Vector3(175.15,0,-112.6))
 	inspect_bog_clue(cases.next_station(bypass))
-	press_story_option("Main network, then Drain")
+	press_story_option("Main pump, then Drain")
 	check(not cases.done(bypass) and not town.outer_areas.bog_mist.get_shader_parameter("bypass_stopped"),"A wrong setting stopped the west pump")
 	press_story_option("W-2, then Drain")
 	check(cases.done(bypass) and town.outer_areas.bog_mist.get_shader_parameter("bypass_stopped"),"The correct setting did not shut off the west pump")
@@ -709,7 +722,7 @@ func check_graywater_bypass():
 	check(bog.hollis_heard and bog.porch_open(),"The reopened porch or testimony was lost on reload")
 
 func press_story_option(label: String):
-	for button: Button in town.technology.actions.get_children():
+	for button: Button in town.technology.actions.find_children("*","Button",true,false):
 		if button.text==label:
 			button.pressed.emit()
 			return

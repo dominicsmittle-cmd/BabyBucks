@@ -25,7 +25,7 @@ func check(condition: bool, message: String) -> bool:
 	return condition
 
 func choose(label: String):
-	for button in town.technology.actions.get_children():
+	for button in town.technology.actions.find_children("*","Button",true,false):
 		if button is Button and button.text==label:
 			if check(not button.disabled,"Disabled story option: "+label): button.pressed.emit()
 			return
@@ -184,8 +184,7 @@ func check_neith_network():
 	restore_game(wallet_save)
 	check(network.connected and network.shards==1 and network.gear==7 and town.escape_pod.alcove.visible,"Reloading lost the market invite, shards, or pod annex")
 	town.technology.show_pda()
-	var links: HBoxContainer = town.technology.actions.get_child(0)
-	links.get_child(1).pressed.emit()
+	choose("Supplies")
 	choose("Use holo veil")
 	check(network.veil_day==town.day and town.disguise.calibration>30.0,"The purchased veil did not steady the disguise")
 	town.escape_pod.enter()
@@ -284,10 +283,10 @@ func check_field_cases():
 	inspect(Site.CLIFF_RELAY)
 	check(town.technology.panel.heading.text=="Recovery interlock","The easy relay skipped the new field investigation")
 	choose("The Third Echo")
-	check(town.technology.title.text=="0/3 clues","The interlock did not link to its own clues")
-	choose("Repeater service slip")
-	check(town.technology.description.text.contains("Visit this location"),"The PDA spilled a clue before the player visited it")
-	choose("Show on map")
+	check(town.technology.title.text=="Next step" and town.technology.description.text.contains("repeater service slip"),
+		"The interlock did not give the first clue")
+	check(not town.technology.description.text.contains("echo generator"),"The PDA spilled a clue before the player visited it")
+	choose("Show next step on map")
 	check(town.wall_map_open and town.camera_focus==story.sites[story.casebook.station_index(Part.ANTENNA,0)].global_position,
 		"The new investigation map target was incorrect")
 	town.close_wall_map()
@@ -297,10 +296,10 @@ func check_field_cases():
 	var verge := Vector3(foundry.x,0,103.9)
 	var approached: Vector3 = town.solid_walk(verge,foundry-verge)
 	check(approached.distance_to(foundry)<.2,"Foundry chart is blocked from the Warehouse Road verge")
-	story.casebook.show_file(Part.REGULATOR)
-	choose("Pressure test chart")
-	check(town.technology.description.text.contains("Warehouse Road"),"The chart has no street directions")
-	choose("Show on map")
+	inspect(story.casebook.station_index(Part.REGULATOR,0))
+	choose("Quest details")
+	check(town.technology.description.text.contains("Warehouse Road"),"The next clue has no street directions")
+	choose("Show next step on map")
 	check(town.wall_map_open and town.camera_focus==foundry and story.casebook.waypoint.visible,
 		"The PDA did not visibly pin the pressure test chart on the town map")
 	town.close_wall_map()
@@ -537,6 +536,7 @@ func check_ruins_routes():
 	var both: Dictionary = town.capture_progress()
 	restore_game(both)
 	story.show_lead(Part.COMPUTER)
+	choose("Other routes")
 	choose("Flight computer recording")
 	check(town.technology.title.text.contains("two days before impact") and story.ruins.routes==3,"Reloading lost the recording or a Ruins route")
 	close_panel()
@@ -546,19 +546,20 @@ func check_pda():
 	var before_pin: Dictionary = town.capture_progress()
 	town.teleport_player(town.alien_home+Vector3(5,0,0))
 	town.technology.show_pda()
-	check(town.technology.title.text.contains("0/4 installed"),"The PDA did not open directly on ship progress")
-	var row: HBoxContainer = town.technology.actions.get_child(1)
-	check(row.get_child(0).text=="Fuel regulator","The regulator details were missing from the home screen")
+	check(town.technology.title.text.contains("shift incident report"),"The PDA opened without a next step")
+	check(town.technology.panel.find_children("*","ScrollContainer",true,false).is_empty(),"The PDA required scrolling")
 	var station := story.casebook.next_station(Part.REGULATOR)
-	row.get_child(1).pressed.emit()
-	var target: Vector3 = town.WestDistricts.QUARRY_GATE if station<0 else story.sites[station].global_position
+	var target: Vector3 = story.sites[station].global_position
+	choose("Show on map")
 	check(town.wall_map_open and town.camera_focus==target,"The PDA did not map the next objective directly")
 	town.close_wall_map()
 	town.technology.show_pda()
-	var quick: HBoxContainer = town.technology.quick_actions
-	quick.get_child(0).pressed.emit()
+	choose("Quests")
+	choose("Ship parts")
+	check(town.technology.actions.find_children("*","Button",true,false).size()==5,"The ship parts page did not fit all options together")
 	choose("Fuel regulator")
-	quick.get_child(2).pressed.emit()
+	choose("Track quest")
+	choose("Savings")
 	choose("Salvaged shed")
 	town.recycling_cash = 4.25
 	town.collected_litter[2] = 2
@@ -567,10 +568,10 @@ func check_pda():
 	restore_game(remembered)
 	town.technology.field_button.pressed.emit()
 	var reminder: String = town.technology.description.text
-	check(reminder.contains("Shift incident report") and reminder.contains("Bring the PDA") and reminder.contains("$4.25 / $7") and reminder.contains("2 / 3 cardboard"),
-		"One tap after loading did not restore the objective destination, supplies or savings")
-	quick.get_child(1).pressed.emit()
-	check(town.wall_map_open and town.camera_focus==target,"The restored objective could not be mapped from the top row")
+	check(town.technology.title.text.contains("shift incident report") and reminder.contains("Quarry") and reminder.contains("$4.25 of $7") and reminder.contains("2 of 3 cardboard"),
+		"One tap after loading did not restore the objective destination or savings")
+	choose("Show on map")
+	check(town.wall_map_open and town.camera_focus==target,"The restored objective could not be mapped in one tap")
 	town.close_wall_map()
 	restore_game(before_pin)
 
@@ -777,6 +778,7 @@ func check_orbit():
 	legacy_landing.adventure.erase("signals")
 	restore_game(legacy_landing)
 	town.technology.show_pda()
+	choose("Quests")
 	choose("New message from Relay Nine")
 	check(town.technology.description.text.contains("Old Pump Court"),"An existing orbit save missed the new lead")
 	close_panel()
