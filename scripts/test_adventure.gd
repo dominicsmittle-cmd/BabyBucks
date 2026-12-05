@@ -13,6 +13,8 @@ const Encounters := preload("res://QuestEncounters.gd")
 const Activities := preload("res://TownActivities.gd")
 const Calendar := preload("res://TownCalendar.gd")
 const Legacy := preload("res://TownLegacy.gd")
+const OddJobs := preload("res://OddJobs.gd")
+const YardSales := preload("res://YardSales.gd")
 const Site := Adventure.Site
 const Part := Adventure.Part
 
@@ -91,7 +93,9 @@ func run():
 	check_orbit()
 	check_ship_endings()
 	check_town_legacy()
-	if failures==0: print("Ship investigations, town quests, Neith’s Undermarket, playable orbit, and post-story activities passed.")
+	check_odd_jobs()
+	check_yard_sales()
+	if failures==0: print("Ship investigations, town quests, Neith’s Undermarket, playable orbit, post-story activities, odd jobs, and yard sales passed.")
 	quit(0 if failures==0 else 1)
 
 func check_sites():
@@ -1424,3 +1428,150 @@ func check_town_legacy():
 	check(town.valid_saved_progress(completed),"The post-story town progress could not be saved")
 	restore_game(completed)
 	check(story.ending==Adventure.Ending.EARTH and legacy.legend_finished(0) and legacy.legend_finished(1) and town.day>first_day,"Post-story town progress did not survive reloading")
+
+
+func check_odd_jobs():
+	var clean: Dictionary = town.save_defaults.duplicate(true)
+	clean.erase("odd_jobs")
+	clean.erase("yard_sales")
+	clean.day = 2
+	clean.day_time = 30.0
+	clean.starter_home = true
+	clean.recycling_cash = 20.0
+	clean.fishing_pole = true
+	check(town.valid_saved_progress(clean),"A save without the odd jobs failed validation")
+	restore_game(clean)
+	var jobs: OddJobs = town.odd_jobs
+	for at: Vector3 in [OddJobs.FUNERAL,OddJobs.RIVAL,OddJobs.GARAGE,OddJobs.COLLECTOR]:
+		check(town.item_ground_is_clear(at),"An odd job entrance is blocked: %s" % at)
+	use_town_activity(OddJobs.FUNERAL,"The wrong fish funeral")
+	choose("Take the job")
+	choose("Keep reading")
+	var in_service: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(in_service),"A funeral in progress was not valid on its save")
+	restore_game(in_service)
+	use_town_activity(OddJobs.FUNERAL,"The wrong fish funeral")
+	choose("Save the fish")
+	var cash: int = town.cash_cents()
+	check(jobs.funeral_result==1 and cash==2500 and not jobs.funeral_fish.visible,"The funeral outcome did not resolve")
+	jobs.finish_funeral(0)
+	check(town.cash_cents()==cash,"Replaying the funeral duplicated a payment")
+	close_panel()
+
+	use_town_activity(OddJobs.GARAGE,"Car alarm choir")
+	var tune := jobs.choir_pattern(town.day)
+	jobs.honk((tune[0]+1)%3)
+	check(jobs.choir_input.is_empty() and town.cash_cents()==cash,"An incorrect horn advanced the job")
+	for note in tune: choose(jobs.HORN_NAMES[note])
+	check(jobs.choir_day==town.day and town.cash_cents()==cash+375,"Playing the correct ringtone did not pay")
+	jobs.honk(tune[0])
+	check(town.cash_cents()==cash+375,"The mechanic paid twice in one day")
+	close_panel()
+
+	town.wet_boots = 1
+	town.cast_dock = 0
+	town.refresh_dock_odds()
+	town.dock_odds[0] = [100,0,0,0,0,0,0]
+	check(town.land_fishing_catch().contains("boot") and jobs.boot_tags.size()==1 and town.wet_boots==2,"Fishing did not record the boot’s tag")
+	# Left river boot, right Maple boot, plus one unmarked boot from an older save.
+	town.wet_boots = 3
+	jobs.boot_tags = [0,4]
+	use_town_activity(OddJobs.COLLECTOR,"Trade fishing boots")
+	choose("Sell best pair  •  $2.25")
+	check(town.wet_boots==1 and jobs.boot_tags.is_empty() and town.cash_cents()==cash+600,"The cross-district boot trade did not consume the correct pair")
+	choose("Choose a single boot")
+	choose("Unmarked boot")
+	check(town.wet_boots==0 and town.cash_cents()==cash+650,"An older unmarked boot could not be traded")
+	close_panel()
+	town.wet_boots = 1
+	jobs.boot_tags = [0]
+	town.cash_out_recycling()
+	check(town.wet_boots==0 and jobs.boot_tags.is_empty(),"Recycling left behind a tradable boot tag")
+
+	use_town_activity(OddJobs.RIVAL,"Talk to the fishing rival")
+	choose("Follow the fishing line")
+	close_panel()
+	town.day = 12
+	var legacy: Legacy = town.town_legacy
+	legacy.refresh_world()
+	use_town_activity(Legacy.DERBY_DESK,"Maple Lake fishing derby")
+	choose("Enter competition")
+	close_panel()
+	town.cast_dock = town.FishingCatch.RIVER_DOCKS
+	town.refresh_dock_odds()
+	check(town.land_fishing_catch().contains("Line clue"),"The first trophy clue did not appear while fishing in the derby")
+	town.land_fishing_catch()
+	check(jobs.trophy_stage==2,"A second clue appeared in the same derby")
+	for i in range(14): town.advance_alien_day()
+	use_town_activity(Legacy.DERBY_DESK,"Maple Lake fishing derby")
+	choose("Enter competition")
+	close_panel()
+	town.cast_dock = town.FishingCatch.RIVER_DOCKS
+	town.refresh_dock_odds()
+	check(town.land_fishing_catch().contains("East pier") and jobs.trophy_stage==3,"The second trophy clue did not reveal the window")
+	var on_trail: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(on_trail),"Trophy clue progress could not be saved")
+	restore_game(on_trail)
+	for i in range(14): town.advance_alien_day()
+	use_town_activity(Legacy.DERBY_DESK,"Maple Lake fishing derby")
+	choose("Enter competition")
+	close_panel()
+	check(not jobs.trophy_hook(OddJobs.TROPHY_DOCK),"Trophy pike appeared before its time window")
+	town.day_time = 72.0
+	check(not jobs.trophy_hook(OddJobs.TROPHY_DOCK-1),"Trophy pike appeared at the wrong pier")
+	town.cast_dock = OddJobs.TROPHY_DOCK
+	check(town.land_fishing_catch().contains("trophy pike") and legacy.state.derby_best==3800,"The trophy catch did not count at the derby")
+	cash = town.cash_cents()
+	use_town_activity(OddJobs.RIVAL,"Talk to the fishing rival")
+	choose("Report your catch  •  $8.50")
+	check(jobs.trophy_stage==5 and town.cash_cents()==cash+850,"The rival did not pay for the trophy catch")
+	close_panel()
+
+func check_yard_sales():
+	var yard: YardSales = town.yard_sales
+	for at: Vector3 in YardSales.SALE_SITES+[YardSales.DEALER,YardSales.GOOSE_OWNER,YardSales.GOOSE_BUYER,YardSales.GOOSE_YARD]:
+		check(town.item_ground_is_clear(at),"A yard sale location is blocked: %s" % at)
+	for item in range(YardSales.GOODS.size()):
+		var category: int = YardSales.GOODS[item][3]
+		check(yard.offer_price(item,category+1)>yard.offer_price(item,(category+1)%3+1),"Dealer demand had no effect on the item’s resale value")
+	town.day = 41
+	yard.refresh()
+	town.day_time = 0.0
+	var site: Vector3 = YardSales.SALE_SITES[yard.sale_site(town.day)]
+	use_town_activity(site,"Browse yard sale")
+	check(not yard.is_open() and yard.pack.is_empty(),"The sale let someone shop through a closed stall")
+	close_panel()
+	town.day_time = 30.0
+	town.recycling_cash = 20.0
+	use_town_activity(site,"Browse yard sale")
+	var stock := yard.stock(town.day)
+	var price := yard.asking_price(stock[0],0,town.day)
+	check(stock[0]>=9 and stock.size()==3,"Weekly yard sale stock did not include a rare item")
+	choose("%s  •  $%.2f" % [YardSales.GOODS[stock[0]][0],price/100.0])
+	yard.buy(0)
+	check(yard.pack.size()==1 and yard.sale_taken(0) and town.cash_cents()==2000-price,"The yard sale didn't consume its stock or charged twice")
+	close_panel()
+	var stocked: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(stocked),"A purchased yard sale item could not be saved")
+	restore_game(stocked)
+	check(yard.sale_taken(0) and yard.pack.size()==1,"Reloading lost yard sale stock or inventory")
+	use_town_activity(YardSales.DEALER,"Sell yard-sale finds")
+	var offer := yard.offer_price(stock[0],town.day)
+	choose("%s  •  $%.2f (paid $%.2f)" % [YardSales.GOODS[stock[0]][0],offer/100.0,price/100.0])
+	check(town.cash_cents()==2000-price+offer and yard.pack.is_empty(),"The dealer did not buy the item at the stated price")
+	close_panel()
+
+	var cash: int = town.cash_cents()
+	use_town_activity(YardSales.GOOSE_OWNER,"Reverse yard sale")
+	choose("Take the goose  •  +$5")
+	check(yard.geese[YardSales.Goose.HOME].visible and town.cash_cents()==cash+500,"The reverse sale didn't display the goose at home")
+	close_panel()
+	var goose_save: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(goose_save),"Taking the goose produced an invalid save")
+	restore_game(goose_save)
+	use_town_activity(YardSales.GOOSE_BUYER,"Offer Milo the goose")
+	choose("Keep it")
+	check(yard.goose==YardSales.Goose.HOME and town.cash_cents()==cash+500,"Declining the goose offer sold it anyway")
+	use_town_activity(YardSales.GOOSE_BUYER,"Offer Milo the goose")
+	choose("Sell the goose  •  $6.50")
+	check(yard.goose==YardSales.Goose.SOLD and town.cash_cents()==cash+1150 and not yard.geese[YardSales.Goose.HOME].visible,"The goose did not move to Milo after the second sale")

@@ -484,6 +484,8 @@ func _process(delta):
 		return
 	update_alien(delta)
 	town_activities.tick(delta)
+	odd_jobs.animate(delta)
+	yard_sales.update_sign()
 	area51.tick(delta)
 	disguise.tick(delta)
 	discover_visible_bus_stops()
@@ -2982,6 +2984,8 @@ func setup_alien():
 	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
 	town_activities.setup(self,root)
 	town_legacy.setup(self)
+	odd_jobs.setup(self)
+	yard_sales.setup(self)
 	refresh_season()
 	camera_focus = alien.position
 	follow_player(0.0)
@@ -3391,6 +3395,10 @@ var town_activities := TownActivities.new()
 const TownCalendar := preload("res://TownCalendar.gd")
 const TownLegacy := preload("res://TownLegacy.gd")
 var town_legacy := TownLegacy.new()
+const OddJobs := preload("res://OddJobs.gd")
+const YardSales := preload("res://YardSales.gd")
+var odd_jobs := OddJobs.new()
+var yard_sales := YardSales.new()
 const BUS_DETOUR_CHANCE := .10
 
 enum BusBranch { WESTWOOD, FORGOTTEN_TOWN, SOUTHSIDE, PINEWATCH, MAPLE_LAKE, MARKET, CLIFFS, TACKLE, OLD_TOWN, QUARRY }
@@ -3746,6 +3754,7 @@ func cash_out_recycling():
 	recycling_cash += amount
 	collected_litter = [0,0,0,0]
 	wet_boots = 0
+	odd_jobs.boot_tags.clear()
 	wet_tires = 0
 	recycle_notice = "Recycled • +$%.2f" % amount
 	recycle_notice_time = 4.0
@@ -5113,6 +5122,8 @@ func advance_alien_day():
 	day_time = 0
 	day += 1
 	town_legacy.next_day()
+	yard_sales.refresh()
+	odd_jobs.stop_horns()
 	refresh_season()
 	bog_town.refresh_porch()
 	adventure.next_day()
@@ -5761,6 +5772,9 @@ Medium %d%%  Large %d%%  Trophy %d%%" % [
 	fishing_button(FishingAction.CAST,action,disabled)
 
 func land_fishing_catch() -> String:
+	if odd_jobs.trophy_hook(cast_dock): return odd_jobs.timed_pike()
+	var clue := odd_jobs.fish_line(cast_dock)
+	if not clue.is_empty(): return clue
 	var weights := dock_odds[cast_dock]
 	var outcome := FishingCatch.fish_only_outcome(weights,randi_range(0,FishingCatch.fish_weight(weights)-1)) if cast_uses_peanut else FishingCatch.outcome_at(weights,randi_range(0,99))
 	if outcome>=FishingCatch.FIRST_FISH and outcome<FishingCatch.TIRE:
@@ -5773,6 +5787,7 @@ func land_fishing_catch() -> String:
 	if litter_count()>=30: return item+" went back in • Trash bag is full"
 	if outcome==FishingCatch.BOOT:
 		wet_boots += 1
+		return odd_jobs.add_boot(cast_dock)
 	elif outcome==FishingCatch.TIRE:
 		wet_tires += 1
 	else:
@@ -6872,6 +6887,7 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fish
 func capture_progress() -> Dictionary:
 	var progress := {"shop_life":shop_life.snapshot(),"lot_fixtures":lot.fixtures,
 		"town_activities":town_activities.snapshot(),"town_legacy":town_legacy.snapshot(),
+		"odd_jobs":odd_jobs.snapshot(),"yard_sales":yard_sales.snapshot(),
 		"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
 		"pda_goals":technology.goals.snapshot(),"graywater_witness":bog_town.witness_snapshot(),
@@ -6943,6 +6959,8 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not town_activities.valid_snapshot(progress.get("town_activities",{}),progress.day): return false
 	if not town_legacy.valid_snapshot(progress.get("town_legacy",{}),progress.day): return false
+	if not odd_jobs.valid_snapshot(progress.get("odd_jobs",{}),progress.day,progress.get("wet_boots",0)): return false
+	if not yard_sales.valid_snapshot(progress.get("yard_sales",{}),progress.day): return false
 	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
 	if not technology.goals.valid_snapshot(progress.get("pda_goals",{})): return false
 	if not bog_town.valid_witness(progress.get("graywater_witness",{}),progress.day): return false
@@ -7168,6 +7186,8 @@ func restore_progress(progress: Dictionary):
 	shop_life.restore(progress.get("shop_life",{}))
 	town_activities.restore(progress.get("town_activities",{}))
 	town_legacy.restore(progress.get("town_legacy",{}))
+	odd_jobs.restore(progress.get("odd_jobs",{}))
+	yard_sales.restore(progress.get("yard_sales",{}))
 	refresh_season()
 	dock_day = -1
 	restore_house_account(progress)
