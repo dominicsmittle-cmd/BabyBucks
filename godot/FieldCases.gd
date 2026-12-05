@@ -170,12 +170,8 @@ func next_step_text(case_index: int) -> String:
 "+str(info.get("directions",info.where))
 
 func follow_next_step(case_index: int):
-	var site := next_station(case_index)
-	if site<0: return
-	pin_station(site)
-	if world.wall_map_open:
-		var goals = world.technology.goals
-		goals.objective = goals.case_objective(case_index)
+	var goals = world.technology.goals
+	goals.map_objective(goals.case_objective(case_index))
 
 func station_destination(site: int) -> String:
 	var pair := stations[site-first_site]
@@ -262,11 +258,11 @@ func inspect(site: int):
 	var ui = world.technology
 	var id: int = ui.goals.case_objective(pair.x)
 	ui.goals.discover(id,true)
-	var following := waypoint_site==site
-	if following: clear_waypoint()
 	if pair.y<0:
 		show_terminal(pair.x)
 		return
+	var following := waypoint_site==site
+	if following: clear_waypoint()
 	var next := state(pair.x)
 	next.evidence |= 1<<pair.y
 	write_state(pair.x,next)

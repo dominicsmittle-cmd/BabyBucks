@@ -44,6 +44,7 @@ func check_house_co_intro():
 	check(town.escape_pod.inside,"Crash did not end inside the pod")
 	town.escape_pod.use_door()
 	check(town.house_co_owner.panel.visible and town.house_co_owner.greeting.text.contains("free tent"),"Ellis did not greet the player")
+	check(not town.house_co_owner.greeting.text.contains("bank"),"Ellis still gives directions via the retired bank")
 	town.house_co_owner.close_greeting()
 	var mall = town.WestwoodMarket
 	town.door_delay = 0.0
@@ -115,6 +116,20 @@ func check_income():
 	town.fishing_action(town.FishingAction.WEIGH)
 	check(town.cash_cents()==450+expected and town.fish_catch.is_empty(),"Selling a catch did not pay its listed value")
 	town.leave_business_room()
+	var wallet: float = town.recycling_cash
+	var bait: int = town.peanut_butter_bait
+	town.recycling_cash = 2.55
+	town.enter_business_room(Shop.Venue.BOG)
+	town.teleport_player(town.business_rooms[Shop.Venue.BOG].position+town.BAIT_COUNTER)
+	for i in range(3):
+		town.update_fishing_shop(0.0)
+		var peanut: Button = town.fishing_buttons[town.FishingAction.BUY_PEANUT]
+		if check(not peanut.disabled,"Tackle shop rejected an exact-price peanut butter bait purchase"):
+			peanut.pressed.emit()
+	check(town.cash_cents()==0 and town.peanut_butter_bait==bait+3,"Repeated bait purchases did not charge 85 cents each")
+	town.leave_business_room()
+	town.recycling_cash = wallet
+	town.peanut_butter_bait = bait
 	for offers in Shop.GOODS:
 		for row in offers:
 			if row[2] in ["scrap","cardboard"]:
@@ -261,6 +276,18 @@ func check_slots_and_bus():
 	town.reset_for_load()
 	var slots := preload("res://SaveSlots.gd").new()
 	var fixture: Dictionary = town.capture_progress()
+	var invalid := fixture.duplicate(true)
+	invalid.land_layout = []
+	check(not town.valid_saved_progress(invalid),"Save validation accepted an invalid map layout version")
+	town.enter_business_room(Shop.Venue.POST)
+	var post_office: Dictionary = town.capture_progress()
+	town.leave_business_room()
+	var doorstep: Vector3 = town.alien.position
+	town.reset_for_load()
+	town.restore_progress(post_office)
+	check(town.active_business<0 and town.alien.position==doorstep,"Loading an indoor save moved the player away from the post office")
+	town.reset_for_load()
+	town.restore_progress(fixture)
 	var history: Array[Dictionary] = []
 	for i in range(5):
 		var progress := fixture.duplicate(true)

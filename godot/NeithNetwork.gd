@@ -171,11 +171,12 @@ func show_job(index: int):
 	if job==index:
 		if finished():
 			ui.add_choice("Collect %d Pyrite Shards" % assignment.pay,claim,not can_claim())
-			if job==DELIVERY and world.active_business<0: ui.add_choice("Map History Hall",map_hatch)
+			if job==DELIVERY and world.active_business<0:
+				ui.add_choice("Map History Hall",ui.goals.map_objective.bind(ui.goals.LOST_FOUND))
 			elif not can_claim() and world.active_business<0:
 				ui.add_choice("Show on map",ui.goals.map_objective.bind(ui.goals.LOST_FOUND))
 		elif world.active_business<0:
-			ui.add_choice("Show on map",map_job)
+			ui.add_choice("Show on map",ui.goals.map_objective.bind(ui.goals.LOST_FOUND))
 	elif job<0 and settled_day!=world.day and at_relay() and index in offers():
 		ui.add_choice("Accept assignment",accept.bind(index))
 	var row = ui.add_row()
@@ -227,10 +228,6 @@ func map_hatch():
 func target() -> Vector3:
 	return site_positions[job][step]
 
-func map_job():
-	if job<0 or finished(): return
-	world.adventure.casebook.pin_location(target(),JOBS[job].steps[step][1])
-
 func can_reach() -> bool:
 	return world.technology.outdoor_safe() and not world.technology.panel.visible \
 		and not world.shop_life.panel.visible and not world.house_co_owner.panel.visible
@@ -256,7 +253,8 @@ func use_surface():
 	step += 1
 	update_sites()
 	if finished():
-		world.disguise.note("Lost & Found • Collect your payment at a relay.",7.0)
+		var handoff := "Deliver the parcel to Iven below History Hall." if job==DELIVERY else "Collect your payment at a relay."
+		world.disguise.note("Lost & Found • "+handoff,7.0)
 	else:
 		world.disguise.note("Lost & Found • "+str(JOBS[job].steps[step][1]),7.0)
 

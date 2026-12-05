@@ -4,7 +4,7 @@ const Menu := preload("res://MenuCard.gd")
 const Market := preload("res://WestwoodMarket.gd")
 const TITLE := "Ellis"
 const ARRIVAL := [Vector3(-4.6,0,-5.8),Vector3(-4.45,0,-11.25),Vector3(-4.08,0,-13.52)]
-const DIRECTIONS := "House Co is inside Westwood Mall, next to the bank. Take the town bus to the mall and walk through the main entrance."
+const DIRECTIONS := "Take the town bus to Westwood Mall. House Co is just inside the main entrance."
 enum Introduction { NONE, WAITING, INVITED }
 
 var world: Node3D

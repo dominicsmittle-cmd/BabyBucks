@@ -13,6 +13,7 @@ const FERRY := RANGER+1
 const RELAY := FERRY+1
 var world: Node3D
 var objective := NONE
+var tracked_target := Vector3.INF
 var discovered := 0
 var sewer_log_read := false
 
@@ -163,22 +164,39 @@ func show_details(next: int):
 func track_quest(next: int) -> bool:
 	if not is_active_quest(next): return false
 	objective = next
-	var details := objective_details(next)
+	update_tracked_route(true)
+	return true
+
+func update_tracked_route(force: bool = false):
+	if objective==NONE: return
 	var cases = world.adventure.casebook
+	var owns_waypoint: bool = tracked_target.is_finite() and cases.waypoint_target==tracked_target
+	if not is_active_quest(objective):
+		objective = NONE
+		tracked_target = Vector3.INF
+		if owns_waypoint: cases.clear_waypoint()
+		return
+	var details := objective_details(objective)
+	var target: Vector3 = details.get("at",Vector3.INF)
+	var changed := target!=tracked_target
+	tracked_target = target
+	if not force and (not changed or (not owns_waypoint and cases.waypoint_target.is_finite())): return
 	if details.has("at"):
-		cases.set_waypoint(details.at,details.label,details.get("site",-1))
+		var site: int = details.get("site",-1)
+		var caption: String = cases.station_name(site) if site>=0 else details.label
+		cases.set_waypoint(target,caption,site)
 	else:
 		cases.clear_waypoint()
-	return true
 
 func follow_quest(next: int):
 	if track_quest(next): world.technology.show_pda_home()
 
 func map_objective(next: int):
+	if not is_active_quest(next): return
 	var details := objective_details(next)
-	if details.has("at"):
-		world.adventure.casebook.pin_location(details.at,details.label,details.get("site",-1))
-		if world.wall_map_open: objective = next
+	if not details.has("at"): return
+	world.adventure.focus_map(details.at)
+	if world.wall_map_open: track_quest(next)
 
 func snapshot() -> Dictionary:
 	return {"objective":objective,"discovered":discovered,"sewer_log_read":sewer_log_read,"encounters":true}
@@ -188,10 +206,12 @@ func valid_snapshot(data: Variant) -> bool:
 	var pin: Variant = data.get("objective",NONE)
 	var seen: Variant = data.get("discovered",0)
 	return pin is int and pin in range(NONE,quest_count()) \
-		and seen is int and seen>=0 and seen<(1<<quest_count()) and data.get("sewer_log_read",false) is bool
+		and seen is int and seen>=0 and seen<(1<<quest_count()) and data.get("sewer_log_read",false) is bool \
+		and data.get("encounters",false) is bool
 
 func restore(data: Dictionary):
 	objective = data.get("objective",NONE)
+	tracked_target = Vector3.INF
 	discovered = data.get("discovered",0)
 	if not data.get("encounters",false):
 		var story = world.adventure

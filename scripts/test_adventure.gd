@@ -117,8 +117,14 @@ func check_neith_network():
 	enter_pod_radio()
 	choose("Borrowed compressor")
 	choose("Accept assignment")
+	choose("Show on map")
+	town.close_wall_map()
+	check(town.technology.goals.current_objective()==town.technology.goals.LOST_FOUND,
+		"Mapping a Lost & Found assignment did not select it for tracking")
 	leave_workstation()
 	use_neith_stop()
+	town._process(.016)
+	check(story.casebook.waypoint_target==network.target(),"The compressor pickup did not route to the relay")
 	var checkpoint: Dictionary = town.capture_progress()
 	check(network.step==1 and town.valid_saved_progress(checkpoint),"The repair job did not save after collecting its part")
 	restore_game(checkpoint)
@@ -274,6 +280,11 @@ func check_quest_tracking():
 	close_panel()
 	var quarry_route: Vector3 = cases.waypoint_target
 	check(quarry_route.is_finite() and goals.current_objective()==Part.REGULATOR,"The first quest did not get a waypoint")
+	story.show_lead(Part.REGULATOR)
+	choose("Other routes")
+	choose("Map area")
+	town.close_wall_map()
+	check(cases.waypoint_target==quarry_route,"Viewing the quarry area erased the tracked route")
 	start_field_case(Encounters.POSTAL)
 	close_panel()
 	check(goals.current_objective()==Part.REGULATOR and cases.waypoint_target==quarry_route,
@@ -300,10 +311,8 @@ func check_quest_tracking():
 		"Choosing another quest through the robot did not update the route")
 	var progress: Dictionary = town.capture_progress()
 	restore_game(progress)
-	robot.toggle_button.pressed.emit()
-	robot.waypoint_button.pressed.emit()
 	check(goals.current_objective()==post and cases.waypoint_target==post_route,
-		"The robot could not restore the selected quest’s route after a reload")
+		"Reloading did not restore the selected quest’s route")
 	restore_game(saved)
 
 func check_robot_layout():
@@ -656,6 +665,8 @@ func check_day_maintenance_route():
 	inspect(Site.MINE_CORE)
 	choose("Slide out fuel regulator")
 	check(quarry.report==Quarry.Report.SEARCHING and story.attention==1,"The visible regulator recovery did not start Mara’s search")
+	check(town.technology.description.text.contains("repair console") and not town.technology.description.text.contains("lockbox"),
+		"The regulator recovery still directed players to the retired lockbox")
 	quarry.tick(Quarry.SEARCH_SECONDS+1.0)
 	check(quarry.report==Quarry.Report.SEARCHING,"The witness timer ran while the dialogue was open")
 	close_panel()
@@ -855,16 +866,25 @@ func open_pod_chart():
 
 func check_optional_stories():
 	var cash: int = town.cash_cents()
+	var goals = town.technology.goals
 	inspect(Site.RANGER_STATION)
 	choose("I’ll help")
 	close_panel()
+	town._process(.016)
+	check(goals.current_objective()==goals.RANGER and story.casebook.waypoint_target==story.sites[Site.RANGER_POST].global_position,
+		"Accepting the ranger’s quest did not route to the trail marker")
 	inspect(Site.RANGER_POST)
 	close_panel()
+	town._process(.016)
+	check(story.casebook.waypoint_target==story.sites[Site.RANGER_RELAY].global_position,
+		"Reading the trail marker did not update the ranger’s waypoint")
 	inspect(Site.RANGER_RELAY)
 	choose("Orange wire")
 	check(not story.ranger_done,"A wrong repair completed the side story")
 	choose("Red wire")
 	close_panel()
+	town._process(.016)
+	check(not story.casebook.waypoint_target.is_finite(),"Completing the ranger’s quest left a stale waypoint")
 	check(story.ranger_done and story.recovered==0,"The forest story changed ship progression")
 	inspect(Site.GRAVE_RECORDER)
 	check(town.technology.actions.get_child(0).disabled,"The recorder accepted a decision before clues were found")

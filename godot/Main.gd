@@ -488,6 +488,7 @@ func _process(delta):
 	area51.tick(delta)
 	disguise.tick(delta)
 	neith.tick(delta)
+	technology.goals.update_tracked_route()
 	adventure.casebook.refresh_waypoint()
 	technology.chart.update_projection()
 	update_rain(delta)
@@ -4762,6 +4763,9 @@ func decorate_hospital(room: Node3D):
 func business_exit_direction(index: int) -> float:
 	return -1.0 if index in NORTH_FACING_SHOPS else 1.0
 
+func business_doorstep(index: int) -> Vector3:
+	return business_doors[index]+Vector3(0,0,1.8*business_exit_direction(index))
+
 func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 	door_delay = maxf(0,door_delay-delta)
 	if door_delay>0 or at_home_mode or emergency_active or police_escort or jailed: return
@@ -4954,7 +4958,7 @@ func leave_business_room(via_service: bool = false):
 	var room := mall_room if at_mall else business_rooms[index]
 	room.hide()
 	active_business = -1
-	var exit: Vector3 = business_doors[index]+Vector3(0,0,1.8*business_exit_direction(index))
+	var exit := business_doorstep(index)
 	if index==QUARRY_MINE:
 		quarry_mine.leave()
 		exit = adventure.quarry.hatch_exit() if via_service else WestDistricts.MINE_EXIT
@@ -5344,9 +5348,9 @@ const FISHING_SHOP := 8
 const BOG_TACKLE_SHOP := 9
 const BAIT_COUNTER := Vector3(-2.65,0,-.65)
 const SCALE_COUNTER := Vector3(2.65,0,-.65)
-const ROD_PRICE := 5.0
-const BAIT_PRICE := .5
-const PEANUT_PRICE := .85
+const ROD_CENTS := 500
+const BAIT_CENTS := 50
+const PEANUT_CENTS := 85
 const WEIGH_DURATION := 1.45
 
 enum CastPhase { IDLE, CASTING, WAITING, BITE, REELING }
@@ -5511,19 +5515,16 @@ func fishing_action(action: FishingAction):
 				var index := nearby_tackle_shop()
 				if index>=0: enter_business_room(index)
 		FishingAction.BUY_ROD:
-			if at_fishing_counter(BAIT_COUNTER) and not fishing_pole and recycling_cash>=ROD_PRICE:
-				recycling_cash -= ROD_PRICE
+			if at_fishing_counter(BAIT_COUNTER) and not fishing_pole and town_economy.spend(ROD_CENTS):
 				fishing_pole = true
 		FishingAction.BUY_REINFORCED_ROD:
 			if at_fishing_counter(BAIT_COUNTER) and fishing_pole and town_economy.buy_rod_upgrade():
 				show_fishing_notice("Reinforced rod equipped • Double bite reaction time")
 		FishingAction.BUY_BAIT:
-			if at_fishing_counter(BAIT_COUNTER) and recycling_cash>=BAIT_PRICE:
-				recycling_cash -= BAIT_PRICE
+			if at_fishing_counter(BAIT_COUNTER) and town_economy.spend(BAIT_CENTS):
 				fishing_bait += 1
 		FishingAction.BUY_PEANUT:
-			if active_business==BOG_TACKLE_SHOP and at_fishing_counter(BAIT_COUNTER) and recycling_cash>=PEANUT_PRICE:
-				recycling_cash -= PEANUT_PRICE
+			if active_business==BOG_TACKLE_SHOP and at_fishing_counter(BAIT_COUNTER) and town_economy.spend(PEANUT_CENTS):
 				peanut_butter_bait += 1
 		FishingAction.WEIGH:
 			if not at_fishing_counter(SCALE_COUNTER) or fish_catch.is_empty(): return
@@ -5768,14 +5769,14 @@ func update_fishing_shop(delta: float):
 		var actions := [rod_action,FishingAction.BUY_BAIT]
 		if active_business==BOG_TACKLE_SHOP:
 			actions.append(FishingAction.BUY_PEANUT)
-			fishing_button(FishingAction.BUY_PEANUT,"Peanut butter ball • $%.2f (%d)" % [PEANUT_PRICE,peanut_butter_bait],recycling_cash<PEANUT_PRICE)
+			fishing_button(FishingAction.BUY_PEANUT,"Peanut butter ball • $%.2f (%d)" % [PEANUT_CENTS/100.0,peanut_butter_bait],cash_cents()<PEANUT_CENTS)
 		fishing_controls("Mara • Rods & bait" if active_business==FISHING_SHOP else "Tilly • Bait mixed by hand",actions)
 		var reinforced := town_economy.reinforced_rod
 		var cost: int = TownEconomy.ROD_PRICE
-		fishing_button(FishingAction.BUY_ROD,"Buy fishing rod • $5",fishing_pole or recycling_cash<ROD_PRICE)
+		fishing_button(FishingAction.BUY_ROD,"Buy fishing rod • $%d" % (ROD_CENTS/100),fishing_pole or cash_cents()<ROD_CENTS)
 		fishing_button(FishingAction.BUY_REINFORCED_ROD,"Reinforced rod equipped" if reinforced else "Reinforced rod • $%.2f" % (cost/100.0),
 			reinforced or cash_cents()<cost)
-		fishing_button(FishingAction.BUY_BAIT,"Buy bait • $0.50 (%d left)" % fishing_bait,recycling_cash<BAIT_PRICE)
+		fishing_button(FishingAction.BUY_BAIT,"Buy bait • $%.2f (%d left)" % [BAIT_CENTS/100.0,fishing_bait],cash_cents()<BAIT_CENTS)
 	elif at_fishing_counter(SCALE_COUNTER):
 		if scale_phase==ScalePhase.WEIGHING: animate_fish_scale(delta)
 		if scale_phase==ScalePhase.REVEALED:
@@ -6688,13 +6689,12 @@ func update_hat_controls():
 	hat_buy.visible = near
 	if near:
 		hat_buy.text = "Owned • "+hat_names[hat_offer] if hat_owned.has(hat_offer) else "%s • $%.2f" % [hat_names[hat_offer],hat_price]
-		hat_buy.disabled = hat_owned.has(hat_offer) or recycling_cash<hat_price
+		hat_buy.disabled = hat_owned.has(hat_offer) or cash_cents()<roundi(hat_price*100)
 	hat_wear.visible = inside_mode and not sleeping_transition and not home_computer_open and alien.position.distance_to(interior_origin+Vector3(2.05,0,-1.05))<1.2 and not hat_owned.is_empty()
 	if hat_wear.visible: hat_wear.text = "Hat: "+("None" if hat_equipped<0 else hat_names[hat_equipped])
 
 func buy_daily_hat():
-	if not hat_buy.visible or hat_owned.has(hat_offer) or recycling_cash<hat_price: return
-	recycling_cash -= hat_price
+	if not hat_buy.visible or hat_owned.has(hat_offer) or not town_economy.spend(roundi(hat_price*100)): return
 	hat_owned.append(hat_offer)
 	recycle_notice = "Hat purchased! Equip it at your skin morpher."
 	recycle_notice_time = 8
@@ -6833,14 +6833,12 @@ func capture_progress() -> Dictionary:
 	if forced_player_motion():
 		progress.position.y = ground_height(progress.position)
 	if progress.inside_escape_pod: progress.position = EscapePod.EXIT
-	if active_business==ShopLife.Venue.MOTEL:
-		progress.position = business_doors[active_business]+Vector3(0,0,1.8)
+	if active_business>=0: progress.position = business_doorstep(active_business)
 	if active_business in WestwoodMarket.DEPARTMENTS: progress.position = WestwoodMarket.EXIT_AT
 	if active_business==QUARRY_MINE:
 		progress.position = adventure.quarry.hatch_exit() if adventure.quarry.service_arrival else WestDistricts.MINE_EXIT
 	if active_business==RUINS_VAULT: progress.position = adventure.vault_surface_exit()
 	if active_business==AREA_51: progress.position = Area51.LADDER_EXIT
-	if active_business in [HISTORY_HALL,NEITH_MARKET]: progress.position = HistoryHall.DOOR+Vector3(0,0,1.8)
 	if area51.emergence>0.0: progress.position = Area51.VENT_EXIT
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
 	progress.land_layout = 6
@@ -6859,6 +6857,8 @@ func valid_saved_progress(progress: Variant) -> bool:
 	var position: Variant = progress.get("position", alien_home)
 	if not position is Vector3 or not position.is_finite():
 		return false
+	var layout: Variant = progress.get("land_layout",0)
+	if not layout is int or layout<0: return false
 	for field in SAVE_FIELDS:
 		var default_value: Variant = save_defaults[field]
 		var value: Variant = progress.get(field, default_value)
@@ -7201,6 +7201,7 @@ func restore_progress(progress: Dictionary):
 	reset_sanitation()
 	roll_shop_moods()
 	rain_mesh.visible = rain_today
+	technology.goals.update_tracked_route(true)
 	refresh_day_hud()
 	update_daylight()
 	recycle_notice = "Saved game loaded"

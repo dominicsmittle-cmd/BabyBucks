@@ -107,14 +107,12 @@ jobs:
           godot --headless --path godot --quit-after 120 > /tmp/baby-launch.log 2>&1 || { cat /tmp/baby-launch.log; exit 1; }
           cat /tmp/baby-launch.log
           if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/baby-launch.log; then exit 1; fi
-          godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_gobkit_motion.gd"
-          godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_survival.gd" > /tmp/baby-survival.log 2>&1 || { cat /tmp/baby-survival.log; exit 1; }
-          cat /tmp/baby-survival.log
-          if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/baby-survival.log; then exit 1; fi
-          godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_adventure.gd" > /tmp/baby-adventure.log 2>&1 || { cat /tmp/baby-adventure.log; exit 1; }
-          cat /tmp/baby-adventure.log
-          if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/baby-adventure.log; then exit 1; fi
-          godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_local_coop.gd"
+          for suite in gobkit_motion survival adventure local_coop; do
+            log="/tmp/baby-$suite.log"
+            timeout 120s godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_$suite.gd" > "$log" 2>&1 || { cat "$log"; exit 1; }
+            cat "$log"
+            if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' "$log"; then exit 1; fi
+          done
           godot --headless --verbose --path godot --export-debug Android "$GITHUB_WORKSPACE/build/BabyBucks-3D-preview.apk"
           test -s build/BabyBucks-3D-preview.apk
       - uses: actions/upload-artifact@v4

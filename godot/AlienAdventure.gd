@@ -729,7 +729,7 @@ func recover_part(index: int, part: int):
 		return
 	var outcome := "Bring it to the pod workstation whenever you’re ready. The other leads are still open."
 	if part==Part.REGULATOR and quarry.use_tools(index):
-		outcome += " Mara saw you. Check her search in your PDA, or hide the regulator in the pod lockbox."
+		outcome += " Mara saw you. Check the quarry witness log, or fit the regulator at the pod repair console to mask its signal."
 	elif witnessed():
 		attention = mini(MAX_ATTENTION,attention+1)
 		world.area51.record_sighting(world.alien.position,2)
@@ -789,10 +789,12 @@ func show_lead(part: int):
 	ui.open_panel(PARTS[part],step.label,step.get("bring",""))
 	if step.has("at") and world.active_business<0:
 		ui.add_choice("Show on map",ui.goals.map_objective.bind(part))
-	var row = ui.add_row()
-	ui.add_choice("Track quest",ui.goals.follow_quest.bind(part),false,row)
-	if not casebook.done(part):
-		ui.add_choice("Find clues",casebook.show_file.bind(part),false,row)
+	var tracking: bool = ui.goals.is_active_quest(part)
+	var clues_left := not casebook.done(part)
+	if tracking or clues_left:
+		var row = ui.add_row()
+		if tracking: ui.add_choice("Track quest",ui.goals.follow_quest.bind(part),false,row)
+		if clues_left: ui.add_choice("Find clues",casebook.show_file.bind(part),false,row)
 	var footer = ui.add_row()
 	ui.add_choice("Other routes",show_part_extras.bind(part),false,footer)
 	ui.add_choice("Back to ship parts",show_investigation,false,footer)
@@ -829,7 +831,6 @@ func show_quarry_report():
 
 func show_on_map(part: int):
 	focus_map(recovery_map_target(part))
-	if world.wall_map_open: casebook.clear_waypoint()
 
 func recovery_map_target(part: int) -> Vector3:
 	var target := sites[TARGETS[part]].global_position
@@ -890,34 +891,28 @@ func show_side_stories():
 
 func show_ranger_lead():
 	var notes = world.technology
-	var next := Site.RANGER_STATION
 	var words := "Read the ranger’s log at the Pinewatch trailhead."
 	if saw(Site.RANGER_STATION):
-		next = Site.RANGER_POST
 		words = "Read the marker at the first bend."
 	if saw(Site.RANGER_POST):
-		next = Site.RANGER_RELAY
 		words = "Use the clue from the marker to open the relay."
 	if ranger_done: words = "Shielding pattern recovered. Craft the signal shroud at the pod workstation."
 	notes.open_panel("The Empty Lookout","Pinewatch Forest",words)
 	if not ranger_done and world.active_business<0:
-		notes.add_choice("Show on map",casebook.pin_location.bind(sites[next].global_position,site_name(next)))
+		notes.add_choice("Show on map",notes.goals.map_objective.bind(notes.goals.RANGER))
 	notes.add_choice("Back to side stories",show_side_stories)
 
 func show_ferry_lead():
 	var notes = world.technology
-	var next := Site.GRAVE_LEDGER
 	var words := "Read the ledger beside the cemetery gate."
 	if saw(Site.GRAVE_LEDGER):
-		next = Site.GRAVE_STONE
 		words = "Read the ferry crew’s memorial."
 	if saw(Site.GRAVE_LEDGER) and saw(Site.GRAVE_STONE):
-		next = Site.GRAVE_RECORDER
 		words = "Listen to the old ferry recorder."
 	if ferry_ending!=0: words = "The captain’s recording is safe. Your Harbor Signal Jacket is in the PDA wardrobe."
 	notes.open_panel("The Last Ferry","Old cemetery",words)
 	if ferry_ending==0 and world.active_business<0:
-		notes.add_choice("Show on map",casebook.pin_location.bind(sites[next].global_position,site_name(next)))
+		notes.add_choice("Show on map",notes.goals.map_objective.bind(notes.goals.FERRY))
 	notes.add_choice("Back to side stories",show_side_stories)
 
 func at_workstation() -> bool:
