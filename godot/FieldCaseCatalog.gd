@@ -2,6 +2,23 @@ extends RefCounted
 
 const Southside := preload("res://Southside.gd")
 
+const GRAYWATER := {
+	"id":"graywater_bypass","title":"The Graywater Bypass",
+	"hook":"Area 51 left an auxiliary fog pump running in Eastbank. Follow the bypass records and shut down the branch that feeds the sewer outfall.",
+	"evidence":[
+		{"name":"Bypass service tag","where":"Eastbank · West boardwalk entrance","at":Vector3(138.35,0,-130.8),
+			"directions":"From the sewer outfall, head east to the west boardwalk. The service tag is near the end of the north spur.",
+			"text":"Outlet W-2 sends mist to the west storm drain. The other outlets feed the main Eastbank network. The tag marks W-2 as the only branch you can shut off here."},
+		{"name":"Pump handover note","where":"Eastbank · Main boardwalk","at":Vector3(149.2,0,-112.6),
+			"directions":"Follow the west boardwalk south to the fork, then turn east along the long crossing.",
+			"text":"The crew left the bypass in RECIRCULATE to keep the fog flowing. Switch to DRAIN before closing the outlet or the control will open it again."},
+	],
+	"terminal":{"name":"Graywater bypass controls","where":"Eastbank · North fork of the main boardwalk","at":Vector3(175.15,0,-116.8),
+		"text":"The bypass pipes run under the boards. Match the outlet and switch position using the service tag and handover note."},
+	"tasks":[{"choices":["W-2, then Drain","W-2, then Recirculate","Main network, then Drain"],"answer":0}],
+	"result":"The W-2 pump winds down and the fog thins around the west outfall. The main Eastbank network is still running. Your PDA saves the maintenance record and the proof that Area 51 built it.",
+}
+
 const CASES := [
 	{
 		"id":"quarry_pressure","title":"The Last Shift",
@@ -164,4 +181,5 @@ const CASES := [
 		"tasks":[{"choices":["Light the green lens","Light the red lens","Put both lenses in the lamp"],"answer":0}],
 		"result":"A green light comes on over the path. Behind the lamp you find a spare lens with the keeper’s initials etched into it.",
 	},
+	GRAYWATER,
 ]

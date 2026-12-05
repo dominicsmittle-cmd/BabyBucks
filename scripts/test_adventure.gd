@@ -173,7 +173,11 @@ func check_field_cases():
 	choose("The Lantern Keeper")
 	check(town.technology.panel.heading.text=="The Lantern Keeper","The second quest page could not be opened")
 	close_panel()
-	for c in range(Cases.SHIP_CASES,Cases.CASES.size()): finish_field_case(c)
+	var bypass := story.casebook.station_index(story.casebook.graywater_case,0)
+	town.teleport_player(story.sites[bypass].global_position)
+	story.tick()
+	check(not story.action.visible and not story.labels[bypass].visible,"Graywater was visible before its discovery")
+	for c in range(Cases.SHIP_CASES,story.casebook.graywater_case): finish_field_case(c)
 	check(story.casebook.keepsakes().size()==6 and town.cash_cents()==cash and story.recovered==0,
 		"Town quests changed the ship progression or paid cash instead of keepsakes")
 	var finished: Dictionary = town.capture_progress()

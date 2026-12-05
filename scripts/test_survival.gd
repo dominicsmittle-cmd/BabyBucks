@@ -610,10 +610,7 @@ func check_alien_disguise_and_bunker():
 	town.area51.step_emergence(1.3)
 	check(town.alien.position==town.Area51.VENT_EXIT and town.OuterAreas.area_at(town.alien.position)==1
 		and town.item_ground_is_clear(town.alien.position),"The bog outfall placed the player somewhere unsafe")
-	town.teleport_player(town.Area51.FOG_REPORT)
-	town.area51.use_surface_access()
-	check(town.technology.description.text.contains("Men in Black") and town.technology.description.text.contains("fog"),"The outfall log did not explain Graywater")
-	town.technology.close_panel()
+	check_graywater_bypass()
 
 	town.enter_business_room(town.AREA_51)
 	town.teleport_player(bunker+town.Area51.CONSOLE)
@@ -633,6 +630,8 @@ func check_alien_disguise_and_bunker():
 	town.restore_progress(saved)
 	check(town.area51.diversion_day==town.day and is_equal_approx(team.grace,40.0),"The diversion did not survive restoring a save")
 	check(town.area51.hatch_discovered,"The discovered hatch did not survive restoring a save")
+	check(town.adventure.casebook.done(town.adventure.casebook.graywater_case)
+		and town.outer_areas.bog_mist.get_shader_parameter("bypass_stopped"),"Loading restarted the shut-down Graywater pump")
 	town.teleport_player(cover_site)
 	team.back_off(0.0)
 	team.report(cover_site)
@@ -656,6 +655,53 @@ func check_alien_disguise_and_bunker():
 	town.set_appearance_preset((town.appearance_preset+1)%town.AppearanceMenu.PRESETS.size())
 	check(team.heat==0 and team.units.is_empty() and town.adventure.attention==0,"A different preset did not clear the wanted level")
 
+func check_graywater_bypass():
+	var story = town.adventure
+	var cases = story.casebook
+	var bypass: int = cases.graywater_case
+	walk_bog(town.Area51.FOG_REPORT)
+	town.area51.tick(0.0)
+	town.area51.hatch_button.pressed.emit()
+	check(town.technology.description.text.contains("Men in Black") and town.technology.description.text.contains("fog"),"The outfall log did not explain Graywater")
+	var station: int = cases.next_station(bypass)
+	var destination: Vector3 = story.sites[station].global_position
+	press_story_option("Map next clue")
+	check(town.wall_map_open and town.camera_focus==destination and cases.waypoint.visible,"The outfall log did not mark the service tag")
+	town.close_wall_map()
+	inspect_bog_clue(station)
+	check(town.technology.description.text.contains("W-2"),"The service tag did not identify the west outlet")
+	town.technology.close_panel()
+
+	walk_bog(Vector3(138.35,0,-112.6))
+	inspect_bog_clue(cases.next_station(bypass))
+	check(town.technology.description.text.contains("DRAIN"),"The handover note did not identify the pump mode")
+	town.technology.close_panel()
+	walk_bog(Vector3(175.15,0,-112.6))
+	inspect_bog_clue(cases.next_station(bypass))
+	press_story_option("Main network, then Drain")
+	check(not cases.done(bypass) and not town.outer_areas.bog_mist.get_shader_parameter("bypass_stopped"),"A wrong setting stopped the west pump")
+	press_story_option("W-2, then Drain")
+	check(cases.done(bypass) and town.outer_areas.bog_mist.get_shader_parameter("bypass_stopped"),"The correct setting did not shut off the west pump")
+	town.technology.close_panel()
+
+func press_story_option(label: String):
+	for button: Button in town.technology.actions.get_children():
+		if button.text==label:
+			button.pressed.emit()
+			return
+	check(false,"Missing story option: "+label)
+
+func inspect_bog_clue(station: int):
+	walk_bog(town.adventure.sites[station].global_position)
+	town.adventure.tick()
+	if check(town.adventure.closest_site()==station and town.adventure.action.visible,"Graywater station was not interactable"):
+		town.adventure.action.pressed.emit()
+
+func walk_bog(point: Vector3):
+	var start: Vector3 = town.alien.position
+	var end: Vector3 = town.solid_walk(start,point-start)
+	check(end.distance_to(point)<.16,"Graywater path blocked between %s and %s at %s" % [start,point,end])
+	town.teleport_player(end)
 
 func walk_custody(origin: Vector3, stops: Array):
 	for point: Vector3 in stops:

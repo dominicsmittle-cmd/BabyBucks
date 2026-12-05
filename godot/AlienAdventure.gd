@@ -229,6 +229,7 @@ func site_context(index: int) -> bool:
 	if underground_site(index): return world.active_business==world.QUARRY_MINE
 	if index==Site.RUINS_HATCH and not ruins.hatch_available(): return false
 	if index==Site.BOG_MAINTENANCE and not signals.dock_found(): return false
+	if index>=casebook.first_site and not casebook.station_unlocked(index): return false
 	return not world.escape_pod.inside and not world.at_home_mode and not world.inside_mode and world.active_business<0
 
 func can_inspect(index: int) -> bool:

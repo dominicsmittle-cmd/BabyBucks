@@ -7,6 +7,7 @@ const PAGE_SIZE := 3
 const INK := Color("#4d615d")
 const BRASS := Color("#b59667")
 
+var graywater_case := CASES.size()-1
 var world: Node3D
 var first_site := 0
 var stations: Array[Vector2i] = []
@@ -54,6 +55,9 @@ func add_station(case_index: int, clue_index: int, info: Dictionary):
 		material.emission_enabled = true
 		material.emission_energy_multiplier = .64
 		lamps.append(material)
+		if case_index==graywater_case:
+			for x in [-.34,.34]:
+				world.room_piece(marker,Vector3(x,.22,.49),Vector3(.17,.21,.89),INK)
 	elif case_index==0 and clue_index==1:
 		for x in [-.45,.45]:
 			world.room_piece(marker,Vector3(x,.58,0),Vector3(.11,1.16,.12),INK)
@@ -80,6 +84,9 @@ func station_index(case_index: int, clue_index: int) -> int:
 	var entry: Dictionary = CASES[case_index]
 	return case_starts[case_index]+(entry.evidence.size() if clue_index<0 else clue_index)
 
+func station_unlocked(site: int) -> bool:
+	return stations[site-first_site].x!=graywater_case or world.area51.fog_known
+
 func next_station(case_index: int) -> int:
 	if done(case_index): return -1
 	var evidence: int = state(case_index).evidence
@@ -102,9 +109,14 @@ func evidence_mask(entry: Dictionary) -> int:
 
 func write_state(case_index: int, next: Dictionary):
 	records[CASES[case_index].id] = next
+	sync_station(case_index)
+
+func sync_station(case_index: int):
 	var tint := Color("#87d3a5") if done(case_index) else BRASS
 	lamps[case_index].albedo_color = tint
 	lamps[case_index].emission = tint
+	if case_index==graywater_case:
+		world.outer_areas.set_graywater_pump_off(done(case_index))
 
 func linked_title(part: int) -> String:
 	return CASES[part].title
@@ -139,6 +151,7 @@ func show_note(case_index: int, clue_index: int):
 	world.technology.add_choice("Close",world.technology.close_panel)
 
 func pin_station(site: int):
+	if not station_unlocked(site): return
 	var marker: Node3D = world.adventure.sites[site]
 	world.adventure.focus_map(marker.global_position)
 	if not world.wall_map_open: return
@@ -177,6 +190,7 @@ func clear_note_waypoint(case_index: int, clue_index: int):
 	show_note(case_index,clue_index)
 
 func show_file(case_index: int):
+	if case_index==graywater_case and not world.area51.fog_known: return
 	var entry: Dictionary = CASES[case_index]
 	var saved := state(case_index)
 	var found := 0
@@ -195,6 +209,8 @@ func show_file(case_index: int):
 	else: world.technology.add_choice(entry.terminal.name,show_note.bind(case_index,-1))
 	if case_index<SHIP_CASES:
 		world.technology.add_choice("Back to ship part",world.adventure.show_lead.bind(case_index))
+	elif case_index==graywater_case:
+		world.technology.add_choice("Back to Operation Graywater",world.area51.read_fog_account)
 	else:
 		var page := 0 if case_index<SHIP_CASES+PAGE_SIZE else 1
 		world.technology.add_choice("Back to town quests",show_town.bind(page))
@@ -242,8 +258,8 @@ func open(title: String, subtitle: String, words: String):
 
 func show_town(page: int = 0):
 	var start := SHIP_CASES+page*PAGE_SIZE
-	var finish := mini(start+PAGE_SIZE,CASES.size())
-	open("Town quests","%d/%d complete" % [keepsakes().size(),CASES.size()-SHIP_CASES],
+	var finish := mini(start+PAGE_SIZE,graywater_case)
+	open("Town quests","%d/%d complete" % [keepsakes().size(),graywater_case-SHIP_CASES],
 		"Mysteries and favors around town.")
 	for c in range(start,finish):
 		var name: String = CASES[c].title
@@ -257,14 +273,14 @@ func show_town(page: int = 0):
 
 func keepsakes() -> PackedStringArray:
 	var items := PackedStringArray()
-	for c in range(SHIP_CASES,CASES.size()):
+	for c in range(SHIP_CASES,graywater_case):
 		if done(c): items.append(CASES[c].reward)
 	return items
 
 func show_keepsakes():
 	var items := keepsakes()
 	var words := "Finish a town quest to add its keepsake here." if items.is_empty() else "\n".join(items)
-	open("Keepsakes","%d/%d collected" % [items.size(),CASES.size()-SHIP_CASES],words)
+	open("Keepsakes","%d/%d collected" % [items.size(),graywater_case-SHIP_CASES],words)
 	world.technology.add_choice("Back to side stories",world.adventure.show_side_stories)
 
 func snapshot() -> Dictionary:
@@ -292,6 +308,4 @@ func restore(data: Dictionary):
 	clear_waypoint()
 	records = data.duplicate(true)
 	for c in range(CASES.size()):
-		var tint := Color("#87d3a5") if done(c) else BRASS
-		lamps[c].albedo_color = tint
-		lamps[c].emission = tint
+		sync_station(c)

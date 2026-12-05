@@ -2,6 +2,7 @@ extends RefCounted
 
 const WestDistricts := preload("res://WestDistricts.gd")
 var expansion := WestDistricts.new()
+var bog_mist: ShaderMaterial
 
 const Pod := preload("res://EscapePod.gd")
 const TRAIL_COLOR := Color("#aa9675")
@@ -401,16 +402,20 @@ func build_forgotten_town(world: Node3D):
 		var p: Vector3 = BOG_DOCKS[i]
 		world.box(p+Vector3(0,.16,0),Vector3(2.68,.21,3.1),Color("#917456"))
 		world.destination_sign("BOG FISHING %d" % (i+1),p+Vector3(0,1.0,1.8),27)
-	var weather := ShaderMaterial.new()
-	weather.shader = preload("res://BogMist.gdshader")
-	weather.set_shader_parameter("density",.21)
-	weather.set_shader_parameter("mist_color",Color("#b0c8cb"))
+	bog_mist = ShaderMaterial.new()
+	bog_mist.shader = preload("res://BogMist.gdshader")
+	bog_mist.set_shader_parameter("density",.21)
+	bog_mist.set_shader_parameter("mist_color",Color("#b0c8cb"))
+	bog_mist.set_shader_parameter("bypass_outfall",Vector2(Compound.VENT_EXIT.x,Compound.VENT_EXIT.z))
 	for layer in range(3):
 		var sheet := PlaneMesh.new()
 		sheet.size = Vector2(187-layer*7,137-layer*11)
 		var mist: MeshInstance3D = world.mesh_at(sheet,Vector3(165+layer*2,1.37+layer*2.3,-132-layer*3),Color.WHITE)
-		mist.material_override = weather
+		mist.material_override = bog_mist
 		mist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func set_graywater_pump_off(stopped: bool):
+	bog_mist.set_shader_parameter("bypass_stopped",stopped)
 
 func build_bog_tackle(world: Node3D):
 	var p := BOG_TACKLE_DOOR+Vector3(0,0,-3.1)

@@ -89,7 +89,15 @@ func build_fog_report():
 
 func read_fog_account():
 	fog_known = true
-	world.technology.open_panel("Operation Graywater","Eastbank storm line • Internal log",FOG_ACCOUNT)
+	var cases = world.adventure.casebook
+	var stage: int = cases.next_station(cases.graywater_case)
+	var words := FOG_ACCOUNT
+	if stage>=0:
+		words += "\n\nThe west drain still has a live bypass. Follow the service tags along the boardwalk from the outfall."
+	world.technology.open_panel("Operation Graywater","Eastbank storm line • Internal log",words)
+	world.technology.add_choice("The Graywater Bypass" if stage>=0 else "The Graywater Bypass ✓",cases.show_file.bind(cases.graywater_case))
+	if stage>=0 and world.active_business<0:
+		world.technology.add_choice("Map next clue",cases.pin_station.bind(stage))
 	world.technology.add_choice("Close",world.technology.close_panel)
 
 static func build_room(game: Node3D, room: Node3D):
@@ -503,7 +511,7 @@ func start_emergence():
 	world.lock_player_controls()
 	world.recall_button.hide()
 	world.teleport_player(Compound.PIPE_MOUTH+Vector3(0,.50,.23))
-	world.disguise.note("Eastbank Bog • The storm line emptied into the marsh.",7.0)
+	world.disguise.note("Eastbank Bog • Check the storm-line log beside the pipe.",7.0)
 
 func step_emergence(delta: float):
 	emergence = maxf(0.0,emergence-delta)
