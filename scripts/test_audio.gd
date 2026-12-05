@@ -2,6 +2,7 @@ extends SceneTree
 
 const GAME := preload("res://Main.tscn")
 const Soundscape := preload("res://Soundscape.gd")
+const Radio := preload("res://TownRadio.gd")
 const Areas := preload("res://OuterAreas.gd")
 
 var failures := 0
@@ -37,14 +38,14 @@ func run():
 func check_assets(audio: Soundscape):
 	var count := 0
 	var seen := {}
-	for playlist in audio.playlists.values():
+	for playlist in audio.catalog.music.values():
 		for track in playlist:
 			count += 1
 			check_asset(track, seen)
 	check(count == 29, "Soundtrack must contain 29 individually documented tracks")
 	for recording in audio.catalog.ambience.values():
 		check_asset(recording, seen)
-	check(audio.catalog.ambience.size() == 7, "Missing an environmental recording")
+	check(audio.catalog.ambience.size() == 6 and not audio.catalog.ambience.has("birds"), "The old birds loop is still in the mix")
 	for i in range(8):
 		var previous_id: String = audio.previous.get("town", "")
 		check(audio.next_id("town") != previous_id, "The shuffle repeated the previous track")
@@ -61,39 +62,56 @@ func check_contexts(audio: Soundscape):
 	town.escape_pod.crash_time = 0.0
 	audio.refresh_context()
 	check(audio.music_context == "intro", "Crash did not start the introduction score")
-	town.escape_pod.crash_time = -1.0
-	town.escape_pod.inside = false
+	town.escape_pod.reset()
+	town.alien.show()
 	town.day_time = 20.0
-	town.alien.position = Vector3.ZERO
+	town.alien.position = Radio.TUNER
+	audio.set_station(1)
 	settle(audio)
-	check(audio.music_context == "town" and audio.bed_id == "birds", "Town daytime sound is incorrect")
-	var town_voice := audio.music_voice
-	town_voice.advance(2.0)
-	town.alien.position = Vector3(Areas.LAKE.x, 0, Areas.LAKE.y)
+	check(audio.music_context == "station1" and audio.bed_id.is_empty(), "Town FM or quiet daytime ambience did not start")
+	check(is_equal_approx(audio.signal_strength,1.0), "The plaza tuner did not get full reception")
+	var tower: Node3D = town.get_node("CommunityRadioTower")
+	check(tower.position == Radio.TOWER and not town.world_blocked(Radio.TUNER,Radio.TUNER),
+		"The tower or its approach is misplaced")
+	town.town_activities.hide_prompt()
+	town.adventure.hide_action()
+	audio.offer_tower()
+	check(town.town_activities.button.text == "Tune the radio" and town.town_activities.button.visible,
+		"The tower could not be tuned from the ground")
+	town.town_activities.button.pressed.emit()
+	check(town.options_menu.radio_page.is_visible_in_tree(), "The tuner did not open the radio menu")
+	town.options_menu.station_buttons[2].pressed.emit()
+	check(audio.station == 2 and town.options_file.get_value("options","radio_station") == 2, "Tuning Easy FM did not persist")
+	settle(audio)
+	check(audio.music_context == "station2" and not audio.track_title(audio.music_voice.id).is_empty(),
+		"The selected station did not play a catalog track")
+	town.options_menu.hide()
+	var radio_voice := audio.music_voice
+	radio_voice.advance(2.0)
+	town.alien.position = Vector3(Areas.LAKE.x,0,Areas.LAKE.y)
+	settle(audio)
+	check(audio.music_voice == radio_voice and audio.bed_id == "shore", "Crossing into Maple Lake retuned the receiver")
+	town.alien.position = Vector3(-235,0,-185)
 	audio.refresh_context()
-	check(audio.music_context == "town", "Music changed before the boundary settled")
-	settle(audio)
-	check(audio.music_context == "lake" and audio.bed_id == "shore" and audio.music_voice != town_voice,
-		"Maple Lake did not crossfade to its own music and shore ambience")
-	check(town_voice.player.playing and town_voice.target == 0.0, "Previous music did not fade out")
-	town_voice.advance(2.0)
-	check(town_voice.player.stream == null, "A faded track is still in memory")
-
+	check(audio.signal_strength < .55 and audio.music_voice.target < .27, "Distant reception did not quiet the music")
+	town.alien.position = Vector3(Areas.LAKE.x,0,Areas.LAKE.y)
 	town.rain_today = true
 	audio.refresh_context()
-	check(audio.rain.id == "rain" and audio.bed_id == "shore", "Rain did not layer over the shore")
+	check(audio.rain.id == "rain" and audio.bed_id == "shore" and audio.rain.target < .2, "Rain did not layer quietly over the shore")
 	town.chasing_police = true
 	audio.refresh_context()
-	check(audio.music_context == "chase", "A chase did not interrupt the district score")
+	check(audio.music_context == "chase", "A chase did not interrupt the radio")
+	check(radio_voice.player.playing and radio_voice.target == 0.0, "Previous music did not fade out")
+	radio_voice.advance(2.0)
+	check(radio_voice.player.stream == null, "A faded track is still in memory")
 	town.chasing_police = false
 	town.day_time = 105.0
 	settle(audio)
-	check(audio.music_context == "night" and audio.bed_id == "swamp", "Night ambience did not update")
+	check(audio.music_context == "station2" and audio.bed_id == "shore", "Night retuned the radio or changed the lake into a swamp")
 	town.active_business = town.AREA_51
 	audio.refresh_context()
 	check(audio.music_context == "containment" and audio.bed_id == "hum" and audio.rain.target == 0.0,
 		"Containment did not clear the outdoor weather")
-	check(audio.music_voice.target < .48, "Indoor music is louder than the outdoor mix")
 	town.active_business = -1
 	town.jailed = true
 	audio.refresh_context()
@@ -104,12 +122,14 @@ func check_contexts(audio: Soundscape):
 	check(audio.music_context == "intro", "Co-op lobby did not use the menu score")
 	town.lan_coop.menu.hide()
 	town.escape_pod.inside = true
-	audio.refresh_context()
-	check(audio.music_context == "pod" and audio.bed_id == "hum", "Pod ambience is incorrect")
+	settle(audio)
+	check(audio.music_context == "station2" and audio.bed_id == "hum", "Pod reception or ambience is incorrect")
 	audio.set_backgrounded(true)
 	check(audio.music_voice.player.stream_paused and audio.backgrounded, "Backgrounding did not pause playback")
 	audio.set_backgrounded(false)
 	check(not audio.music_voice.player.stream_paused, "Audio did not resume")
+	audio.set_station(0)
+	check(audio.music_voice == null and audio.music_context.is_empty(), "Turning off the radio kept the station playing")
 
 func check_mix(audio: Soundscape):
 	var options = town.options_menu

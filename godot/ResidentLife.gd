@@ -20,6 +20,8 @@ const MAX_RELATIONSHIPS := 96
 const MAX_REUNIONS := 12
 const NEWS_AGE := 2
 const NEWS_HOPS := 2
+const MAX_REPUTATION := 10
+const REPUTATION_NEEDED := [0,4,2,5,3,0,5,3]
 
 const PROFILE := [
 	[1.00,1.28,.87,1.00,"Come say hello if you see me out later."],
@@ -80,6 +82,9 @@ var last_favor_day := 0
 var next_update := 0.0
 var social_cursor := 0
 var favor_cue := ""
+var goodwill := 0
+var last_recycle_day := 0
+var invitation: Label3D
 
 func register(actor: Node3D, house: int, member: int, route: PackedVector3Array):
 	var citizen := Resident.new()
@@ -109,6 +114,9 @@ func plaza_resident_count() -> int:
 func setup(game: Node3D):
 	world = game
 	requests.setup(game)
+	invitation = world.town_activities.label_at(world,Vector3.ZERO,"",36)
+	invitation.modulate = Color("#fff1bf")
+	invitation.hide()
 
 func display_name(citizen: Resident) -> String:
 	return citizen.actor.get_meta("resident_name","Neighbor")
@@ -536,13 +544,51 @@ func new_day(day: int):
 	if not favor.is_empty() and favor.stage==Favor.OFFER and day-int(favor.day)>2: favor.clear()
 	next_update = 0.0
 
+func reputation() -> int:
+	var activities = world.town_activities
+	var milestones := 0
+	if activities.state.dog >= activities.Dog.ECHO: milestones += 2
+	if activities.state.borrow == activities.Borrow.DONE: milestones += 2
+	if activities.state.shift == activities.Shift.PAID: milestones += 2
+	return mini(MAX_REPUTATION, goodwill + milestones)
+
+func credit_recycling() -> bool:
+	if world.lan_coop.is_guest() or last_recycle_day == world.day or reputation() >= MAX_REPUTATION:
+		return false
+	last_recycle_day = world.day
+	goodwill += 1
+	return true
+
+func favor_contact(citizen: Resident) -> bool:
+	if favor.is_empty(): return false
+	match favor.stage:
+		Favor.OFFER, Favor.RETURN: return citizen.id == favor.from
+		Favor.DELIVER: return citizen.id == favor.to
+	return false
+
+func open_to_chat(citizen: Resident, reputation_score: int) -> bool:
+	if favor_contact(citizen): return true
+	if citizen.actor.has_meta("night_step"): return false
+	if citizen.hold_until > world.clock and is_instance_valid(citizen.face) and citizen.face != world.alien:
+		return false
+	var entry := contact(citizen.id)
+	if entry.trust < 0: return false
+	var good_word: bool = entry.heard == Memory.HELPED and world.day - int(entry.heard_day) <= NEWS_AGE
+	var familiarity: int = 3 * entry.trust + int(good_word)
+	return reputation_score + familiarity >= REPUTATION_NEEDED[citizen.personality]
+
 func can_talk(citizen: Resident) -> bool:
-	return citizen!=null and citizen.actor.visible and world.town_activities.town_ready() 		and world.technology.outdoor_safe() and not world.lan_coop.controls_game() 		and citizen.actor.get_meta("flee_until",0.0)<=world.clock 		and citizen.actor.position.distance_squared_to(world.alien.position)<=INTERACTION_RANGE*INTERACTION_RANGE 		and world.police_has_sight(citizen.actor.position,world.alien.position)
+	return citizen != null and citizen.actor.visible and world.town_activities.town_ready() \
+		and world.technology.outdoor_safe() and not world.lan_coop.controls_game() \
+		and citizen.actor.get_meta("flee_until",0.0) <= world.clock \
+		and citizen.actor.position.distance_squared_to(world.alien.position) <= INTERACTION_RANGE * INTERACTION_RANGE \
+		and open_to_chat(citizen,reputation()) and world.police_has_sight(citizen.actor.position,world.alien.position)
 
 func offer_dialogue():
+	invitation.hide()
 	var outdoors: bool = world.town_activities.town_ready() and world.technology.outdoor_safe()
 	requests.sync(favor,not favor.is_empty() and favor.stage==Favor.SEARCH,outdoors)
-	if world.town_activities.button.visible or not outdoors or world.adventure.action.visible: return
+	if world.town_activities.prompt_offered or not outdoors or world.adventure.action.visible: return
 	if not favor.is_empty() and favor.stage==Favor.SEARCH:
 		var item := requests.nearby_item(favor,world.alien.position)
 		if item>=0:
@@ -550,14 +596,26 @@ func offer_dialogue():
 			return
 	call_over_for_favor()
 	var selected: Resident
-	var nearest := INTERACTION_RANGE*INTERACTION_RANGE
+	var best := INF
 	for citizen in residents:
 		if not citizen.actor.visible: continue
 		var distance := citizen.actor.position.distance_squared_to(world.alien.position)
-		if distance<=nearest and can_talk(citizen):
+		if distance > INTERACTION_RANGE * INTERACTION_RANGE: continue
+		# The person you came to see takes priority over a passing neighbor.
+		var score := distance - (INTERACTION_RANGE * INTERACTION_RANGE + 1.0 if favor_contact(citizen) else 0.0)
+		if score < best and can_talk(citizen):
 			selected = citizen
-			nearest = distance
-	if selected: world.town_activities.offer("Talk to "+display_name(selected),talk.bind(selected))
+			best = score
+	if not selected: return
+	var favor_ready := favor_contact(selected)
+	invitation.position = selected.actor.position + Vector3(0,2.65,0)
+	invitation.text = "Over here!" if favor_ready else "Waves hello"
+	invitation.show()
+	var prompt := "Hear out " if favor_ready else "Say hi to "
+	world.town_activities.offer(prompt + display_name(selected),talk.bind(selected),"resident/" + selected.id)
+	if not favor_ready and can_meet(selected) and selected.greeted_day != world.day:
+		selected.greeted_day = world.day
+		hold(selected,1.6,Motion.Pose.WAVE,world.alien)
 
 func collect_request_item(index: int):
 	if favor.is_empty() or favor.stage!=Favor.SEARCH or not world.town_activities.town_ready() 		or not world.technology.outdoor_safe() or index!=requests.nearby_item(favor,world.alien.position): return
@@ -572,6 +630,7 @@ func collect_request_item(index: int):
 	world.technology.goals.update_tracked_route()
 
 func hide_request_items():
+	invitation.hide()
 	requests.sync({},false,false)
 
 func call_over_for_favor():
@@ -588,10 +647,11 @@ func call_over_for_favor():
 
 func talk(citizen: Resident):
 	if not can_talk(citizen): return
+	world.town_activities.hide_prompt()
+	invitation.hide()
 	var entry := contact(citizen.id)
 	var text: String = ACTIVITIES[citizen.purpose]
 	var greeting: String = PROFILE[citizen.personality][4]
-	if entry.memory==Memory.NONE: remember(citizen,Memory.MET,0)
 	if entry.memory in [Memory.NONE,Memory.MET] and world.day-int(entry.heard_day)<=NEWS_AGE:
 		if entry.heard==Memory.HELPED: greeting = "A neighbor told me you helped them out. I thought that was kind of you."
 		elif entry.heard==Memory.REBUFFED: greeting = "I think one of my neighbors mentioned you."
@@ -670,7 +730,22 @@ func talk(citizen: Resident):
 	ui.open_panel(display_name(citizen),"Neighborhood",greeting+" "+text)
 	if active_favor() and citizen.id==favor.from:
 		ui.add_choice("Leave this favor",drop_favor)
+	if int(entry.last) != world.day:
+		ui.add_choice("Nice to see you",friendly_reply.bind(citizen))
 	ui.add_choice("See you around",ui.close_panel)
+
+func friendly_reply(citizen: Resident):
+	var entry := contact(citizen.id)
+	if int(entry.last) != world.day:
+		var memory: int = Memory.MET if entry.memory == Memory.NONE else entry.memory
+		# A friendly answer grows trust once per day without erasing a remembered favor.
+		entry.memory = memory
+		entry.last = world.day
+		entry.trust = mini(int(entry.trust) + 1, 3)
+		if contacts.has(citizen.id) or contacts.size() < MAX_MEMORY:
+			contacts[citizen.id] = entry
+	world.technology.open_panel(display_name(citizen),"Neighborhood","Good to see you too. " + PROFILE[citizen.personality][4])
+	world.technology.add_choice("See you around",world.technology.close_panel)
 
 func drop_favor():
 	if not active_favor(): return
@@ -717,7 +792,9 @@ func choose_favor(expected: int, friendly: bool):
 				if sender.household==recipient.household: household_rapport[sender.household] = relationships[pair]
 			if agreed and not checking_in and not practical and (reunions.has(pair) or reunions.size()<MAX_REUNIONS):
 				reunions[pair] = {"day":world.day+1,"met":false}
-			if agreed: world.recycling_cash += float(requests.reward(kind))/100.0
+			if agreed:
+				world.recycling_cash += float(requests.reward(kind))/100.0
+				if not world.lan_coop.is_guest(): goodwill = mini(goodwill + 2, MAX_REPUTATION)
 			var reply := "I’m glad we talked it through. Here’s two bucks for your trouble." if agreed else "I hear you. I’ll give them some room."
 			if checking_in: reply = "Glad they’re okay. Here’s two bucks for checking in." if agreed else "I’ll stop by myself when I get a chance."
 			elif agreed and sender.plaza_slot>=0 and recipient.plaza_slot>=0:
@@ -763,10 +840,12 @@ func bit_count(bits: int) -> int:
 
 func snapshot() -> Dictionary:
 	return {"contacts":contacts.duplicate(true),"rapport":household_rapport.duplicate(),
-		"favor":favor.duplicate(),"last_favor_day":last_favor_day,"relationships":relationships.duplicate(),"reunions":reunions.duplicate(true),"bonds":bonds.snapshot()}
+		"favor":favor.duplicate(),"last_favor_day":last_favor_day,"goodwill":goodwill,"last_recycle_day":last_recycle_day,"relationships":relationships.duplicate(),"reunions":reunions.duplicate(true),"bonds":bonds.snapshot()}
 
 func valid_snapshot(data: Variant, day: int) -> bool:
 	if not data is Dictionary: return false
+	if not bounded(data.get("goodwill",0),0,MAX_REPUTATION) or not bounded(data.get("last_recycle_day",0),0,day):
+		return false
 	var saved: Variant = data.get("contacts",{})
 	var rapport: Variant = data.get("rapport",{})
 	var task: Variant = data.get("favor",{})
@@ -822,6 +901,8 @@ func restore(data: Dictionary):
 	reunions = data.get("reunions",{}).duplicate(true)
 	bonds.restore(data.get("bonds",{}))
 	last_favor_day = data.get("last_favor_day",0)
+	goodwill = data.get("goodwill",0)
+	last_recycle_day = data.get("last_recycle_day",0)
 	social_cursor = 0
 	favor_cue = ""
 	for citizen in residents: reset_motion(citizen.actor)

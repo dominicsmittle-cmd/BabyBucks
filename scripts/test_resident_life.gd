@@ -43,6 +43,7 @@ func run():
 	var old_save: Dictionary = town.capture_progress()
 	old_save.erase("resident_life")
 	check(town.valid_saved_progress(old_save),"A previous build's save needs to load")
+	await check_greetings(life)
 	check_schedules(life)
 	check_outings(life)
 	check_neighbor_visit(life)
@@ -50,8 +51,58 @@ func run():
 	check_weekly_bonds(life)
 	check_practical_favors(life)
 	check_gestures()
-	if failures==0: print("Resident trips, multi-week friendships, rivalries, practical favors, robot tracking, saves and gestures passed.")
+	if failures==0: print("Resident tap handling, reputation, schedules, relationships, favors, saves and gestures passed.")
 	quit(0 if failures==0 else 1)
+
+func check_greetings(life: Life):
+	var neighbor := life.residents[0]
+	var original := life.snapshot()
+	var personality := neighbor.personality
+	for citizen in life.residents: citizen.actor.hide()
+	neighbor.actor.show()
+	neighbor.actor.position = Vector3(-8,0,2)
+	town.teleport_player(neighbor.actor.position+Vector3(0,0,.8))
+	town.adventure.hide_action()
+	var activities = town.town_activities
+	neighbor.personality = Life.Personality.RESERVED
+	check(not life.can_talk(neighbor),"An unfamiliar reserved neighbor stopped for a stranger")
+	neighbor.personality = Life.Personality.WARM
+	activities.begin_prompt_frame()
+	life.offer_dialogue()
+	activities.finish_prompt_frame()
+	check(life.invitation.visible and activities.button.text.begins_with("Say hi to "), "A welcoming neighbor did not invite a greeting")
+
+	await process_frame
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = activities.button.get_global_rect().get_center()
+	click.pressed = true
+	root.push_input(click,true)
+	check(activities.press_started,"The GUI did not accept the press on the resident prompt")
+	activities.begin_prompt_frame()
+	life.offer_dialogue()
+	activities.finish_prompt_frame()
+	await process_frame
+	click.pressed = false
+	root.push_input(click,true)
+	check(town.technology.panel.visible and town.technology.panel.heading.text == life.display_name(neighbor),
+		"The conversation did not open when a tap spanned two frames")
+	choose("Nice to see you")
+	check(life.contact(neighbor.id).trust == 1,"A friendly reply did not establish familiarity")
+	choose("See you around")
+	life.talk(neighbor)
+	check(town.technology.actions.get_child_count() == 1,"A second greeting on the same day could farm trust")
+	town.technology.close_panel()
+	check(life.credit_recycling() and not life.credit_recycling(),"Recycling should earn reputation only once per day")
+	neighbor.personality = Life.Personality.RESERVED
+	check(life.can_talk(neighbor),"A familiar resident ignored the player after gaining town reputation")
+	var saved := life.snapshot()
+	life.restore(saved)
+	check(life.reputation() == 1 and life.contact(neighbor.id).trust == 1 and not life.credit_recycling(),
+		"Reputation, familiarity, or the daily limit did not survive reload")
+	life.restore(original)
+	neighbor.personality = personality
+	town.reset_civilian_routes()
 
 func check_schedules(life: Life):
 	var personalities := {}

@@ -27,6 +27,6 @@ held props removed and recolorable wardrobe regions. The original character pack
 
 ## Soundtrack and environmental audio
 
-All 29 music excerpts and six environmental recordings by Eric Matyas are free for commercial game use under the [Soundimage International Public License](https://soundimage.org/sample-page/). In-game credits follow the [author's attribution instructions](https://soundimage.org/attribution-info/). Swamp Environment Audio by LokiF is [CC0 1.0](https://opengameart.org/content/swamp-environment-audio).
+All 29 music excerpts and five environmental recordings by Eric Matyas are free for commercial game use under the [Soundimage International Public License](https://soundimage.org/sample-page/). In-game credits follow the [author's attribution instructions](https://soundimage.org/attribution-info/). Swamp Environment Audio by LokiF is [CC0 1.0](https://opengameart.org/content/swamp-environment-audio).
 
 The [audio catalog](godot/audio/catalog.json) records the exact author-provided download, source page, and bundled file checksum for each asset. The credits screen is in **Options → Audio credits**. Audio files were level-adjusted and encoded as 24 kHz mono Ogg Vorbis, with music excerpts up to 72 seconds and ambience up to 28 seconds.

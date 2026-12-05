@@ -3,6 +3,9 @@ extends "res://MenuCard.gd"
 signal joystick_size_changed(index: int)
 signal autosave_changed(enabled: bool)
 signal volume_changed(index: int, value: float)
+signal station_changed(index: int)
+
+const Radio := preload("res://TownRadio.gd")
 
 const SIZES := ["Small","Medium","Large"]
 const VOLUME_NAMES := ["Master","Music","Ambience","Sound effects"]
@@ -14,12 +17,15 @@ var values: Array[Label] = []
 var settings_page: VBoxContainer
 var audio_page: VBoxContainer
 var credits_page: VBoxContainer
+var radio_page: VBoxContainer
+var radio_hint: Label
+var station_buttons: Array[Button] = []
 
 func build():
 	var body := build_card("Options",Vector2(540,370))
 	var tabs := HBoxContainer.new()
 	body.add_child(tabs)
-	for tab in ["Game", "Audio", "Audio credits"]:
+	for tab in ["Game", "Radio", "Audio", "Audio credits"]:
 		var choice := button(tabs, tab)
 		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		choice.pressed.connect(show_page.bind(tab))
@@ -50,6 +56,29 @@ func build():
 	body.add_child(audio_page)
 	for i in range(VOLUME_NAMES.size()):
 		add_volume_row(i)
+
+	radio_page = VBoxContainer.new()
+	radio_page.add_theme_constant_override("separation",8)
+	body.add_child(radio_page)
+	var stations := GridContainer.new()
+	stations.columns = 2
+	stations.add_theme_constant_override("h_separation",8)
+	stations.add_theme_constant_override("v_separation",8)
+	radio_page.add_child(stations)
+	var group_stations := ButtonGroup.new()
+	for i in range(Radio.STATIONS.size()):
+		var station_button := button(stations,Radio.STATIONS[i])
+		station_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		station_button.toggle_mode = true
+		station_button.button_group = group_stations
+		station_button.pressed.connect(func(): station_changed.emit(i))
+		station_buttons.append(station_button)
+	radio_hint = Label.new()
+	radio_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	radio_page.add_child(radio_hint)
+	var tower_hint := Label.new()
+	tower_hint.text = "Broadcast from the tower at Community Plaza."
+	radio_page.add_child(tower_hint)
 
 	credits_page = VBoxContainer.new()
 	credits_page.add_theme_constant_override("separation", 8)
@@ -99,15 +128,22 @@ func set_audio_credits(catalog: Dictionary):
 func show_page(tab: String):
 	settings_page.visible = tab == "Game"
 	audio_page.visible = tab == "Audio"
+	radio_page.visible = tab == "Radio"
 	credits_page.visible = tab == "Audio credits"
 	heading.text = "Options" if tab == "Game" else tab
 
-func open(size_index: int, enabled: bool, levels: Array[float]):
+func open(size_index: int, enabled: bool, levels: Array[float], tab: String = "Game"):
 	sizes[size_index].set_pressed_no_signal(true)
 	autosave.set_pressed_no_signal(enabled)
 	for i in range(sliders.size()):
 		sliders[i].set_value_no_signal(levels[i])
 		values[i].text = "%d%%" % roundi(levels[i] * 100.0)
-	show_page("Game")
+	show_page(tab)
 	show()
 	get_viewport().gui_release_focus()
+
+func update_radio(station: int, reception: String, track: String):
+	station_buttons[station].set_pressed_no_signal(true)
+	radio_hint.text = "Radio off" if station == 0 else reception
+	if not track.is_empty():
+		radio_hint.text += " • " + track

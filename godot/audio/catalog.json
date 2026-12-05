@@ -276,14 +276,6 @@
       "sha256": "52909a91145e9c2c691c7698590dc488c9a98e91c0e78d136915af3522cfc223",
       "copyright": "2016"
     },
-    "birds": {
-      "id": "birds",
-      "title": "Morning Birds (Looping)",
-      "source": "https://soundimage.org/sfx-animals/",
-      "download": "https://soundimage.org/wp-content/uploads/2016/05/Morning-Birds_Looping_01.mp3",
-      "sha256": "8a763675bb1d39a7ef80ff801b4b7104b106fc28bf721c72795b2972a50fa747",
-      "copyright": "2016"
-    },
     "shore": {
       "id": "shore",
       "title": "Edge of Ocean (Looping)",

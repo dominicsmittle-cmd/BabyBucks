@@ -58,6 +58,10 @@ var world: Node3D
 var state := STATE_DEFAULTS.duplicate()
 var button: Button
 var action := Callable()
+var prompt_offered := false
+var prompt_key := ""
+var pressed_key := ""
+var press_started := false
 var owner: Node3D
 var dog: Node3D
 var dog_model: Node3D
@@ -87,8 +91,13 @@ func setup(game: Node3D, root: Control):
 	button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	button.position += Vector2(-271,-264)
 	button.size = Vector2(248,54)
+	button.button_down.connect(func():
+		press_started = true
+		pressed_key = prompt_key)
 	button.pressed.connect(func():
-		if button.visible and action.is_valid(): action.call())
+		var matches := not press_started or pressed_key == prompt_key
+		press_started = false
+		if matches and button.visible and action.is_valid(): action.call())
 	button.hide()
 
 	owner = person(world,OWNER,"Nora",Color("#b67f53"))
@@ -186,12 +195,22 @@ func town_ready() -> bool:
 		and not world.shop_life.panel.visible and not world.house_co_owner.panel.visible and not world.settings_panel.visible \
 		and world.escape_pod.crash_time<0.0
 
-func offer(words: String, callback: Callable):
+func offer(words: String, callback: Callable, key: String = ""):
+	prompt_offered = true
+	prompt_key = words if key.is_empty() else key
 	button.text = words
 	action = callback
 	button.show()
 
+func begin_prompt_frame():
+	prompt_offered = false
+
+func finish_prompt_frame():
+	if not prompt_offered: hide_prompt()
+
 func hide_prompt():
+	prompt_offered = false
+	press_started = false
 	button.hide()
 
 func hide_outdoor_actors():
@@ -200,7 +219,6 @@ func hide_outdoor_actors():
 	for stall in stalls: stall.hide()
 
 func tick(delta: float):
-	hide_prompt()
 	var outdoors: bool = world.technology.outdoor_safe() and world.alien.visible and world.escape_pod.crash_time<0.0
 	update_actors(delta,outdoors)
 	if not town_ready(): return

@@ -478,8 +478,9 @@ func _ready():
 
 func _process(delta):
 	lan_coop.tick(delta)
-	town_activities.hide_prompt()
+	town_activities.begin_prompt_frame()
 	if lan_coop.controls_game():
+		town_activities.hide_prompt()
 		town_activities.hide_outdoor_actors()
 		resident_life.hide_request_items()
 		technology.robot.toggle_button.hide()
@@ -487,16 +488,22 @@ func _process(delta):
 		return
 	technology.robot.tick(delta)
 	if area51.cutscene.active():
+		town_activities.hide_prompt()
+		resident_life.invitation.hide()
 		area51.cutscene.advance(delta)
 		return
 	if area51.emergence>0.0:
+		town_activities.hide_prompt()
+		resident_life.invitation.hide()
 		area51.step_emergence(delta)
 		return
 	if lan_coop.playing(): lan_coop.restore_plaza_residents()
 	update_alien(delta)
 	if lan_coop.playing(): lan_coop.hide_solo_plaza_residents()
 	town_activities.tick(delta)
+	soundscape.offer_tower()
 	resident_life.offer_dialogue()
+	town_activities.finish_prompt_frame()
 	odd_jobs.animate(delta)
 	yard_sales.update_sign()
 	area51.tick(delta)
@@ -3805,6 +3812,8 @@ func cash_out_recycling():
 	odd_jobs.boot_tags.clear()
 	wet_tires = 0
 	recycle_notice = "Recycled • +$%.2f" % amount
+	if resident_life.credit_recycling():
+		recycle_notice += " • Reputation +1"
 	recycle_notice_time = 4.0
 
 func update_recycling(delta: float):
@@ -7111,13 +7120,14 @@ func setup_options_menu(root: Control):
 		apply_mix_level(index)
 		options_file.set_value("options", MIX_KEYS[index], value)
 		mix_save_timer.start())
+	options_menu.station_changed.connect(func(index: int): soundscape.set_station(index))
 
-func show_options():
+func show_options(tab: String = "Game"):
 	stop_player_input()
 	settings_panel.hide()
 	bus_picker.hide()
 	appearance_menu.hide()
-	options_menu.open(stick_size_index,autosave_enabled,mix_levels)
+	options_menu.open(stick_size_index,autosave_enabled,mix_levels,tab)
 
 func set_joystick_size(index: int):
 	stick_size_index = index

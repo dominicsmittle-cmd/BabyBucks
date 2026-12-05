@@ -94,6 +94,10 @@ func setup(game: Node3D, root: Control):
 	photo_button = add_button(controls,"Photo",func(): world.town_activities.show_hunt())
 	quests_button = add_button(controls,"Quests",func(): world.technology.show_quest_routes())
 	firmware_button = add_button(controls,"Firmware",func(): world.technology.show_firmware())
+	var neighborhood := HBoxContainer.new()
+	quest.add_child(neighborhood)
+	add_button(neighborhood,"Town reputation",show_reputation)
+
 
 	var route_column := add_card_column(root,Control.PRESET_TOP_LEFT)
 	var hud: Control = world.town_hud
@@ -277,3 +281,9 @@ func map_next():
 	var goals = world.technology.goals
 	goals.map_objective(goals.current_objective())
 	clear()
+
+func show_reputation():
+	var ui = world.technology
+	ui.open_panel("Town reputation","%d / %d" % [world.resident_life.reputation(),world.resident_life.MAX_REPUTATION],
+		"Look for neighbors who wave. Returning Biscuit, helping at Tom’s, returning the compass, and doing favors help more residents get to know you. Recycling earns credit once a day.")
+	ui.add_choice("Close",ui.close_panel)
