@@ -3,17 +3,17 @@ extends RefCounted
 const AREA := Rect2(-151,-117,77,33)
 const DOOR := Vector3(-115,0,-105.42)
 const EXIT_AT := DOOR+Vector3(0,0,2.0)
-const DEPARTMENTS := [10,12,13,11]
+const DEPARTMENTS := [10,13,11]
 const WIDTH := 41.0
 const DEPTH := 11.0
-const DEPARTMENT_NAMES := ["Pippin’s Shoes","Westwood Bank","House Co","Trail Outfitters"]
-const ACCENTS := [Color("#59978e"),Color("#929f74"),Color("#c88c5b"),Color("#647999")]
+const DEPARTMENT_NAMES := ["Pippin’s Shoes","House Co","Trail Outfitters"]
+const ACCENTS := [Color("#59978e"),Color("#c88c5b"),Color("#647999")]
 
 static func department_offset(venue: int) -> Vector3:
-	return Vector3((DEPARTMENTS.find(venue)-1.5)*9.8,0,-.75)
+	return Vector3((DEPARTMENTS.find(venue)-1)*12.0,0,-.75)
 
 static func nearest_department(local: Vector3) -> int:
-	return DEPARTMENTS[clampi(roundi(local.x/9.8+1.5),0,DEPARTMENTS.size()-1)]
+	return DEPARTMENTS[clampi(roundi(local.x/12.0+1.0),0,DEPARTMENTS.size()-1)]
 
 static func build(world: Node3D, access: Curve3D) -> Curve3D:
 	var plaza := world.box(Vector3(-115,.007,-101.2),Vector3(76,.13,12.8),Color("#b3ad91")) as MeshInstance3D
@@ -74,7 +74,7 @@ static func build_front(world: Node3D):
 	world.box(DOOR+Vector3(0,3.58,.57),Vector3(11.7,.37,2.45),trim)
 	world.box(DOOR+Vector3(0,4.13,-.53),Vector3(11.9,1.27,.27),trim.darkened(.19))
 	world.district_art.paint_sign(world,"WESTWOOD MALL",DOOR+Vector3(0,4.14,-.365),62,Color("#fff2c3"))
-	world.destination_sign("SHOES   •   BANK   •   HOUSE CO   •   OUTFITTERS",DOOR+Vector3(0,2.99,1.74),31)
+	world.destination_sign("SHOES   •   HOUSE CO   •   OUTFITTERS",DOOR+Vector3(0,2.99,1.74),31)
 
 static func decorate_hall(world: Node3D, room: Node3D):
 	var stone := Color("#b9b2a2")

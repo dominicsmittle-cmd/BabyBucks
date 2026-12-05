@@ -75,6 +75,7 @@ var shroud := false
 var action: Button
 var launch: Orbit
 var lights: Array[MeshInstance3D] = []
+var socket_parts: Array[Node3D] = []
 var ferry_lamp: MeshInstance3D
 var quarry := QuarryInvestigation.new()
 var ruins := RuinsInvestigation.new()
@@ -195,15 +196,39 @@ func site_name(index: int) -> String:
 	return SITE_LABELS[index] if index<SITE_LABELS.size() else casebook.station_name(index)
 
 func attach_workbench(parent: Node3D, at: Vector3):
-	for i in range(PARTS.size()):
-		var center := at + Vector3((i-1.5)*.29,0,0)
-		world.room_piece(parent,center,Vector3(.23,.075,.23),Color("#53796e"))
-		var core: MeshInstance3D = world.room_piece(parent,center+Vector3(0,.067,0),Vector3(.15,.10,.14),Color("#75d7ba"))
-		core.material_override.emission_enabled = true
-		core.material_override.emission = Color("#75d7ba")
-		core.material_override.emission_energy_multiplier = .72
+	var shell := Color("#324b56")
+	for part in range(PARTS.size()):
+		var center := at+Vector3((part%2-.5)*.74,float(part>>1)*.42,0)
+		world.room_piece(parent,center,Vector3(.63,.32,.13),shell)
+		world.room_piece(parent,center+Vector3(0,0,.069),Vector3(.43,.19,.045),shell.darkened(.32))
+		var core: MeshInstance3D = world.room_piece(parent,center+Vector3(.23,-.092,.10),Vector3(.08,.065,.037),Color.WHITE)
 		lights.append(core)
+		var model := Node3D.new()
+		parent.add_child(model)
+		model.position = center+Vector3(0,0,.11)
+		build_socket_model(model,part)
+		socket_parts.append(model)
 	sync_parts()
+
+func build_socket_model(model: Node3D, part: int):
+	var tint: Color = [Color("#cb9362"),Color("#81b0b9"),Color("#c3abd9"),Color("#9dbb83")][part]
+	match part:
+		Part.REGULATOR:
+			world.ball(Vector3.ZERO,Vector3(.30,.115,.13),tint,model)
+			for x in [-.095,.095]:
+				world.room_piece(model,Vector3(x,0,0),Vector3(.042,.148,.14),tint.darkened(.2))
+		Part.COMPUTER:
+			world.room_piece(model,Vector3.ZERO,Vector3(.23,.13,.094),tint)
+			for x in [-.068,0.0,.068]:
+				world.room_piece(model,Vector3(x,0,.063),Vector3(.028,.082,.025),tint.lightened(.28))
+		Part.ANTENNA:
+			for angle in [-.64,.64]:
+				var rod: MeshInstance3D = world.room_piece(model,Vector3(angle*.084,.02,.025),Vector3(.032,.17,.045),tint)
+				rod.rotation.z = angle
+			world.ball(Vector3(0,-.062,.027),Vector3(.13,.044,.06),tint,model)
+		Part.RADIATOR:
+			for x in [-.10,-.05,0.0,.05,.10]:
+				world.room_piece(model,Vector3(x,0,.026),Vector3(.026,.15,.093),tint)
 
 func bit(index: int) -> int:
 	return 1<<index
@@ -219,7 +244,13 @@ func seen_count(mask: int) -> int:
 
 func sync_parts():
 	for i in range(lights.size()):
-		lights[i].visible = (installed&bit(i))!=0
+		socket_parts[i].visible = bool(installed&bit(i))
+		var tint := Color("#8ff3be") if installed&bit(i) else (Color("#ebbd78") if recovered&bit(i) else Color("#59707a"))
+		var material := lights[i].material_override as StandardMaterial3D
+		material.albedo_color = tint
+		material.emission_enabled = bool(recovered&bit(i))
+		material.emission = tint
+		material.emission_energy_multiplier = .55
 
 func underground_site(index: int) -> bool:
 	return index<=Site.MINE_CORE or index in [Site.MINE_BYPASS,Site.RUINS_COMPUTER]
@@ -569,9 +600,6 @@ func regulator_ready() -> bool:
 func mine_warning() -> String:
 	return " Mara is facing this station. Wait for her to turn away." if quarry.can_see_tools() else ""
 
-func has_uninstalled_regulator() -> bool:
-	return bool((recovered&~installed)&bit(Part.REGULATOR))
-
 func show_shift_board():
 	var notes = world.technology
 	notes.open_panel("Quarry shift board","Main entrance • 6 AM to 9 PM",
@@ -667,6 +695,7 @@ func recover_part(index: int, part: int):
 	if part==Part.RADIATOR and index==Site.BOG_PILINGS and not (saw(Site.BOG_FIRST_TAG) and saw(Site.BOG_SECOND_TAG)): return
 	if part==Part.REGULATOR and not regulator_ready(): return
 	recovered |= bit(part)
+	sync_parts()
 	if part==Part.COMPUTER:
 		show_flight_recording(false,true)
 		return
@@ -870,31 +899,38 @@ func at_workstation() -> bool:
 func show_workstation():
 	if not at_workstation(): return
 	var notes = world.technology
-	var pending := recovered & ~installed
-	var words := "Recovered parts fit into the four sockets. Install them in any order. Work here keeps the ship hidden."
-	if quarry.regulator_stowed: words = "Take the fuel regulator out of the pod lockbox when you’re ready to install it."
-	if installed==PART_MASK: words = "All systems online. Check the launch panel when you’re ready to leave."
-	notes.open_panel("Alien workstation","%d/%d installed" % [seen_count(installed),PARTS.size()],words)
-	var install_row: HBoxContainer
-	var count := 0
+	var words := "Choose a socket to inspect or fit a recovered part."
+	if installed==PART_MASK: words = "All four systems are online."
+	notes.open_panel("Ship repair","%d of %d systems online" % [seen_count(installed),PARTS.size()],words)
+	var row: HBoxContainer
 	for part in range(PARTS.size()):
-		if pending&bit(part)==0 or (part==Part.REGULATOR and quarry.regulator_stowed): continue
-		if count%2==0: install_row = notes.add_row()
-		notes.add_choice("Install "+PARTS[part].to_lower(),install.bind(part),false,install_row)
-		count += 1
+		if part%2==0: row = notes.add_row()
+		var state := "Online" if installed&bit(part) else ("Ready" if recovered&bit(part) else "Missing")
+		notes.add_choice("%s · %s" % [PARTS[part],state],show_socket.bind(part),false,row)
 	if installed==PART_MASK: notes.add_choice("Launch controls",show_launch_controls)
 	if ranger_done and not shroud: notes.add_choice("Craft signal shroud · 2 scrap metal",craft_shroud,world.collected_litter[3]<SHROUD_COST)
-	var row = notes.add_row()
-	notes.add_choice("Alien Lost & Found",world.neith.show_board,false,row)
-	notes.add_choice("Pod log",notes.show_quests,false,row)
-	var storage = notes.add_row()
-	notes.add_choice("Supplies",notes.show_supplies,false,storage)
-	notes.add_choice("Savings",notes.goals.show_savings,false,storage)
+
+func show_socket(part: int):
+	if not at_workstation() or part not in range(PARTS.size()): return
+	var notes = world.technology
+	var fitted := bool(installed&bit(part))
+	var found := bool(recovered&bit(part))
+	var description: String = [
+		"Controls fuel pressure to the launch engines.",
+		"Runs navigation and manages the flight instruments.",
+		"Sends your signal beyond the clouds.",
+		"Keeps the engines cool on the way to orbit.",
+	][part]
+	if not found and clues&bit(TARGETS[part]):
+		description += "\nCheck the quest table for the last lead."
+	notes.open_panel(PARTS[part],"Online" if fitted else ("Ready to fit" if found else "Missing"),description)
+	if found and not fitted: notes.add_choice("Install "+PARTS[part].to_lower(),install.bind(part))
+	notes.add_choice("Back to ship repair",show_workstation)
 
 func install(part: int):
 	if not at_workstation() or part not in range(PARTS.size()) or not recovered&bit(part) or installed&bit(part): return
-	if part==Part.REGULATOR and quarry.regulator_stowed: return
 	installed |= bit(part)
+	if part==Part.REGULATOR: quarry.shield_regulator()
 	sync_parts()
 	show_workstation()
 
@@ -912,7 +948,7 @@ func show_launch_controls():
 	if attention>=2: words = "People are watching the crash site. Let attention fall below 2 overnight before you launch."
 	notes.open_panel("Launch controls","Attention %d/%d" % [attention,MAX_ATTENTION],words)
 	notes.add_choice("Replay launch" if orbit_complete else "Launch for orbit",begin_launch,attention>=2)
-	notes.add_choice("Back to workstation",show_workstation)
+	notes.add_choice("Back to ship repair",show_workstation)
 
 func begin_launch():
 	if not at_workstation() or installed!=PART_MASK or attention>=2 or launch.visible: return

@@ -2,6 +2,7 @@ extends RefCounted
 
 const Pod := preload("res://EscapePod.gd")
 const Market := preload("res://NeithMarket.gd")
+const Hall := preload("res://HistoryHall.gd")
 const SHARD_LIMIT := 999
 const BUY_CENTS := 200
 const SELL_CENTS := 100
@@ -58,7 +59,6 @@ var veil_day := 0
 
 func setup(game: Node3D, root: Control):
 	world = game
-	market.setup(world)
 	prompt = world.escape_pod.make_button(root,Control.PRESET_CENTER_BOTTOM,Vector2(-141,-78))
 	prompt.size.x = 282
 	prompt.pressed.connect(use_surface)
@@ -92,9 +92,10 @@ func at_stall(stall: int) -> bool:
 	return at_market() and market.nearest_stall(world.alien.position-Market.ROOM)==stall and world.technology.field_safe()
 
 func at_relay() -> bool:
-	return world.adventure.at_workstation() or at_stall(2) or (world.escape_pod.inside \
-		and has_gear(RELAY_ALCOVE) and world.escape_pod.near_alcove(world.alien.position-Pod.ORIGIN) \
-		and world.technology.field_safe())
+	if at_stall(2): return true
+	if not world.escape_pod.inside or not world.technology.field_safe(): return false
+	var local: Vector3 = world.alien.position-Pod.ORIGIN
+	return world.escape_pod.near_radio(local) or world.escape_pod.near_alcove(local)
 
 func wallet() -> String:
 	return "Pyrite Shards %d  •  Cash $%.2f" % [shards,world.cash_cents()/100.0]
@@ -138,7 +139,7 @@ func show_board():
 		ui.description.show()
 	var row = ui.add_row()
 	if world.active_business<0:
-		ui.add_choice("Map hidden market hatch",map_hatch,false,row)
+		ui.add_choice("Map History Hall",map_hatch,false,row)
 	ui.add_choice("Neith evacuation log",show_origin,false,row)
 	ui.add_choice("Back to quests",ui.show_quests)
 
@@ -153,7 +154,7 @@ func show_job(index: int):
 	var words: String = assignment.brief
 	var caption: String = "%d Pyrite Shards • %s" % [assignment.pay,assignment.sender]
 	if job==index and finished():
-		words = "Bring the parcel to Iven at the market." if index==DELIVERY else "Pick up your reward at the pod or from Iven."
+		words = "Bring the parcel to Iven below History Hall. The hatch is at the back." if index==DELIVERY else "Pick up your reward at the pod or from Iven."
 	elif job==index:
 		caption = assignment.steps[step][1]
 		words = assignment.steps[step][2]
@@ -161,7 +162,7 @@ func show_job(index: int):
 	if job==index:
 		if finished():
 			ui.add_choice("Collect %d Pyrite Shards" % assignment.pay,claim,not can_claim())
-			if job==DELIVERY and world.active_business<0: ui.add_choice("Map hidden market hatch",map_hatch)
+			if job==DELIVERY and world.active_business<0: ui.add_choice("Map History Hall",map_hatch)
 			elif not can_claim() and world.active_business<0:
 				ui.add_choice("Show on map",ui.goals.map_objective.bind(ui.goals.LOST_FOUND))
 		elif world.active_business<0:
@@ -211,7 +212,7 @@ func clear_job(settle: bool = true):
 	update_sites()
 
 func map_hatch():
-	world.adventure.casebook.pin_location(Market.HATCH,"Disused service hatch")
+	world.adventure.casebook.pin_location(Hall.DOOR,"History Hall • Rear hatch")
 
 func target() -> Vector3:
 	return site_positions[job][step]
@@ -226,7 +227,6 @@ func can_reach() -> bool:
 
 func surface_action() -> String:
 	if not connected or not can_reach(): return ""
-	if world.alien.position.distance_to(Market.HATCH)<1.2: return "Lift hidden service hatch"
 	if job<0 or finished() or world.alien.position.distance_to(target())>=1.19: return ""
 	if job==RESCUE and step==1 and follower.position.distance_to(world.alien.position)>2.7:
 		return ""
@@ -236,10 +236,6 @@ func use_surface():
 	var action := surface_action()
 	if action.is_empty(): return
 	prompt.hide()
-	if action=="Lift hidden service hatch":
-		world.adventure.casebook.clear_location(Market.HATCH)
-		world.enter_business_room(world.NEITH_MARKET)
-		return
 	var arrived := target()
 	world.adventure.casebook.clear_location(arrived)
 	if job==DECOY:
@@ -280,13 +276,13 @@ func market_actions() -> Array:
 	var local: Vector3 = world.alien.position-Market.ROOM
 	var stall := market.nearest_stall(local)
 	var trade: String = Market.ACTIONS[stall] if stall>=0 else ""
-	return [trade,"","Leave the Undermarket" if local.z>2.65 and absf(local.x)<1.25 else ""]
+	return [trade,"","Return to History Hall" if local.z>2.65 and absf(local.x)<1.25 else ""]
 
 func market_action(index: int):
 	var label: String = market_actions()[index]
 	if label.is_empty() or world.technology.panel.visible or not world.technology.field_safe(): return
 	if index==2:
-		world.leave_business_room()
+		world.return_to_history_hall()
 		return
 	match market.nearest_stall(world.alien.position-Market.ROOM):
 		0: show_trade()

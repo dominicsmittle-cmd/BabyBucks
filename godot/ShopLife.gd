@@ -5,7 +5,7 @@ const Owner := preload("res://HouseCoOwner.gd")
 
 enum Venue {
 	GAS, LAUNDRY, HOSPITAL, WORKSHOP, MOTEL, POLICE, RECYCLER, COMMUNITY,
-	TACKLE, BOG, SHOE_STORE, OUTFITTER, BANK, HOUSE_CO, CONVENIENCE, POST, FLEA, FIRE,
+	TACKLE, BOG, SHOE_STORE, OUTFITTER, RETIRED_BANK, HOUSE_CO, CONVENIENCE, POST, FLEA, FIRE,
 	BACKLOT, NO_REFUNDS, LOST_PROPERTY, RETURN_DEPOT
 }
 const SHOE_TIERS := 4
@@ -23,7 +23,7 @@ const GOODS := [
 	[["Canvas Walkers · +10%",10000,"shoe_1"],["Street Comets · +20%",25000,"shoe_2"],
 		["Cloudliners · +30%",50000,"shoe_3"],["Pace Pros · +40%",90000,"shoe_4"]],
 	[["Trail boots",625,"boots"],["Straw sunhat",250,"hat_2"],["Green bucket hat",275,"hat_3"]],
-	[["Open bank account screen",0,"bank"]],
+	[],
 	[["Browse House Co catalog",0,"catalog"]],
 	[["Trail mix",100,"snack"]],
 	[],[],
@@ -76,8 +76,8 @@ func add_clerk(index: int, who: Node3D):
 	clerks[index] = who
 
 func decorate_new_room(index: int, room: Node3D):
-	var tint: Color = [Color("#769681"),Color("#ad8157"),Color("#6c895d"),Color("#7194a9"),Color("#a98058"),Color("#a65e4e"),
-		Color("#78666b"),Color("#7e6f90"),Color("#79806a"),Color("#a08465")][index-Venue.BANK]
+	var tint: Color = [Color("#ad8157"),Color("#6c895d"),Color("#7194a9"),Color("#a98058"),Color("#a65e4e"),
+		Color("#78666b"),Color("#7e6f90"),Color("#79806a"),Color("#a08465")][index-Venue.HOUSE_CO]
 	world.room_piece(room,Vector3(0,.53,-2.06),Vector3(4.25,1.05,1.02),tint)
 	world.room_piece(room,Vector3(0,1.08,-2.06),Vector3(4.38,.11,1.16),tint.lightened(.26))
 	world.room_piece(room,Vector3(0,1.28,-2.1),Vector3(.52,.30,.21),Color("#52615d"))
@@ -149,7 +149,7 @@ func add_choice(words: String, callback: Callable, disabled: bool = false):
 func open_counter():
 	if not counter_button.visible or not near_counter(): return
 	if active==Venue.HOUSE_CO:
-		world.open_business_catalog(1)
+		world.open_business_catalog()
 	else:
 		show_catalog()
 
@@ -244,10 +244,6 @@ func buy(effect: String, price: int):
 			world.fishing_bait += 1
 			world.peanut_butter_bait += 2
 			message = "Two peanut butter balls and one piece of bait added."
-		"bank","catalog":
-			close_menu()
-			world.open_business_catalog(0 if effect=="bank" else 1)
-			return
 		"rescue": message = "Emergency crews cover the river. The ranger handles calls deeper in Pinewatch."
 		_:
 			if effect.begins_with("shoe_"):

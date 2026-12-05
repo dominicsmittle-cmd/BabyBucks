@@ -56,8 +56,15 @@ func check_house_co_intro():
 	check(town.starter_home and town.tent.visible and town.cash_cents()==0,"Ellis did not provide the free tent and computer")
 	town.recycling_cash = 25.0
 	check(town.buy_house_product(1) and town.house_installed[0]==1,"Furniture purchase did not install the item")
-	town.lot.upgrade(false)
-	check(town.lot.level==1 and town.cash_cents()==575,"Property upgrade failed")
+	check(town.tent.visible and town.cash_cents()==1100,"House Co did not use the revised cot price")
+	town.home_controls.section(2)
+	check(town.home_controls.active_section==2 and town.home_controls.group==10,"House Co did not open the new tent catalog")
+	town.recycling_cash = 300.0
+	for id in range(50,75):
+		check(town.buy_house_product(id),"New tent item could not be bought and placed: %d" % id)
+	check(town.house_owned.size()==26,"A new product reused an existing save key")
+	var wallet: int = town.cash_cents()
+	check(town.buy_house_product(51) and town.cash_cents()==wallet,"Owned tent gear cost money to reinstall")
 	town.close_shop_computer()
 	town.leave_business_room()
 
@@ -127,18 +134,24 @@ func check_legacy_progress():
 	old.collected_litter = [1,2,3,4,5,6]
 	old.pod_storage = {"items":[3,2,1,9],"costs":[0,0,0]}
 	old.bank_cents = 625
+	old.lot_level = 1
 	check(town.valid_saved_progress(old),"An older quest-bearing save was rejected")
 	var wallet: int = town.cash_cents()
+	var old_bait: int = old.fishing_bait
 	town.restore_progress(old)
 	var restored: Dictionary = town.capture_progress()
-	check(town.cash_cents()==wallet and town.bank_cents==625 and town.lot.level==1 and town.house_installed[0]==1,
-		"The reset changed cash, savings, or home upgrades")
-	check(town.collected_litter==[1,2,3,4] and town.escape_pod.stored_items==[0,0,9,0],
+	check(town.cash_cents()==wallet+1325 and town.tent.visible and town.house_installed[0]==1 and town.house_owned.has(74),
+		"Loading did not pay out savings and the retired tier or preserve tent purchases")
+	check(town.collected_litter==[1,2,3,4] and town.fishing_bait==old_bait+9,
 		"The reset did not preserve ordinary litter and stored bait")
-	for field in ["town_social","alien_technology","weekly_market","pda","southside_job_stage","crate_goods"]:
+	for field in ["town_social","alien_technology","weekly_market","pda","southside_job_stage","crate_goods","bank_cents","pod_storage","lot_level"]:
 		check(not restored.has(field),"Old progression was saved again: "+field)
 	check(not restored.town_economy.has("rent_dates"),"Former properties retained a rent payout")
 	check(town.valid_saved_progress(restored),"The migrated snapshot did not validate")
+	restored.pod_storage = {"supplies":[1,2,3,4]}
+	town.restore_progress(restored)
+	check(town.collected_litter==[1,2,4,6] and town.fishing_bait==old_bait+12 and town.peanut_butter_bait==4,
+		"Current lockbox supplies did not all transfer to the bag")
 
 func check_district_upgrade():
 	var ramp := Districts.spiral_route()

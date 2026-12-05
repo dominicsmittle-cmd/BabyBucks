@@ -1,18 +1,27 @@
 extends RefCounted
 
-const GROUPS := ["Bedding","Floor","Furniture","Desk","Walls","Garden","Porch","Seating","Yard lights","Front path"]
-# Five choices per display slot. Prices are in cents and IDs are permanent save keys.
+const GROUPS := ["Bedding","Floor","Furniture","Desk","Walls","Garden","Porch","Seating","Yard lights","Front path",
+	"Camp gear","Keepsakes","Camp yard","More plants","Yard signs"]
+const CHOICES_PER_GROUP := 5
+const SLOT_COUNT := 16
+const TACKLE_TIN := 51
+# Prices are in cents. Keep product IDs and existing save slots stable.
 const PRODUCTS := [
-	["Patchwork Quilt",200,"#ba6858"],["Pine Camp Cot",425,"#74958c"],["Striped Sleeping Roll",125,"#667eaf"],["Four-Poster Daybed",950,"#b88470"],["Fern Platform Bed",675,"#49775b"],
-	["Braided Round Rug",225,"#d49a61"],["Blue Runner",175,"#628ab2"],["Chessboard Mat",275,"#d0bd90"],["Leaf Rug",350,"#71a25e"],["Starburst Carpet",475,"#a46f83"],
-	["Orange Crate Shelf",150,"#c77d42"],["Reading Chair",350,"#bd6554"],["Woven Hamper",225,"#bc9365"],["Lockbox",425,"#646e8b"],["Mini Bookcase",750,"#81614d"],
-	["Mushroom Lamp",275,"#d98264"],["Tin Pencil Cup",75,"#7198a9"],["Desk Plant",175,"#6d9c62"],["Pocket Radio",525,"#7ba1a7"],["Desktop Aquarium",725,"#71bacc"],
-	["Postcard String",125,"#c5906b"],["Wildflower Print",225,"#c27591"],["Moon Pennant",250,"#596485"],["Wooden Clock",400,"#ad7550"],["Stained Glass",625,"#689c8f"],
-	["Herb Pots",175,"#b87950"],["Raised Veggie Bed",375,"#957f58"],["Sunflower Tub",400,"#e5ae4d"],["Berry Trellis",500,"#8c597e"],["Little Apple Tree",825,"#70a161"],
-	["Striped Doormat",125,"#ba7659"],["Rain Barrel",325,"#5a869b"],["Boot Rack",225,"#967157"],["Welcome Sign",275,"#bd7c57"],["Birdhouse Pole",475,"#a35751"],
-	["Log Bench",225,"#aa7d57"],["Folding Camp Chair",300,"#569384"],["Picnic Table",675,"#b47651"],["Two-Tone Hammock",575,"#b5798c"],["Garden Swing",925,"#648f78"],
-	["Jar Candle",100,"#ffbf75"],["Copper Lantern",300,"#d8844c"],["Bunting Lights",425,"#ffd286"],["Firefly Posts",550,"#9be0ac"],["Paper Globe Lights",700,"#f8af99"],
-	["River Pebbles",175,"#909c9d"],["Terracotta Tiles",250,"#bc7356"],["Wooden Boardwalk",375,"#a48561"],["Mosaic Path",525,"#6e9a98"],["Garden Arch",800,"#d8c3a2"],
+	["Patchwork Quilt",550,"#ba6858"],["Pine Camp Cot",1400,"#74958c"],["Striped Sleeping Roll",350,"#667eaf"],["Four-Poster Daybed",2700,"#b88470"],["Fern Platform Bed",2100,"#49775b"],
+	["Braided Round Rug",550,"#d49a61"],["Blue Runner",350,"#628ab2"],["Chessboard Mat",450,"#d0bd90"],["Leaf Rug",700,"#71a25e"],["Starburst Carpet",950,"#a46f83"],
+	["Orange Crate Shelf",450,"#c77d42"],["Reading Chair",950,"#bd6554"],["Woven Hamper",550,"#bc9365"],["Lockbox",850,"#646e8b"],["Mini Bookcase",1500,"#81614d"],
+	["Mushroom Lamp",650,"#d98264"],["Tin Pencil Cup",200,"#7198a9"],["Desk Plant",400,"#6d9c62"],["Pocket Radio",1000,"#7ba1a7"],["Desktop Aquarium",1750,"#71bacc"],
+	["Postcard String",250,"#c5906b"],["Wildflower Print",450,"#c27591"],["Moon Pennant",500,"#596485"],["Wooden Clock",800,"#ad7550"],["Stained Glass",1200,"#689c8f"],
+	["Herb Pots",500,"#b87950"],["Raised Veggie Bed",1100,"#957f58"],["Sunflower Tub",750,"#e5ae4d"],["Berry Trellis",1300,"#8c597e"],["Little Apple Tree",2200,"#70a161"],
+	["Striped Doormat",300,"#ba7659"],["Rain Barrel",800,"#5a869b"],["Boot Rack",650,"#967157"],["Welcome Sign",500,"#bd7c57"],["Birdhouse Pole",1050,"#a35751"],
+	["Log Bench",650,"#aa7d57"],["Folding Camp Chair",750,"#569384"],["Picnic Table",1600,"#b47651"],["Two-Tone Hammock",1500,"#b5798c"],["Garden Swing",2400,"#648f78"],
+	["Jar Candle",250,"#ffbf75"],["Copper Lantern",650,"#d8844c"],["Bunting Lights",800,"#ffd286"],["Firefly Posts",1050,"#9be0ac"],["Paper Globe Lights",1250,"#f8af99"],
+	["River Pebbles",450,"#909c9d"],["Terracotta Tiles",650,"#bc7356"],["Wooden Boardwalk",1050,"#a48561"],["Mosaic Path",1400,"#6e9a98"],["Garden Arch",2000,"#d8c3a2"],
+	["Clip Lantern",700,"#edb365"],["Tackle Tin",1200,"#519986"],["Tea Kettle",500,"#7393b0"],["Canvas Gear Bag",650,"#c57a56"],["Enamel Wash Basin",800,"#7fa5aa"],
+	["Ferry Model",850,"#ba7658"],["Camp Photo",300,"#9c7459"],["River Stones",250,"#889b96"],["Cloud Mobile",550,"#7e9dc1"],["Patchwork Pouf",750,"#a7789e"],
+	["Campfire Ring",850,"#c38c65"],["Trail Cooler",1000,"#77a8a4"],["Camp Prep Table",1250,"#9d7b5c"],["Water Jug",500,"#648ca8"],["Kindling Rack",700,"#916849"],
+	["Daisy Trough",450,"#f0d895"],["Mint Bucket",400,"#75a573"],["Fern Basket",550,"#5b9667"],["Lavender Pots",650,"#a98ec8"],["Little Cactus",500,"#7aab76"],
+	["Trail Marker",400,"#be8462"],["Ribbon Pole",500,"#cd7e77"],["Wind Spinner",750,"#5da99e"],["Tin Camp Flags",650,"#d9a962"],["Star Camp Sign",850,"#797da8"],
 ]
 
 const DETAILS := [
@@ -26,6 +35,11 @@ const DETAILS := [
 	"Slatted wooden back","Canvas camp seat","Table and two benches","Suspended cloth seat","Seat with hanging lines",
 	"Two glass jar lights","Framed copper lamp","A short string of lights","Three glowing stakes","Round paper shades",
 	"Paired smooth stones","Rows of clay tiles","Weathered timber slabs","Colored stone inlays","Leaf-covered entrance",
+	"Lights the tent corner","+2 bait after sleeping here","Enamel camp kettle","Rolled canvas and straps","Blue-rim wash bowl",
+	"Miniature Old Town ferry","Framed tent-lot photo","Three polished stones","Hanging felt clouds","Low stitched cushion",
+	"Stone ring and embers","Two-tone cooler","Small slatted work table","Blue jug with a spout","Stacked firewood",
+	"White flowers in a box","Mint in a tin bucket","Fern in woven wicker","Three flowering pots","Cactus in red clay",
+	"Painted trail arrow","Three bright ribbons","Copper pinwheel blades","Little metal pennants","Hand-painted night sky",
 ]
 
 const BED_ORIGIN := Vector3(-1.84,0,.28)
@@ -35,7 +49,7 @@ static func bed_pillow(id: int) -> Vector3:
 	return Vector3(0,BED_HEIGHTS[id]+.11,-.60)
 
 static func group(id: int) -> int:
-	return int(id/5.0)
+	return int(float(id)/CHOICES_PER_GROUP)
 
 const CHAIR := 11
 const CHAIR_SLOT := 10
@@ -43,15 +57,22 @@ const CHAIR_POSITION := Vector3(2.56,0,-.46)
 const SHELF_POSITION := Vector3(2.64,0,1.90)
 
 static func slot(id: int) -> int:
-	return CHAIR_SLOT if id==CHAIR else group(id)
+	var category := group(id)
+	if id==CHAIR: return CHAIR_SLOT
+	return category+1 if category>=10 else category
+
+static func is_indoor(id: int) -> bool:
+	var category := group(id)
+	return category<5 or category in [10,11]
 
 static func make(world: Node3D, root: Node3D, id: int, front: float):
 	var tint := Color(PRODUCTS[id][2])
 	var kind := group(id)
-	var variant := id%5
+	var variant := id%CHOICES_PER_GROUP
 	var wood := Color("#9d7355")
 	var cream := Color("#f3ddaa")
 	var leaf := Color("#5c935f")
+	if kind>=10: return make_tent_extra(world,root,id,front,tint,wood,cream)
 	var origin: Vector3 = [
 		BED_ORIGIN,Vector3(.13,0,.69),Vector3(2.16,0,1.83),Vector3(-1.41,.61,-1.81),Vector3(1.37,1.40,-2.34),
 		Vector3(3.84,0,1.0),Vector3(-2.04,0,front+.65),Vector3(3.73,0,front+3.38),Vector3(-3.1,0,front+3.10),Vector3(0,0,front+2.05)
@@ -280,6 +301,145 @@ static func make(world: Node3D, root: Node3D, id: int, front: float):
 				piece(world,node,Vector3(0,1.82,.66),Vector3(1.90,.16,.22),tint)
 				world.ball(Vector3(0,1.90,.66),Vector3(1.25,.30,.31),leaf,node)
 	return node
+
+static func make_tent_extra(world: Node3D, root: Node3D, id: int, front: float, tint: Color, wood: Color, cream: Color) -> Node3D:
+	var node := Node3D.new()
+	root.add_child(node)
+	var origins := [Vector3(-2.67,0,.06),Vector3(-1.13,0,1.81),Vector3(-3.5,0,front+1.30),
+		Vector3(3.7,0,-1.60),Vector3(3.67,0,front+5.0)]
+	node.position = origins[group(id)-10]
+	match id:
+		50:
+			piece(world,node,Vector3(0,.58,0),Vector3(.28,1.13,.05),wood)
+			var glass: MeshInstance3D = world.ball(Vector3(.12,.96,0),Vector3(.22,.32,.22),tint,node)
+			glass.material_override.emission_enabled = true
+			glass.material_override.emission = tint
+			for y in [.80,1.12]: disk(world,node,Vector3(.12,y,0),.14,.06,wood.darkened(.25))
+			var lamp := OmniLight3D.new()
+			node.add_child(lamp)
+			lamp.position = Vector3(.48,1.07,0)
+			lamp.light_color = tint
+			lamp.light_energy = .78
+			lamp.omni_range = 3.8
+		TACKLE_TIN,56,57:
+			piece(world,node,Vector3(0,.19,0),Vector3(.44,.16,.62),wood)
+			piece(world,node,Vector3(0,.31,0),Vector3(.46,.09,.65),wood.lightened(.13))
+			if id==TACKLE_TIN:
+				piece(world,node,Vector3(0,.46,.05),Vector3(.37,.23,.48),tint)
+				piece(world,node,Vector3(0,.595,.05),Vector3(.39,.06,.51),cream)
+				piece(world,node,Vector3(.04,.48,.293),Vector3(.13,.08,.025),cream)
+			elif id==56:
+				var frame: MeshInstance3D = world.room_piece(node,Vector3(0,.56,.02),Vector3(.49,.41,.06),tint)
+				frame.rotation.x = -.14
+				piece(world,node,Vector3(0,.57,.054),Vector3(.40,.31,.045),Color("#9bbaba"))
+				piece(world,node,Vector3(0,.51,.080),Vector3(.31,.1,.017),Color("#ba805f"))
+			else:
+				for i in range(3):
+					world.ball(Vector3(0,.39+i*.018,-.19+i*.17),Vector3(.19,.09+i*.025,.16),tint.lightened(i*.15),node)
+		52,54:
+			disk(world,node,Vector3(0,.18,0),.24,.13,wood)
+			if id==52:
+				world.ball(Vector3(0,.39,0),Vector3(.38,.32,.38),tint,node)
+				disk(world,node,Vector3(0,.55,0),.115,.04,cream)
+				var spout: MeshInstance3D = world.room_piece(node,Vector3(.19,.44,0),Vector3(.18,.08,.075),tint)
+				spout.rotation.z = .53
+			else:
+				disk(world,node,Vector3(0,.32,0),.22,.18,tint)
+				disk(world,node,Vector3(0,.42,0),.215,.045,cream)
+				disk(world,node,Vector3(0,.449,0),.177,.024,Color("#88b4bd"))
+		53,59:
+			world.ball(Vector3(0,.30,0),Vector3(.44,.32,.58),tint,node)
+			for z in [-.16,.16]:
+				piece(world,node,Vector3(0,.433,z),Vector3(.31,.025,.049),cream)
+		55:
+			world.ball(Vector3(0,.25,0),Vector3(.77,.26,.35),tint,node)
+			piece(world,node,Vector3(0,.405,0),Vector3(.57,.14,.28),cream)
+			for x in [-.15,.15]:
+				disk(world,node,Vector3(x,.54,-.045),.055,.17,wood.darkened(.24))
+		58:
+			piece(world,node,Vector3(0,1.63,0),Vector3(.72,.036,.036),wood)
+			for i in range(3):
+				var x := .28*(i-1)
+				var y := 1.27+.13*(i%2)
+				piece(world,node,Vector3(x,(y+1.63)*.5,0),Vector3(.018,1.63-y,.016),cream)
+				for lobe in [-1.0,0.0,1.0]:
+					world.ball(Vector3(x+lobe*.067,y-absf(lobe)*.033,0),Vector3(.13,.14,.095),tint.lightened(i*.14),node)
+		60:
+			disk(world,node,Vector3(0,.076,0),.43,.15,wood.darkened(.34))
+			for i in range(9):
+				var a := TAU*i/9.0
+				world.ball(Vector3(.41*cos(a),.12,.41*sin(a)),Vector3(.26,.20,.24),Color("#878276").lightened(i%3*.09),node)
+			for angle in [-.51,.72]:
+				var ember: MeshInstance3D = world.room_piece(node,Vector3(0,.15,0),Vector3(.56,.10,.12),tint)
+				ember.rotation.y = angle
+				ember.material_override.emission_enabled = true
+				ember.material_override.emission = Color("#c66840")
+		61:
+			piece(world,node,Vector3(0,.24,0),Vector3(.79,.48,.54),tint)
+			piece(world,node,Vector3(0,.50,0),Vector3(.83,.09,.57),cream)
+			piece(world,node,Vector3(0,.43,.28),Vector3(.20,.085,.028),wood)
+		62,64:
+			var y := .68 if id==62 else .24
+			for x in [-.4,.4]:
+				for z in [-.23,.23]: piece(world,node,Vector3(x,y*.5,z),Vector3(.09,y,.09),wood)
+			for z in [-.19,0.0,.19]:
+				piece(world,node,Vector3(0,y,z),Vector3(.96,.085,.16),tint.lightened(z*.25))
+			if id==64:
+				for j in range(4):
+					world.ball(Vector3((j-1.5)*.19,.37,0),Vector3(.18,.23,.50),wood.lightened(.06*j),node)
+		63:
+			disk(world,node,Vector3(0,.33,0),.26,.64,tint)
+			disk(world,node,Vector3(0,.68,0),.15,.11,cream)
+			piece(world,node,Vector3(0,.15,.26),Vector3(.10,.10,.15),wood)
+		65,66,67,68,69:
+			build_small_planter(world,node,id,tint,wood,cream)
+		70,71,72,73,74:
+			build_yard_marker(world,node,id,tint,wood,cream)
+	return node
+
+static func build_small_planter(world: Node3D, node: Node3D, id: int, tint: Color, wood: Color, cream: Color):
+	if id==65:
+		piece(world,node,Vector3(0,.14,0),Vector3(.94,.28,.40),wood)
+		piece(world,node,Vector3(0,.285,0),Vector3(.88,.026,.34),wood.darkened(.31))
+	var count := 3 if id in [65,68] else 1
+	for i in range(count):
+		var x := (i-(count-1)*.5)*.30
+		if id!=65:
+			disk(world,node,Vector3(x,.13,0),.14 if count>1 else .211,.25,Color("#a56b52") if id==69 else wood.lightened(.19))
+		if id==69:
+			for arm in [-1,0,1]:
+				world.ball(Vector3(arm*.096,.40-absf(arm)*.06,0),Vector3(.13,.37-absf(arm)*.13,.14),tint,node)
+			continue
+		for j in range(5):
+			var angle := TAU*j/5.0
+			var reach := .15 if count==1 else .08
+			var tip := Vector3(x+sin(angle)*reach,.35+(j%3)*.085,cos(angle)*reach)
+			var stem: MeshInstance3D = world.ball(tip,Vector3(.068,.28,.13),Color("#67965f"),node)
+			stem.rotation = Vector3(.42*cos(angle),angle,-.42*sin(angle))
+			if id in [65,68]:
+				world.ball(tip+Vector3.UP*.13,Vector3(.09,.12,.083),tint,node)
+				if id==65: world.ball(tip+Vector3(0,.153,.04),Vector3(.049,.046,.04),cream.darkened(.12),node)
+			else:
+				world.ball(tip+Vector3.UP*.04,Vector3(.12,.09,.14),tint.lightened(j*.036),node)
+
+static func build_yard_marker(world: Node3D, node: Node3D, id: int, tint: Color, wood: Color, cream: Color):
+	piece(world,node,Vector3(0,.66,0),Vector3(.095,1.32,.11),wood)
+	match id:
+		70,74:
+			piece(world,node,Vector3(0,1.19,.034),Vector3(.66,.34,.105),tint)
+			for n in range(3):
+				var dot: MeshInstance3D = world.room_piece(node,Vector3(-.18+n*.18,1.20,.10),Vector3(.10,.073,.035),cream)
+				dot.rotation.z = .35 if id==74 else 0.0
+		71,73:
+			piece(world,node,Vector3(0,1.28,0),Vector3(.92,.06,.065),wood)
+			for n in range(3):
+				var flag: MeshInstance3D = world.room_piece(node,Vector3((n-1)*.29,1.09-.055*(n%2),.04),Vector3(.16,.27,.031),tint.lerp(cream,n*.23))
+				flag.rotation.z = (n-1)*.17
+		72:
+			for n in range(4):
+				var a := n*PI*.5
+				var vane: MeshInstance3D = world.room_piece(node,Vector3(cos(a)*.17,1.23+sin(a)*.17,.10),Vector3(.25,.116,.048),tint.lerp(cream,n*.19))
+				vane.rotation.z = a+.36
 
 static func piece(world: Node3D, parent: Node3D, pos: Vector3, size: Vector3, tint: Color):
 	world.room_piece(parent,pos,size,tint)

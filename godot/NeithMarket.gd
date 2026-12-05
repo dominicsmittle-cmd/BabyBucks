@@ -1,6 +1,6 @@
 extends RefCounted
 
-const HATCH := Vector3(-230.0,0,-67.5)
+const LEGACY_HATCH := Vector3(-230.0,0,-67.5)
 const ROOM := Vector3(280,0,325)
 const ARRIVAL := Vector3(0,0,3.30)
 const STALLS := [Vector3(-4.55,0,-1.10),Vector3(0,0,-1.10),Vector3(4.55,0,-1.10)]
@@ -14,19 +14,7 @@ const VIOLET := Color("#c1a6ea")
 const COUNTERS := [Rect2(-6.1,-2.54,3.1,1.19),Rect2(-1.55,-2.54,3.1,1.19),Rect2(3.0,-2.54,3.1,1.19)]
 
 var world: Node3D
-var hatch: Node3D
 var lighting := Environment.new()
-
-func setup(game: Node3D):
-	world = game
-	hatch = Node3D.new()
-	world.add_child(hatch)
-	hatch.position = HATCH
-	hatch.name = "NeithServiceHatch"
-	world.room_piece(hatch,Vector3(0,.045,0),Vector3(1.45,.09,1.07),Color("#585b51"))
-	for x in [-.47,-.22,0.0,.22,.47]:
-		world.room_piece(hatch,Vector3(x,.096,0),Vector3(.04,.025,.82),Color("#838971"))
-	glow(hatch,Vector3(0,.109,.49),Vector3(.27,.026,.043),GOLD)
 
 func build(game: Node3D, room: Node3D):
 	world = game
@@ -47,7 +35,7 @@ func build(game: Node3D, room: Node3D):
 	glow(room,Vector3(0,.037,4.44),Vector3(2.1,.025,.09),MINT)
 	world.room_piece(room,Vector3(0,.035,3.80),Vector3(2.0,.046,1.2),WALL)
 	label(room,Vector3(0,2.95,-4.79),"NEITH UNDERMARKET",MINT,48,.016)
-	label(room,Vector3(0,.7,4.45),"SERVICE LIFT",MINT,28,.011)
+	label(room,Vector3(0,.7,4.45),"HISTORY HALL",MINT,28,.011)
 	for i in range(STALLS.size()):
 		build_stall(room,i)
 	for x in [-5.1,0.0,5.1]:

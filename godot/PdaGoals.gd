@@ -1,7 +1,8 @@
 extends RefCounted
 
 const Pod := preload("res://EscapePod.gd")
-const Market := preload("res://NeithMarket.gd")
+const Hall := preload("res://HistoryHall.gd")
+const Catalog := preload("res://HouseCatalog.gd")
 const Cases := preload("res://FieldCaseCatalog.gd")
 const NONE := -1
 const GRAYWATER := 4
@@ -12,9 +13,9 @@ const RANGER := TOWN_START+6
 const FERRY := RANGER+1
 const RELAY := FERRY+1
 const FISHING := 0
-const SHED := 1
+const TENT_GEAR := 1
 const RESERVE := 2
-const SAVINGS := ["Fishing rod and bait","Salvaged shed","$25 cash reserve"]
+const SAVINGS := ["Fishing rod and bait","Tackle tin for the tent","$25 cash reserve"]
 
 var world: Node3D
 var objective := NONE
@@ -102,8 +103,8 @@ func objective_details(next: int) -> Dictionary:
 		var part: String = story.PARTS[next]
 		if story.installed&story.bit(next): return {"label":part+" installed"}
 		if story.recovered&story.bit(next):
-			var bring := "Take the regulator out of the lockbox." if next==0 and story.quarry.regulator_stowed else "Install the part at the pod workstation."
-			return {"label":"Install the "+part.to_lower(),"bring":bring,"at":Pod.HOLE}
+			return {"label":"Install the "+part.to_lower(),
+				"bring":"Fit the part at the ship repair console.","at":Pod.HOLE}
 		var site: int = story.casebook.next_station(next)
 		if site>=0: return station_details(site)
 		return story.recovery_step(next)
@@ -130,8 +131,8 @@ func objective_details(next: int) -> Dictionary:
 	if world.neith.finished():
 		var delivery: bool = world.neith.job==world.neith.DELIVERY
 		return {"label":"Deliver the sealed parcel" if delivery else "Pick up your reward",
-			"bring":"Talk to Iven in the Undermarket." if delivery else "Use the Lost & Found at your pod.",
-			"at":Market.HATCH if delivery else Pod.HOLE}
+			"bring":"Take the rear hatch in History Hall to reach Iven." if delivery else "Use the Lost & Found at your pod.",
+			"at":Hall.DOOR if delivery else Pod.HOLE}
 	var active: Dictionary = world.neith.JOBS[world.neith.job]
 	var stop: Array = active.steps[world.neith.step]
 	return {"label":str(stop[1]),"bring":str(stop[2]),"at":world.neith.target()}
@@ -154,9 +155,9 @@ func savings_summary() -> String:
 			if world.fishing_pole and world.fishing_bait>0: return "Fishing gear is ready."
 			var needed: float = (0.0 if world.fishing_pole else world.ROD_PRICE)+(0.0 if world.fishing_bait>0 else world.BAIT_PRICE)
 			return "Fishing gear • $%.2f of $%.2f" % [cash/100.0,needed]
-		SHED:
-			if world.lot.level>0: return "Shed built."
-			return "Shed • $%.2f of $7 and %d of 3 cardboard" % [cash/100.0,world.collected_litter[2]]
+		TENT_GEAR:
+			if world.house_owned.has(Catalog.TACKLE_TIN): return "Tackle tin purchased."
+			return "Tackle tin • $%.2f of $%.2f" % [cash/100.0,Catalog.PRODUCTS[Catalog.TACKLE_TIN][1]/100.0]
 		RESERVE:
 			return "Save $25 • $%.2f so far" % (cash/100.0)
 	return ""

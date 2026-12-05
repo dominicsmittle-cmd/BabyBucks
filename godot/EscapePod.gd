@@ -1,6 +1,5 @@
 extends RefCounted
 
-const Menu := preload("res://MenuCard.gd")
 const HOLE := Vector3(-2,0,-14)
 const OPENING := Vector2(1.23,.94)
 const EXIT := HOLE+Vector3(0,0,2.23)
@@ -8,7 +7,7 @@ const ORIGIN := Vector3(-110,0,325)
 const HOME_HATCH := Vector3(0,0,0)
 const HATCH := Vector3(0,0,2.26)
 const WORKSTATION := Vector3(0,0,-1.34)
-const LOCKBOX := Vector3(2.16,0,.62)
+const RADIO := Vector3(2.16,0,.62)
 const ALCOVE_TERMINAL := Vector3(4.49,0,1.85)
 const ALCOVE_DOOR := 1.52
 const CHART_TABLE := Vector3(-5.17,0,-.17)
@@ -17,7 +16,7 @@ const WEST_PASSAGE := 1.03
 const RESPAWN_TUBE := Vector3(-2.09,0,-1.61)
 const TELEPORT_TUBE := Vector3(2.09,0,-1.61)
 const WORKBENCH_FOOTPRINT := Rect2(-.97,-2.48,1.94,.84)
-const LOCKBOX_FOOTPRINT := Rect2(1.53,.215,1.26,.81)
+const RADIO_FOOTPRINT := Rect2(1.53,.215,1.26,.81)
 const WALK_CLEARANCE := .29
 const TUBE_RADIUS := .69
 const METAL := Color("#53796e")
@@ -26,7 +25,7 @@ const LIGHT := Color("#99f6d5")
 const VIOLET := Color("#b0a1ff")
 const IMPACT := 2.3
 const SETTLED := 3.8
-const STORAGE_NAMES := ["Cardboard","Scrap metal","Fishing bait","Peanut butter bait"]
+const LEGACY_SUPPLY_COUNT := 4
 
 var world: Node3D
 var room: Node3D
@@ -42,9 +41,6 @@ var flash: ColorRect
 var skip: Button
 var door: Button
 var station: Button
-var storage: Menu
-var stock_rows: VBoxContainer
-var stored_items := [0,0,0,0]
 var inside := false
 var crash_time := -1.0
 var hatch_armed := false
@@ -69,16 +65,6 @@ func setup(game: Node3D, root: Control):
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	flash.z_index = 40
 	flash.hide()
-	storage = Menu.new()
-	root.add_child(storage)
-	var body := storage.build_card("Pod lockbox",Vector2(490,0))
-	var instructions := Label.new()
-	instructions.text = "Move items between your bag and the pod."
-	body.add_child(instructions)
-	stock_rows = VBoxContainer.new()
-	body.add_child(stock_rows)
-	storage.closed.connect(close_storage)
-	storage.hide()
 
 func make_button(root: Control, preset: int, offset: Vector2) -> Button:
 	var button := Button.new()
@@ -200,26 +186,8 @@ func build_room():
 		glow(room,Vector3(x,.057,1.68),Vector3(.072,.021,.29),LIGHT)
 	build_tube(RESPAWN_TUBE,LIGHT,"RECOVERY")
 	build_tube(TELEPORT_TUBE,VIOLET,"RELAY")
-	world.room_piece(room,Vector3(0,.50,-2.11),Vector3(1.79,1,.74),DARK)
-	world.room_piece(room,Vector3(0,1.02,-2.06),Vector3(1.94,.12,.84),METAL)
-	world.room_piece(room,Vector3(0,1.37,-2.26),Vector3(1.42,.60,.16),DARK)
-	glow(room,Vector3(0,1.39,-2.16),Vector3(1.14,.34,.045),Color("#58aeb9"))
-	world.technology.attach_workbench(room,Vector3(0,1.10,-1.88))
-	for row in range(3):
-		glow(room,Vector3(-.31,1.32+row*.075,-2.125),Vector3(.31+row*.055,.028,.027),Color("#a7eef2"))
-	var workstation_label := Label3D.new()
-	room.add_child(workstation_label)
-	workstation_label.text = "WORKSTATION"
-	workstation_label.font_size = 44
-	workstation_label.pixel_size = .0068
-	workstation_label.outline_size = 1
-	workstation_label.modulate = Color("#b7dce0")
-	workstation_label.position = Vector3(0,1.81,-1.95)
-	world.room_piece(room,LOCKBOX+Vector3(0,.35,0),Vector3(1.25,.65,.79),DARK)
-	world.room_piece(room,LOCKBOX+Vector3(0,.70,0),Vector3(1.26,.12,.81),METAL)
-	glow(room,LOCKBOX+Vector3(0,.52,.405),Vector3(.25,.12,.037),LIGHT)
-	for side in [-1.0,1.0]:
-		world.room_piece(room,LOCKBOX+Vector3(side*.47,.46,.41),Vector3(.13,.50,.071),framing)
+	build_repair_console()
+	build_convoy_radio()
 	build_hatch(room,HATCH,.11)
 	var lamp := OmniLight3D.new()
 	room.add_child(lamp)
@@ -228,6 +196,49 @@ func build_room():
 	lamp.light_energy = .86
 	lamp.omni_range = 9
 	room.hide()
+
+func build_repair_console():
+	var casing := Color("#2b454f")
+	var rail := Color("#7899aa")
+	var amber := Color("#f1ba71")
+	world.room_piece(room,Vector3(0,.46,-2.12),Vector3(1.37,.92,.57),casing)
+	world.room_piece(room,Vector3(0,.96,-2.08),Vector3(1.90,.16,.74),rail)
+	world.room_piece(room,Vector3(0,1.48,-2.30),Vector3(1.88,1.00,.18),casing)
+	for x in [-.84,.84]:
+		world.room_piece(room,Vector3(x,.55,-2.09),Vector3(.14,1.1,.61),rail)
+		glow(room,Vector3(x,.53,-1.777),Vector3(.055,.43,.018),amber)
+		glow(room,Vector3(x,1.52,-2.192),Vector3(.053,.63,.024),LIGHT)
+	for x in [-.55,-.34,.34,.55]:
+		glow(room,Vector3(x,.37,-1.822),Vector3(.10,.048,.017),Color("#527b8e"))
+	world.technology.attach_workbench(room,Vector3(0,1.20,-2.174))
+	var label := Label3D.new()
+	room.add_child(label)
+	label.text = "SHIP REPAIR"
+	label.modulate = LIGHT
+	label.position = Vector3(0,2.05,-2.21)
+	label.pixel_size = .0075
+	label.font_size = 44
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+
+func build_convoy_radio():
+	var body := Color("#41465b")
+	world.room_piece(room,RADIO+Vector3(0,.31,0),Vector3(1.06,.62,.66),body)
+	world.room_piece(room,RADIO+Vector3(0,.65,0),Vector3(1.13,.10,.73),Color("#777590"))
+	world.room_piece(room,RADIO+Vector3(-.10,.85,-.05),Vector3(.75,.31,.30),body)
+	glow(room,RADIO+Vector3(-.13,.88,.11),Vector3(.54,.115,.022),VIOLET)
+	for x in [-.32,-.22,-.12,-.02,.08]:
+		glow(room,RADIO+Vector3(x,.88,.13),Vector3(.027,.052+.033*cos(x*27.0),.016),LIGHT)
+	var aerial: MeshInstance3D = world.room_piece(room,RADIO+Vector3(.35,.97,-.16),Vector3(.046,.58,.048),METAL)
+	aerial.rotation.z = -.34
+	world.ball(RADIO+Vector3(.44,1.26,-.16),Vector3(.11,.11,.11),VIOLET,room)
+	var label := Label3D.new()
+	room.add_child(label)
+	label.text = "NEITH RADIO"
+	label.modulate = VIOLET
+	label.position = RADIO+Vector3(0,1.43,-.16)
+	label.pixel_size = .006
+	label.font_size = 37
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 
 func build_chart_room():
 	var deck := Color("#3d5356")
@@ -406,7 +417,7 @@ func enter(spawn: Vector3 = HATCH):
 	update_view()
 
 func use_door():
-	if crash_time>=0 or world.sleeping_transition or world.technology.panel.visible or storage.visible: return
+	if crash_time>=0 or world.sleeping_transition or world.technology.panel.visible: return
 	if world.water.in_recovery() or world.cliff_fall_elapsed>=0: return
 	if world.wall_map_open or world.options_menu.visible or world.load_menu.visible or world.house_co_owner.panel.visible: return
 	if inside:
@@ -423,7 +434,7 @@ func use_door():
 		enter()
 
 func tap_hatch(screen: Vector2) -> bool:
-	if not world.technology.field_safe() or storage.visible or crash_time>=0.0: return false
+	if not world.technology.field_safe() or crash_time>=0.0: return false
 	var target := HOLE
 	if inside:
 		target = ORIGIN+HATCH
@@ -450,7 +461,7 @@ func near_home_hatch() -> bool:
 	return world.alien.position.distance_to(world.interior_origin+HOME_HATCH)<.81
 
 func use_station():
-	if not inside or world.technology.panel.visible or storage.visible: return
+	if not inside or world.technology.panel.visible: return
 	var p: Vector3 = world.alien.position-ORIGIN
 	if near_chart(p):
 		world.technology.chart.open()
@@ -458,8 +469,8 @@ func use_station():
 		world.technology.use_pod_workstation()
 	elif near_alcove(p):
 		world.neith.show_alcove()
-	elif near_lockbox(p):
-		open_storage()
+	elif near_radio(p):
+		world.neith.show_board()
 
 func hide_actions():
 	door.hide()
@@ -476,7 +487,6 @@ func close():
 
 func reset():
 	close()
-	close_storage()
 	crash_time = -1.0
 	stop_crash_visuals()
 
@@ -484,7 +494,7 @@ func update_view():
 	world.view_camera.environment = room_light
 	world.recall_button.hide()
 	door.text = "Climb upstairs" if world.starter_home else "Climb to the lot"
-	if not storage.visible and not world.technology.panel.visible: door.show()
+	if not world.technology.panel.visible: door.show()
 	var local_x: float = world.alien.position.x-ORIGIN.x
 	var focus := ORIGIN+Vector3(clampf(local_x*.52,-3.25,.72 if alcove.visible else 0.0),.4,0)
 	world.view_camera.size = 11.2 if local_x< -2.0 or alcove.visible else 9.5
@@ -512,16 +522,16 @@ func update_room(delta: float):
 		use_door()
 		return
 	var near_work := near_workstation(local)
-	station.visible = near_work or near_alcove(local) or near_lockbox(local) or near_chart(local)
+	station.visible = near_work or near_alcove(local) or near_radio(local) or near_chart(local)
 	if near_chart(local): station.text = "Open quest table"
-	else: station.text = "Read convoy archive" if near_alcove(local) else ("Use alien workstation" if near_work else "Open lockbox")
+	else: station.text = "Read convoy archive" if near_alcove(local) else ("Open ship repair" if near_work else "Tune Neith radio")
 	update_view()
 
 func near_workstation(local: Vector3) -> bool:
 	return local.z>WORKBENCH_FOOTPRINT.end.y and local.distance_to(WORKSTATION)<1.02
 
-func near_lockbox(local: Vector3) -> bool:
-	return local.distance_to(LOCKBOX)<1.27
+func near_radio(local: Vector3) -> bool:
+	return local.distance_to(RADIO)<1.23
 
 func near_alcove(local: Vector3) -> bool:
 	return alcove.visible and local.x>3.13 and local.distance_to(ALCOVE_TERMINAL)<.95
@@ -548,7 +558,7 @@ func room_floor_open(local: Vector3) -> bool:
 	if floor_point.distance_to(Vector2(CHART_TABLE.x,CHART_TABLE.z))<CHART_RADIUS+WALK_CLEARANCE: return false
 	if local.x>2.68 and (not alcove.visible or local.z<ALCOVE_DOOR): return false
 	if WORKBENCH_FOOTPRINT.grow(WALK_CLEARANCE).has_point(floor_point): return false
-	if LOCKBOX_FOOTPRINT.grow(WALK_CLEARANCE).has_point(floor_point): return false
+	if RADIO_FOOTPRINT.grow(WALK_CLEARANCE).has_point(floor_point): return false
 	for tube in [RESPAWN_TUBE,TELEPORT_TUBE]:
 		if tube!=arrival_tube and floor_point.distance_to(Vector2(tube.x,tube.z))<TUBE_RADIUS+WALK_CLEARANCE: return false
 	return true
@@ -557,85 +567,22 @@ func update_outside():
 	door.visible = not world.starter_home and world.alien.position.distance_to(EXIT)<1.55 and world.technology.outdoor_safe()
 	door.text = "Climb into the pod"
 
-func open_storage():
-	hide_actions()
-	world.stop_player_input()
-	world.stick_base.hide()
-	world.settings_panel.hide()
-	build_storage_rows()
-	storage.show()
-
-func close_storage():
-	if not storage.visible: return
-	storage.hide()
-	world.stick_base.show()
-	world.stop_player_input()
-
-func build_storage_rows():
-	for child in stock_rows.get_children():
-		stock_rows.remove_child(child)
-		child.queue_free()
-	for i in range(STORAGE_NAMES.size()):
-		var on_hand := carry_count(i)
-		var row := HBoxContainer.new()
-		stock_rows.add_child(row)
-		var description := Label.new()
-		description.text = "%s\nBag %d   •   Lockbox %d" % [STORAGE_NAMES[i],on_hand,stored_items[i]]
-		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(description)
-		var store_one := storage.button(row,"Store 1")
-		store_one.disabled = on_hand==0
-		store_one.pressed.connect(move_item.bind(i,true))
-		var retrieve := storage.button(row,"Take 1")
-		retrieve.disabled = stored_items[i]==0 or (i<2 and world.litter_count()>=30)
-		retrieve.pressed.connect(move_item.bind(i,false))
-	if world.adventure.has_uninstalled_regulator():
-		var stowed: bool = world.adventure.quarry.regulator_stowed
-		var regulator := storage.button(stock_rows,"Take fuel regulator" if stowed else "Hide fuel regulator")
-		regulator.pressed.connect(move_regulator.bind(not stowed))
-
-func move_regulator(deposit: bool):
-	if not inside or not storage.visible or not near_lockbox(world.alien.position-ORIGIN): return
-	if not world.adventure.has_uninstalled_regulator() or world.adventure.quarry.regulator_stowed==deposit: return
-	world.adventure.quarry.stash(deposit)
-	build_storage_rows()
-
-func carry_count(i: int) -> int:
-	match i:
-		0,1: return world.collected_litter[i+2]
-		2: return world.fishing_bait
-		3: return world.peanut_butter_bait
-	return 0
-
-func move_item(i: int, deposit: bool):
-	if not inside or not storage.visible or i not in range(STORAGE_NAMES.size()): return
-	var source := carry_count(i) if deposit else int(stored_items[i])
-	if source<=0 or (not deposit and i<2 and world.litter_count()>=30): return
-	var movement := 1 if deposit else -1
-	match i:
-		0,1: world.collected_litter[i+2] -= movement
-		2: world.fishing_bait -= movement
-		3: world.peanut_butter_bait -= movement
-	stored_items[i] += movement
-	world.refresh_recycling_hud()
-	build_storage_rows()
-
-func valid_storage(data: Variant) -> bool:
+func valid_legacy_storage(data: Variant) -> bool:
 	if not data is Dictionary: return false
 	if data.is_empty(): return true
 	var items: Variant = data.get("supplies",data.get("items"))
-	if not items is Array or items.size()!=STORAGE_NAMES.size(): return false
+	if not items is Array or items.size()!=LEGACY_SUPPLY_COUNT: return false
 	for value in items:
 		if not value is int or value<0: return false
 	return true
 
-func snapshot() -> Dictionary:
-	return {"supplies":stored_items.duplicate()}
-
-func restore(data: Dictionary):
+func return_legacy_supplies(data: Dictionary):
 	if data.has("supplies"):
-		stored_items = data.supplies.duplicate()
-	else:
-		var old_items: Array = data.get("items",[0,0,0,0])
-		stored_items = [0,0,old_items[3],0]
-	sync_surface()
+		var supplies: Array = data.supplies
+		world.collected_litter[2] += supplies[0]
+		world.collected_litter[3] += supplies[1]
+		world.fishing_bait += supplies[2]
+		world.peanut_butter_bait += supplies[3]
+	elif data.has("items"):
+		# The earliest storage format mapped only its last entry to active inventory.
+		world.fishing_bait += int(data.items[3])

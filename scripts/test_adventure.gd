@@ -3,6 +3,7 @@ extends SceneTree
 const GAME := preload("res://Main.tscn")
 const Adventure := preload("res://AlienAdventure.gd")
 const Pod := preload("res://EscapePod.gd")
+const Hall := preload("res://HistoryHall.gd")
 const Quarry := preload("res://QuarryInvestigation.gd")
 const Ruins := preload("res://RuinsInvestigation.gd")
 const Orbit := preload("res://AlienOrbit.gd")
@@ -47,6 +48,13 @@ func enter_workstation():
 	town.escape_pod.update_room(0.0)
 	if check(town.escape_pod.station.visible,"The workstation has no prompt"): town.escape_pod.station.pressed.emit()
 
+func enter_pod_radio():
+	town.escape_pod.enter()
+	town.teleport_player(Pod.ORIGIN+Pod.RADIO+Vector3(-.98,0,0))
+	town.escape_pod.update_room(0.0)
+	if check(town.escape_pod.station.text=="Tune Neith radio" and town.escape_pod.station.visible,"Neith radio was unreachable"):
+		town.escape_pod.station.pressed.emit()
+
 func leave_workstation():
 	close_panel()
 	town.escape_pod.close()
@@ -86,24 +94,22 @@ func check_sites():
 func check_neith_network():
 	var fresh: Dictionary = town.capture_progress()
 	var network = town.neith
-	var hatch: Vector3 = town.NeithMarket.HATCH
+	var hatch := Hall.DOOR
 	town.day = 1
-	town.teleport_player(hatch)
+	town.teleport_player(town.NeithMarket.LEGACY_HATCH)
 	network.tick(0.0)
-	check(town.item_ground_is_clear(hatch) and not network.prompt.visible,"Undermarket hatch was blocked or revealed early")
+	check(town.item_ground_is_clear(hatch) and not network.prompt.visible,"History Hall was blocked or the old hatch was active")
 	for route: Array in network.site_positions:
 		for stop: Vector3 in route:
 			check(town.item_ground_is_clear(stop),"Lost & Found stop was blocked: %s" % [stop])
 
-	enter_workstation()
-	choose("Alien Lost & Found")
+	enter_pod_radio()
 	check(town.technology.description.text.contains("Venus pulled Neith in"),"Neith’s evacuation was missing from the pod")
 	choose("Send convoy greeting")
-	choose("Map hidden market hatch")
-	check(town.wall_map_open and town.camera_focus==hatch,"The hidden hatch could not be pinned from the relay")
+	choose("Map History Hall")
+	check(town.wall_map_open and town.camera_focus==hatch,"History Hall could not be pinned from the radio")
 	town.close_wall_map()
-	enter_workstation()
-	choose("Alien Lost & Found")
+	enter_pod_radio()
 	choose("Borrowed compressor")
 	choose("Accept assignment")
 	leave_workstation()
@@ -113,8 +119,7 @@ func check_neith_network():
 	restore_game(checkpoint)
 	check(network.step==1 and network.shards==0,"The saved repair skipped a stop or paid early")
 	use_neith_stop()
-	enter_workstation()
-	choose("Alien Lost & Found")
+	enter_pod_radio()
 	choose("Active • Borrowed compressor")
 	choose("Collect 5 Pyrite Shards")
 	check(network.job<0 and network.shards==5,"Finishing a repair did not pay once in Pyrite Shards")
@@ -145,7 +150,7 @@ func check_neith_network():
 	choose("Sell 1 shard for $1.00")
 	check(network.shards==0 and town.cash_cents()==1000 and network.trade_left()==3,"The trader failed to reopen next day")
 	close_panel()
-	town.leave_business_room()
+	leave_neith_market()
 
 	play_neith_job(1,"The brass lens",5)
 	town.day = 3
@@ -201,11 +206,29 @@ func check_neith_network():
 	check(not network.connected and network.shards==0 and not town.escape_pod.alcove.visible,"Loading a legacy save kept another save’s alien equipment")
 
 func enter_neith_market():
-	town.teleport_player(town.NeithMarket.HATCH)
-	town.neith.tick(0.0)
-	if check(town.neith.prompt.visible,"The signed relay did not reveal the secret hatch"):
-		town.neith.prompt.pressed.emit()
-	check(town.active_business==town.NEITH_MARKET,"The service hatch did not lead underground")
+	town.door_delay = 0.0
+	town.teleport_player(Hall.DOOR+Vector3(0,0,.4))
+	town.check_business_door(.1,Vector3.FORWARD)
+	if not check(town.active_business==town.HISTORY_HALL,"The public History Hall door did not open"): return
+	town.teleport_player(Hall.ROOM+Hall.DISPLAYS[0]+Vector3(0,0,1.1))
+	town.update_business_room(0.0)
+	if check(town.object_buttons[0].visible,"History Hall has no readable exhibit"):
+		town.object_buttons[0].pressed.emit()
+		check(town.technology.description.text.contains("rang the bell"),"The ferry keeper’s plaque did not open")
+		close_panel()
+	town.teleport_player(Hall.ROOM+Hall.HATCH+Vector3(0,0,.6))
+	town.update_business_room(0.0)
+	if check(town.object_buttons[0].visible,"The rear hatch has no prompt"):
+		town.object_buttons[0].pressed.emit()
+	check(town.active_business==town.NEITH_MARKET,"The rear hatch did not lead to the market")
+
+func leave_neith_market():
+	town.teleport_player(town.NeithMarket.ROOM+town.NeithMarket.ARRIVAL)
+	town.update_business_room(0.0)
+	town.object_buttons[2].pressed.emit()
+	check(town.active_business==town.HISTORY_HALL and town.alien.position.distance_to(Hall.ROOM+Hall.HATCH)<1.6,
+		"The lift did not return the player to the History Hall hatch")
+	town.leave_business_room()
 
 func open_neith_stall(stall: int):
 	town.teleport_player(town.NeithMarket.ROOM+town.NeithMarket.STALLS[stall])
@@ -214,15 +237,13 @@ func open_neith_stall(stall: int):
 		town.object_buttons[0].pressed.emit()
 
 func start_neith_job(label: String):
-	enter_workstation()
-	choose("Alien Lost & Found")
+	enter_pod_radio()
 	choose(label)
 	choose("Accept assignment")
 	leave_workstation()
 
 func finish_neith_job(label: String, pay: int):
-	enter_workstation()
-	choose("Alien Lost & Found")
+	enter_pod_radio()
 	choose("Active • "+label)
 	choose("Collect %d Pyrite Shards" % pay)
 	leave_workstation()
@@ -238,7 +259,7 @@ func play_neith_job(index: int, label: String, pay: int, delivery: bool = false)
 		choose("Active • "+label)
 		choose("Collect %d Pyrite Shards" % pay)
 		close_panel()
-		town.leave_business_room()
+		leave_neith_market()
 	else:
 		finish_neith_job(label,pay)
 	check(town.neith.shards==starting_shards+pay,"Lost & Found gave the wrong payout for "+label)
@@ -440,31 +461,23 @@ func check_day_maintenance_route():
 	quarry.tick(Quarry.SEARCH_SECONDS+1.0)
 	quarry.tick(0.0)
 	check(quarry.report==Quarry.Report.FILED and story.attention==2 and quarry.outside_mara.visible,"Mara failed to report the sighting or watch the entrance")
-	town.escape_pod.enter()
-	town.teleport_player(Pod.ORIGIN+Pod.LOCKBOX)
-	town.escape_pod.update_room(0.0)
-	town.escape_pod.station.pressed.emit()
-	var stash_button: Button = town.escape_pod.stock_rows.get_child(-1)
-	check(stash_button.text=="Hide fuel regulator","The recovered regulator was missing from the lockbox")
-	stash_button.pressed.emit()
-	check(quarry.regulator_stowed and quarry.report==Quarry.Report.STOWED and story.attention==0,"The lockbox failed to cool the Quarry report")
-	var stowed: Dictionary = town.capture_progress()
-	check(town.valid_saved_progress(stowed),"The hidden regulator could not be saved")
+	enter_workstation()
+	choose("Fuel regulator · Ready")
+	choose("Install fuel regulator")
+	check(story.installed==story.bit(Part.REGULATOR) and quarry.report==Quarry.Report.STOWED and story.attention==0,
+		"The repair console failed to fit and shield the regulator")
+	leave_workstation()
+	var stowed := searching.duplicate(true)
+	stowed.adventure.quarry.report = Quarry.Report.STOWED
+	stowed.adventure.quarry.search_left = 0.0
+	stowed.adventure.quarry.attention = 0
+	stowed.adventure.quarry.stowed = true
+	check(town.valid_saved_progress(stowed),"Legacy regulator storage could not be loaded")
 	restore_game(stowed)
 	enter_workstation()
-	story.install(Part.REGULATOR)
-	check(story.installed==0,"The workstation installed a part still in the lockbox")
-	close_panel()
-	town.teleport_player(Pod.ORIGIN+Pod.LOCKBOX)
-	town.escape_pod.update_room(0.0)
-	town.escape_pod.station.pressed.emit()
-	var take_button: Button = town.escape_pod.stock_rows.get_child(-1)
-	check(take_button.text=="Take fuel regulator","The lockbox did not retain the regulator after reloading")
-	take_button.pressed.emit()
-	town.escape_pod.close_storage()
-	enter_workstation()
+	choose("Fuel regulator · Ready")
 	choose("Install fuel regulator")
-	check(story.installed==story.bit(Part.REGULATOR),"The recovered regulator could not be installed after retrieving it")
+	check(story.installed==story.bit(Part.REGULATOR),"The regulator from a retired lockbox could not be installed")
 	leave_workstation()
 
 func check_quarry_decoy():
@@ -594,13 +607,13 @@ func check_pda():
 	town.close_wall_map()
 	town.close_interior()
 	ui.goals.show_savings()
-	choose("Salvaged shed")
+	choose("Tackle tin for the tent")
 	town.recycling_cash = 4.25
 	town.collected_litter[2] = 2
 	var remembered: Dictionary = town.capture_progress()
 	check(town.valid_saved_progress(remembered),"The chart discovery state was not saveable")
 	restore_game(remembered)
-	check(goals.savings==goals.SHED and chart.quest_entries().size()==1 and chart.clue_entries().size()==1,
+	check(goals.savings==goals.TENT_GEAR and chart.quest_entries().size()==1 and chart.clue_entries().size()==1,
 		"Reloading lost the savings goal or revealed hidden quests")
 	town.teleport_player(town.alien_home+Vector3(5,0,0))
 	ui.field_button.pressed.emit()
@@ -733,6 +746,7 @@ func check_ship_in_any_order():
 	check(story.recovered&story.bit(Part.RADIATOR)!=0,"The bog recovery depended on another part")
 	town.collected_litter[3] = 3
 	enter_workstation()
+	choose("Radiator · Ready")
 	choose("Install radiator")
 	choose("Craft signal shroud · 2 scrap metal")
 	check(town.collected_litter[3]==1 and story.shroud and story.installed==story.bit(Part.RADIATOR),
@@ -772,8 +786,11 @@ func check_orbit():
 	check(story.recovered==Adventure.PART_MASK and story.ranger_done and story.ferry_ending==2 and story.shroud,
 		"Reloading lost a part, side outcome, or tool")
 	enter_workstation()
+	choose("Flight computer · Ready")
 	choose("Install flight computer")
+	choose("High-gain antenna · Ready")
 	choose("Install high-gain antenna")
+	choose("Fuel regulator · Ready")
 	choose("Install fuel regulator")
 	check(story.installed==Adventure.PART_MASK,"The ship did not accept parts in a different order")
 	story.attention = 2
@@ -782,7 +799,7 @@ func check_orbit():
 	choose("Launch controls")
 	check(town.technology.actions.get_child(0).disabled,"The ship could launch while neighbors were watching")
 	town.advance_alien_day()
-	choose("Back to workstation")
+	choose("Back to ship repair")
 	choose("Launch controls")
 	choose("Launch for orbit")
 	check(story.launch.visible and not town.can_start_coop() and not town.town_hud.visible,"Launch did not isolate the orbit sequence")

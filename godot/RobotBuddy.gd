@@ -99,7 +99,7 @@ func tick(delta: float):
 func sync_view():
 	var ui = world.technology
 	var safe: bool = world.alien.visible and world.escape_pod.crash_time<0.0 and ui.field_safe() \
-		and not ui.panel.visible and not world.shop_life.panel.visible and not world.escape_pod.storage.visible \
+		and not ui.panel.visible and not world.shop_life.panel.visible \
 		and not world.house_co_owner.panel.visible
 	toggle_button.visible = safe
 	card.visible = safe and (expanded or hint_time>0.0)

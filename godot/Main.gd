@@ -743,7 +743,7 @@ func _unhandled_input(event: InputEvent):
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
-	if home_computer_open or technology.panel.visible or shop_life.panel.visible or house_co_owner.panel.visible or escape_pod.storage.visible: return
+	if home_computer_open or technology.panel.visible or shop_life.panel.visible or house_co_owner.panel.visible: return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
 		if event.pressed and not wall_map_open and (tap_waiting_bus(event.position) or escape_pod.tap_hatch(event.position) or tap_shop_monitor(event.position)):
 			get_viewport().set_input_as_handled()
@@ -3086,7 +3086,7 @@ func update_alien(delta: float):
 		cemetery.step_player(delta)
 		return
 	adventure.quarry.tick(delta)
-	if house_co_owner.panel.visible or escape_pod.storage.visible: return
+	if house_co_owner.panel.visible: return
 	adventure.tick(delta)
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible:
 		escape_pod.hide_actions()
@@ -3755,7 +3755,6 @@ var at_home_mode := false
 var enter_home_button: Button
 const ShopComputer := preload("res://ShopComputer.gd")
 const HouseCatalog := preload("res://HouseCatalog.gd")
-var bank_cents := 0
 
 func walking_pace(base: float, dry: bool = true) -> float:
 	return base*(1.0+shop_life.speed_shoe_tier*.10) if dry else base
@@ -3777,16 +3776,6 @@ var house_installed := {}
 func cash_cents() -> int:
 	return roundi(recycling_cash*100.0)
 
-func transfer_bank(cents: int, deposit: bool) -> bool:
-	if not home_computer_open or cents<=0: return false
-	var cash := cash_cents()
-	if deposit and cents>cash or not deposit and cents>bank_cents: return false
-	var signed_amount := cents if deposit else -cents
-	bank_cents += signed_amount
-	recycling_cash = (cash-signed_amount)/100.0
-	refresh_recycling_hud()
-	return true
-
 func buy_house_product(id: int) -> bool:
 	if not starter_home or not home_computer_open or id<0 or id>=HouseCatalog.PRODUCTS.size(): return false
 	var slot := HouseCatalog.slot(id)
@@ -3805,7 +3794,7 @@ func valid_house_account(progress: Dictionary) -> bool:
 	var owned: Variant = progress.get("house_owned",[])
 	var installed: Variant = progress.get("house_installed",{})
 	if not balance is int or balance<0 or not owned is Array or not installed is Dictionary: return false
-	if owned.size()>HouseCatalog.PRODUCTS.size() or installed.size()>HouseCatalog.GROUPS.size()+1: return false
+	if owned.size()>HouseCatalog.PRODUCTS.size() or installed.size()>HouseCatalog.SLOT_COUNT: return false
 	for id in owned:
 		if not id is int or id<0 or id>=HouseCatalog.PRODUCTS.size(): return false
 	for group in installed:
@@ -3816,7 +3805,8 @@ func valid_house_account(progress: Dictionary) -> bool:
 	return true
 
 func restore_house_account(progress: Dictionary):
-	bank_cents = progress.get("bank_cents",0)
+	var refund: int = HomeLot.LEGACY_REFUND_CENTS[progress.get("lot_level",0)]
+	recycling_cash = (cash_cents()+int(progress.get("bank_cents",0))+refund)/100.0
 	house_owned.clear()
 	for id in progress.get("house_owned",[]): house_owned[id] = true
 	house_installed = progress.get("house_installed",{}).duplicate()
@@ -3876,14 +3866,13 @@ func open_shop_computer():
 	apply_home_actions(["", "", ""])
 	home_controls.open()
 
-func open_business_catalog(site: int):
-	var venue := ShopLife.Venue.BANK if site==0 else ShopLife.Venue.HOUSE_CO
-	if active_business!=venue: return
+func open_business_catalog():
+	if active_business!=ShopLife.Venue.HOUSE_CO: return
 	home_computer_open = true
 	stop_player_input()
 	stick_base.hide()
 	shop_life.counter_button.hide()
-	home_controls.open(site)
+	home_controls.open()
 
 func close_shop_computer():
 	home_computer_open = false
@@ -4566,19 +4555,21 @@ const QUARRY_MINE := 22
 const RUINS_VAULT := 23
 const AREA_51 := 24
 const NEITH_MARKET := 25
+const HISTORY_HALL := 26
+const HistoryHall := preload("res://HistoryHall.gd")
 const QuarryMine := preload("res://QuarryMine.gd")
 const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
 var quarry_mine := QuarryMine.new()
 var mall_room: Node3D
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
-	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","Westwood Bank","House Co",
+	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
-	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket"]
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall"]
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),Vector3(4,0,69.38),Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
 	Vector3(76,0,13.98),Vector3(48,0,25.58),Vector3(-76,0,13.74),Vector3(-68,0,-59.5),
-	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,NeithMarket.HATCH]
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR]
 const NORTH_FACING_SHOPS := [ShopLife.Venue.COMMUNITY,ShopLife.Venue.CONVENIENCE,ShopLife.Venue.POST,ShopLife.Venue.FLEA,
 	ShopLife.Venue.BACKLOT,ShopLife.Venue.NO_REFUNDS,ShopLife.Venue.LOST_PROPERTY,ShopLife.Venue.RETURN_DEPOT]
 var business_rooms: Array[Node3D] = []
@@ -4666,6 +4657,10 @@ func setup_business_rooms():
 	for i in range(business_names.size()):
 		var before := indoor_contacts.size()
 		var room := Node3D.new()
+		if i==ShopLife.Venue.RETIRED_BANK:
+			room.free()
+			business_rooms.append(null)
+			continue
 		if i in WestwoodMarket.DEPARTMENTS:
 			mall_room.add_child(room)
 			room.position = WestwoodMarket.department_offset(i)
@@ -4700,6 +4695,11 @@ func setup_business_rooms():
 			room.hide()
 			business_rooms.append(room)
 			continue
+		if i==HISTORY_HALL:
+			HistoryHall.build(self,room)
+			room.hide()
+			business_rooms.append(room)
+			continue
 		room.position = Vector3(i*18,0,250)
 		var width := CommunityPlaza.INSIDE_WIDTH if i==ShopLife.Venue.COMMUNITY else 10.0
 		var depth := CommunityPlaza.INSIDE_DEPTH if i==ShopLife.Venue.COMMUNITY else 8.0
@@ -4712,7 +4712,7 @@ func setup_business_rooms():
 			decorate_fishing_shop(room,i)
 		elif i==2:
 			decorate_hospital(room)
-		elif i>=ShopLife.Venue.BANK:
+		elif i>=ShopLife.Venue.HOUSE_CO:
 			shop_life.decorate_new_room(i,room)
 		else:
 			room_piece(room,Vector3(0,.55,-2.5),Vector3(4,1.1,.8),Color("#89765e"))
@@ -4774,7 +4774,7 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 		direction = view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y
 	if absf(direction.z)<.12: return
 	for i in range(business_doors.size()):
-		if i in [RUINS_VAULT,AREA_51,NEITH_MARKET]: continue
+		if i in [ShopLife.Venue.RETIRED_BANK,RUINS_VAULT,AREA_51,NEITH_MARKET]: continue
 		if i in WestwoodMarket.DEPARTMENTS and i!=ShopLife.Venue.HOUSE_CO: continue
 		if direction.z*business_exit_direction(i)>=-.12: continue
 		var door: Vector3 = business_doors[i]
@@ -4796,7 +4796,7 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	southside.hide_action()
 	active_business = index
 	if index==ShopLife.Venue.HOUSE_CO: house_co_owner.return_to_shop()
-	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET]: shop_life.enter(index)
+	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET,HISTORY_HALL]: shop_life.enter(index)
 	if fishing_scales.has(index):
 		var parts: Array = fishing_scales[index]
 		scale_seller_arm = parts[0]
@@ -4811,6 +4811,7 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	view_camera.size = 16.5 if at_mall or index==QUARRY_MINE else (14.2 if index==ShopLife.Venue.COMMUNITY else 10.0)
 	if index==QUARRY_MINE: quarry_mine.enter()
 	if index==AREA_51: area51.enter_room()
+	if index==HISTORY_HALL: view_camera.size = 13.0
 	if index==NEITH_MARKET:
 		teleport_player(room.position+NeithMarket.ARRIVAL)
 		view_camera.size = 15.5
@@ -4850,6 +4851,20 @@ func update_business_room(delta: float):
 		recycle_notice_time = maxf(0.0,recycle_notice_time-delta)
 		refresh_recycling_hud()
 		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.35 and direction.z>.12:
+			return_to_history_hall()
+		return
+	if active_business==HISTORY_HALL:
+		var local := HistoryHall.walk(alien.position-room.position,step)
+		alien.position = room.position+local
+		if motion.length()>.08: alien.rotation.y = atan2(direction.x,direction.z)
+		alien_stride += delta*9.0*motion.length()
+		animate_walking_pose(alien,sin(alien_stride)*.65*motion.length())
+		view_camera.position = room.position+Vector3(4,13,19)
+		view_camera.look_at(room.position)
+		alien_status.text = "History Hall"
+		apply_home_actions(HistoryHall.actions(local))
+		update_main_building_controls(room,delta)
+		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.28 and direction.z>.12:
 			leave_business_room()
 		return
 	if in_mine:
@@ -4926,6 +4941,12 @@ func update_business_room(delta: float):
 	if active_business==RUINS_VAULT: exit_line = RuinsInvestigation.EXIT_LINE
 	if not area51.detained and door_delay<=0 and absf(alien.position.x-room.position.x)<1.1 and alien.position.z>room.position.z+exit_line:
 		leave_business_room()
+
+func return_to_history_hall():
+	if active_business!=NEITH_MARKET: return
+	enter_business_room(HISTORY_HALL)
+	teleport_player(business_rooms[HISTORY_HALL].position+HistoryHall.HATCH+Vector3(0,0,1.45))
+	update_business_room(0.0)
 
 func leave_business_room(via_service: bool = false):
 	if active_business<0: return
@@ -5163,6 +5184,8 @@ func update_sleep_transition(delta: float):
 	if not sleep_advanced:
 		sleep_advanced = true
 		advance_alien_day()
+		if sleep_room==SleepRoom.HOME and house_installed.get(HouseCatalog.slot(HouseCatalog.TACKLE_TIN),-1)==HouseCatalog.TACKLE_TIN:
+			fishing_bait += 2
 		stick_base.hide()
 		recall_button.hide()
 		refresh_day_hud()
@@ -5170,6 +5193,8 @@ func update_sleep_transition(delta: float):
 	if sleep_elapsed<SLEEP_RISE:
 		sleep_overlay.color.a = 1.0
 		sleep_caption.text = "Day %d • 6:00 AM" % day
+		if sleep_room==SleepRoom.HOME and house_installed.get(HouseCatalog.slot(HouseCatalog.TACKLE_TIN),-1)==HouseCatalog.TACKLE_TIN:
+			sleep_caption.text += "\nTackle tin • +2 bait"
 		return
 	var rising := smoothstep(SLEEP_RISE,SLEEP_END-.15,sleep_elapsed)
 	if sleep_room!=SleepRoom.JAIL or jailed:
@@ -5834,6 +5859,9 @@ func setup_object_controls(root: Control):
 		b.pressed.connect(object_action.bind(i))
 
 func object_action(i: int):
+	if active_business==HISTORY_HALL:
+		HistoryHall.interact(self,i,alien.position-business_rooms[HISTORY_HALL].position)
+		return
 	if active_business==NEITH_MARKET:
 		neith.market_action(i)
 		return
@@ -6794,8 +6822,8 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fish
 	"wet_tires","peanut_butter_bait","discovered_bus_stops"]
 
 func capture_progress() -> Dictionary:
-	var progress := {"shop_life":shop_life.snapshot(),"lot_level":lot.level,"lot_fixtures":lot.fixtures,
-		"bank_cents":bank_cents,"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
+	var progress := {"shop_life":shop_life.snapshot(),"lot_fixtures":lot.fixtures,
+		"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
 		"pda_goals":technology.goals.snapshot(),"graywater_witness":bog_town.witness_snapshot(),
 		"neith_network":neith.snapshot(),
@@ -6803,7 +6831,7 @@ func capture_progress() -> Dictionary:
 		"area51_hatch_known":area51.hatch_discovered,"area51_fog_known":area51.fog_known,
 		"area51_case":area51.task_force.snapshot_case(),"area51_custody":area51.custody_snapshot(),
 		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
-		"house_co_intro":house_co_owner.introduction,"pod_storage":escape_pod.snapshot()}
+		"house_co_intro":house_co_owner.introduction}
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
@@ -6817,7 +6845,7 @@ func capture_progress() -> Dictionary:
 		progress.position = adventure.quarry.hatch_exit() if adventure.quarry.service_arrival else WestDistricts.MINE_EXIT
 	if active_business==RUINS_VAULT: progress.position = adventure.vault_surface_exit()
 	if active_business==AREA_51: progress.position = Area51.LADDER_EXIT
-	if active_business==NEITH_MARKET: progress.position = NeithMarket.HATCH+Vector3(0,0,1.8)
+	if active_business in [HISTORY_HALL,NEITH_MARKET]: progress.position = HistoryHall.DOOR+Vector3(0,0,1.8)
 	if area51.emergence>0.0: progress.position = Area51.VENT_EXIT
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
 	progress.land_layout = 6
@@ -6857,7 +6885,7 @@ func valid_saved_progress(progress: Variant) -> bool:
 	var stop_mask: int = progress.get("discovered_bus_stops",STARTER_BUS_STOPS)
 	if stop_mask<0 or stop_mask>=(1<<BUS_STOPS.size()): return false
 	if not progress.get("starter_home",true) is bool or not progress.get("inside_escape_pod",false) is bool: return false
-	if not escape_pod.valid_storage(progress.get("pod_storage",{})): return false
+	if not escape_pod.valid_legacy_storage(progress.get("pod_storage",{})): return false
 	var introduction: Variant = progress.get("house_co_intro",0)
 	if not introduction is int or introduction not in HouseCoOwner.Introduction.values(): return false
 	if not progress.get("starter_home",true):
@@ -7069,7 +7097,8 @@ func restore_progress(progress: Dictionary):
 			set(field, values[field])
 	discovered_bus_stops |= STARTER_BUS_STOPS
 	starter_home = progress.get("starter_home",true)
-	escape_pod.restore(progress.get("pod_storage",{}))
+	escape_pod.return_legacy_supplies(progress.get("pod_storage",{}))
+	escape_pod.sync_surface()
 	var introduction: int = progress.get("house_co_intro",HouseCoOwner.Introduction.NONE)
 	if introduction==HouseCoOwner.Introduction.NONE and not starter_home and progress.get("inside_escape_pod",false):
 		introduction = HouseCoOwner.Introduction.WAITING
@@ -7089,7 +7118,7 @@ func restore_progress(progress: Dictionary):
 	restore_house_account(progress)
 	weekly_market.update()
 	plaza_merchant.update()
-	lot.restore(progress.get("lot_level",0),progress.get("lot_fixtures",0))
+	lot.restore(progress.get("lot_fixtures",0))
 	northside.reset()
 	if not progress.has("fish_catch") and progress.has("fish_counts"):
 		for kind in range(FishingCatch.LEGACY_SPECIES_COUNT):
@@ -7115,6 +7144,7 @@ func restore_progress(progress: Dictionary):
 		hat_cart.hide()
 	var position: Vector3 = values.position
 	var land_layout := int(progress.get("land_layout",0))
+	if position.distance_to(NeithMarket.LEGACY_HATCH)<2.6: position = HistoryHall.DOOR+Vector3(0,0,1.8)
 	if land_layout==0: position = OuterAreas.relocate_old_position(position)
 	elif land_layout==1: position = OuterAreas.relocate_previous_layout(position)
 	if land_layout<3 and Westwood.PREVIOUS_PROPERTY.has_point(Vector2(position.x,position.z)):

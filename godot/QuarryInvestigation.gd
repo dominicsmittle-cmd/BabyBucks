@@ -30,7 +30,6 @@ var report := Report.CLEAR
 var search_left := 0.0
 var last_station := 0
 var added_attention := 0
-var regulator_stowed := false
 var service_arrival := false
 
 func setup(game: Node3D):
@@ -111,7 +110,7 @@ func update_shift():
 
 func tick(delta: float):
 	update_shift()
-	if world.technology.panel.visible or world.escape_pod.storage.visible or world.load_menu.visible \
+	if world.technology.panel.visible or world.load_menu.visible \
 		or world.options_menu.visible or world.settings_panel.visible or world.wall_map_open or world.sleeping_transition \
 		or world.bus_picker.visible or world.appearance_menu.visible or world.home_computer_open or world.shop_life.panel.visible:
 		return
@@ -203,11 +202,11 @@ func notice(message: String):
 
 func status() -> String:
 	match report:
-		Report.SEARCHING: return "Mara Vale is checking the %s. About %ds until she reports it. Send a decoy from the service controls, or hide the recovered regulator in the pod lockbox." % [
+		Report.SEARCHING: return "Mara Vale is checking the %s. About %ds until she reports it. Send a decoy from the service controls, or fit the recovered regulator at the pod repair console." % [
 			world.adventure.SITE_LABELS[last_station].to_lower(),ceili(search_left)]
-		Report.FILED: return "Mara Vale reported the equipment and is watching the main entrance. Hiding the regulator in the pod lockbox gives her less to go on."
+		Report.FILED: return "Mara Vale reported the equipment and is watching the main entrance. Fitting the regulator at the pod repair console masks its signal."
 		Report.DIVERTED: return "Mara followed the decoy signal to the east ventilation shaft. She dropped the search."
-		Report.STOWED: return "The regulator was hidden in the pod lockbox. Mara’s search has cooled."
+		Report.STOWED: return "The repair console masked the regulator’s signal. Mara’s search has cooled."
 		_: return "Mara Vale patrols the mine on the day shift. Keep her turned away or use the ore cart and crate for cover."
 
 func enter_service():
@@ -246,11 +245,10 @@ func decoy():
 	resolve_report(Report.DIVERTED)
 	notice("Decoy sent to the east shaft. Mara dropped the search.")
 
-func stash(deposit: bool):
-	regulator_stowed = deposit
-	if deposit and report in [Report.SEARCHING,Report.FILED]:
+func shield_regulator():
+	if report in [Report.SEARCHING,Report.FILED]:
 		resolve_report(Report.STOWED)
-		notice("Regulator hidden. Mara’s report lost its lead.")
+		notice("Regulator fitted. Mara’s report lost its lead.")
 
 func next_day():
 	report = Report.CLEAR
@@ -265,7 +263,7 @@ func next_day():
 
 func snapshot() -> Dictionary:
 	return {"bypass":bypass,"report":report,"search_left":search_left,"station":last_station,
-		"attention":added_attention,"stowed":regulator_stowed}
+		"attention":added_attention}
 
 func valid_snapshot(data: Variant, has_regulator: bool, attention: int) -> bool:
 	if not data is Dictionary: return false
@@ -287,6 +285,5 @@ func restore(data: Dictionary):
 	search_left = data.get("search_left",0.0)
 	last_station = data.get("station",0)
 	added_attention = data.get("attention",0)
-	regulator_stowed = data.get("stowed",false)
 	service_arrival = false
 	update_shift()
