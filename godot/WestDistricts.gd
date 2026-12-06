@@ -377,19 +377,30 @@ static func in_quarry_cut(at: Vector3) -> bool:
 func quarry(world: Node3D):
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for x in range(int(QUARRY.position.x),int(QUARRY.end.x)):
-		for z in range(int(QUARRY.position.y),int(QUARRY.end.y)):
-			var grid := [Vector3(x,0,z),Vector3(x+1,0,z),Vector3(x+1,0,z+1),Vector3(x,0,z+1)]
-			for index in [0,1,2,0,2,3]:
-				var v: Vector3 = grid[index]
-				v.y = quarry_surface(v)-.025
-				var gravel := .45+.18*sin(v.x*.69+v.z*.56)+.12*sin(v.z*1.83)
-				var stratum := smoothstep(.38,.66,absf(sin(v.y*PI/2.4)))
-				var dirt := Color("#b19779").lerp(Color("#726254"),stratum*.65).lerp(Color("#d6c0a1"),gravel*.42)
-				surface.set_color(dirt)
-				surface.set_uv(Vector2(v.x/(world.GROUND_HALF_WIDTH*2.0)+.5,v.z/(world.GROUND_HALF_DEPTH*2.0)+.5))
-				surface.add_vertex(v)
-	surface.index()
+	# Each grid point supplies the same height, UV and color to its neighboring triangles.
+	var columns := int(QUARRY.size.x)+1
+	var rows := int(QUARRY.size.y)+1
+	var ground_uv := Vector2(world.GROUND_HALF_WIDTH,world.GROUND_HALF_DEPTH)*2.0
+	var sand := Color("#b19779")
+	var stone_tint := Color("#726254")
+	var dust := Color("#d6c0a1")
+	for x in range(columns):
+		for z in range(rows):
+			var v := Vector3(QUARRY.position.x+x,0,QUARRY.position.y+z)
+			v.y = quarry_surface(v)-.025
+			var gravel := .45+.18*sin(v.x*.69+v.z*.56)+.12*sin(v.z*1.83)
+			var stratum := smoothstep(.38,.66,absf(sin(v.y*PI/2.4)))
+			surface.set_color(sand.lerp(stone_tint,stratum*.65).lerp(dust,gravel*.42))
+			surface.set_uv(Vector2(v.x/ground_uv.x+.5,v.z/ground_uv.y+.5))
+			surface.add_vertex(v)
+	for x in range(columns-1):
+		for z in range(rows-1):
+			var northwest := x*rows+z
+			var northeast := northwest+rows
+			var southeast := northeast+1
+			var southwest := northwest+1
+			for index in [northwest,northeast,southeast,northwest,southeast,southwest]:
+				surface.add_index(index)
 	surface.generate_normals()
 	var bowl: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
 	var ground := ShaderMaterial.new()

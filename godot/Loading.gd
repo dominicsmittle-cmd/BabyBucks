@@ -22,6 +22,10 @@ func _process(_delta: float):
 				return
 			set_progress(12,"Building the neighborhood")
 			var world := scene.instantiate()
+			if not world.has_signal("startup_finished"):
+				world.free()
+				show_load_error()
+				return
 			world.process_mode = Node.PROCESS_MODE_DISABLED
 			world.startup_progress.connect(set_progress)
 			world.startup_finished.connect(finish_loading.bind(world), CONNECT_ONE_SHOT | CONNECT_DEFERRED)
