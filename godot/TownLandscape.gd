@@ -13,6 +13,7 @@ var water_surfaces: Array[ShaderMaterial] = []
 var last_light := 1.0
 var land_material: ShaderMaterial
 var quarry_material: ShaderMaterial
+var ridge_material: ShaderMaterial
 var season_textures: Dictionary = {}
 var last_season := -1
 
@@ -28,11 +29,17 @@ func build_ground_material() -> ShaderMaterial:
 	set_season(0)
 	return land_material
 
+func ridge_ground_material() -> ShaderMaterial:
+	ridge_material = land_material.duplicate()
+	ridge_material.set_shader_parameter("rocky_ridge",true)
+	return ridge_material
+
 func set_season(season: int):
 	if season == last_season: return
 	last_season = season
 	apply_ground_palette(land_material,season)
 	if quarry_material: apply_ground_palette(quarry_material,season)
+	if ridge_material: apply_ground_palette(ridge_material,season)
 
 func apply_ground_palette(material: ShaderMaterial, season: int):
 	var meadows := [Color("#82a74a"),Color("#80994b"),Color("#a48e54"),Color("#dbe0cf")]
@@ -43,14 +50,16 @@ func apply_ground_palette(material: ShaderMaterial, season: int):
 	material.set_shader_parameter("woods",woodlands[season])
 	material.set_shader_parameter("marsh",marshes[season])
 
-func paint_water(mesh: MeshInstance3D, shape: Vector4, marsh: bool = false, channel: int = -1):
+func paint_water(mesh: MeshInstance3D, shape: Vector4, marsh: bool = false, channel: int = -1, maple: bool = false):
 	var material := ShaderMaterial.new()
 	material.shader = Water
 	material.set_shader_parameter("center",Vector2(shape.x,shape.y))
 	material.set_shader_parameter("radius",Vector2(shape.z,shape.w))
 	material.set_shader_parameter("channel",channel)
-	material.set_shader_parameter("shallows",Color("#769388") if marsh else Color("#76c7c6"))
-	material.set_shader_parameter("deep",Color("#466465") if marsh else Color("#2387a3"))
+	material.set_shader_parameter("maple",maple)
+	material.set_shader_parameter("marsh",marsh)
+	material.set_shader_parameter("shallows",Color("#758a6f") if marsh else (Color("#8bddcc") if maple else Color("#76c7c6")))
+	material.set_shader_parameter("deep",Color("#364d4d") if marsh else (Color("#156e92") if maple else Color("#2387a3")))
 	mesh.material_override = material
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	water_surfaces.append(material)

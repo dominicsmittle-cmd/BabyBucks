@@ -204,10 +204,10 @@ func flower_patch(at: Vector3, seed: int):
 
 func build_hall():
 	var hall := node(HALL)
-	var brick := Color("#9d6050")
+	var brick := Color("#b57a57")
 	piece(hall,Vector3(0,2.28,0),Vector3(12.8,4.56,8.3),brick,"brick")
 	piece(hall,Vector3(0,4.47,0),Vector3(13.12,.24,8.52),SCALLOP)
-	art.gable(world,hall,Vector3(0,5.34,0),Vector3(8.95,1.71,13.4),Color("#535654")).rotation.y = PI*.5
+	art.gable(world,hall,Vector3(0,5.34,0),Vector3(8.95,2.20,13.4),Color("#486676")).rotation.y = PI*.5
 	var tower_tint := Color("#b47a5e")
 	piece(hall,Vector3(0,5.64,-.99),Vector3(4.25,3.05,3.55),tower_tint,"brick")
 	piece(hall,Vector3(0,7.11,-.99),Vector3(4.52,.20,3.78),SCALLOP)
@@ -216,6 +216,12 @@ func build_hall():
 	piece(hall,Vector3(0,8.72,-.99),Vector3(.16,1.14,.16),IRON)
 	art.gable(world,hall,Vector3(0,4.6,4.04),Vector3(3.55,1.13,7.92),Color("#715347")).rotation.y = PI*.5
 	piece(hall,Vector3(0,3.85,4.41),Vector3(8.3,.65,.45),SCALLOP)
+	for side in [-1,1]:
+		var end: float = side*4.82
+		piece(hall,Vector3(end,4.91,1.55),Vector3(2.68,1.58,2.49),brick,"brick")
+		art.gable(world,hall,Vector3(end,5.75,1.55),Vector3(2.92,1.10,2.81),Color("#537387"))
+		art.window(world,hall,Vector3(end,5.14,2.80),Vector2(.85,1.02),SCALLOP)
+		piece(hall,Vector3(side*6.31,2.33,4.18),Vector3(.32,4.47,.34),SCALLOP)
 	piece(hall,Vector3(0,.126,4.66),Vector3(8.05,.18,1.02),STONE)
 	for x in [-3.69,-2.74,2.74,3.69]:
 		disc(hall,Vector3(x,1.91,4.66),.20,3.39,SCALLOP)

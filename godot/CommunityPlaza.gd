@@ -32,7 +32,16 @@ static func build(world: Node3D):
 	var front := HALL_SIZE.z*.5
 	var plaster := Color("#cfb68f")
 	world.room_piece(hall,Vector3(0,HALL_SIZE.y*.5,0),HALL_SIZE,plaster)
-	world.district_art.gable(world,hall,Vector3(0,3.99,0),Vector3(15.6,1.18,8.12),GREEN)
+	var art: RefCounted = world.district_art
+	art.gable(world,hall,Vector3(0,4.08,0),Vector3(15.6,1.48,8.12),Color("#557f90"))
+	art.piece(world,hall,Vector3(0,4.53,-.6),Vector3(3.65,2.3,3.25),plaster,"brick")
+	art.piece(world,hall,Vector3(0,5.72,-.6),Vector3(3.92,.23,3.49),TRIM)
+	art.gable(world,hall,Vector3(0,6.37,-.6),Vector3(4.17,1.28,3.73),GREEN)
+	for side in [-1,1]:
+		art.piece(world,hall,Vector3(side*5.24,4.08,1.08),Vector3(2.8,1.05,1.64),plaster,"brick")
+		art.gable(world,hall,Vector3(side*5.24,4.75,1.14),Vector3(3.1,.77,1.98),GREEN)
+		art.window(world,hall,Vector3(side*5.24,4.34,1.93),Vector2(1.0,.74),TRIM)
+	art.window(world,hall,Vector3(0,4.96,1.06),Vector2(1.15,1.26),TRIM)
 	for x in [-5.25,-2.8,2.8,5.25]:
 		for side in [-1.0,1.0]:
 			var wall: float = front*side

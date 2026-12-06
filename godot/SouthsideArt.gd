@@ -47,6 +47,15 @@ static func facade(world: Node3D, door: Vector3, variant: int, title: String):
 		art.gable(world,building,Vector3(0,dimensions.y+.39,0),Vector3(shell.x+.49,1.22,dimensions.z+.45),trim)
 	else:
 		art.piece(world,building,Vector3(0,dimensions.y+.13,0),Vector3(shell.x+.55,.31,dimensions.z+.45),trim,"roof")
+	if variant in [1,2,4]:
+		var height := dimensions.y
+		var glass := Color("#949575") if variant==2 else primary.lightened(.24)
+		for x in [-2.4,2.4]:
+			art.piece(world,building,Vector3(x,height+.42,-.72),Vector3(2.91,.8,3.19),trim,"brick")
+			art.gable(world,building,Vector3(x,height+1.00,-.72),Vector3(3.10,1.13,3.48),trim)
+			art.window(world,building,Vector3(x,height+.56,.90),Vector2(1.20,.55),glass)
+		art.piece(world,building,Vector3(shell.x*.37,height+1.20,-1.45),Vector3(.67,2.36,.66),trim,"brick")
+		art.piece(world,building,Vector3(shell.x*.37,height+2.39,-1.45),Vector3(.83,.21,.81),Color("#5d534c"))
 	if variant==2:
 		for level in range(1,3):
 			var y := 1.15+level*2.05

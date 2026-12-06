@@ -847,7 +847,7 @@ func pan_camera(relative: Vector2):
 	view_camera.position = camera_focus + map_offset()
 
 func map_offset() -> Vector3:
-	return Vector3(31,399,492) if wall_map_open else Vector3(36,90,132)
+	return Vector3(24,352,548) if wall_map_open else Vector3(36,90,132)
 
 func _input(event: InputEvent):
 	if world_cutscenes.active() or area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
@@ -1402,6 +1402,7 @@ func build_channel_bridge(center: Vector3, timber: bool, width: float, along_x :
 func build_arch_trim(center: Vector3, along_x: bool = false):
 	var arch := PackedVector3Array()
 	var trim := PackedVector3Array()
+	var abutments := PackedVector3Array()
 	for side in [-1.0,1.0]:
 		for i in range(13):
 			var across := (i-6)*.87
@@ -1411,7 +1412,12 @@ func build_arch_trim(center: Vector3, along_x: bool = false):
 			else: position.x *= side
 			arch.append(center+position)
 			trim.append(center+position+Vector3.UP*.31)
-	repeated_road_boxes(arch,Vector3(.92,.48,.48) if along_x else Vector3(.48,.48,.92),Color("#a88260"))
+		for end in [-1.0,1.0]:
+			var foot := Vector3(end*5.75,.48,side*3.07) if along_x else Vector3(side*3.07,.48,end*5.75)
+			abutments.append(center+foot)
+	repeated_road_boxes(abutments,Vector3(.91,1.19,.72),Color("#a6957d"))
+	repeated_road_boxes(arch,Vector3(.78,.28,.37) if along_x else Vector3(.37,.28,.78),Color("#baa487"))
+
 	repeated_road_boxes(trim,Vector3(.93,.16,.53) if along_x else Vector3(.53,.16,.93),Color("#dfc296"))
 
 func build_river_outlet(channel: int, side: float):
@@ -1795,7 +1801,7 @@ func setup_ambient_wildlife():
 	spawn_wildlife("deer",WorldExpansion.WEST_MEADOW,14.0,94)
 	spawn_wildlife("fox",(Vector3(191,0,109)+WorldExpansion.PINEWATCH_SHIFT),13.5,76)
 	spawn_wildlife("fox",WorldExpansion.PARK_MEADOW,11.0,77)
-	spawn_wildlife("rabbit",Vector3(70,0,126)+WorldExpansion.MAPLE_SHIFT,8.0,431)
+	spawn_wildlife("rabbit",Vector3(150,0,141),8.0,431)
 	spawn_wildlife("rabbit",Vector3(-30,0,123)+WorldExpansion.MAPLE_SHIFT,8.0,432)
 	spawn_wildlife("rabbit",WorldExpansion.EAST_MEADOW,9.0,433)
 
@@ -7177,10 +7183,10 @@ func open_wall_map(navigation: bool = false):
 	wall_map_environment.background_color = Color("#9bdce7")
 	wall_map_environment.fog_enabled = false
 	wall_map_environment.adjustment_enabled = true
-	wall_map_environment.adjustment_saturation = 1.14
-	wall_map_environment.ambient_light_color = Color("#e9efe5")
-	wall_map_environment.ambient_light_energy = .39
-	wall_map_environment.adjustment_contrast = 1.06
+	wall_map_environment.adjustment_saturation = 1.17
+	wall_map_environment.ambient_light_color = Color("#fff1d1")
+	wall_map_environment.ambient_light_energy = .46
+	wall_map_environment.adjustment_contrast = 1.09
 	view_camera.environment = wall_map_environment
 	fit_town_map()
 	outer_areas.update_map_names(view_camera)
@@ -7707,12 +7713,12 @@ func restore_progress(progress: Dictionary):
 	if starter_home and home_bounds.grow(.15).has_point(Vector2(position.x,position.z)):
 		position = Vector3(home_bounds.get_center().x,0,home_bounds.end.y+1.25)
 	if OuterAreas.in_district_water(position):
-		position = OuterAreas.PARK_DESK if OuterAreas.ellipse_contains(position,OuterAreas.LAKE) else (Vector3(138,0,-90)+WorldExpansion.EASTBANK_SHIFT)
+		position = OuterAreas.PARK_DESK if OuterAreas.maple_depth(position)>0.0 else (Vector3(138,0,-90)+WorldExpansion.EASTBANK_SHIFT)
 	elif water.river_entry(position):
 		position = water.river_save_position(position)
 	if OuterAreas.area_at(position)==1 and world_blocked(position,Vector3(-1000,0,-1000)):
 		position = nearest_clear_bog_position(position)
-	if NorthsideCliffs.AREA.has_point(Vector2(position.x,position.z)):
+	if NorthsideCliffs.height(position)>0.0:
 		position = NorthsideCliffs.on_ground(position)
 	var expansion_area := WestDistricts.area_index(position)
 	if expansion_area>=0 and land_layout<4:

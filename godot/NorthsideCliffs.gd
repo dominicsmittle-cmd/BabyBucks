@@ -4,6 +4,14 @@ const WorldExpansion := preload("res://WorldExpansion.gd")
 
 const DROP_LINE := -195.0
 const AREA := Rect2(-64,DROP_LINE,128,105)
+const TERRAIN := Rect2(-165,-214,234,125)
+const WEST_TRAIL := [Vector3(-132,0,-149),Vector3(-120,0,-147),Vector3(-105,0,-145),
+	Vector3(-91,0,-140),Vector3(-77,0,-139),Vector3(-60,0,-132),Vector3(-40,0,-121),TRAIL[2]]
+const ROCK_RIBS := [
+	Vector4(-46,-181,17.5,26),Vector4(-39,-174,12,18),Vector4(-52,-161,15,9),
+	Vector4(-38,-190,12,10),Vector4(57,-180,10,21),Vector4(54,-160,8,7),
+	Vector4(-88,-188,15,19),Vector4(-109,-189,13,8),Vector4(-128,-186,14,9),
+]
 const FORMER_LOOKOUT := Rect2(-24,-166,48,25)
 const RAIL := Rect2(-14.25,DROP_LINE+4.03,28.5,.64)
 const LOOKOUT := Vector3(0,0,-181)
@@ -26,12 +34,24 @@ var departure_steps: Array[int] = []
 var visitor_day := -1
 
 static func height(p: Vector3) -> float:
-	if not AREA.has_point(Vector2(p.x,p.z)): return 0.0
-	var shoulders := 1.0-smoothstep(38.0+2.8*sin(p.z*.17),64.0,absf(p.x))
-	var foothills := 93.0+3.0*cos(p.x*.09)+2.1*sin(p.x*.22)
+	if not TERRAIN.has_point(Vector2(p.x,p.z)): return 0.0
+	var shoulders := 1.0-smoothstep(36.0+4.1*sin(p.z*.19),64.0,absf(p.x))
+	var foothills := 94.0+4.0*cos(p.x*.09)+2.1*sin(p.x*.22)
 	var rise := smoothstep(foothills,173.0,-p.z)
-	var terraces := (sin(p.x*.12+p.z*.18)*.46+cos(p.x*.28)*.23)*(1.0-smoothstep(171.0,178.0,-p.z))
-	return (17.7+terraces)*shoulders*rise
+	var terraces := (sin(p.x*.12+p.z*.18)*.63+cos(p.x*.28)*.29)*(1.0-smoothstep(169.0,178.0,-p.z))
+	var plateau := (17.7+terraces)*shoulders*rise if p.z>=DROP_LINE else 0.0
+	var foothill := Vector2((p.x+94.0)/71.0,(p.z+177.0)/36.0).length()
+	var woodland := (1.0-smoothstep(.0,1.0,foothill))*(5.9+1.5*sin(p.x*.15-p.z*.07))
+	var falls := Vector2((p.x+116.0)/22.0,(p.z+181.0)/19.0).length()
+	var bedrock := maxf(woodland,(1.0-smoothstep(.06,1.0,falls))*14.0)
+	var ridges := 0.0
+	for rib: Vector4 in ROCK_RIBS:
+		if absf(p.x-rib.x)>rib.z or absf(p.z-rib.y)>rib.z*.84: continue
+		var slope := Vector2((p.x-rib.x)/rib.z,(p.z-rib.y)/(rib.z*.82)).length()
+		var grain := 1.0+.16*sin(p.x*.72+p.z*.42)+.09*cos(p.x*.42-p.z*.91)
+		var fade := smoothstep(DROP_LINE,DROP_LINE+4.0,p.z) if absf(p.x)<64.0 else 1.0
+		ridges = maxf(ridges,rib.w*maxf(0.0,1.0-slope*grain)*fade)
+	return maxf(plateau,bedrock)+ridges
 
 static func on_ground(p: Vector3) -> Vector3:
 	return Vector3(p.x,height(p),p.z)
@@ -48,21 +68,27 @@ static func walkable(from: Vector3, to: Vector3) -> bool:
 static func frame_terrain(world: Node3D):
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for x in range(-64,64,2):
-		for z in range(int(DROP_LINE),-91,2):
+	for x in range(-165,69,2):
+		for z in range(-215,-89,2):
 			var corners := [Vector3(x,0,z),Vector3(x+2,0,z),Vector3(x+2,0,z+2),Vector3(x,0,z+2)]
+			var ridge_edge := x>=-63 and z<DROP_LINE and z+2>=DROP_LINE
+			if ridge_edge or corners.all(func(point): return height(point)<.025): continue
 			for j in [0,1,2,0,2,3]:
 				var site: Vector3 = corners[j]
-				var rock := smoothstep(183.0,195.0,-site.z)*.64
-				var green := Color("#729049").lerp(Color("#657a48"),.55+.30*sin(site.x*.23+site.z*.17)+.14*cos(site.x*.51-site.z*.23))
-				surface.set_color(green.darkened(.22).lerp(Color("#626a67"),rock))
+				var y := height(site)
 				var dx := (height(site+Vector3.RIGHT)-height(site+Vector3.LEFT))*.5
-				var dz := (height(site+Vector3.BACK)-height(Vector3(site.x,0,maxf(DROP_LINE,site.z-1.0))))*.5
+				var dz := (height(site+Vector3.BACK)-height(site+Vector3.FORWARD))*.5
+				var slope := Vector2(dx,dz).length()
+				var bed := sin(y*1.32+site.x*.19+site.z*.17)
+				var stone := maxf(smoothstep(.46,1.08,slope),smoothstep(18.1,24.0,y))
+				surface.set_color(Color(stone,.5+.34*bed,0,1))
+				surface.set_uv(Vector2(site.x/(2*WorldExpansion.HALF_WIDTH)+.5,site.z/(2*WorldExpansion.HALF_DEPTH)+.5))
 				surface.set_normal(Vector3(-dx,1,-dz).normalized())
-				surface.add_vertex(on_ground(site)+Vector3(0,-.074,0))
+				surface.add_vertex(Vector3(site.x,y-.067,site.z))
+	surface.index()
 	var mesh: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
-	mesh.material_override.vertex_color_use_as_albedo = true
-	mesh.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.material_override = world.landscape.ridge_ground_material()
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 static func build_face(world: Node3D):
 	var surface := SurfaceTool.new()
@@ -100,42 +126,21 @@ static func build_northern_shelf(world: Node3D):
 	coast.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 	coast.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-static func build_ridge_spires(world: Node3D):
-	var facets := SurfaceTool.new()
-	facets.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var masses := [
-		[Vector3(-53,0,-181),Vector3(15,23,12)], [Vector3(-38,0,-182),Vector3(12,29,11)],
-		[Vector3(-49,0,-163),Vector3(12,17,10)], [Vector3(-35,0,-166),Vector3(8,19,11)],
-		[Vector3(43,0,-169),Vector3(10,21,11)], [Vector3(53,0,-177),Vector3(10,23,15)],
-		[Vector3(57,0,-163),Vector3(10,14,11)], [Vector3(-55,0,-149),Vector3(8,11,9)],
-		[Vector3(-25,0,-191),Vector3(12,24,8)], [Vector3(-13,0,-195),Vector3(8,20,9)],
-		[Vector3(31,0,-190),Vector3(10,18,8)], [Vector3(54,0,-194),Vector3(13,27,11)],
-	]
-	for i in range(masses.size()):
-		var center: Vector3 = masses[i][0]
-		var size: Vector3 = masses[i][1]
-		var base := PackedVector3Array()
-		var shoulder := PackedVector3Array()
-		for j in range(8):
-			var angle := float(j)*TAU/8.0+float(i)*.49
-			var uneven := .81+.21*sin(i*11.5+j*4.2)
-			var foot := center+Vector3(cos(angle)*size.x*uneven,0,sin(angle)*size.z*uneven)
-			base.append(on_ground(foot)-Vector3.UP*.2)
-			shoulder.append(on_ground(center)+Vector3(cos(angle)*size.x*.48,size.y*(.55+.18*cos(j*2.7)),sin(angle)*size.z*.51))
-		var top := on_ground(center)+Vector3(size.x*.17,size.y,-size.z*.13)
-		for j in range(8):
-			var k := (j+1)%8
-			var lit := .28+.51*absf(cos(j*1.5+i*.75))
-			facets.set_color(Color("#515850").lerp(Color("#8e8c7b"),lit))
-			for point in [base[j],base[k],shoulder[k],base[j],shoulder[k],shoulder[j],shoulder[j],shoulder[k],top]:
-				facets.add_vertex(point)
-		var footprint := Vector2(size.x,size.z)*.71
-		world.register_world_solid(Rect2(Vector2(center.x,center.z)-footprint*.5,footprint),true)
-	facets.generate_normals()
-	var ridge: MeshInstance3D = world.mesh_at(facets.commit(),Vector3.ZERO,Color.WHITE)
-	ridge.material_override.vertex_color_use_as_albedo = true
-	ridge.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
-	ridge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+static func build_ridge_woodland(world: Node3D):
+	var trails := [trail_curve(TRAIL),trail_curve(EAST_TRAIL),trail_curve(WEST_TRAIL)]
+	var sites: Array[Vector3] = []
+	var sizes: Array[float] = []
+	for i in range(340):
+		var site := Vector3(-155.0+fmod(i*13.77,217.0),0,-205.0+fmod(i*9.13,83.0))
+		if site.x<-147 or (site.x>-61 and site.z<DROP_LINE+1.5): continue
+		if site.distance_to(LOOKOUT)<16 or site.distance_to(Vector3(-116,0,-173))<9.0: continue
+		if trails.any(func(trail): return trail.get_closest_point(site).distance_squared_to(site)<19.0): continue
+		var grounded := on_ground(site)
+		if grounded.y>22.0 or not walkable(site,site+Vector3(.6,0,.6)): continue
+		if grounded.y<.35: continue
+		sites.append(grounded)
+		sizes.append(1.16+.86*absf(sin(i*1.284)))
+	world.build_tree_grove(sites,sizes,true,1.44)
 
 static func trail_curve(trail: Array) -> Curve3D:
 	var route := Curve3D.new()
@@ -155,13 +160,23 @@ static func build(world: Node3D):
 	build_northern_shelf(world)
 	frame_terrain(world)
 	build_face(world)
-	build_ridge_spires(world)
+	build_ridge_woodland(world)
 	trace_trail(world,STOP_WALK,1.12,Color("#b39b77"))
 	trace_trail(world,BUS_TRAIL,1.02,Color("#b39b77"))
 	trace_trail(world,TRAIL,1.84,Color("#b39b77"))
+	trace_trail(world,WEST_TRAIL,1.23,Color("#bca17b"))
 	trace_trail(world,EAST_TRAIL,1.42,Color("#b39b77"))
 	trace_trail(world,LIGHTNING_PATH,1.05,Color("#918d73"))
-	world.box(on_ground(LOOKOUT)+Vector3(0,.035,-1),Vector3(29,.11,15),Color("#bcac8c"))
+	var deck := on_ground(LOOKOUT)+Vector3(0,0,-2.4)
+	world.box(deck+Vector3.UP*.12,Vector3(12,.24,7.4),Color("#a28965"))
+	var planks := PackedVector3Array()
+	for i in range(13): planks.append(deck+Vector3(-5.5+i*.91,.248,0))
+	world.repeated_road_boxes(planks,Vector3(.043,.018,7.32),Color("#766047"))
+	for x in [-5.1,5.1]:
+		for z in [-3.0,3.0]:
+			world.box(deck+Vector3(x,1.6,z),Vector3(.27,3.2,.27),Color("#7d6048"))
+	world.district_art.gable(world,world,deck+Vector3.UP*3.25,Vector3(12.4,1.65,7.9),Color("#555f54"))
+	world.destination_sign("PINEWATCH FALLS ←",on_ground(WEST_TRAIL[4])+Vector3.UP*1.5,33)
 	world.destination_sign("NORTHSIDE CLIFFS",Vector3(-17,2.75,-78),51)
 	world.destination_sign("CLIFFS FOOTPATH",Vector3(-18.6,1.78,-60.5),33)
 	world.destination_sign("LOOKOUT TRAIL →",on_ground(BUS_PLATFORM+Vector3(4.9,0,-2.3))+Vector3(0,1.32,0),32)

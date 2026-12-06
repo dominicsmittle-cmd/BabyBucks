@@ -103,7 +103,33 @@ func run():
 		check(not town.water.river_entry(crossing) and town.OuterAreas.maple_depth(crossing)==0.0,
 			"The Maple Lake boardwalk registered as water")
 
+	check(lake.w>=33.0,"Maple Lake should extend farther into the southern park")
+	for angle in [0.0,.76,1.84,3.0,4.17,5.46]:
+		check(town.OuterAreas.maple_depth(town.OuterAreas.maple_shore(angle,-1.2))>0.1,
+			"The shape of the shoreline and swim area disagree")
+		check(town.OuterAreas.maple_depth(town.OuterAreas.maple_shore(angle,3.55))==0.0,
+			"The Maple Lake perimeter walk crosses the water")
+	for site in town.OuterAreas.PARK_LITTER + town.OuterAreas.PARK_PHOTOS + [town.OuterAreas.PARK_DESK]:
+		check(not town.OuterAreas.in_district_water(site),"A Maple Lake quest point moved underwater")
+	var ridge: GDScript = town.NorthsideCliffs
+	check(ridge.height(Vector3(-116,0,-181))>10.0 and ridge.height(Vector3(-85,0,-175))>3.0,
+		"The Pinewatch waterfall and Northside ridge have no raised foothills between them")
+	var ridge_path: Curve3D = ridge.trail_curve(ridge.WEST_TRAIL)
+	var previous_step := ridge_path.sample_baked(0.0)
+	for d in range(1,ceili(ridge_path.get_baked_length()/.45)):
+		var step := ridge_path.sample_baked(d*.45)
+		check(town.can_step_on_land(previous_step,step),"Pinewatch ridge trail is blocked at "+str(step))
+		previous_step = step
+	check(town.OuterAreas.in_bog_water(Vector3(164,0,-116)),"The Eastbank channel should join the southern pools")
+	check(not town.OuterAreas.in_bog_water(Vector3(164,0,-113.2)),"A boardwalk through the Eastbank channel is submerged")
+
 	var fixture: Dictionary = town.capture_progress()
+	var on_old_shore: Dictionary = fixture.duplicate(true)
+	on_old_shore.position = Vector3(88,0,143)
+	town.reset_for_load()
+	town.restore_progress(on_old_shore)
+	check(town.alien.position.is_equal_approx(town.OuterAreas.PARK_DESK),
+		"Loading on the flooded former shoreline should recover to the park desk")
 	var previous: Dictionary = fixture.duplicate(true)
 	previous.land_layout = 8
 	for migration in [

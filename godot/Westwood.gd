@@ -155,7 +155,7 @@ static func build_mansion(game: Node3D, site: Vector3, index: int):
 	home.position = site
 	var art: RefCounted = game.district_art
 	var stone: Color = [Color("#b78165"),Color("#a3a795"),Color("#657b76"),Color("#b8a58b")][index]
-	var slate: Color = [Color("#4c5b63"),Color("#756158"),Color("#435864"),Color("#6b624f")][index]
+	var slate: Color = [Color("#49677a"),Color("#59718d"),Color("#435864"),Color("#476075")][index]
 	var trim := Color("#d6c6ad")
 	var height: float = [5.42,5.9,4.38,5.54][index]
 	var texture := "siding" if index==2 else "brick"
@@ -186,6 +186,13 @@ static func build_mansion(game: Node3D, site: Vector3, index: int):
 			art.piece(game,home,Vector3(4.32,3.41,.91),Vector3(3.88,6.82,6.38),stone.darkened(.14),"brick")
 			art.gable(game,home,Vector3(4.32,6.95,.91),Vector3(4.39,1.75,7.10),slate).rotation.y = PI*.5
 			art.window(game,home,Vector3(4.32,5.80,4.20),Vector2(.83,1.05),trim)
+	for side in [-1.0,1.0]:
+		if index in [0,1,3]:
+			var wing: float = side*4.58
+			art.piece(game,home,Vector3(wing,height+.30,1.49),Vector3(2.12,1.42,2.88),stone,texture)
+			art.gable(game,home,Vector3(wing,height+1.17,1.49),Vector3(2.41,.97,3.16),slate)
+			art.window(game,home,Vector3(wing,height+.39,2.96),Vector2(.98,.94),trim)
+		art.piece(game,home,Vector3(side*6.15,2.94,4.29),Vector3(.28,height, .36),trim)
 	for x in [-4.6,-2.35,2.35,4.6]:
 		art.window(game,home,Vector3(x,1.73,4.27),Vector2(1.32,1.34 if index<2 else 1.12),trim)
 		art.window(game,home,Vector3(x,3.79,4.26),Vector2(1.18,.95),trim)

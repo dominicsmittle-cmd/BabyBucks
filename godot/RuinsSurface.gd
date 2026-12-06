@@ -110,9 +110,24 @@ func build_amphitheatre():
 			piece(at+Vector3.UP*(thickness*.25),Vector3(tangent.length()*TAU/48.0+.11,thickness,1.75),
 				STONE.lightened(.18 if (i+ring)%3==0 else .08),yaw)
 			if ring!=2 or i%3!=0: continue
-			var column_height := 1.6+.9*absf(sin(i*1.8))
+			var column_height := 2.35+2.4*absf(sin(i*1.8))
 			piece(at+Vector3.UP*(column_height*.5),Vector3(.83,column_height,.82),STONE,yaw)
 			block(at,Vector2(.83,.82))
+
+	# Tall fragments define the amphitheatre silhouette, with gaps at the existing approaches.
+	for fragment in [[3,6],[16,19],[26,29],[43,46]]:
+		for i in range(fragment[0],fragment[1]+1):
+			var angle := TAU*float(i)/48.0
+			var at := center+Vector3(cos(angle)*33.4,0,sin(angle)*19.7)
+			if game.world_blocked(at,Vector3.INF): continue
+			var yaw := atan2(-cos(angle)*19.7,-sin(angle)*33.4)
+			var height := 1.4+.53*float(i%3)
+			piece(at+Vector3.UP*height*.5,Vector3(3.0,height,1.24),STONE,yaw)
+			piece(at+Vector3.UP*(height+.09),Vector3(3.06,.21,1.31),MOSS.lightened(.16),yaw)
+			block(at,Vector2(1.10,1.10))
+			for stone in range(3):
+				var rubble := at+Vector3(sin(stone*3.15+i)*2.2,.19,cos(stone*2.1+i)*1.95)
+				piece(rubble,Vector3(1.08,.37,.78),STONE.lightened(.17),angle+stone*.4)
 
 func hatch(at: Vector3, tint: Color):
 	piece(at+Vector3.UP*.08,Vector3(2.35,.16,2.02),STONE.darkened(.25))

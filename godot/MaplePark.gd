@@ -29,8 +29,8 @@ func setup(game: Node3D):
 func move_ducks():
 	for i in range(ducks.size()):
 		var angle: float = world.clock*.115+i*.38
-		ducks[i].position = Vector3(Areas.LAKE.x+cos(angle)*15.2,.095,Areas.LAKE.y+sin(angle)*10.9)
-		ducks[i].rotation.y = atan2(-sin(angle)*15.2,cos(angle)*10.9)
+		ducks[i].position = Vector3(Areas.LAKE.x+cos(angle)*19.3,.095,Areas.LAKE.y+sin(angle)*13.8)
+		ducks[i].rotation.y = atan2(-sin(angle)*19.3,cos(angle)*13.8)
 
 func updates():
 	var p: Vector3 = world.alien.position
