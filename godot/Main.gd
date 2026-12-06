@@ -488,6 +488,7 @@ func _ready():
 
 func _process(delta):
 	lan_coop.tick(delta)
+	southside.hide_action()
 	town_activities.begin_prompt_frame()
 	street_scenes.hide_cues()
 	pod_link.hide_cues()
@@ -3123,6 +3124,10 @@ func update_alien(delta: float):
 	if house_co_owner.panel.visible: return
 	adventure.tick(delta)
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible:
+		southside.animate_conversation(delta)
+		if shop_life.panel.visible and Southside.venue_site(active_business)>=0:
+			clock += delta
+			shop_life.indoors_update()
 		escape_pod.hide_actions()
 		return
 	if player_stun.stun_left>0:
@@ -3162,6 +3167,7 @@ func update_alien(delta: float):
 		if day_time >= 150: advance_alien_day()
 		plaza_market_story.advance(day,day_time)
 	update_civilian_traffic(delta)
+	southside.update(delta)
 	street_scenes.tick(delta)
 	update_sanitation(delta)
 	update_office(delta)
@@ -3241,7 +3247,6 @@ func update_alien(delta: float):
 	bog_town.updates(delta)
 	maple_park.updates()
 	northside.updates(delta)
-	southside.update(delta)
 	westwood.step(delta)
 	update_night_police(delta,alien.position-previous_player_position)
 	if jailed:
@@ -4612,12 +4617,12 @@ var mall_room: Node3D
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
 	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
-	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall","Auction House"]
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall","Auction House"] + Southside.EXTRA_NAMES
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),CommunityPlaza.DOOR,Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
 	Vector3(76,0,19.98),Vector3(48,0,32.44),Vector3(-76,0,18.32),Vector3(-68,0,-59.5),
-	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR,AuctionHouse.FRONT]
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR,AuctionHouse.FRONT] + Southside.EXTRA_DOORS
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -4752,7 +4757,7 @@ func setup_business_rooms():
 			room.hide()
 			business_rooms.append(room)
 			continue
-		room.position = Vector3(i*18,0,250)
+		room.position = Vector3(i*18,0,250) if i<Southside.FIRST_VENUE else Vector3((i-Southside.FIRST_VENUE)*18,0,312)
 		var width := CommunityPlaza.INSIDE_WIDTH if i==ShopLife.Venue.COMMUNITY else 10.0
 		var depth := CommunityPlaza.INSIDE_DEPTH if i==ShopLife.Venue.COMMUNITY else 8.0
 		room_piece(room,Vector3(0,-.05,0),Vector3(width,.1,depth),Color("#d2c7b5"))
@@ -4764,6 +4769,9 @@ func setup_business_rooms():
 			decorate_fishing_shop(room,i)
 		elif i==2:
 			decorate_hospital(room)
+		elif Southside.venue_site(i)>=0:
+			var site := Southside.venue_site(i)
+			Southside.Art.decorate(self,room,9 if site==0 else site-1)
 		elif i>=ShopLife.Venue.HOUSE_CO:
 			shop_life.decorate_new_room(i,room)
 		else:
@@ -4836,6 +4844,9 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 			if i==QUARRY_MINE and adventure.quarry.after_hours():
 				adventure.quarry.notice("Mine closed • Take the east service ladder")
 				door_delay = 1.0
+				return
+			if Southside.venue_site(i)>=0 and not southside.visit_allowed(i):
+				door_delay = .9
 				return
 			enter_business_room(i)
 			return
@@ -4949,6 +4960,9 @@ func update_business_room(delta: float):
 		local = WestwoodMarket.clear_hall_step(local,local+Vector3(step.x,0,0))
 		local = WestwoodMarket.clear_hall_step(local,local+Vector3(0,0,step.z))
 		alien.position = room.position+local
+	elif Southside.venue_site(active_business)>=0:
+		var local := alien.position-room.position
+		alien.position = room.position+Southside.Art.walk(Southside.venue_site(active_business),local,step)
 	else:
 		alien.position += step
 	var community := active_business==ShopLife.Venue.COMMUNITY
@@ -5381,7 +5395,7 @@ func build_community_update():
 func update_community():
 	var hour := fposmod(6.0+day_time/150.0*24.0,24.0)
 	for lamp in community_lights:
-		lamp.visible = hour>=21 or hour<6
+		lamp.visible = (hour>=21 or hour<6) and (not lamp.has_meta("southside_light") or southside.lamp_power())
 	if community_event_day != day:
 		community_event_day = day
 		for event in community_events:
@@ -6388,6 +6402,14 @@ func build_road_network():
 	for endpoint in [0,park.point_count-1]:
 		connect_roads(outer_nodes,park_nodes,park.get_point_position(endpoint))
 
+	var district := outer_areas.access_roads[2]
+	var district_loop: Array[Curve3D] = Southside.neighborhood_streets(district)
+	var west := add_road(district_loop[0])
+	var east := add_road(district_loop[1])
+	connect_roads(road_nodes[district],west,district_loop[0].get_point_position(0))
+	connect_roads(road_nodes[district],east,district_loop[1].get_point_position(0))
+	connect_roads(west,east,Southside.DELIVERY_BAY)
+
 	var market := outer_areas.market_road
 	var market_nodes := add_road(market)
 	connect_roads(road_nodes[outer_areas.access_roads[0]],market_nodes,market.get_point_position(0))
@@ -6965,7 +6987,7 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fish
 	"wet_tires","peanut_butter_bait","discovered_bus_stops"]
 
 func capture_progress() -> Dictionary:
-	var progress := {"shop_life":shop_life.snapshot(),"lot_fixtures":lot.fixtures,
+	var progress := {"southside":southside.snapshot(),"shop_life":shop_life.snapshot(),"lot_fixtures":lot.fixtures,
 		"resident_life":resident_life.snapshot(),"street_scenes":street_scenes.snapshot(),"partner_pod_quest":pod_link.snapshot(),
 		"plaza_market_story":plaza_market_story.snapshot(),
 		"town_activities":town_activities.snapshot(),"town_legacy":town_legacy.snapshot(),
@@ -7047,6 +7069,7 @@ func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool
 	var first_boxes: Variant = progress.get("first_day_boxes",FirstDay.UNAVAILABLE)
 	if not first_boxes is int or first_boxes not in range(FirstDay.UNAVAILABLE,FirstDay.ALL_BOXES+1): return false
 	if first_boxes>=0 and not progress.get("starter_home",true): return false
+	if not southside.valid_snapshot(progress.get("southside",{}),progress.day): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not town_activities.valid_snapshot(progress.get("town_activities",{}),progress.day): return false
 	if not resident_life.valid_snapshot(progress.get("resident_life",{}),progress.day): return false
@@ -7332,6 +7355,7 @@ func restore_progress(progress: Dictionary):
 	area51.fog_known = progress.get("area51_fog_known",false)
 	area51.task_force.grace = progress.get("area51_grace",0.0)
 	area51.task_force.restore_case(progress.get("area51_case",{}))
+	southside.restore(progress.get("southside",{}))
 	shop_life.restore(progress.get("shop_life",{}))
 	town_activities.restore(progress.get("town_activities",{}))
 	resident_life.restore(progress.get("resident_life",{}))
@@ -7419,6 +7443,8 @@ func restore_progress(progress: Dictionary):
 			if position.distance_squared_to(old_doorstep)<.01:
 				position = business_doorstep(shop)
 				break
+	if Southside.AREA.has_point(Vector2(position.x,position.z)) and world_blocked(position,Vector3.INF):
+		position = southside.nav.get_point_position(southside.nav.get_closest_point(position))
 	if WestDistricts.in_quarry_cut(position): position.y = ground_height(position)
 	if OuterAreas.is_forest(position) and world_blocked(position,Vector3.INF):
 		var clearing := clear_item_position(position)

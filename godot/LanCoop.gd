@@ -314,6 +314,7 @@ func begin_host():
 	send_host(true)
 
 func begin_play():
+	southside_owed = 0
 	offline_resident.clear()
 	shared_pod_link = false
 	menu.hide()
@@ -405,6 +406,15 @@ func captures_guest_profile() -> Dictionary:
 	progress.erase("coop_player_two")
 	return progress
 
+# Rewards completed in this room stay payable until the connected profile records them.
+var southside_owed := 0
+
+func share_southside_rewards(mask: int):
+	if not playing() or not session.hosting or not is_instance_valid(remote) or leaving: return
+	southside_owed |= mask
+	world.southside.settle_profile(world.coop_player_two.character,southside_owed)
+	world_in = 0.0
+
 func send_host(initial: bool = false, ack: int = 0, award: Dictionary = {}, final: bool = false, saved: bool = false):
 	var host_home := {"starter_home":world.starter_home,"lot_fixtures":world.lot.fixtures,
 		"house_installed":world.house_installed,"canvas_index":world.canvas_index,
@@ -413,7 +423,7 @@ func send_host(initial: bool = false, ack: int = 0, award: Dictionary = {}, fina
 	lots.show_other(lot_index,lots.property(partner))
 	var data := {"day":world.day,"time":world.day_time,"rain":world.rain_today,"quests":Progress.capture(world),
 		"plaza_market_story":world.plaza_market_story.snapshot(),
-		"pod_link":world.pod_link.linked(),
+		"pod_link":world.pod_link.linked(),"southside_owed":southside_owed,
 		"home":lots.property(host_home),"ack":ack,"award":award,"final":final,"saved":saved,
 		"dog_leader":dog_leader,"dog_at":world.town_activities.dog.position}
 	if initial:
@@ -451,6 +461,10 @@ func receive_guest(data: Dictionary):
 		var next := Progress.merge(before,base,proposed)
 		if Progress.valid(world,next,world.day):
 			Progress.apply(world,next)
+			var district_rewards := Progress.Southside.newly_done(before.southside,next.southside)
+			if district_rewards!=0:
+				world.southside.apply_rewards(district_rewards)
+				share_southside_rewards(district_rewards)
 			if before.dog.dog==world.town_activities.Dog.SEARCH and next.dog.dog==world.town_activities.Dog.FOLLOW:
 				dog_leader = 2
 			award = Progress.rewards(before,next,proposed,world.day)
@@ -461,6 +475,7 @@ func receive_guest(data: Dictionary):
 				profile.town_activities.hunt_prizes += award.souvenirs
 				profile.town_activities.hunt_display = true
 	if dog_leader==2: sync_dog(data.get("dog_at"))
+	world.southside.settle_profile(profile,southside_owed)
 	world.coop_player_two.character = profile
 	if data.get("landed",false)==true and not world.coop_player_two.landed:
 		world.coop_player_two.landed = true
@@ -481,6 +496,8 @@ func receive_host(data: Dictionary):
 	var quests: Variant = data.get("quests")
 	var home: Variant = data.get("home")
 	var plaza_market: Variant = data.get("plaza_market_story",{})
+	var district_owed: Variant = data.get("southside_owed",0)
+	if not district_owed is int or district_owed not in range(world.southside.reward_limit()): return
 	if not day is int or day<1 or not time is float or not is_finite(time) or time<0 or time>=150.0 or not rain is bool:
 		return
 	if not Progress.valid(world,quests,day) or not valid_property(home) \
@@ -515,6 +532,7 @@ func receive_host(data: Dictionary):
 	lots.show_other(-1,home)
 	dog_leader = 2 if data.get("dog_leader",1)==2 else 1
 	if dog_leader==1: sync_dog(data.get("dog_at"))
+	world.southside.apply_rewards(district_owed)
 	if initial: return
 	var ack: Variant = data.get("ack")
 	if waiting_update and ack==sent_update:

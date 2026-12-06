@@ -94,6 +94,7 @@ func show_quests():
 	var main := add_row()
 	add_choice("Ship parts",story.show_investigation,false,main)
 	add_choice("Side quests",story.show_side_stories,false,main)
+	add_choice("Southside jobs",world.southside.show_journal,false,main)
 	if world.area51.fog_known or world.neith.connected:
 		var stories := add_row()
 		if world.area51.fog_known:

@@ -436,6 +436,34 @@ func run():
 	await cycle(host,guest,30)
 	check(guest.adventure.ending==host.adventure.Ending.EARTH,"The host's story ending did not reach Player 2")
 
+	# Southside shares job rewards with everyone in the room at completion.
+	host.southside.steps[4] = 2
+	await cycle(host,guest,30)
+	var district_host: int = host.cash_cents()
+	var district_guest: int = guest.cash_cents()
+	guest.enter_business_room(GameScript.ShopLife.Venue.NO_REFUNDS)
+	guest.teleport_player(guest.business_rooms[guest.active_business].position+Vector3(0,0,-.52))
+	guest.shop_life.indoors_update()
+	guest.shop_life.open_counter()
+	guest.southside.advance_job(4,2,2,0)
+	guest.leave_business_room()
+	await cycle(host,guest,32)
+	check(host.southside.steps[4]==3 and guest.southside.steps[4]==3
+		and host.cash_cents()==district_host+300 and guest.cash_cents()==district_guest+300,
+		"Guest’s Southside job did not pay both players once")
+	district_host = host.cash_cents()
+	district_guest = guest.cash_cents()
+	host.southside.steps[5] = 1
+	host.enter_business_room(GameScript.Southside.FIRST_VENUE+5)
+	host.teleport_player(host.business_rooms[host.active_business].position+Vector3(0,0,-.52))
+	host.shop_life.indoors_update()
+	host.shop_life.open_counter()
+	host.southside.advance_job(5,1,0,0)
+	host.leave_business_room()
+	await cycle(host,guest,32)
+	check(guest.southside.steps[5]==2 and host.cash_cents()==district_host+350 and guest.cash_cents()==district_guest+350,
+		"Host’s Southside job did not pay both players once")
+
 	var extra := Session.new()
 	extra.join("127.0.0.1",code)
 	for i in range(18):
@@ -463,6 +491,14 @@ func run():
 	await cycle(host,guest,50)
 	check(host_lan.session.state==Session.State.HOSTING and not guest_lan.playing(),"Leaving did not reopen the host’s room")
 	check_offline_visit(host)
+	var offline_cash: float = host.coop_player_two.character.recycling_cash
+	host.southside.steps[6] = 2
+	host.teleport_player(GameScript.Southside.site_at(10))
+	host.technology.open_panel("Swap stalls","","")
+	host.southside.advance_job(6,2,10,0)
+	host.technology.close_panel()
+	check(host.southside.steps[6]==3 and host.coop_player_two.character.recycling_cash==offline_cash,
+		"A Southside job paid the disconnected profile")
 	# The guest’s outdoor clock can tick after returning to solo mode.
 	var solo_after: Dictionary = guest.capture_progress()
 	solo_after.day_time = guest_solo.day_time

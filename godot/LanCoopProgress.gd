@@ -6,6 +6,7 @@ const Story := preload("res://AlienAdventure.gd")
 const Activities := preload("res://TownActivities.gd")
 const Neith := preload("res://NeithNetwork.gd")
 const Legacy := preload("res://TownLegacy.gd")
+const Southside := preload("res://SouthsideStories.gd")
 const STORY_FLAGS := ["recovered","installed","clues","orbit","ranger","ending"]
 const QUEST_GROUPS := {
 	"dog":["dog","echo_follow"],
@@ -33,7 +34,8 @@ static func capture(world: Node3D) -> Dictionary:
 		"signals":story.signals,"bypass":story.quarry.bypass,"discovered":goals.discovered,
 		"sewer":goals.sewer_log_read,"connected":network.connected,"assignment":select(network,NETWORK_FIELDS),
 		"hatch":world.area51.hatch_discovered,"fog":world.area51.fog_known,
-		"witness":world.bog_town.witness_snapshot(),"legends":legends})
+		"witness":world.bog_town.witness_snapshot(),"legends":legends,
+		"southside":world.southside.steps.duplicate(),"southside_choice":world.southside.ledger_choice})
 	for group in QUEST_GROUPS:
 		quests[group] = select(world.town_activities.state,QUEST_GROUPS[group])
 	return quests
@@ -82,6 +84,8 @@ static func apply(world: Node3D, quests: Dictionary):
 		world.town_legacy.refresh_world()
 	for group in QUEST_GROUPS:
 		world.town_activities.state.merge(quests[group],true)
+	world.southside.steps = quests.southside.duplicate()
+	world.southside.ledger_choice = quests.southside_choice
 	goals.update_tracked_route(true)
 
 # Apply independent discoveries together. For a choice or a mutually exclusive
@@ -96,6 +100,13 @@ static func merge(current: Dictionary, base: Dictionary, proposed: Dictionary) -
 				next[key] = current[key] | proposed[key]
 			"orbit","ranger","sewer","connected","hatch","fog":
 				next[key] = current[key] or proposed[key]
+			"southside":
+				for i in range(Southside.QUESTS.size()):
+					if current.southside[i]==base.southside[i] and proposed.southside[i]>base.southside[i]:
+						next.southside[i] = proposed.southside[i]
+						if i==3: next.southside_choice = proposed.southside_choice
+			"southside_choice":
+				pass
 			"legends":
 				for i in range(Legacy.LEGENDS.size()):
 					if current.legends[i] == base.legends[i]:
@@ -122,6 +133,7 @@ static func valid(world: Node3D, quests: Variant, day: int) -> bool:
 	if quests.size() != current.size(): return false
 	for key in current:
 		if not quests.has(key) or typeof(quests[key]) != typeof(current[key]): return false
+	if not world.southside.valid_story(quests.southside,quests.southside_choice): return false
 	var story := select(quests,STORY_FLAGS + ["ferry","cases","ruins","signals"])
 	story.quarry = {"bypass":quests.bypass}
 	if not world.adventure.valid_snapshot(story): return false
