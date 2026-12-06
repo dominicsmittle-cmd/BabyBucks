@@ -884,7 +884,7 @@ func finish_ferry(choice: int):
 	if ferry_ending!=0 or not can_inspect(Site.GRAVE_RECORDER) or not (saw(Site.GRAVE_LEDGER) and saw(Site.GRAVE_STONE)): return
 	ferry_ending = choice
 	ferry_lamp.visible = ferry_ending==1
-	if not world.lan_coop.is_guest(): world.town_economy.outfits |= bit(FERRY_OUTFIT)
+	world.lan_coop.reward_shared_quest(0,0,0,bit(FERRY_OUTFIT))
 	var words := "The captain's voice plays for the first time in years." if choice==1 else "You sealed the recording so the crew's families can hear it in private."
 	story("The Last Ferry complete",words+" A Harbor Signal Jacket is yours. Equip it in your PDA wardrobe.")
 

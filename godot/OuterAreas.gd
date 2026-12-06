@@ -495,6 +495,7 @@ func build_maple_lake(world: Node3D):
 		trail_bench(world,seat)
 		var title: String = ["HERON HIDE","MAPLE GROVE","WILDFLOWER HILL"][i]
 		world.destination_sign(title,seat+Vector3(0,1.46,-.68),37)
+		if i==1: world.TownPurchases.mark_sign(world.get_child(-1),0)
 	world.box(Vector3(63,.064,81),Vector3(14,.13,7.8),Color("#c9b691"))
 	world.box(PARK_DESK+Vector3(0,.55,-.73),Vector3(3.3,1.08,.83),Color("#937153"))
 	world.box(PARK_DESK+Vector3(0,1.12,-.73),Vector3(3.52,.13,1.01),Color("#bf9861"))
@@ -513,6 +514,7 @@ func build_maple_lake(world: Node3D):
 			for offset in [-.65,-length*.57]:
 				world.box(tip+Vector3(side*1.32,.35,offset),Vector3(.16,.71,.15),Color("#785b46"))
 		world.destination_sign("LAKE PIER %d" % (i+1),Vector3(tip.x,1.1,84),30)
+		if i==0: world.TownPurchases.mark_sign(world.get_child(-1),1)
 	for p in PARK_PICNICS:
 		ground_tint(world,p+Vector3(0,.035,0),Vector2(2.43,1.91),Color("#a79c75ac"))
 		world.box(p+Vector3(0,.81,0),Vector3(2.15,.14,1.22),Color("#a87956"))

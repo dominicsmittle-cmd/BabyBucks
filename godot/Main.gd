@@ -518,6 +518,8 @@ func _process(delta):
 	town_activities.finish_prompt_frame()
 	odd_jobs.animate(delta)
 	yard_sales.update_sign()
+	auction.sync_day()
+	town_purchases.sync_day()
 	area51.tick(delta)
 	disguise.tick(delta)
 	discover_visible_bus_stops()
@@ -2524,6 +2526,8 @@ func build_south_district():
 		town_strip(entry,.74,.096,Color("#c9c1b0"))
 		add_household(PackedVector3Array([front,entry[1],entry[2],Vector3(x+2,0,57.4),entry[2],entry[1],front]),Color("#728b9c"))
 	build_community_center()
+	AuctionHouse.build_exterior(self)
+	TownPurchases.add_property_buildings(self)
 
 var district_spines: Array[Curve3D] = []
 var district_links: Array[Curve3D] = []
@@ -3052,6 +3056,9 @@ func setup_alien():
 	town_legacy.setup(self)
 	odd_jobs.setup(self)
 	yard_sales.setup(self)
+	auction.setup(self)
+	town_purchases.setup(self)
+	salvage_kit.setup(self)
 	refresh_season()
 	camera_focus = alien.position
 	follow_player(0.0)
@@ -3469,6 +3476,11 @@ const OddJobs := preload("res://OddJobs.gd")
 const YardSales := preload("res://YardSales.gd")
 var odd_jobs := OddJobs.new()
 var yard_sales := YardSales.new()
+const AuctionHouse := preload("res://AuctionHouse.gd")
+const TownPurchases := preload("res://TownPurchases.gd")
+var auction := AuctionHouse.new()
+var town_purchases := TownPurchases.new()
+var salvage_kit := preload("res://SalvageKit.gd").new()
 const BUS_DETOUR_CHANCE := .10
 
 enum BusBranch { WESTWOOD, FORGOTTEN_TOWN, SOUTHSIDE, PINEWATCH, MAPLE_LAKE, MARKET, CLIFFS, TACKLE, OLD_TOWN, QUARRY }
@@ -4664,6 +4676,7 @@ const RUINS_VAULT := 23
 const AREA_51 := 24
 const NEITH_MARKET := 25
 const HISTORY_HALL := 26
+const AUCTION_HOUSE := 27
 const HistoryHall := preload("res://HistoryHall.gd")
 const QuarryMine := preload("res://QuarryMine.gd")
 const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
@@ -4672,12 +4685,12 @@ var mall_room: Node3D
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
 	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
-	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall"]
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall","Auction House"]
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),CommunityPlaza.DOOR,Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
 	Vector3(76,0,19.98),Vector3(48,0,32.44),Vector3(-76,0,18.32),Vector3(-68,0,-59.5),
-	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR]
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR,AuctionHouse.FRONT]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -4807,6 +4820,11 @@ func setup_business_rooms():
 			room.hide()
 			business_rooms.append(room)
 			continue
+		if i==AUCTION_HOUSE:
+			AuctionHouse.build_room(self,room)
+			room.hide()
+			business_rooms.append(room)
+			continue
 		room.position = Vector3(i*18,0,250)
 		var width := CommunityPlaza.INSIDE_WIDTH if i==ShopLife.Venue.COMMUNITY else 10.0
 		var depth := CommunityPlaza.INSIDE_DEPTH if i==ShopLife.Venue.COMMUNITY else 8.0
@@ -4904,7 +4922,7 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	southside.hide_action()
 	active_business = index
 	if index==ShopLife.Venue.HOUSE_CO: house_co_owner.return_to_shop()
-	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET,HISTORY_HALL]: shop_life.enter(index)
+	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET,HISTORY_HALL,AUCTION_HOUSE]: shop_life.enter(index)
 	if fishing_scales.has(index):
 		var parts: Array = fishing_scales[index]
 		scale_seller_arm = parts[0]
@@ -4919,7 +4937,7 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	view_camera.size = 16.5 if at_mall or index==QUARRY_MINE else (14.2 if index==ShopLife.Venue.COMMUNITY else 10.0)
 	if index==QUARRY_MINE: quarry_mine.enter()
 	if index==AREA_51: area51.enter_room()
-	if index==HISTORY_HALL: view_camera.size = 13.0
+	if index in [HISTORY_HALL,AUCTION_HOUSE]: view_camera.size = 13.0
 	if index==NEITH_MARKET:
 		teleport_player(room.position+NeithMarket.ARRIVAL)
 		view_camera.size = 15.5
@@ -4960,6 +4978,20 @@ func update_business_room(delta: float):
 		refresh_recycling_hud()
 		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.35 and direction.z>.12:
 			return_to_history_hall()
+		return
+	if active_business==AUCTION_HOUSE:
+		var local := AuctionHouse.walk(alien.position-room.position,step)
+		alien.position = room.position+local
+		if motion.length()>.08: alien.rotation.y = atan2(direction.x,direction.z)
+		alien_stride += delta*9.0*motion.length()
+		animate_walking_pose(alien,sin(alien_stride)*.65*motion.length())
+		view_camera.position = room.position+Vector3(4,13,19)
+		view_camera.look_at(room.position)
+		alien_status.text = "Auction House"
+		apply_home_actions(["Talk to the auction clerk" if auction.at_desk() else "","",""])
+		update_main_building_controls(room,delta)
+		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.28 and direction.z>.12:
+			leave_business_room()
 		return
 	if active_business==HISTORY_HALL:
 		var local := HistoryHall.walk(alien.position-room.position,step)
@@ -5207,6 +5239,8 @@ func apply_day_advance():
 	plaza_market_story.advance(day,day_time)
 	resident_life.new_day(day)
 	town_legacy.next_day()
+	auction.sync_day()
+	town_purchases.sync_day()
 	yard_sales.refresh()
 	odd_jobs.stop_horns()
 	refresh_season()
@@ -6002,6 +6036,9 @@ func setup_object_controls(root: Control):
 		b.pressed.connect(object_action.bind(i))
 
 func object_action(i: int):
+	if active_business==AUCTION_HOUSE:
+		if i==0: auction.show_counter()
+		return
 	if active_business in WestwoodMarket.DEPARTMENTS:
 		if i==0: first_day.stack_box()
 		return
@@ -6989,6 +7026,7 @@ func capture_progress() -> Dictionary:
 		"plaza_market_story":plaza_market_story.snapshot(),
 		"town_activities":town_activities.snapshot(),"town_legacy":town_legacy.snapshot(),
 		"odd_jobs":odd_jobs.snapshot(),"yard_sales":yard_sales.snapshot(),
+		"auction":auction.snapshot(),"town_purchases":town_purchases.snapshot(),"salvage_kit":salvage_kit.snapshot(),
 		"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
 		"pda_goals":technology.goals.snapshot(),"graywater_witness":bog_town.witness_snapshot(),
@@ -7070,6 +7108,10 @@ func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool
 	if not town_legacy.valid_snapshot(progress.get("town_legacy",{}),progress.day): return false
 	if not odd_jobs.valid_snapshot(progress.get("odd_jobs",{}),progress.day,progress.get("wet_boots",0)): return false
 	if not yard_sales.valid_snapshot(progress.get("yard_sales",{}),progress.day): return false
+	var saved_auction: Variant = progress.get("auction",{})
+	if not auction.valid_snapshot(saved_auction,progress.day): return false
+	if not town_purchases.valid_snapshot(progress.get("town_purchases",{}),progress.day,saved_auction.get("deeds",0)): return false
+	if not salvage_kit.valid_snapshot(progress.get("salvage_kit",{})): return false
 	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
 	if not technology.goals.valid_snapshot(progress.get("pda_goals",{})): return false
 	if not bog_town.valid_witness(progress.get("graywater_witness",{}),progress.day): return false
@@ -7341,6 +7383,9 @@ func restore_progress(progress: Dictionary):
 	town_legacy.restore(progress.get("town_legacy",{}))
 	odd_jobs.restore(progress.get("odd_jobs",{}))
 	yard_sales.restore(progress.get("yard_sales",{}))
+	auction.restore(progress.get("auction",{}))
+	town_purchases.restore(progress.get("town_purchases",{}))
+	salvage_kit.restore(progress.get("salvage_kit",{}))
 	refresh_season()
 	dock_day = -1
 	restore_house_account(progress)

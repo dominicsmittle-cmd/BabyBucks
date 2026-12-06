@@ -46,6 +46,7 @@ var local_velocity := Vector2.ZERO
 var solo_progress := {}
 var solo_in_crash := false
 var pending_quests := {}
+var pending_partner_reward := {}
 var accepted_quests := {}
 var world_in := 0.0
 var checkpoint_in := CHECKPOINT_INTERVAL
@@ -276,7 +277,7 @@ func refresh_lobby():
 			status.text = "Joining the host…"
 			leave_button.text = "Cancel"
 		Session.State.PLAYING:
-			heading_note.text = "Quests and the town clock are shared. Each player has their own money, items and home."
+			heading_note.text = "You share the town clock and quest progress. While both players are connected, each gets the full reward for shared quests."
 			status.text = "Saving both players…" if leaving else ("Both players are connected." if playing() else "Loading Player 2…")
 			leave_button.text = "End co-op" if session.hosting else "Leave co-op"
 		_:
@@ -309,6 +310,7 @@ func begin_host():
 	send_host(true)
 
 func begin_play():
+	pending_partner_reward.clear()
 	menu.hide()
 	world.stop_player_input()
 	game_button.show()
@@ -426,12 +428,12 @@ func receive_guest(data: Dictionary):
 			if before.dog.dog==world.town_activities.Dog.SEARCH and next.dog.dog==world.town_activities.Dog.FOLLOW:
 				dog_leader = 2
 			award = Progress.rewards(before,next,proposed,world.day)
-			profile.recycling_cash += float(award.cash)/100.0
-			profile.town_economy.outfits = int(profile.town_economy.get("outfits",0)) | int(award.outfits)
-			profile.neith_network.shards = mini(world.neith.SHARD_LIMIT,profile.neith_network.shards+int(award.shards))
-			if award.souvenirs>0:
-				profile.town_activities.hunt_prizes += award.souvenirs
-				profile.town_activities.hunt_display = true
+			apply_reward(award)
+	# A guest sends its next profile only after applying the previous acknowledgment.
+	# Preserve host-earned rewards when replacing the saved profile with this snapshot.
+	award = combine_rewards(award,pending_partner_reward)
+	apply_profile_reward(profile,award)
+	pending_partner_reward.clear()
 	if dog_leader==2: sync_dog(data.get("dog_at"))
 	world.coop_player_two.character = profile
 	if data.get("landed",false)==true and not world.coop_player_two.landed:
@@ -509,9 +511,35 @@ func sync_dog(position: Variant):
 		and absf(position.z)<=world.MAP_HALF_DEPTH and absf(position.y)<=50.0:
 		world.town_activities.dog.position = position
 
+func reward_shared_quest(cash: int = 0, shards: int = 0, souvenirs: int = 0, outfits: int = 0):
+	# The host authorizes guest turn-ins when their quest updates arrive.
+	if is_guest(): return
+	var award := {"cash":cash,"shards":shards,"souvenirs":souvenirs,"outfits":outfits}
+	apply_reward(award)
+	if session.hosting and session.state==Session.State.PLAYING and playing() and not leaving:
+		apply_profile_reward(world.coop_player_two.character,award)
+		pending_partner_reward = combine_rewards(pending_partner_reward,award)
+
+func combine_rewards(first: Dictionary, second: Dictionary) -> Dictionary:
+	if first.is_empty(): return second.duplicate()
+	if second.is_empty(): return first
+	return {"cash":first.cash+second.cash,"shards":first.shards+second.shards,
+		"souvenirs":first.souvenirs+second.souvenirs,"outfits":first.outfits|second.outfits}
+
+func apply_profile_reward(profile: Dictionary, award: Dictionary):
+	if award.is_empty(): return
+	profile.recycling_cash += float(award.cash)/100.0
+	profile.town_economy.outfits = int(profile.town_economy.get("outfits",0)) | int(award.outfits)
+	profile.neith_network.shards = mini(world.neith.SHARD_LIMIT,profile.neith_network.shards+int(award.shards))
+	if award.souvenirs>0:
+		profile.town_activities.hunt_prizes += award.souvenirs
+		profile.town_activities.hunt_display = true
+
 func apply_reward(award: Dictionary):
 	if award.is_empty(): return
-	world.recycling_cash += float(award.cash)/100.0
+	if award.cash>0:
+		world.recycling_cash = (world.cash_cents()+int(award.cash))/100.0
+		world.refresh_recycling_hud()
 	world.town_economy.outfits |= int(award.outfits)
 	world.neith.shards = mini(world.neith.SHARD_LIMIT,world.neith.shards+int(award.shards))
 	if award.souvenirs>0:
