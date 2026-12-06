@@ -20,6 +20,7 @@ const TELEPORT_DISTANCE_SQUARED := 16.0
 var session := Session.new()
 var lots := Lots.new()
 var offline_resident := OfflineResident.new()
+var shared_pod_link := false
 var world: Node3D
 var root: Control
 var menu: Menu
@@ -314,6 +315,7 @@ func begin_host():
 
 func begin_play():
 	offline_resident.clear()
+	shared_pod_link = false
 	menu.hide()
 	world.stop_player_input()
 	game_button.show()
@@ -343,6 +345,7 @@ func end_play():
 	remote.hide()
 	remote.queue_free()
 	remote = null
+	shared_pod_link = false
 	remote_art = null
 	remote_character = null
 	remote_look.clear()
@@ -409,6 +412,7 @@ func send_host(initial: bool = false, ack: int = 0, award: Dictionary = {}, fina
 	lots.show_other(lot_index,lots.property(partner))
 	var data := {"day":world.day,"time":world.day_time,"rain":world.rain_today,"quests":Progress.capture(world),
 		"plaza_market_story":world.plaza_market_story.snapshot(),
+		"pod_link":world.pod_link.linked(),
 		"home":lots.property(host_home),"ack":ack,"award":award,"final":final,"saved":saved,
 		"dog_leader":dog_leader,"dog_at":world.town_activities.dog.position}
 	if initial:
@@ -502,6 +506,7 @@ func receive_host(data: Dictionary):
 		world.day = day-1
 		world.apply_day_advance()
 	world.day_time = time
+	shared_pod_link = data.get("pod_link",false)==true
 	world.rain_today = rain
 	world.plaza_market_story.restore(plaza_market)
 	world.refresh_day_hud()

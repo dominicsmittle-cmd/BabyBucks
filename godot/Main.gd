@@ -5,6 +5,7 @@ const ResidentLife := preload("res://ResidentLife.gd")
 const ResidentMotion := preload("res://ResidentMotion.gd")
 var resident_life := ResidentLife.new()
 var street_scenes := preload("res://TownStreetScenes.gd").new()
+var pod_link := preload("res://PartnerPodQuest.gd").new()
 var traffic: Array[Node3D] = []
 var side_route := Curve3D.new()
 var clock := 0.0
@@ -473,6 +474,7 @@ func _ready():
 	setup_alien()
 	resident_life.setup(self)
 	street_scenes.setup(self)
+	pod_link.setup(self)
 	plaza_market_story.setup(self)
 	soundscape = Soundscape.new()
 	add_child(soundscape)
@@ -487,6 +489,7 @@ func _process(delta):
 	lan_coop.tick(delta)
 	town_activities.begin_prompt_frame()
 	street_scenes.hide_cues()
+	pod_link.hide_cues()
 	resident_life.overheard.hide()
 	if lan_coop.controls_game():
 		town_activities.hide_prompt()
@@ -518,6 +521,7 @@ func _process(delta):
 	plaza_market_story.update_view()
 	town_activities.tick(delta)
 	soundscape.offer_tower()
+	pod_link.update_view()
 	lan_coop.offline_resident.offer_visit()
 	resident_life.update_overheard()
 	resident_life.offer_dialogue()
@@ -3234,7 +3238,7 @@ func update_alien(delta: float):
 	update_sanitation(delta)
 	update_office(delta)
 	update_local_residents(delta)
-	lan_coop.offline_resident.advance(delta)
+	if not pod_link.advance_visit(delta): lan_coop.offline_resident.advance(delta)
 	update_living_town(delta)
 	update_bike_patrol(delta)
 	patrols.step(delta)
@@ -6782,8 +6786,8 @@ var hat_owned: Array[int] = []
 var hat_equipped := -1
 var hat_offer := 0
 var hat_price := 1.0
-var hat_names := ["Red baseball cap","Blue beanie","Straw sunhat","Green bucket hat","Black top hat","Purple cap"]
-var hat_colors := [Color("#b84e48"),Color("#386b9b"),Color("#d5b478"),Color("#466e50"),Color("#25252d"),Color("#78518c")]
+var hat_names := ["Red baseball cap","Blue beanie","Straw sunhat","Green bucket hat","Black top hat","Purple cap","Captain Quack Cap"]
+var hat_colors := [Color("#b84e48"),Color("#386b9b"),Color("#d5b478"),Color("#466e50"),Color("#25252d"),Color("#78518c"),Color("#275c68")]
 var hat_sites := [Vector3(-72,0,-7),Vector3(23.6,0,63.9),Vector3(-5.5,0,74.2),Vector3(-78,0,-19),Vector3(-67,0,-5),Vector3(24.7,0,66.85)]
 var hat_site := -1
 
@@ -6842,10 +6846,10 @@ func roll_hat_cart():
 		return
 	hat_cart.show()
 	var offers: Array[int] = []
-	for i in range(hat_names.size()):
+	for i in range(pod_link.HAT):
 		if i!=hat_offer and not hat_owned.has(i): offers.append(i)
 	if offers.is_empty():
-		for i in range(hat_names.size()):
+		for i in range(pod_link.HAT):
 			if i!=hat_offer: offers.append(i)
 	hat_offer = offers.pick_random()
 	hat_price = float(randi_range(2,10))*.25
@@ -6871,6 +6875,11 @@ func make_hat(parent: Node3D, kind: int):
 		4:
 			ball(Vector3(0,.03,0),Vector3(.95,.09,.95),tint,parent)
 			room_piece(parent,Vector3(0,.29,0),Vector3(.56,.52,.56),tint)
+		6:
+			ball(Vector3(0,.14,0),Vector3(.76,.32,.74),tint,parent)
+			ball(Vector3(0,.055,.35),Vector3(.66,.08,.52),Color("#f4b94d"),parent)
+			ball(Vector3(0,.16,.35),Vector3(.16,.15,.065),Color("#ffe0a2"),parent)
+			ball(Vector3(.035,.127,.386),Vector3(.10,.047,.038),Color("#e68139"),parent)
 
 func update_hat_controls():
 	if not is_instance_valid(hat_buy): return
@@ -7015,7 +7024,7 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fish
 
 func capture_progress() -> Dictionary:
 	var progress := {"shop_life":shop_life.snapshot(),"lot_fixtures":lot.fixtures,
-		"resident_life":resident_life.snapshot(),"street_scenes":street_scenes.snapshot(),
+		"resident_life":resident_life.snapshot(),"street_scenes":street_scenes.snapshot(),"partner_pod_quest":pod_link.snapshot(),
 		"plaza_market_story":plaza_market_story.snapshot(),
 		"town_activities":town_activities.snapshot(),"town_legacy":town_legacy.snapshot(),
 		"odd_jobs":odd_jobs.snapshot(),"yard_sales":yard_sales.snapshot(),
@@ -7034,6 +7043,8 @@ func capture_progress() -> Dictionary:
 	if forced_player_motion():
 		progress.position.y = ground_height(progress.position)
 	if progress.inside_escape_pod: progress.position = escape_pod.surface_exit()
+	if escape_pod.inside and escape_pod.visiting_partner and not lan_coop.is_guest() and pod_link.linked():
+		progress.visiting_linked_pod = true
 	if active_business>=0: progress.position = business_doorstep(active_business)
 	if active_business in WestwoodMarket.DEPARTMENTS: progress.position = WestwoodMarket.EXIT_AT
 	if active_business==QUARRY_MINE:
@@ -7097,6 +7108,11 @@ func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool
 	if not town_activities.valid_snapshot(progress.get("town_activities",{}),progress.day): return false
 	if not resident_life.valid_snapshot(progress.get("resident_life",{}),progress.day): return false
 	if not street_scenes.valid_snapshot(progress.get("street_scenes",{}),progress.day): return false
+	var link_progress: Variant = progress.get("partner_pod_quest",{})
+	if not pod_link.valid_snapshot(link_progress,progress.get("coop_player_two")): return false
+	var visiting_pod: Variant = progress.get("visiting_linked_pod",false)
+	if not visiting_pod is bool or (visiting_pod and (not progress.get("inside_escape_pod",false)
+		or link_progress.get("step")!=pod_link.Step.LINKED)): return false
 	if not plaza_market_story.valid_snapshot(progress.get("plaza_market_story",{}),progress.day): return false
 	if not town_legacy.valid_snapshot(progress.get("town_legacy",{}),progress.day): return false
 	if not odd_jobs.valid_snapshot(progress.get("odd_jobs",{}),progress.day,progress.get("wet_boots",0)): return false
@@ -7150,7 +7166,7 @@ func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool
 		if not valid_saved_progress(partner.get("character"),false) or partner.character.day>progress.day:
 			return false
 	var offer_index: int = progress.get("hat_offer", 0)
-	return offer_index >= 0 and offer_index < hat_names.size()
+	return offer_index >= 0 and offer_index < pod_link.HAT
 
 var load_menu: Control
 
@@ -7335,6 +7351,11 @@ func reset_for_load():
 
 func restore_progress(progress: Dictionary):
 	coop_player_two = progress.get("coop_player_two",{}).duplicate(true)
+	pod_link.restore(progress.get("partner_pod_quest",{}))
+	if not coop_player_two.is_empty():
+		lan_coop.lots.show_other(coop_player_two.lot,lan_coop.lots.property(coop_player_two.character))
+	else:
+		lan_coop.lots.hide_other()
 	var values := save_defaults.duplicate(true)
 	values.merge(progress.duplicate(true), true)
 	for field in SAVE_FIELDS:
@@ -7462,7 +7483,7 @@ func restore_progress(progress: Dictionary):
 	elif jail_release_day>day:
 		enter_jail_room()
 	elif progress.get("inside_escape_pod",false):
-		escape_pod.enter()
+		escape_pod.enter(EscapePod.HATCH,progress.get("visiting_linked_pod",false))
 	else:
 		follow_player(0.0)
 	collision_cooldown = 10
@@ -7478,10 +7499,6 @@ func restore_progress(progress: Dictionary):
 	update_daylight()
 	recycle_notice = "Saved game loaded"
 	recycle_notice_time = 5
-	if not coop_player_two.is_empty():
-		lan_coop.lots.show_other(coop_player_two.lot,lan_coop.lots.property(coop_player_two.character))
-	else:
-		lan_coop.lots.hide_other()
 	lan_coop.sync_offline_resident()
 
 func nearest_clear_bog_position(position: Vector3) -> Vector3:

@@ -1074,6 +1074,8 @@ func show_workstation():
 		notes.add_choice("Launch controls",show_launch_controls,false,flight_row)
 		notes.add_choice("Choose an ending" if ending==Ending.NONE else "Flight log",show_endings,false,flight_row)
 	if ranger_done and not shroud: notes.add_choice("Craft signal shroud · 2 scrap metal",craft_shroud,world.collected_litter[3]<SHROUD_COST)
+	if world.pod_link.step==world.pod_link.Step.WORKBENCH:
+		notes.add_choice("Assemble Pod Link Key",world.pod_link.assemble)
 
 func show_socket(part: int):
 	if not at_workstation() or part not in range(PARTS.size()): return

@@ -7,6 +7,9 @@ const GameScript := preload("res://Main.gd")
 const Activities := preload("res://TownActivities.gd")
 const Appearance := preload("res://AppearanceMenu.gd")
 const Economy := preload("res://TownEconomy.gd")
+const Pod := preload("res://EscapePod.gd")
+const PodQuest := preload("res://PartnerPodQuest.gd")
+const Trips := preload("res://ResidentTrips.gd")
 const HOST_SAVE := "user://local_coop_test_host.cfg"
 const GUEST_SAVE := "user://local_coop_test_guest.cfg"
 
@@ -43,6 +46,136 @@ func touch_joystick(game: Node3D, pressed: bool, offset: Vector2 = Vector2.ZERO)
 	touch.pressed = pressed
 	touch.position = game.stick_base.get_global_rect().get_center()+offset
 	game._input(touch)
+
+func choose(game: Node3D, label: String):
+	for button: Button in game.technology.actions.find_children("*","Button",true,false):
+		if button.text==label:
+			button.pressed.emit()
+			return
+	check(false,"Missing choice: "+label)
+
+func check_partner_pod_quest(host: Node3D, guest: Node3D):
+	var quest: PodQuest = host.pod_link
+	var pod: Pod = host.escape_pod
+	var lot: int = host.coop_player_two.lot
+	var id: int = host.technology.goals.pod_link_quest()
+	host.starter_home = true
+	host.lot.rebuild()
+	pod.sync_surface()
+	while not quest.rare_morning(host.day+1,lot): host.apply_day_advance()
+	host.day_time = PodQuest.CALL_TIME+.1
+	check(not quest.advance_visit(.02) and not host.technology.goals.known(id),"The rare quest triggered on an ordinary day")
+	host.apply_day_advance()
+	host.day_time = PodQuest.CALL_TIME+.1
+	check(quest.advance_visit(.02) and quest.visit!=null,"Player 2 didn't leave their lot on the rare quest morning")
+	if quest.visit==null: return
+	var from: Vector3 = quest.visitor.position
+	check(from.distance_to(quest.host_front())>80.0,"The quest giver appeared at the host's tent without walking")
+	for i in range(600):
+		host.clock += .1
+		quest.advance_visit(.1)
+		if Trips.at_destination(quest.visit): break
+	check(Trips.at_destination(quest.visit) and quest.visitor.position.distance_to(quest.host_front())<.2,
+		"The offline friend got stuck on the way to the host's tent")
+	check(not host.technology.goals.known(id),"The quest was discovered before talking to the visitor")
+	host.teleport_player(quest.host_front()+Vector3(0,0,.8))
+	host._process(.016)
+	check(quest.invitation.visible and host.town_activities.button.text=="Talk to Player 2","Player 2 didn't call over the host")
+	host.town_activities.button.pressed.emit()
+	choose(host,"Follow the signal")
+	check(host.technology.goals.known(id) and host.technology.goals.objective_details(id).at==PodQuest.SHELTER_AT,
+		"The accepted quest didn't appear at the old bus shelter in the log")
+	host.technology.close_panel()
+	host.teleport_player(PodQuest.SHELTER_AT)
+	host._process(.016)
+	host.town_activities.button.pressed.emit()
+	check(quest.step==PodQuest.Step.PIER,"The bus receipt didn't reveal the pier")
+	host.technology.close_panel()
+	var underway: Dictionary = host.capture_progress()
+	check(host.valid_saved_progress(underway),"The quest couldn't be saved in progress")
+	host.apply_save_menu_choice(underway)
+	check(quest.step==PodQuest.Step.PIER,"Reloading lost the accepted quest")
+	host.teleport_player(PodQuest.PIER_AT+Vector3(0,0,-.7))
+	host._process(.016)
+	host.town_activities.button.pressed.emit()
+	choose(host,"Long beep")
+	check(quest.step==PodQuest.Step.PIER and quest.tones_played==0,"A wrong code opened the receiver")
+	choose(host,"Short beep")
+	choose(host,"Short beep")
+	choose(host,"Long beep")
+	check(quest.step==PodQuest.Step.PARCEL,"Correct tones didn't reveal the parcel")
+	host.technology.close_panel()
+	var access := quest.partner_access()
+	host.teleport_player(access+Vector3(0,0,.65))
+	host._process(.016)
+	host.town_activities.button.pressed.emit()
+	check(quest.step==PodQuest.Step.WORKBENCH and not quest.linked(),"Picking up the parcel skipped the console or failed to move the quest forward")
+	host.technology.close_panel()
+	pod.enter()
+	var approach := Pod.TELEPORT_TUBE+Vector3(0,0,1.04)
+	check(not pod.room_floor_open(Pod.TELEPORT_TUBE),"The locked tube was available before building the key")
+	var console := Pod.WORKSTATION+Vector3(0,0,.3)
+	host.teleport_player(Pod.ORIGIN+console)
+	pod.update_room(0.0)
+	check(pod.station.text=="Open ship repair","The quest interfered with access to standard ship repair")
+	pod.station.pressed.emit()
+	choose(host,"Assemble Pod Link Key")
+	check(quest.linked() and host.hat_owned.count(PodQuest.HAT)==1,"The quest didn't award its cap and unique key")
+	quest.assemble()
+	check(host.hat_owned.count(PodQuest.HAT)==1,"Reactivating the console duplicated the cap")
+	host.technology.close_panel()
+	host.technology.show_pack()
+	check(host.technology.description.text.contains(PodQuest.KEY_NAME),"The key didn't appear in the pack")
+	host.technology.close_panel()
+	host.finish_pod_recall()
+	pod.update_room(0.0)
+	check(not pod.visiting_partner and not pod.station.visible,"A normal recall immediately prompted a second teleport")
+	host.teleport_player(Pod.ORIGIN+approach)
+	pod.update_room(0.0)
+	check(not pod.station.visible,"Standing outside the tube offered travel")
+	host.teleport_player(Pod.ORIGIN+pod.walk_in_room(approach,Vector3(0,0,-1.04)))
+	pod.update_room(0.0)
+	check(pod.station.visible and pod.station.text=="Travel to Player 2’s pod","Walking into the tube didn't offer Player 2's pod")
+	pod.station.pressed.emit()
+	pod.update_room(0.0)
+	check(pod.visiting_partner and not pod.station.visible,"Travel landed in the wrong pod or immediately offered a return")
+	host.teleport_player(Pod.ORIGIN+approach)
+	pod.update_room(0.0)
+	host.teleport_player(Pod.ORIGIN+Pod.TELEPORT_TUBE)
+	pod.update_room(0.0)
+	check(pod.station.text=="Travel to your pod" and pod.station.visible,"The visiting tube wasn't linked back home")
+	pod.station.pressed.emit()
+	check(not pod.visiting_partner,"The return tube didn't lead to the host's pod")
+	host.teleport_player(Pod.ORIGIN+approach)
+	pod.update_room(0.0)
+	host.teleport_player(Pod.ORIGIN+Pod.TELEPORT_TUBE)
+	pod.update_room(0.0)
+	pod.station.pressed.emit()
+	var linked_save: Dictionary = host.capture_progress()
+	check(host.valid_saved_progress(linked_save),"Saving inside Player 2's pod failed validation")
+	host.apply_save_menu_choice(linked_save)
+	check(pod.visiting_partner and quest.linked() and host.hat_owned.has(PodQuest.HAT),"The link, visiting pod or cap was lost on reload")
+	pod.use_door()
+	check(host.alien.position.distance_to(access)<.1,"Leaving the other pod teleported the host away from Player 2's lot")
+	pod.update_outside()
+	pod.door.pressed.emit()
+	check(pod.visiting_partner,"The surface hatch didn't reopen Player 2's pod")
+	pod.use_door()
+	check(host.lan_coop.host_room("127.0.0.1"),"Couldn't reopen the room to verify shared pod travel")
+	guest.lan_coop.session.join("127.0.0.1",host.lan_coop.session.code)
+	await cycle(host,guest,32)
+	check(guest.lan_coop.is_guest() and guest.pod_link.linked(),"The unlocked link didn't reach the returning guest")
+	var guest_pod: Pod = guest.escape_pod
+	guest.finish_pod_recall()
+	guest.teleport_player(Pod.ORIGIN+approach)
+	guest_pod.update_room(0.0)
+	guest.teleport_player(Pod.ORIGIN+Pod.TELEPORT_TUBE)
+	guest_pod.update_room(0.0)
+	check(guest_pod.station.visible and guest_pod.station.text=="Travel to Player 1’s pod","The guest tube didn't offer the host's pod")
+	guest_pod.station.pressed.emit()
+	guest_pod.use_door()
+	check(guest.alien.position.distance_to(guest.pod_link.partner_access())<.1,"The guest pod link didn't land at the host's lot")
+	guest.lan_coop.finish_leave()
 
 func check_offline_visit(host: Node3D):
 	var buddy: Coop.OfflineResident = host.lan_coop.offline_resident
@@ -372,9 +505,10 @@ func run():
 	check(is_instance_valid(west_buddy.actor) and west_buddy.porch.distance_to(Coop.Lots.SITES[1])<7.0,
 		"After Wi-Fi loss, the friend did not return to the west lot")
 	check(guest.escape_pod.crash_time>=0.0,"Leaving did not restore the guest’s unfinished solo intro")
+	await check_partner_pod_quest(host,guest)
 	host_lan.finish_leave()
 	DirAccess.remove_absolute(HOST_SAVE)
 	DirAccess.remove_absolute(GUEST_SAVE)
 	if failures==0:
-		print("PASS: LAN discovery, shared quests, separate profiles, both crash lots, offline visits, save isolation and rejoining.")
+		print("PASS: LAN discovery, shared quests, offline visits, Captain Quack's quest, pod travel, normal recall, and rejoining.")
 	quit(0 if failures==0 else 1)

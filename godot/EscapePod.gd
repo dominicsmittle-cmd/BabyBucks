@@ -47,6 +47,8 @@ var skip: Button
 var door: Button
 var station: Button
 var inside := false
+var visiting_partner := false
+var link_armed := false
 var crash_time := -1.0
 var hatch_armed := false
 var arrival_tube := Vector3.INF
@@ -322,7 +324,7 @@ func build_alcove():
 	alcove.hide()
 
 func sync_alcove():
-	var installed: bool = world.neith.has_gear(world.neith.RELAY_ALCOVE)
+	var installed: bool = not visiting_partner and world.neith.has_gear(world.neith.RELAY_ALCOVE)
 	alcove.visible = installed
 	side_rail.visible = not installed
 
@@ -428,8 +430,11 @@ func stop_crash_visuals():
 	impact_ring.hide()
 	for cloud in dust: cloud.hide()
 
-func enter(spawn: Vector3 = HATCH):
+func enter(spawn: Vector3 = HATCH, visiting: bool = false):
 	inside = true
+	visiting_partner = visiting
+	link_armed = spawn!=TELEPORT_TUBE
+	sync_alcove()
 	hatch_armed = false
 	arrival_tube = spawn if spawn in [RESPAWN_TUBE,TELEPORT_TUBE] else Vector3.INF
 	hide_actions()
@@ -452,8 +457,13 @@ func use_door():
 	if world.water.in_recovery() or world.cliff_fall_elapsed>=0: return
 	if world.wall_map_open or world.options_menu.visible or world.load_menu.visible or world.house_co_owner.panel.visible: return
 	if inside:
+		var partner_exit: Vector3 = world.pod_link.partner_access() if visiting_partner else Vector3.INF
 		close()
-		if world.starter_home:
+		if partner_exit.is_finite():
+			world.teleport_player(partner_exit)
+			world.view_camera.size = 17.0
+			world.follow_player(0.0)
+		elif world.starter_home:
 			world.open_interior()
 			world.teleport_player(world.interior_origin+HOME_HATCH+Vector3(0,0,.63))
 		else:
@@ -461,6 +471,8 @@ func use_door():
 			world.view_camera.size = 17.0
 			world.follow_player(0.0)
 			world.house_co_owner.greet_at_crater()
+	elif near_partner_hatch():
+		enter(HATCH,true)
 	elif world.technology.outdoor_safe() and not world.starter_home and world.alien.position.distance_to(surface_exit())<1.6:
 		enter()
 
@@ -473,6 +485,8 @@ func tap_hatch(screen: Vector2) -> bool:
 	elif world.inside_mode:
 		if not near_home_hatch(): return false
 		target = world.interior_origin+HOME_HATCH
+	elif near_partner_hatch():
+		target = world.pod_link.partner_access()
 	elif not world.technology.outdoor_safe() or world.starter_home or world.alien.position.distance_to(surface_exit())>=1.6:
 		return false
 	if world.view_camera.unproject_position(target).distance_to(screen)>42.0: return false
@@ -494,7 +508,11 @@ func near_home_hatch() -> bool:
 func use_station():
 	if not inside or world.technology.panel.visible: return
 	var p: Vector3 = world.alien.position-ORIGIN
-	if near_chart(p):
+	if ready_to_link(p) and world.technology.field_safe():
+		enter(TELEPORT_TUBE,not visiting_partner)
+	elif visiting_partner:
+		return
+	elif near_chart(p):
 		world.technology.chart.open()
 	elif near_workstation(p):
 		world.technology.use_pod_workstation()
@@ -511,6 +529,8 @@ func close():
 	if inside: world.recall_button.show()
 	if world.view_camera.environment==room_light: world.view_camera.environment = null
 	inside = false
+	visiting_partner = false
+	link_armed = false
 	arrival_tube = Vector3.INF
 	room.hide()
 	hide_actions()
@@ -524,13 +544,13 @@ func reset():
 func update_view():
 	world.view_camera.environment = room_light
 	world.recall_button.hide()
-	door.text = "Climb upstairs" if world.starter_home else "Climb to the lot"
+	door.text = "Climb to their lot" if visiting_partner else ("Climb upstairs" if world.starter_home else "Climb to the lot")
 	if not world.technology.panel.visible: door.show()
 	var focus := ORIGIN+CAMERA_FOCUS
 	world.view_camera.size = CAMERA_SCALE
 	world.view_camera.position = focus+CAMERA_OFFSET
 	world.view_camera.look_at(focus)
-	world.alien_status.text = "Escape pod"
+	world.alien_status.text = partner_pod_name() if visiting_partner else "Escape pod"
 	world.refresh_recycling_hud()
 
 func update_room(delta: float):
@@ -541,6 +561,7 @@ func update_room(delta: float):
 	forward.y = 0
 	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
 	var local := walk_in_room(world.alien.position-ORIGIN,direction*delta*world.walking_pace(2.2))
+	if tube_distance(local,TELEPORT_TUBE)>=TUBE_RADIUS+WALK_CLEARANCE: link_armed = true
 	world.alien.position = ORIGIN+local
 	if motion.length()>.08: world.alien.rotation.y = atan2(direction.x,direction.z)
 	world.alien_stride += delta*9.0*motion.length()
@@ -551,23 +572,44 @@ func update_room(delta: float):
 	if hatch_armed and local.z>HATCH.z-.12 and absf(local.x)<.68 and direction.z>.12:
 		use_door()
 		return
-	var near_work := near_workstation(local)
-	station.visible = near_work or near_alcove(local) or near_radio(local) or near_chart(local)
-	if near_chart(local): station.text = "Open quest table"
-	else: station.text = "Read convoy archive" if near_alcove(local) else ("Open ship repair" if near_work else "Tune Neith radio")
+	update_station_prompt(local)
 	update_view()
 
+func update_station_prompt(local: Vector3):
+	if ready_to_link(local):
+		station.text = "Travel to your pod" if visiting_partner else "Travel to "+partner_pod_name()
+		station.show()
+		return
+	var near_work := near_workstation(local)
+	station.visible = not visiting_partner and (near_work or near_alcove(local) or near_radio(local) or near_chart(local))
+	if near_chart(local): station.text = "Open quest table"
+	else: station.text = "Read convoy archive" if near_alcove(local) else ("Open ship repair" if near_work else "Tune Neith radio")
+
+func partner_pod_name() -> String:
+	return "Player 1’s pod" if world.lan_coop.is_guest() else "Player 2’s pod"
+
+func tube_distance(local: Vector3, tube: Vector3) -> float:
+	return Vector2(local.x-tube.x,local.z-tube.z).length()
+
+func ready_to_link(local: Vector3) -> bool:
+	return link_armed and tube_distance(local,TELEPORT_TUBE)<TUBE_RADIUS and world.pod_link.linked() \
+		and world.pod_link.partner_access().is_finite()
+
+func near_partner_hatch() -> bool:
+	return world.pod_link.linked() and world.technology.outdoor_safe() \
+		and world.alien.position.distance_to(world.pod_link.partner_access())<1.55
+
 func near_workstation(local: Vector3) -> bool:
-	return local.z>WORKBENCH_FOOTPRINT.end.y and local.distance_to(WORKSTATION)<1.02
+	return not visiting_partner and local.z>WORKBENCH_FOOTPRINT.end.y and local.distance_to(WORKSTATION)<1.02
 
 func near_radio(local: Vector3) -> bool:
-	return local.distance_to(RADIO)<1.23
+	return not visiting_partner and local.distance_to(RADIO)<1.23
 
 func near_alcove(local: Vector3) -> bool:
 	return alcove.visible and local.x>3.13 and local.distance_to(ALCOVE_TERMINAL)<.95
 
 func near_chart(local: Vector3) -> bool:
-	return local.distance_to(CHART_TABLE)<1.91
+	return not visiting_partner and local.distance_to(CHART_TABLE)<1.91
 
 func walk_in_room(local: Vector3, step: Vector3) -> Vector3:
 	var sections := maxi(1,ceili(step.length()/.18))
@@ -580,6 +622,8 @@ func walk_in_room(local: Vector3, step: Vector3) -> Vector3:
 		if arrival_tube!=Vector3.INF and Vector2(local.x-arrival_tube.x,local.z-arrival_tube.z).length()>=TUBE_RADIUS+WALK_CLEARANCE:
 			arrival_tube = Vector3.INF
 			local.y = 0.0
+	if arrival_tube==Vector3.INF and world.pod_link.linked():
+		local.y = .19 if tube_distance(local,TELEPORT_TUBE)<TUBE_RADIUS else 0.0
 	return local
 
 func room_floor_open(local: Vector3) -> bool:
@@ -590,12 +634,14 @@ func room_floor_open(local: Vector3) -> bool:
 	if WORKBENCH_FOOTPRINT.grow(WALK_CLEARANCE).has_point(floor_point): return false
 	if RADIO_FOOTPRINT.grow(WALK_CLEARANCE).has_point(floor_point): return false
 	for tube in [RESPAWN_TUBE,TELEPORT_TUBE]:
+		if tube==TELEPORT_TUBE and world.pod_link.linked(): continue
 		if tube!=arrival_tube and floor_point.distance_to(Vector2(tube.x,tube.z))<TUBE_RADIUS+WALK_CLEARANCE: return false
 	return true
 
 func update_outside():
-	door.visible = not world.starter_home and world.alien.position.distance_to(surface_exit())<1.55 and world.technology.outdoor_safe()
-	door.text = "Climb into the pod"
+	var partner := near_partner_hatch()
+	door.visible = partner or (not world.starter_home and world.alien.position.distance_to(surface_exit())<1.55 and world.technology.outdoor_safe())
+	door.text = "Climb into "+partner_pod_name() if partner else "Climb into the pod"
 
 func valid_legacy_storage(data: Variant) -> bool:
 	if not data is Dictionary: return false
