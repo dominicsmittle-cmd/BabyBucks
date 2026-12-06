@@ -15,6 +15,9 @@ const RECORDING := "Pilot Seven. I left your flight computer where the water use
 const STONE := Color("#6d736e")
 const BRASS := Color("#b58c56")
 
+const Catacombs := preload("res://RuinsCatacombs.gd")
+var catacombs := Catacombs.new()
+
 var world: Node3D
 var room: Node3D
 var environment: Environment
@@ -81,6 +84,7 @@ func piece(at: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
 	return world.room_piece(room,at,dimensions,tint)
 
 func setup():
+	catacombs.setup(world)
 	playback = AudioStreamPlayer.new()
 	playback.bus = &"Sound Effects"
 	world.add_child(playback)
@@ -151,16 +155,20 @@ func play_recording():
 	playback.play()
 
 func snapshot() -> Dictionary:
-	return {"trail":scan_step,"routes":routes}
+	return {"trail":scan_step,"routes":routes,"catacombs":catacombs.flags}
 
 func valid_snapshot(value: Variant) -> bool:
 	if not value is Dictionary: return false
 	var step: Variant = value.get("trail",-1)
 	var found: Variant = value.get("routes",0)
-	return step is int and step in range(-1,TRACK.size()+1) and found is int and found in range(4) \
+	var finds: Variant = value.get("catacombs",0)
+	return finds is int and finds in range(Catacombs.FLAG_MASK+1) \
+		and (not (finds&Catacombs.SEAL) or finds&Catacombs.LINTEL) \
+		and step is int and step in range(-1,TRACK.size()+1) and found is int and found in range(4) \
 		and (not (found&NIGHT_PATH) or step==TRACK.size())
 
 func restore(data: Dictionary):
+	catacombs.flags = data.get("catacombs",0)
 	scan_step = data.get("trail",-1)
 	routes = data.get("routes",0)
 	via_hatch = false

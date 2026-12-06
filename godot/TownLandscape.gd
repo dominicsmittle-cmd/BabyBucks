@@ -1,5 +1,6 @@
 extends RefCounted
 
+const RuinsSurface := preload("res://RuinsSurface.gd")
 const Water := preload("res://TownWater.gdshader")
 const OuterAreas := preload("res://OuterAreas.gd")
 const MEADOW := Color("#738759")
@@ -41,6 +42,10 @@ func terrain_texture(width: float, depth: float) -> ImageTexture:
 			var bank := 1.0-smoothstep(4.0,10.4,absf(z+27.0-sin(px*.065)*2))
 			var grass := MEADOW.lerp(WOOD,woods*.83).lerp(MARSH,bog*.95).lerp(HIGHLAND,ridge*.79)
 			grass = grass.lerp(VERGE,bank*.72)
+			var ruins := RuinsSurface.AREA
+			var rough_ground := smoothstep(0.0,8.0,minf(minf(px-ruins.position.x,ruins.end.x-px),
+				minf(z-ruins.position.y,ruins.end.y-z))+2.6*wind)
+			grass = grass.lerp(Color("#5b5f47").lerp(Color("#83745b"),smoothstep(-.39,.46,wind+.4*grain)),rough_ground)
 			var light := wind*.065+grain*.037
 			tile.set_pixel(x,y,Color(grass.r+light,grass.g+light,grass.b+light))
 	tile.generate_mipmaps()

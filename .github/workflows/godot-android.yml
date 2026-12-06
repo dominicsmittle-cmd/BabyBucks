@@ -1,7 +1,7 @@
 name: Baby Bucks 3D Android APK
 on:
   push:
-    branches: [godot-3.0, living-neighborhood, feature/local-coop, feature/living-personalities, feature/dynamic-audio, integration/combined-town-preview]
+    branches: [godot-3.0, living-neighborhood, feature/local-coop, feature/living-personalities, feature/dynamic-audio, feature/story-chapters, integration/combined-town-preview, feature/overgrown-ruins]
   pull_request:
     branches: [living-neighborhood]
   workflow_dispatch:
@@ -42,7 +42,11 @@ jobs:
           cp /tmp/city-kit/*/LICENSE godot/city_kit/LICENSE.txt
           test "$(find godot/city_kit -name '*.glb' | wc -l)" -ge 129
       - name: Prepare rigged Gobkit characters
-        run: python3 scripts/import_gobkit_characters.py
+        run: |
+          if ! command -v python3 >/dev/null 2>&1; then
+            apt-get update && apt-get install -y python3 || exit 1
+          fi
+          python3 scripts/import_gobkit_characters.py
       - name: Import furniture nature and survival props
         run: |
           python3 - <<'PY'
@@ -82,7 +86,7 @@ jobs:
           godot --headless --path godot --quit-after 120 > /tmp/baby-launch.log 2>&1 || { cat /tmp/baby-launch.log; exit 1; }
           cat /tmp/baby-launch.log
           if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/baby-launch.log; then exit 1; fi
-          for suite in gobkit_motion survival adventure local_coop resident_life audio wildlife; do
+          for suite in gobkit_motion survival adventure local_coop resident_life audio wildlife overgrown_ruins; do
             log="/tmp/baby-$suite.log"
             timeout 120s godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_$suite.gd" > "$log" 2>&1 || { cat "$log"; exit 1; }
             cat "$log"

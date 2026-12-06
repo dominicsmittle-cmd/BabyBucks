@@ -18,6 +18,7 @@ const WorldScenes := preload("res://WorldCutscenes.gd")
 const YardSales := preload("res://YardSales.gd")
 const Site := Adventure.Site
 const Part := Adventure.Part
+const Chapters := Adventure.Chapters
 
 var failures := 0
 var town: Node3D
@@ -96,7 +97,7 @@ func run():
 	story = town.adventure
 
 	check_sites()
-	check_ship_lead_events()
+	check_story_chapters()
 	check_event_cutscenes()
 	check_encounter_availability()
 	check_field_cases()
@@ -660,12 +661,11 @@ func approach_main_mine():
 func start_field_case(index: int):
 	var scenes := story.casebook.encounters
 	if scenes.accepted(index): return
-	var day: int = town.day
 	var time: float = town.day_time
 	var rain: bool = town.rain_today
-	# Route tests enter the investigation after its town event.
+	# Individual route tests enter after the corresponding event was witnessed.
 	if Adventure.LEAD_EVENTS.has(index) and not story.lead_available(index):
-		town.day = Adventure.LEAD_EVENTS[index].day+1
+		story.event_scenes.seen |= 1<<index
 	if index in [Encounters.BELL,Encounters.PAINTER]: town.day_time = 111.0
 	if index==Encounters.PICNIC: town.rain_today = true
 	if index==Encounters.RUNNER:
@@ -682,60 +682,120 @@ func start_field_case(index: int):
 		check(not scenes.accepted(index),"Viewing the opener started the quest before acceptance")
 		choose("I’ll help" if Encounters.STARTS[index].kind in ["person","runner"] else "Follow this lead")
 		check(scenes.accepted(index) and story.casebook.state(index).evidence==1,"The opening did not record the quest and its first clue")
-	town.day = day
 	town.day_time = time
 	town.rain_today = rain
 
-func check_ship_lead_events():
+func check_story_chapters():
 	var fresh: Dictionary = town.capture_progress()
 	var scenes := story.casebook.encounters
-	var goals = town.technology.goals
-	var approach := [Site.CLIFF_RELAY,Site.BOG_PILINGS,Site.RUINS_VAULT]
-	var parts := [Part.ANTENNA,Part.RADIATOR,Part.COMPUTER]
-	check(scenes.available(Encounters.MARA),"The quarry starter disappeared behind the calendar")
+	var chapters := story.chapters
+	var support = town.resident_life
+	var env: Environment = town.day_environment.environment
+	check(scenes.available(Encounters.MARA) and chapters.current()==Chapters.Chapter.ARRIVAL, "The first quarry lead or arrival chapter is missing")
+	town.day = 90
+	town.apply_day_advance()
+	check(chapters.current()==Chapters.Chapter.ARRIVAL and not env.fog_enabled, "Time alone advanced the story")
+	for part: int in Adventure.LEAD_EVENTS:
+		check(not story.lead_available(part),"The calendar opened "+Adventure.PARTS[part])
 	town.teleport_player(town.PlazaMarketStory.BOARD_FRONT)
 	town._process(.016)
-	check(town.town_activities.button.text=="Read town notices","The event schedule was missing from the plaza board")
 	town.town_activities.button.pressed.emit()
-	check(town.technology.description.text.contains("Day 8") and town.technology.description.text.contains("Day 17"),
-		"The board did not post the opening dates")
+	check(town.technology.description.text.contains("Reach Becoming Human"),"The town board omitted the relay prerequisite")
 	choose("More town events")
-	check(town.technology.description.text.contains("Day 22") and town.technology.description.text.contains("Day 28"),
-		"The salvage and search events are missing from the calendar")
-	choose("Earlier events")
+	check(town.technology.description.text.contains("Maple Lake"),"The town board omitted the later events")
 	close_panel()
-	for i in range(parts.size()):
-		var part: int = parts[i]
-		var event: Dictionary = Adventure.LEAD_EVENTS[part]
-		town.day = event.day
-		town.day_time = event.time-.1
-		town.teleport_player(scenes.endpoint(part)+Vector3(.53,0,0))
-		story.tick(3.0)
-		check(not scenes.available(part) and scenes.offered!=part and not story.site_context(approach[i]),
-			"A lead or recovery route opened before its event: "+Adventure.PARTS[part])
-		story.casebook.start_from_encounter(part)
-		check(not goals.known(part),"A closed lead appeared on the quest table")
-		match part:
-			Part.ANTENNA: check(not scenes.actors[part].visible and not story.signals.relay_lamp.visible,"The ridge test appeared early")
-			Part.RADIATOR: check(not scenes.board_props[part].visible,"The ferry lantern lit early")
-			Part.COMPUTER: check(not scenes.anchors[part].visible,"The missing survey poster went up early")
-		town.day_time = event.time
-		story.tick(.016)
-		check(scenes.available(part) and story.site_context(approach[i]) and not goals.known(part),
-			"The event did not open an undiscovered route: "+Adventure.PARTS[part])
-		match part:
-			Part.ANTENNA: check(scenes.actors[part].visible and story.signals.relay_lamp.visible,"The ridge test left no visible lead")
-			Part.RADIATOR: check(scenes.board_props[part].visible and scenes.offered!=part,"The lantern skipped the fog approach")
-			Part.COMPUTER: check(scenes.anchors[part].visible,"The archive failed to post the survey lead")
-		town.apply_day_advance()
-		var after_event: Dictionary = town.capture_progress()
-		restore_game(after_event)
-		check(scenes.available(part) and not goals.known(part),"Missing an event or reloading hid the lead or started it automatically")
-		start_field_case(part)
+	town.first_day.progress = town.FirstDay.ALL_BOXES
+	town.technology.show_quests()
+	choose("Chapter")
+	choose("Begin Becoming Human")
+	check(chapters.current()==Chapters.Chapter.HUMAN and story.lead_available(Part.ANTENNA),"Settling in did not open the relay lead")
+	close_panel()
+	story.recovered |= story.bit(Part.ANTENNA)
+	check(not chapters.can_start_graywater(),"The antenna alone opened Graywater without town support")
+	support.earn_in(support.Reputation.PLAZA,2)
+	town.apply_day_advance()
+	check(chapters.can_start_graywater() and not story.lead_available(Part.RADIATOR),"The investigation did not stay optional after earning town support")
+	town.teleport_player(town.area51.FOG_REPORT)
+	town.area51.use_surface_access()
+	choose("Come back later")
+	check(chapters.current()==Chapters.Chapter.HUMAN and not env.fog_enabled,"Declining the log released the fog")
+	town.area51.use_surface_access()
+	choose("Start the Graywater investigation")
+	check(town.world_cutscenes.active() and env.fog_enabled,"Investigating the log did not start the townwide fog cutscene")
+	if town.world_cutscenes.active(): town.world_cutscenes.skip.pressed.emit()
+	close_panel()
+	var fogged: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(fogged),"A save during the fog failed validation")
+	restore_game(fogged)
+	town.teleport_player(Vector3.ZERO)
+	town.day_time = 25.0
+	town.update_story_fog()
+	check(chapters.current()==Chapters.Chapter.MYSTERY and env.fog_enabled
+		and story.lead_available(Part.RADIATOR) and not story.lead_available(Part.COMPUTER),
+		"Restoring the fog did not restore its chapter, weather or ship leads")
+	var sheltering := 0
+	for citizen in support.residents:
+		if support.choose_need(citizen,town.day,town.day_time,false)==support.Need.SHELTER: sheltering += 1
+	check(sheltering>support.residents.size()/2,"Most residents did not take shelter during the fog")
+	town.open_interior()
+	town.update_story_fog()
+	check(not env.fog_enabled,"The street fog leaked inside the tent")
+	town.close_interior()
+	town.at_home_mode = false
+	var cases := story.casebook
+	var graywater := cases.graywater_case
+	for clue in range(Cases.CASES[graywater].evidence.size()):
+		inspect(cases.station_index(graywater,clue))
 		close_panel()
-		check(goals.known(part),"The late event could not be initiated the next day")
-		restore_game(fresh)
+	inspect(cases.station_index(graywater,-1))
+	choose("W-2, then Recirculate")
+	check(chapters.fog_active(),"The wrong setting cleared the town fog")
+	choose("W-2, then Drain")
+	town.update_story_fog()
+	check(not env.fog_enabled and chapters.fog_cleared(),"Turning off the pump did not clear the whole town")
+	close_panel()
+	check(not town.bog_town.porch_open(),"Hollis appeared before morning")
+	town.apply_day_advance()
+	town.teleport_player(town.bog_town.PORCH)
+	town.area51.use_surface_access()
+	check(chapters.current()==Chapters.Chapter.CONSPIRACY and not story.lead_available(Part.COMPUTER),
+		"Hollis’s testimony did not open the investigation into Area 51")
+	close_panel()
+	var unsettled := 0
+	for citizen in support.residents:
+		if support.graywater_unsettled(citizen,town.day,54.0): unsettled += 1
+	check(unsettled>0 and unsettled<support.residents.size(),"Residents did not respond differently to the aftermath")
+	chapters.copy_file()
+	check(not chapters.file_copied(),"The experiment file was available away from the case console")
+	town.enter_business_room(town.AREA_51)
+	town.teleport_player(town.business_rooms[town.AREA_51].position+town.area51.CONSOLE)
+	town.area51.room_action(0)
+	choose("Copy experiment file")
+	check(chapters.file_copied() and story.lead_available(Part.COMPUTER) and not story.lead_available(Part.STABILIZER),
+		"The archive did not open after copying the Area 51 evidence")
+	close_panel()
+	town.leave_business_room()
+	story.recovered = Adventure.PART_MASK
+	story.installed = Adventure.PART_MASK
+	check(chapters.current()==Chapters.Chapter.DECISION,"Repairing the ship did not open the final chapter")
+	enter_workstation()
+	choose("Choose an ending")
+	choose("Expose the conspiracy")
+	choose("Back")
+	check(story.ending==Adventure.Ending.NONE,"Previewing the broadcast committed the decision")
+	choose("Expose the conspiracy")
+	choose("Choose this ending")
+	choose("Continue in town")
+	leave_workstation()
+	var finished: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(finished),"The expose ending failed save validation")
+	restore_game(finished)
+	check(story.ending==Adventure.Ending.EXPOSE and chapters.file_copied() and not env.fog_enabled,
+		"The finale or clear weather did not survive reloading")
+	var shared = town.lan_coop.Progress
+	var chapter_quests: Dictionary = shared.capture(town)
 	var old: Dictionary = fresh.duplicate(true)
+	old.adventure.erase("chapter_flags")
 	old.pda_goals.discovered = 1<<Part.COMPUTER
 	old.adventure.recovered = 1<<Part.ANTENNA
 	old.adventure.installed = 1<<Part.ANTENNA
@@ -743,8 +803,26 @@ func check_ship_lead_events():
 	check(town.valid_saved_progress(old),"Earlier saves with part progress became invalid")
 	restore_game(old)
 	check(story.lead_available(Part.COMPUTER) and story.lead_available(Part.RADIATOR)
-		and story.installed==1<<Part.ANTENNA,"An existing lead, clue, or installation was lost before its new event date")
+		and story.installed==1<<Part.ANTENNA,"An existing lead, clue, or installation was lost")
 	restore_game(fresh)
+	check(shared.valid(town,chapter_quests,finished.day),"The new chapter flags failed co-op validation")
+	shared.apply(town,chapter_quests)
+	check(chapters.file_copied() and chapters.fog_cleared() and story.ending==Adventure.Ending.EXPOSE,"Co-op did not restore shared chapter milestones")
+	restore_game(fresh)
+
+func open_event_for_test(part: int):
+	var chapters := story.chapters
+	chapters.flags = Chapters.SETTLED
+	match part:
+		Part.RADIATOR:
+			chapters.flags |= Chapters.FOG_RELEASED
+			town.area51.fog_known = true
+		Part.COMPUTER, Part.STABILIZER, Part.COUPLER:
+			var cases := story.casebook
+			cases.write_state(cases.graywater_case,{"evidence":3,"step":1,"choice":-1})
+			chapters.flags |= Chapters.FILE_COPIED
+			if part in [Part.STABILIZER,Part.COUPLER]: story.recovered |= story.bit(Part.COMPUTER)
+			if part==Part.COUPLER: story.recovered |= story.bit(Part.STABILIZER)
 
 func check_event_cutscenes():
 	var fresh: Dictionary = town.capture_progress()
@@ -753,12 +831,13 @@ func check_event_cutscenes():
 	var scene: WorldScenes = town.world_cutscenes
 	for part: int in Adventure.LEAD_EVENTS:
 		var event: Dictionary = Adventure.LEAD_EVENTS[part]
-		town.day = event.day
-		town.day_time = event.time-1.0
 		town.teleport_player(events.event_position(part,false))
 		town._process(.016)
 		check(not scene.active(),"A town event cutscene played before it opened")
-		town.day_time = event.time
+		open_event_for_test(part)
+		for previous: int in Adventure.LEAD_EVENTS:
+			if previous==part: break
+			events.seen |= story.bit(previous)
 		town._process(.016)
 		if not check(scene.active() and scene.kind==WorldScenes.Scene.EVENT and scene.caption.text==event.name,
 			"Approaching an open event did not play its cutscene: "+event.name):
@@ -780,11 +859,10 @@ func check_event_cutscenes():
 		check(town.valid_saved_progress(watched),"A watched event failed save validation")
 		restore_game(watched)
 		check(events.seen&story.bit(part) and not events.try_play(false),"Reloading allowed a watched event to replay")
-		check(not town.technology.goals.known(town.technology.goals.part_quest(part)),
+		check(story.casebook.state(part).evidence==0 if part<Cases.SHIP_CASES else not story.has_ship_clue(part),
 			"Watching an event started a quest without inspecting the lead")
 		restore_game(fresh)
-	town.day = Adventure.LEAD_EVENTS[Part.ANTENNA].day
-	town.day_time = Adventure.LEAD_EVENTS[Part.ANTENNA].time-1.0
+	open_event_for_test(Part.ANTENNA)
 	town.open_interior()
 	town.rest_at_home()
 	for i in range(60):
@@ -807,7 +885,7 @@ func check_encounter_availability():
 		story.tick(.02)
 		check(scenes.offered!=index and not scenes.accepted(index),"A conditional encounter appeared early: "+str(index))
 	var case_index := Encounters.FOG
-	town.day = Adventure.LEAD_EVENTS[Part.RADIATOR].day+1
+	story.event_scenes.seen |= story.bit(Part.RADIATOR)
 	town.teleport_player(scenes.endpoint(case_index)+Vector3(.53,0,0))
 	story.tick(.2)
 	check(scenes.offered!=case_index and not scenes.accepted(case_index),"The ferry lamp appeared before entering the mist")
@@ -844,7 +922,7 @@ func check_field_cases():
 	restore_game(legacy)
 	check(story.recovered==story.bit(Part.ANTENNA) and not story.casebook.done(Part.ANTENNA),"Previously recovered part was relocked")
 	restore_game(fresh)
-	town.day = Adventure.LEAD_EVENTS[Part.ANTENNA].day+1
+	story.event_scenes.seen |= story.bit(Part.ANTENNA)
 	inspect(Site.CLIFF_RELAY)
 	check(town.technology.panel.heading.text=="Recovery interlock","The easy relay skipped the new field investigation")
 	check(town.technology.description.text.contains("running near the cliffs"),"The interlock did not hint at the in-world encounter")
@@ -1370,11 +1448,8 @@ func check_extra_ship_parts():
 	for part: int in Adventure.FIELD_ROUTES:
 		var route: Array = Adventure.FIELD_ROUTES[part]
 		var id: int = goals.part_quest(part)
-		var event: Dictionary = Adventure.LEAD_EVENTS[part]
-		town.day = event.day
-		town.day_time = event.time-1.0
 		check(not story.site_context(route[0]) and not goals.known(id),"A new component appeared before its event")
-		town.day_time = event.time+.1
+		story.event_scenes.seen |= story.bit(part)
 		check(not story.site_context(route[1]) and not story.site_context(route[2]),"The log could be skipped")
 		inspect(route[0])
 		close_panel()

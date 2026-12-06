@@ -219,6 +219,8 @@ func _ready():
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#fff1de")
 	env.environment.ambient_light_energy = 0.48
+	env.environment.fog_light_color = Color("#adbdc4")
+	env.environment.fog_sky_affect = .55
 	add_child(env)
 	var sun := DirectionalLight3D.new()
 	sunlight = sun
@@ -515,6 +517,7 @@ func _process(delta):
 		return
 	if lan_coop.playing(): lan_coop.restore_plaza_residents()
 	update_alien(delta)
+	update_story_fog()
 	if lan_coop.playing(): lan_coop.hide_solo_plaza_residents()
 	if adventure.event_scenes.update(delta):
 		resident_life.invitation.hide()
@@ -1836,7 +1839,7 @@ func build_living_town():
 
 func update_living_town(delta: float):
 	for lamp in town_lights:
-		lamp.visible = day_time >= 93.75 and day_time < 150 or rain_today
+		lamp.visible = day_time >= 93.75 and day_time < 150 or rain_today or adventure.chapters.fog_active()
 	if not is_instance_valid(postal_worker): return
 	if postal_delivered and postal_step == 0: return
 	if day_time < 8: return
@@ -3115,6 +3118,7 @@ func update_alien(delta: float):
 	adventure.quarry.tick(delta)
 	if house_co_owner.panel.visible: return
 	adventure.tick(delta)
+	if world_cutscenes.active(): return
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible:
 		escape_pod.hide_actions()
 		return
@@ -3321,11 +3325,12 @@ func update_water_view(delta: float):
 	update_daylight()
 
 func update_sidewalk_walkers(delta: float):
+	var fogged := adventure.chapters.fog_active()
 	for i in range(walkers.size()):
 		var person := walkers[i]
 		var evening := 87.0+float(i%8)*.65
 		var direction: float = person.get_meta("walk_dir",1.0)
-		if day_time>=evening:
+		if day_time>=evening or (fogged and i%5!=0):
 			if not person.visible: continue
 			if person.get_meta("crossing",false) and walk_crossing(person,delta,i): continue
 			if not person.has_meta("night_exit"):
@@ -4591,6 +4596,9 @@ const RUINS_VAULT := 23
 const AREA_51 := 24
 const NEITH_MARKET := 25
 const HISTORY_HALL := 26
+const RUINS_CATACOMBS := 27
+const RuinsSurface := preload("res://RuinsSurface.gd")
+var ruins_caches := 0
 const HistoryHall := preload("res://HistoryHall.gd")
 const QuarryMine := preload("res://QuarryMine.gd")
 const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
@@ -4599,12 +4607,12 @@ var mall_room: Node3D
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
 	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
-	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall"]
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall","Ruins Catacombs"]
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),CommunityPlaza.DOOR,Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
 	Vector3(76,0,19.98),Vector3(48,0,32.44),Vector3(-76,0,18.32),Vector3(-68,0,-59.5),
-	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR]
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR,RuinsSurface.ENTRANCE]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -4712,6 +4720,12 @@ func setup_business_rooms():
 			room.hide()
 			business_rooms.append(room)
 			continue
+		if i==RUINS_CATACOMBS:
+			room.position = Vector3(0,-30,450)
+			adventure.ruins.catacombs.room = room
+			room.hide()
+			business_rooms.append(room)
+			continue
 		if i==RUINS_VAULT:
 			room.position = Vector3(177,0,294)
 			adventure.ruins.build_vault(self,room)
@@ -4812,7 +4826,7 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 		direction = view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y
 	if direction.z>=-.12: return
 	for i in range(business_doors.size()):
-		if i in [ShopLife.Venue.RETIRED_BANK,RUINS_VAULT,AREA_51,NEITH_MARKET]: continue
+		if i in [ShopLife.Venue.RETIRED_BANK,RUINS_VAULT,AREA_51,NEITH_MARKET,RUINS_CATACOMBS]: continue
 		if i in WestwoodMarket.DEPARTMENTS and i!=ShopLife.Venue.HOUSE_CO: continue
 		if near_business_door(i):
 			if i==QUARRY_MINE and adventure.quarry.after_hours():
@@ -4831,7 +4845,7 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	southside.hide_action()
 	active_business = index
 	if index==ShopLife.Venue.HOUSE_CO: house_co_owner.return_to_shop()
-	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET,HISTORY_HALL]: shop_life.enter(index)
+	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET,HISTORY_HALL,RUINS_CATACOMBS]: shop_life.enter(index)
 	if fishing_scales.has(index):
 		var parts: Array = fishing_scales[index]
 		scale_seller_arm = parts[0]
@@ -4871,6 +4885,9 @@ func update_business_room(delta: float):
 	var motion := (player_motion()).limit_length()
 	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
 	var step := direction*delta*walking_pace(2.8)
+	if active_business==RUINS_CATACOMBS:
+		adventure.ruins.catacombs.update_room(delta,step,direction)
+		return
 	if active_business==NEITH_MARKET:
 		var local := alien.position-room.position
 		local = neith.market.walk(local,Vector3(step.x,0,0))
@@ -5006,6 +5023,9 @@ func leave_business_room(via_service: bool = false):
 	if index==RUINS_VAULT:
 		adventure.ruins.leave()
 		exit = adventure.vault_surface_exit()
+	if index==RUINS_CATACOMBS:
+		adventure.ruins.catacombs.leave()
+		exit = adventure.ruins.catacombs.surface_exit()
 	if index==AREA_51: exit = area51.surface_exit(via_service)
 	if index==NEITH_MARKET: view_camera.environment = null
 	if at_mall: exit = WestwoodMarket.EXIT_AT
@@ -5022,7 +5042,13 @@ func refresh_season():
 	rain_streak.size = Vector3(.065,.065,.065) if season==3 else Vector3(.025,.35,.025)
 	rain_material.albedo_color = Color("#f4f8ff") if season==3 else Color("#a5c7dc")
 
+func update_story_fog():
+	var environment := day_environment.environment
+	environment.fog_enabled = adventure.chapters.fog_active() and not inside_mode and not escape_pod.inside 		and not at_home_mode and active_business<0 and not jailed and not wall_map_open
+	if environment.fog_enabled: environment.fog_density = .0055
+
 func update_daylight(at_time: float = -1.0):
+	update_story_fog()
 	var time := day_time if at_time<0.0 else at_time
 	var hour := fposmod(6.0+time/150.0*24.0,24.0)
 	var daylight := smoothstep(6.0,8.0,hour)*(1.0-smoothstep(21.0,23.5,hour))
@@ -5917,6 +5943,9 @@ func object_action(i: int):
 	if active_business==AREA_51:
 		area51.room_action(i)
 		return
+	if active_business==RUINS_CATACOMBS:
+		adventure.ruins.catacombs.room_action(i)
+		return
 	if active_business in [QUARRY_MINE,RUINS_VAULT]:
 		if i==2: leave_business_room()
 		return
@@ -6271,10 +6300,13 @@ func can_step_on_land(from: Vector3, to: Vector3, allow_water: bool = false) -> 
 	if not NorthsideCliffs.walkable(from,to): return false
 	if WestDistricts.in_quarry_cut(from) or WestDistricts.in_quarry_cut(to):
 		if absf(ground_height(from)-ground_height(to))>Vector2(to.x-from.x,to.z-from.z).length()*.94: return false
+	var terrace_rise := absf(RuinsSurface.height(to)-RuinsSurface.height(from))
+	if terrace_rise>Vector2(to.x-from.x,to.z-from.z).length()*.65: return false
 	return allow_water or not OuterAreas.in_district_water(to) or OuterAreas.in_district_water(from)
 
 func ground_height(at: Vector3) -> float:
-	return WestDistricts.quarry_height(at) if WestDistricts.in_quarry_cut(at) else NorthsideCliffs.height(at)
+	if WestDistricts.in_quarry_cut(at): return WestDistricts.quarry_height(at)
+	return maxf(RuinsSurface.height(at),NorthsideCliffs.height(at))
 
 var road_graph := AStar3D.new()
 var road_branches: Array[Curve3D] = []
@@ -6917,7 +6949,7 @@ var autosave_enabled := true
 var save_ready := false
 var save_defaults := {}
 var coop_player_two := {}
-const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","appearance_preset","disguise_indices","eye_color_index","shoe_color_index","bed_index","rug_index","canvas_index","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
+const SAVE_FIELDS := ["day","day_time","recycling_cash","ruins_caches","collected_litter","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","appearance_preset","disguise_indices","eye_color_index","shoe_color_index","bed_index","rug_index","canvas_index","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
 	"jail_release_day","jail_losses","jail_cellmate","jail_escape_ready",
 	"wet_tires","peanut_butter_bait","discovered_bus_stops"]
 
@@ -6949,6 +6981,7 @@ func capture_progress() -> Dictionary:
 	if active_business==QUARRY_MINE:
 		progress.position = adventure.quarry.hatch_exit() if adventure.quarry.service_arrival else WestDistricts.MINE_EXIT
 	if active_business==RUINS_VAULT: progress.position = adventure.vault_surface_exit()
+	if active_business==RUINS_CATACOMBS: progress.position = adventure.ruins.catacombs.surface_exit()
 	if active_business==AREA_51: progress.position = Area51.LADDER_EXIT
 	if area51.emergence>0.0: progress.position = Area51.VENT_EXIT
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
@@ -6991,6 +7024,8 @@ func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool
 					return false
 				if field == "fish_catch" and not FishingCatch.valid_fish(entry):
 					return false
+	var cache_mask: int = progress.get("ruins_caches",0)
+	if cache_mask<0 or cache_mask>RuinsInvestigation.Catacombs.PERSONAL_CACHE_MASK: return false
 	var stop_mask: int = progress.get("discovered_bus_stops",STARTER_BUS_STOPS)
 	if stop_mask<0 or stop_mask>=(1<<BUS_STOPS.size()): return false
 	if not progress.get("starter_home",true) is bool or not progress.get("inside_escape_pod",false) is bool: return false
@@ -7197,6 +7232,7 @@ func load_progress() -> bool:
 # Leave active gameplay modes without replacing the neighborhood scene.
 func reset_for_load():
 	world_cutscenes.reset()
+	adventure.ruins.catacombs.wildlife.reset()
 	disguise.reset()
 	area51.reset()
 	escape_pod.reset()
@@ -7368,6 +7404,11 @@ func restore_progress(progress: Dictionary):
 			if position.distance_squared_to(old_doorstep)<.01:
 				position = business_doorstep(shop)
 				break
+	if expansion_area==1:
+		if world_blocked(position,Vector3.INF):
+			var clearing := clear_item_position(position)
+			position = clearing if clearing.is_finite() else RuinsSurface.RECOVERY
+		position.y = ground_height(position)
 	if WestDistricts.in_quarry_cut(position): position.y = ground_height(position)
 	if OuterAreas.is_forest(position) and world_blocked(position,Vector3.INF):
 		var clearing := clear_item_position(position)

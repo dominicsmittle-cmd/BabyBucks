@@ -6,7 +6,7 @@ const Story := preload("res://AlienAdventure.gd")
 const Activities := preload("res://TownActivities.gd")
 const Neith := preload("res://NeithNetwork.gd")
 const Legacy := preload("res://TownLegacy.gd")
-const STORY_FLAGS := ["recovered","installed","clues","orbit","ranger","ending"]
+const STORY_FLAGS := ["recovered","installed","clues","orbit","ranger","ending","chapter_flags"]
 const QUEST_GROUPS := {
 	"dog":["dog","echo_follow"],
 	"shift":["shift","coffee_tip","tab","shift_day"],
@@ -46,6 +46,7 @@ static func apply(world: Node3D, quests: Dictionary):
 		match key:
 			"orbit": story.orbit_complete = quests[key]
 			"ranger": story.ranger_done = quests[key]
+			"chapter_flags": story.chapters.flags = quests[key]
 			_: story.set(key,quests[key])
 	if current.ferry != quests.ferry:
 		story.ferry_ending = quests.ferry
@@ -57,6 +58,7 @@ static func apply(world: Node3D, quests: Dictionary):
 	if current.ruins != quests.ruins:
 		story.ruins.scan_step = quests.ruins.trail
 		story.ruins.routes = quests.ruins.routes
+		story.ruins.catacombs.flags = quests.ruins.get("catacombs",0)
 	if current.signals != quests.signals:
 		story.signals.restore(quests.signals)
 	if current.bypass != quests.bypass:
@@ -92,7 +94,7 @@ static func merge(current: Dictionary, base: Dictionary, proposed: Dictionary) -
 		if proposed.get(key) == base.get(key) or not proposed.has(key) or not base.has(key):
 			continue
 		match key:
-			"clues","recovered","installed","discovered":
+			"clues","recovered","installed","discovered","chapter_flags":
 				next[key] = current[key] | proposed[key]
 			"orbit","ranger","sewer","connected","hatch","fog":
 				next[key] = current[key] or proposed[key]
@@ -100,6 +102,10 @@ static func merge(current: Dictionary, base: Dictionary, proposed: Dictionary) -
 				for i in range(Legacy.LEGENDS.size()):
 					if current.legends[i] == base.legends[i]:
 						next.legends[i] = proposed.legends[i].duplicate()
+			"ruins":
+				next.ruins.trail = maxi(current.ruins.trail,proposed.ruins.trail)
+				next.ruins.routes = current.ruins.routes|proposed.ruins.routes
+				next.ruins.catacombs = current.ruins.get("catacombs",0)|proposed.ruins.get("catacombs",0)
 			"cases":
 				for id in proposed.cases:
 					var old: Dictionary = base.cases.get(id,{"evidence":0,"step":0,"choice":-1})

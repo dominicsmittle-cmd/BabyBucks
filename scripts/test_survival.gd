@@ -763,7 +763,7 @@ func check_alien_disguise_and_bunker():
 	for station: Vector3 in town.Area51.Wing.YARD_STATIONS:
 		walk_custody(bunker,[station])
 		town.object_buttons[2].pressed.emit()
-	check(wing.yard_step==3 and town.area51.fog_known,"Yard rounds did not uncover the Graywater drain")
+	check(wing.yard_step==3 and not town.adventure.chapters.fog_active(),"Yard rounds did not uncover the drain, or released the town fog")
 	var held_save: Dictionary = town.capture_progress()
 	var saved_heat := team.heat
 	check(town.valid_saved_progress(held_save),"Containment and the hidden case could not be saved")
@@ -842,9 +842,16 @@ func check_graywater_bypass():
 	var story = town.adventure
 	var cases = story.casebook
 	var bypass: int = cases.graywater_case
+	story.chapters.flags |= story.Chapters.SETTLED
+	story.recovered |= story.bit(story.Part.ANTENNA)
+	town.resident_life.goodwill = 2
 	walk_bog(town.Area51.FOG_REPORT)
 	town.area51.tick(0.0)
 	town.area51.hatch_button.pressed.emit()
+	press_story_option("Start the Graywater investigation")
+	if town.world_cutscenes.active(): town.world_cutscenes.skip.pressed.emit()
+	town.technology.close_panel()
+	town.area51.use_surface_access()
 	var robot = town.technology.robot
 	check(robot.hint.text.contains("fog") and not town.technology.panel.visible
 		and town.technology.goals.sewer_log_read,"The outfall log did not start Graywater through the robot")

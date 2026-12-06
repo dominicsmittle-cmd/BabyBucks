@@ -594,7 +594,9 @@ func update_remote(delta: float):
 		return
 	if zone >= 2:
 		var room: Node3D = world.business_rooms[world.active_business]
-		if at.distance_to(room.position)>42.0 and at.distance_to(world.mall_room.position)>42.0: return
+		if world.active_business==world.RUINS_CATACOMBS:
+			if not world.adventure.ruins.catacombs.valid_remote(at): return
+		elif at.distance_to(room.position)>42.0 and at.distance_to(world.mall_room.position)>42.0: return
 	var look := pose.slice(18,25)
 	if remote_look != look:
 		for child in remote.get_children():
@@ -616,6 +618,9 @@ func update_remote(delta: float):
 	if zone==1:
 		target.x = clampf(target.x,-world.MAP_HALF_WIDTH,world.MAP_HALF_WIDTH)
 		target.z = clampf(target.z,-world.MAP_HALF_DEPTH,world.MAP_HALF_DEPTH)
+	elif world.active_business==world.RUINS_CATACOMBS:
+		var ruins = world.adventure.ruins.catacombs
+		target = ruins.room.position+ruins.walk(at-ruins.room.position,target-at)
 	var blend := 1.0-exp(-delta*24.0)
 	remote.position = at if remote.position.distance_squared_to(at) > TELEPORT_DISTANCE_SQUARED else remote.position.lerp(target,blend)
 	remote.rotation.y = lerp_angle(remote.rotation.y,angle,blend)

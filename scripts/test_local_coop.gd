@@ -531,12 +531,10 @@ func run():
 	guest.close_shop_computer()
 	guest.leave_business_room()
 	var antenna: int = host.adventure.Part.ANTENNA
-	var relay_test: Dictionary = host.adventure.LEAD_EVENTS[antenna]
-	while host.day<relay_test.day: host.apply_day_advance()
-	host.day_time = relay_test.time-1.0
+	for day in range(3): host.apply_day_advance()
 	await cycle(host,guest,30)
 	check(guest.day==host.day and not guest.adventure.lead_available(antenna),"Joining co-op opened a later ship quest before the host event")
-	host.day_time = relay_test.time+.1
+	host.adventure.chapters.flags |= host.adventure.Chapters.SETTLED
 	await cycle(host,guest,30)
 	check(guest.adventure.lead_available(antenna) and not guest.technology.goals.known(antenna),
 		"Player 2 missed the host’s relay test or discovered its quest automatically")
@@ -547,10 +545,18 @@ func run():
 	check(guest.adventure.event_scenes.seen&(1<<antenna) and not host.adventure.event_scenes.seen&(1<<antenna),
 		"The guest’s watched event changed the host’s event history")
 	var stabilizer: int = host.adventure.Part.STABILIZER
-	var salvage: Dictionary = host.adventure.LEAD_EVENTS[stabilizer]
-	while host.day<salvage.day: host.apply_day_advance()
-	host.day_time = salvage.time+.1
+	var chapters = host.adventure.chapters
+	chapters.flags |= host.adventure.Chapters.FOG_RELEASED
+	host.area51.fog_known = true
 	await cycle(host,guest,30)
+	check(guest.adventure.chapters.fog_active(),"The host’s town fog did not sync to the guest")
+	var cases = host.adventure.casebook
+	cases.write_state(cases.graywater_case,{"evidence":3,"step":1,"choice":-1})
+	chapters.flags |= host.adventure.Chapters.FILE_COPIED
+	host.adventure.recovered |= 1<<host.adventure.Part.COMPUTER
+	await cycle(host,guest,30)
+	check(not guest.adventure.chapters.fog_active() and guest.adventure.lead_available(stabilizer),
+		"Clearing the fog and unlocking salvage did not sync to the guest")
 	var route: Array = guest.adventure.FIELD_ROUTES[stabilizer]
 	for site: int in route.slice(0,2):
 		guest.teleport_player(guest.adventure.sites[site].global_position)
