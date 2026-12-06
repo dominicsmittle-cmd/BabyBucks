@@ -201,8 +201,8 @@ func claim():
 	if shards+assignment.pay>SHARD_LIMIT:
 		world.disguise.note("Spend some Pyrite Shards before collecting this reward.")
 		return
-	if not world.lan_coop.is_guest(): shards += assignment.pay
 	clear_job()
+	world.lan_coop.reward_shared_quest(0,int(assignment.pay))
 	var ui = world.technology
 	ui.open_panel("Payment received",wallet(),"Iven’s relay confirms the handoff.")
 	ui.add_choice("Back to Lost & Found",show_board)

@@ -164,7 +164,7 @@ func run():
 	check(guest.world_cutscenes.active(),"The co-op sync interrupted the guest’s handoff")
 	guest.world_cutscenes.skip.pressed.emit()
 	check(host.town_activities.state.borrow==Activities.Borrow.DONE and host.town_activities.state.borrow_truth,"Guest quest completion did not reach the host")
-	check(guest.cash_cents()==before+200 and host.cash_cents()==3900,"Quest cash was missing, duplicated or shared")
+	check(guest.cash_cents()==before+200 and host.cash_cents()==4100,"Guest turn-in did not pay each player once")
 	check(guest.fishing_bait==8 and host.fishing_bait==3,"Items crossed profiles")
 	check(host_lan.lots.other_state.tent,"The host did not see Player 2’s tent")
 	check(host.world_blocked(Coop.Lots.SITES[0],Vector3.INF),"The partner tent does not block walking")
@@ -174,9 +174,12 @@ func run():
 	var host_before: int = host.cash_cents()
 	var guest_before: int = guest.cash_cents()
 	host.town_activities.finish_shift(true)
+	check(roundi(host.coop_player_two.character.recycling_cash*100.0)==guest_before+500,
+		"The guest reward was missing from the host save before acknowledgment")
 	guest.town_activities.finish_shift(false)
 	await cycle(host,guest,32)
-	check(host.cash_cents()==host_before+500 and guest.cash_cents()==guest_before,"Concurrent quest turn-ins paid twice")
+	check(host.cash_cents()==host_before+500 and guest.cash_cents()==guest_before+500,
+		"Host turn-in with a concurrent guest turn-in did not pay each player exactly once")
 	check(host.town_activities.state.tab==1 and guest.town_activities.state.tab==1,"Concurrent quest choices disagreed")
 
 	host.adventure.clues |= host.adventure.bit(host.adventure.Site.RANGER_STATION)
@@ -201,7 +204,8 @@ func run():
 	await cycle(host,guest,30)
 	check(guest.technology.goals.finished(legend) and host.technology.goals.finished(legend),"Legend completion did not reach both players")
 	check(guest.cash_cents()==guest_before_legend+int(host.TownLegacy.LEGENDS[0].reward)
-		and host.cash_cents()==host_before_legend,"The legendary quest reward went to the wrong player")
+		and host.cash_cents()==host_before_legend+int(host.TownLegacy.LEGENDS[0].reward),
+		"The legendary quest did not pay both players")
 
 	host.adventure.recovered = host.adventure.PART_MASK
 	host.adventure.installed = host.adventure.PART_MASK
@@ -225,10 +229,29 @@ func run():
 	await cycle(host,guest,30)
 	check(host.plaza_market_story.plan!=host.plaza_market_story.Plan.PENDING
 		and guest.plaza_market_story.snapshot()==host.plaza_market_story.snapshot(),"The market decision did not reach Player 2")
+
+	host.town_activities.state.hunt_week = host.town_activities.week()
+	host.town_activities.state.hunt_step = 2
+	host.teleport_player(host.town_activities.hunt_target())
+	host.town_activities.match_photo()
+	host.technology.close_panel()
+	await cycle(host,guest,32)
+	check(host.town_activities.state.hunt_prizes==1 and guest.town_activities.state.hunt_prizes==1,
+		"The completed photo quest did not give each player one souvenir")
+
 	var guest_cash: int = guest.cash_cents()
 	guest_lan.leave_room()
 	await cycle(host,guest,50)
 	check(host_lan.session.state==Session.State.HOSTING and not guest_lan.playing(),"Leaving did not reopen the host’s room")
+	var host_before_solo_turn_in: int = host.cash_cents()
+	host.town_activities.state.dog = Activities.Dog.REUNITE
+	host.town_activities.dog.position = Activities.OWNER
+	host.town_activities.talk_to_owner()
+	if host.world_cutscenes.active(): host.world_cutscenes.skip.pressed.emit()
+	check(host.cash_cents()==host_before_solo_turn_in+400
+		and roundi(host.coop_player_two.character.recycling_cash*100.0)==guest_cash,
+		"A quest completed after the guest left did not pay just the host")
+	check(host.save_progress(true),"The host could not save the disconnected turn-in")
 	# The guest’s outdoor clock can tick after returning to solo mode.
 	var solo_after: Dictionary = guest.capture_progress()
 	solo_after.day_time = guest_solo.day_time
@@ -317,5 +340,5 @@ func run():
 	DirAccess.remove_absolute(HOST_SAVE)
 	DirAccess.remove_absolute(GUEST_SAVE)
 	if failures==0:
-		print("PASS: LAN discovery, movement, both crash sites, separate cash and items, paid tent upgrades, shared quests and day, save isolation and rejoining.")
+		print("PASS: LAN discovery, movement, both crash sites, separate cash and items, paid tent upgrades, shared quests and rewards, shared day, save isolation and rejoining.")
 	quit(0 if failures==0 else 1)

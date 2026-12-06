@@ -381,9 +381,8 @@ func finish_chapter(id: int):
 	if world.alien.position.distance_to(legend_sites[id][step].position)>=1.56: return
 	state.legend_steps[id] += 1
 	state.legend_due[id] = world.day+CHAPTER_WAIT if not legend_finished(id) else 0
-	if legend_finished(id) and not world.lan_coop.is_guest():
-		world.recycling_cash = (world.cash_cents()+int(LEGENDS[id].reward))/100.0
-		world.refresh_recycling_hud()
+	if legend_finished(id):
+		world.lan_coop.reward_shared_quest(int(LEGENDS[id].reward))
 	refresh_world()
 	var title := "Quest complete" if legend_finished(id) else "Chapter %d of %d" % [step+1,LEGENDS[id].sites.size()]
 	world.technology.open_panel(LEGENDS[id].name,title,LEGENDS[id].sites[step][2])

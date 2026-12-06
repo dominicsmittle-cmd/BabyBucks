@@ -338,7 +338,7 @@ func talk_to_owner():
 			close())
 	elif state.dog==Dog.REUNITE and dog.position.distance_to(OWNER)<4.6:
 		state.dog = Dog.ECHO
-		if not world.lan_coop.is_guest(): world.recycling_cash += 4.0
+		world.lan_coop.reward_shared_quest(400)
 		world.resident_life.credit_neighborhood(OWNER,2)
 		world.world_cutscenes.reunion(owner,show_drain_lead)
 	else:
@@ -486,8 +486,9 @@ func finish_shift(tab: bool):
 	state.tab = 1 if tab else 2
 	state.shift = Shift.PAID
 	state.shift_day = world.day
-	var pay: float = (500+int(state.coffee_tip))/100.0
-	if not world.lan_coop.is_guest(): world.recycling_cash += pay
+	var pay_cents := 500+int(state.coffee_tip)
+	var pay := float(pay_cents)/100.0
+	world.lan_coop.reward_shared_quest(pay_cents)
 	world.resident_life.credit_neighborhood(world.shop_home[0],2)
 	note("Tom","Shift complete • +$%.2f" % pay,"I’m back. Thanks for handling the counter. Here’s your pay and Ada’s tip." if state.coffee_tip>0 else "I’m back. Thanks for handling the counter. Here’s your pay.")
 	close_choice()
@@ -524,7 +525,7 @@ func finish_borrow(clear_up: bool):
 	if state.borrow!=Borrow.RETURN: return
 	state.borrow = Borrow.DONE
 	state.borrow_truth = clear_up
-	if not world.lan_coop.is_guest(): world.recycling_cash += 2.0
+	world.lan_coop.reward_shared_quest(200)
 	world.resident_life.credit_neighborhood(BORROW_START,2)
 	if world.technology.outdoor_safe() and near(BORROW_START):
 		var line := "Mae: I’ll tell Casey I got it back. Now I know whose hello I missed, too." if clear_up else "Mae: I’m glad it found its way home. Here’s $2 for your next bus fare."
@@ -796,11 +797,9 @@ func match_photo():
 	if state.hunt_step<3:
 		show_hunt()
 		return
+	world.lan_coop.reward_shared_quest(0,0,1)
 	if not world.lan_coop.is_guest():
-		state.hunt_prizes += 1
-		state.hunt_display = true
 		world.resident_life.credit_neighborhood(hunt_board(),1)
-	world.lot.rebuild()
 	note("Photo set complete","Souvenir earned","Your robot made a little landmark plaque from this week’s photos. It’s on display inside your tent.")
 	close_choice()
 
