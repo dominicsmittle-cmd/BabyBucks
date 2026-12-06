@@ -2,14 +2,14 @@ extends RefCounted
 ## Optional pedestrian outings branching from the four houses beside the plaza.
 
 const Motion := preload("res://ResidentMotion.gd")
-enum Destination { BOARD, LUNCH, BENCHES, MARKET, VISIT, DUTY, ERRAND, LOCAL_REST }
+enum Destination { BOARD, LUNCH, BENCHES, MARKET, VISIT, DUTY, ERRAND, LOCAL_REST, MERCHANT }
 
 const SITES := [
 	Vector3(-7.4,0,62.0), Vector3(-13.8,0,67.3),
 	Vector3(16.8,0,68.1), Vector3(15.5,0,63.0),
 ]
-const NAMES := ["plaza notice board","west plaza","plaza benches","plaza market","neighbor’s block","usual work spot","neighborhood path","nearby resting spot"]
-const EXPRESSIONS := [Motion.Pose.READ,Motion.Pose.EAT,Motion.Pose.REST,Motion.Pose.BROWSE,Motion.Pose.WAVE,Motion.Pose.WORK,Motion.Pose.BROWSE,Motion.Pose.REST]
+const NAMES := ["plaza notice board","west plaza","plaza benches","plaza market","neighbor’s block","usual work spot","neighborhood path","nearby resting spot","Rowe’s cart"]
+const EXPRESSIONS := [Motion.Pose.READ,Motion.Pose.EAT,Motion.Pose.REST,Motion.Pose.BROWSE,Motion.Pose.WAVE,Motion.Pose.WORK,Motion.Pose.BROWSE,Motion.Pose.REST,Motion.Pose.BROWSE]
 const STOP_SECONDS := 17.0
 const DESCRIPTIONS := [
 	"I came to see what’s on the notice board.",
@@ -20,6 +20,7 @@ const DESCRIPTIONS := [
 	"I’m getting a few things done before lunch.",
 	"I came out to take care of an errand.",
 	"I’m taking a break close to home.",
+	"I’m seeing what Rowe brought into town today.",
 ]
 
 class Outing:

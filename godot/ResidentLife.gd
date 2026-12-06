@@ -7,8 +7,10 @@ const Day := preload("res://ResidentDay.gd")
 const Bonds := preload("res://ResidentBonds.gd")
 const Trips := preload("res://ResidentTrips.gd")
 const Motion := preload("res://ResidentMotion.gd")
-enum Personality { WARM, RESERVED, CURIOUS, SHORT_TEMPERED, HARDWORKING, EASYGOING, ANXIOUS, INDEPENDENT }
+const Plaza := preload("res://CommunityPlaza.gd")
+enum Personality { WARM, RESERVED, CURIOUS, SHORT_TEMPERED, HARDWORKING, EASYGOING, ANXIOUS, INDEPENDENT, GREEDY, DISHONEST, UNPREDICTABLE }
 enum Need { ERRAND, WORK, FOOD, REST, COMPANY, SHELTER }
+enum Goal { LIVELIHOOD, BELONGING, PEACE, NOVELTY }
 enum Memory { NONE, MET, HELPED, REBUFFED, SIGHTING }
 enum Favor { OFFER, DELIVER, RETURN, SEARCH }
 const FavorKind := Requests.Kind
@@ -24,7 +26,10 @@ const NEWS_HOPS := 2
 const MAX_REPUTATION := Reputation.MAX_SCORE
 const WAVE_COOLDOWN := 3.0
 const INVITATION_WINDOW := 8.0
-const REPUTATION_NEEDED := [0,4,2,5,3,0,5,3]
+const REPUTATION_NEEDED := [0,4,2,5,3,0,5,3,2,3,2]
+const GOALS := [Goal.BELONGING,Goal.PEACE,Goal.NOVELTY,Goal.PEACE,Goal.LIVELIHOOD,Goal.PEACE,
+	Goal.PEACE,Goal.LIVELIHOOD,Goal.LIVELIHOOD,Goal.LIVELIHOOD,Goal.NOVELTY]
+const RESOLUTION_AGE := 2
 
 const PROFILE := [
 	[1.00,1.28,.87,1.00,"Come say hello if you see me out later."],
@@ -35,6 +40,9 @@ const PROFILE := [
 	[.91,1.02,1.32,1.27,"I’ll get around to it. There’s still daylight."],
 	[1.03,.93,1.13,.72,"I like to know who’s around before I go too far."],
 	[1.07,.85,.91,1.12,"I’m used to doing things my own way."],
+	[1.12,.94,.89,.95,"If there’s a bargain going, I’d like first look."],
+	[1.00,1.03,.95,.86,"People around here get their stories mixed up. Mine’s the one to remember."],
+	[1.04,1.06,.99,1.00,"I had a plan this morning. You should hear the new one."],
 ]
 const ACTIVITIES := [
 	"I’m taking a walk before I finish my errands.",
@@ -64,6 +72,8 @@ class Resident:
 	var shift: float
 	var purpose := Need.ERRAND
 	var stress := 0
+	var mood := 0
+	var mood_until := 0.0
 	var hunger := 0.0
 	var fatigue := 0.0
 	var need_day := 0
@@ -83,6 +93,7 @@ var relationships: Dictionary = {}
 var bonds := Bonds.new()
 var requests := Requests.new()
 var reunions: Dictionary = {}
+var resolutions: Dictionary = {}
 var last_favor_day := 0
 var next_update := 0.0
 var social_cursor := 0
@@ -107,7 +118,10 @@ func register(actor: Node3D, house: int, member: int, route: PackedVector3Array)
 	citizen.job = Day.job_for(house,member)
 	if Trips.has_plaza_access(route):
 		citizen.plaza_slot = plaza_resident_count()
-	citizen.personality = posmod(house*5+member*3,PROFILE.size())
+	# Preserve the original cast in the starter streets and around the plaza.
+	citizen.personality = posmod(house*5+member*3,Personality.INDEPENDENT+1)
+	if house>=8 and citizen.plaza_slot<0 and member==1 and house%2==0:
+		citizen.personality = Personality.GREEDY+posmod(house/2,3)
 	citizen.shift = float(posmod(house*7+member*3,11))*.43
 	residents.append(citizen)
 	by_id[citizen.id] = citizen
@@ -144,12 +158,14 @@ func update_choices(day: int, time: float, raining: bool, delta: float):
 	next_update -= delta
 	if next_update>0.0: return
 	next_update = DECISION_INTERVAL
+	settle_unclaimed_favor(day,time)
 	for citizen in residents:
 		update_needs(citizen,day,time)
 		citizen.phase = Day.phase(time,departure(citizen),evening(citizen),citizen.shift)
-		citizen.purpose = choose_need(citizen,day,time,raining)
+		if time>=citizen.mood_until: citizen.mood = 0
 		var rapport: int = household_rapport.get(citizen.household,0)
-		citizen.stress = maxi(0,-rapport)+(1 if raining else 0)+(1 if citizen.purpose==Need.FOOD else 0)
+		citizen.stress = clampi(-rapport-citizen.mood+int(raining)+int(citizen.hunger>=.76),0,5)
+		citizen.purpose = choose_need(citizen,day,time,raining)
 	if time<12.0 or time>=79.0: return
 	# Inspect a few residents on each pass, rather than comparing every pair every frame.
 	for i in range(mini(8,residents.size())):
@@ -158,7 +174,7 @@ func update_choices(day: int, time: float, raining: bool, delta: float):
 		var near_player := citizen.actor.position.distance_squared_to(world.alien.position)<=32.0*32.0
 		if not near_player and posmod(int(time*3.0)+citizen.household,6)!=0: continue
 		if near_player and greet_player(citizen,day): continue
-		if consider_company(citizen,day,near_player): break
+		if consider_company(citizen,day): break
 
 func greet_player(citizen: Resident, day: int) -> bool:
 	if invited or world.clock<next_call or citizen.greeted_day==day: return false
@@ -183,15 +199,42 @@ func update_needs(citizen: Resident, day: int, time: float):
 
 func choose_need(citizen: Resident, day: int, time: float, raining: bool) -> int:
 	var profile: Array = PROFILE[citizen.personality]
-	if raining and citizen.personality in [Personality.RESERVED,Personality.ANXIOUS,Personality.EASYGOING] 		and (int(time/18.0)+day+citizen.household)%3!=0:
-		return Need.SHELTER
 	var hour := time+citizen.shift
-	if time>=departure(citizen) and hour<32.0 and citizen.job<=Day.Job.COURIER and not Day.rest_day(day,citizen.job):
-		return Need.WORK
-	if citizen.hunger>=.76 or (hour>=33.0 and hour<48.0+float(profile[2])*5.0): return Need.FOOD
-	if citizen.fatigue>=.72 or hour>=67.0 or (citizen.personality==Personality.EASYGOING and hour>=23.0 and hour<32.0): return Need.REST
-	if hour>45.0 and (float(profile[1])>1.0 or (day+citizen.household)%3==0): return Need.COMPANY
-	return Need.ERRAND
+	var shift := time>=departure(citizen) and hour<32.0 and citizen.job<=Day.Job.COURIER and not Day.rest_day(day,citizen.job)
+	var lunch := hour>=33.0 and hour<48.0+float(profile[2])*5.0
+	var unwind := hour>=67.0 or (citizen.personality==Personality.EASYGOING and hour>=23.0 and hour<32.0)
+	var social_goal: bool = float(profile[1])>1.0 or (day+citizen.household)%3==0
+	var scores: Array[float] = [3.0,-INF,1.0+citizen.hunger*5.0,1.0+citizen.fatigue*5.0,-INF,-INF]
+	if shift: scores[Need.WORK] = 8.0
+	if lunch: scores[Need.FOOD] += 9.0
+	if citizen.hunger>=.76: scores[Need.FOOD] += 3.5
+	if unwind or citizen.fatigue>=.72: scores[Need.REST] += 4.0
+	if hour>45.0:
+		scores[Need.COMPANY] = (5.5 if social_goal else 2.0)+citizen.mood*1.15
+		if has_reunion(citizen,day): scores[Need.COMPANY] += 4.0
+	match GOALS[citizen.personality]:
+		Goal.LIVELIHOOD:
+			scores[Need.WORK] += 1.8
+			scores[Need.ERRAND] += 1.5
+		Goal.BELONGING: scores[Need.COMPANY] += 1.4
+		Goal.PEACE: scores[Need.REST] += citizen.stress*.6
+		Goal.NOVELTY: scores[Need.ERRAND] += .7
+	if citizen.personality==Personality.UNPREDICTABLE:
+		# A new impulse each part of the day, stable between decisions and after reload.
+		var impulse := posmod(day+citizen.household+int(hour/16.0),3)
+		scores[[Need.ERRAND,Need.REST,Need.COMPANY][impulse]] += 3.4
+	if raining:
+		var rain_shy := citizen.personality in [Personality.RESERVED,Personality.ANXIOUS,Personality.EASYGOING]
+		var staying_dry := (int(time/18.0)+day+citizen.household)%3!=0
+		scores[Need.SHELTER] = (10.0 if rain_shy and staying_dry else 2.0)+citizen.stress*.7
+	var best := Need.ERRAND
+	for need in range(1,scores.size()):
+		if scores[need]>scores[best]: best = need
+	return best
+
+func affect(citizen: Resident, change: int):
+	citizen.mood = clampi(citizen.mood+change,-3,3)
+	citizen.mood_until = world.day_time+14.0
 
 func wants_home(citizen: Resident) -> bool:
 	if citizen.purpose==Need.SHELTER: return true
@@ -214,9 +257,10 @@ func pause_at(citizen: Resident, route: PackedVector3Array, step: int):
 		if citizen.purpose==Need.FOOD: citizen.hunger = .12
 		if citizen.purpose==Need.REST: citizen.fatigue = .22
 
-func has_reunion(citizen: Resident) -> bool:
+func has_reunion(citizen: Resident, day: int = -1) -> bool:
+	if day<0: day = world.day
 	for pair: String in reunions:
-		if int(reunions[pair].day)!=world.day: continue
+		if int(reunions[pair].day)!=day or reunions[pair].met: continue
 		if citizen.id in pair.split("|"): return true
 	return false
 
@@ -241,9 +285,16 @@ func begin_outing(citizen: Resident) -> bool:
 		elif citizen.purpose==Need.FOOD: destination = Trips.Destination.LUNCH
 		elif world.weekly_market.is_open() and citizen.purpose in [Need.ERRAND,Need.COMPANY]:
 			destination = Trips.Destination.MARKET
+		elif citizen.purpose in [Need.ERRAND,Need.COMPANY] and world.plaza_merchant.is_open() \
+			and (citizen.job==Day.Job.SHOPPER or GOALS[citizen.personality]==Goal.LIVELIHOOD):
+			destination = Trips.Destination.MERCHANT
 		elif citizen.purpose in [Need.REST,Need.COMPANY]: destination = Trips.Destination.BENCHES
 		elif citizen.purpose==Need.WORK: destination = Trips.Destination.ERRAND
-		trip = Trips.plan(citizen.home_route,destination,citizen.plaza_slot)
+		if destination==Trips.Destination.MERCHANT:
+			var at := Plaza.MERCHANT+Vector3(-1.1+float(citizen.plaza_slot%4)*.85,0,-2.0-float(citizen.plaza_slot/4)*.8)
+			trip = Trips.plan_to(citizen.home_route,destination,citizen.plaza_slot,at)
+		else:
+			trip = Trips.plan(citizen.home_route,destination,citizen.plaza_slot)
 		if not Trips.first_leg_clear(world,trip): trip = null
 	elif phase==Day.Phase.AFTERNOON and citizen.purpose==Need.COMPANY and not world.rain_today:
 		trip = choose_visit(citizen)
@@ -295,7 +346,8 @@ func choose_visit(citizen: Resident) -> Trips.Outing:
 func update_outing(citizen: Resident, delta: float, head_home: bool) -> bool:
 	if not citizen.outing: return false
 	var outing := citizen.outing
-	if head_home: Trips.turn_back(outing)
+	if head_home or (outing.destination==Trips.Destination.MERCHANT and not world.plaza_merchant.is_open()):
+		Trips.turn_back(outing)
 	if not head_home and paused(citizen,delta): return true
 	var actor := citizen.actor
 	var was_here := Trips.at_destination(outing)
@@ -335,13 +387,15 @@ func update_outing(citizen: Resident, delta: float, head_home: bool) -> bool:
 	return true
 
 func offer_activity_request(citizen: Resident):
-	if not favor.is_empty() or last_favor_day>=world.day or citizen.phase==Day.Phase.EVENING: return
-	if citizen.actor.position.distance_squared_to(world.alien.position)>20.0*20.0: return
+	if not favor.is_empty() or last_favor_day>=world.day or world.day_time<12.0 or world.day_time>=70.0: return
+	var previous: Dictionary = resolutions.get(citizen.id,{})
+	if previous.get("sender",false) and int(previous.day)>=world.day-1: return
 	var seed := posmod(world.day+citizen.plaza_slot+citizen.household*3+citizen.member,11)
 	var kind := -1
 	if world.rain_today and citizen.purpose in [Need.ERRAND,Need.WORK] and seed<4:
 		kind = FavorKind.CLEANUP
-	elif citizen.purpose==Need.WORK and seed==4 and citizen.job in [Day.Job.HANDYMAN,Day.Job.COURIER,Day.Job.VOLUNTEER]:
+	elif citizen.purpose==Need.WORK and (seed==4 or (citizen.personality==Personality.GREEDY and seed<3)) \
+		and citizen.job in [Day.Job.HANDYMAN,Day.Job.COURIER,Day.Job.VOLUNTEER]:
 		kind = FavorKind.SUPPLIES
 	elif citizen.purpose in [Need.WORK,Need.ERRAND,Need.FOOD] and seed in [5,8]:
 		kind = FavorKind.LOST_ITEM
@@ -356,10 +410,13 @@ func request_partner(citizen: Resident) -> Resident:
 	for other in residents:
 		if other.household==citizen.household or not other.actor.visible: continue
 		var distance := citizen.actor.position.distance_squared_to(other.actor.position)
-		if distance<best:
-			var bond := bonds.status(relationship_id(citizen.id,other.id),world.day)
-			if bond==Bonds.Status.RIVAL: continue
-			best = distance
+		if distance>25.0*25.0: continue
+		var pair := relationship_id(citizen.id,other.id)
+		var bond := bonds.status(pair,world.day)
+		if bond==Bonds.Status.RIVAL or int(relationships.get(pair,0))<0: continue
+		var score := distance-(160.0 if bond==Bonds.Status.FRIEND else 0.0)
+		if score<best:
+			best = score
 			selected = other
 	return selected
 
@@ -369,13 +426,44 @@ func create_activity_request(sender: Resident, recipient: Resident, kind: int, s
 	if sender.outing: site = sender.outing.route[-1]
 	var points := requests.place_items(site,kind,seed)
 	if points.size()!=requests.target_count(kind): return false
-	favor = {"from":sender.id,"to":recipient.id,"day":world.day,"stage":Favor.OFFER,"kind":kind,"agreed":false}
+	open_favor(sender,recipient,kind,world.day)
 	if not points.is_empty():
 		favor.spots = points
 		favor.item = sender.job
 		favor.found = 0
-	last_favor_day = world.day
 	return true
+
+func open_favor(sender: Resident, recipient: Resident, kind: int, day: int):
+	favor = {"from":sender.id,"to":recipient.id,"day":day,"stage":Favor.OFFER,"kind":kind,
+		"agreed":false,"resolve_at":minf(87.0,world.day_time+34.0)}
+	last_favor_day = day
+
+func settle_unclaimed_favor(day: int, time: float):
+	if favor.is_empty() or favor.stage!=Favor.OFFER or not favor.has("resolve_at"): return
+	if day==int(favor.day) and time<float(favor.resolve_at): return
+	var sender: Resident = by_id[favor.from]
+	var recipient: Resident = by_id[favor.to]
+	var kind: int = favor.kind
+	var settled_day := mini(day,int(favor.day)+1)
+	var pair := relationship_id(sender.id,recipient.id)
+	var disagreement := kind in [FavorKind.NOISE,FavorKind.CLEAR_PATH]
+	var avoid := disagreement and (bonds.status(pair,day)==Bonds.Status.RIVAL \
+		or (int(relationships.get(pair,0))<0 and sender.personality in [Personality.RESERVED,Personality.ANXIOUS,Personality.SHORT_TEMPERED]))
+	if not avoid:
+		if disagreement: bonds.record_repair(pair,settled_day)
+		if relationships.has(pair) or relationships.size()<MAX_RELATIONSHIPS:
+			relationships[pair] = mini(int(relationships.get(pair,0))+1,3)
+			if sender.household==recipient.household: household_rapport[sender.household] = relationships[pair]
+	for citizen in [sender,recipient]:
+		var peer := recipient if citizen==sender else sender
+		resolutions[citizen.id] = {"kind":kind,"day":settled_day,"peer":peer.id,"avoided":avoid,"sender":citizen==sender}
+		if day==int(favor.day): affect(citizen,-1 if avoid else 1)
+	if day==int(favor.day) and can_meet(sender) and can_meet(recipient) \
+		and sender.actor.position.distance_squared_to(recipient.actor.position)<=SOCIAL_RANGE*SOCIAL_RANGE \
+		and world.police_has_sight(sender.actor.position,recipient.actor.position):
+		hold(sender,2.5,Motion.Pose.IDLE if avoid else Motion.Pose.AGREE,recipient.actor)
+		if not avoid: hold(recipient,2.5,Motion.Pose.AGREE,sender.actor)
+	favor.clear()
 
 func hold(citizen: Resident, seconds: float, pose: int, face: Node3D = null):
 	citizen.hold_until = world.clock+seconds
@@ -428,7 +516,7 @@ func can_meet(citizen: Resident) -> bool:
 	var actor := citizen.actor
 	return actor.visible and not actor.has_meta("night_step") and world.clock>=citizen.resume_after 		and world.clock>=citizen.hold_until and actor.get_meta("flee_until",0.0)<=world.clock
 
-func consider_company(first: Resident, day: int, near_player: bool = true) -> bool:
+func consider_company(first: Resident, day: int) -> bool:
 	if not can_meet(first): return false
 	if first.purpose not in [Need.ERRAND,Need.COMPANY,Need.REST]: return false
 	var second := choose_company(first,day)
@@ -440,10 +528,13 @@ func consider_company(first: Resident, day: int, near_player: bool = true) -> bo
 	var affinity: int = relationships.get(relation_id,0)
 	var relation := bonds.status(relation_id,day)
 	var event := posmod(first.household+second.household*2+day+int(world.day_time/12.0),7)
-	var stressed := first.personality in [Personality.SHORT_TEMPERED,Personality.ANXIOUS] or second.personality==Personality.SHORT_TEMPERED
+	var stressed := first.stress>=3 or second.stress>=3 \
+		or first.personality in [Personality.SHORT_TEMPERED,Personality.ANXIOUS] or second.personality==Personality.SHORT_TEMPERED
 	var clash := stressed and second.personality in [Personality.SHORT_TEMPERED,Personality.INDEPENDENT]
 	var argument: bool = not making_up and (relation==Bonds.Status.RIVAL or (stressed and
 		(event<=1 or (affinity<0 and event<=2) or (first.stress>=3 and event==3) or (clash and event<5))))
+	affect(first,-2 if argument else 1)
+	affect(second,-2 if argument else 1)
 	bonds.record_encounter(relation_id,day,-2 if argument else (2 if making_up or affinity>=1 else 1))
 	var reply := Motion.Pose.ARGUE if argument else (Motion.Pose.LAUGH if making_up or relation==Bonds.Status.FRIEND else Motion.Pose.LISTEN)
 	hold(first,SOCIAL_DURATION,Motion.Pose.ARGUE if argument else Motion.Pose.TALK,second.actor)
@@ -465,11 +556,11 @@ func consider_company(first: Resident, day: int, near_player: bool = true) -> bo
 			break
 	share_news(first,second,day)
 	share_news(second,first,day)
-	var checking_in := not argument and event==5 and (affinity>=1 or second.fatigue>.55) and first.personality==Personality.WARM
-	if near_player and (argument or checking_in) and favor.is_empty() and last_favor_day<day:
+	var checking_in := not argument and (affinity>=1 or relation==Bonds.Status.FRIEND) \
+		and (second.fatigue>.55 or second.stress>=2) and first.personality==Personality.WARM
+	if (argument or checking_in) and favor.is_empty() and last_favor_day<day:
 		var kind := FavorKind.CHECK_IN if checking_in else (FavorKind.NOISE if event%2==0 else FavorKind.CLEAR_PATH)
-		favor = {"from":first.id,"to":second.id,"day":day,"stage":Favor.OFFER,"kind":kind,"agreed":false}
-		last_favor_day = day
+		open_favor(first,second,kind,day)
 	return true
 
 func choose_company(first: Resident, day: int) -> Resident:
@@ -484,9 +575,14 @@ func choose_company(first: Resident, day: int) -> Resident:
 		var reunion: Dictionary = reunions.get(id,{})
 		var score := float(affinity)*4.0-gap+(.5 if first.household==candidate.household else 0.0)
 		var bond := bonds.status(id,day)
+		var making_up: bool = int(reunion.get("day",0))==day and not reunion.get("met",false)
+		if not making_up and (candidate.purpose==Need.SHELTER \
+			or (bond==Bonds.Status.RIVAL and first.personality in [Personality.RESERVED,Personality.ANXIOUS,Personality.EASYGOING])):
+			continue
 		if bond==Bonds.Status.FRIEND: score += 14.0
 		if bond==Bonds.Status.RIVAL: score -= 13.0
-		if int(reunion.get("day",0))==day and not reunion.get("met",false): score += 15.0
+		if candidate.purpose==Need.WORK: score -= 4.0
+		if making_up: score += 15.0
 		if score>best and world.police_has_sight(first.actor.position,candidate.actor.position):
 			next = candidate
 			best = score
@@ -503,6 +599,7 @@ func remember(citizen: Resident, kind: int, change: int):
 	var entry := contact(citizen.id)
 	entry.memory = kind
 	entry.last = world.day
+	entry.event_day = world.day
 	entry.trust = clampi(int(entry.trust)+change,-3,3)
 	if kind==Memory.SIGHTING: entry.suspicion = mini(int(entry.suspicion)+1,3)
 	contacts[citizen.id] = entry
@@ -511,20 +608,24 @@ func share_news(source: Resident, listener: Resident, day: int):
 	if not contacts.has(source.id) or (not contacts.has(listener.id) and contacts.size()>=MAX_MEMORY): return
 	var origin := contact(source.id)
 	var kind: int = origin.memory
-	var event_day: int = origin.last
+	var event_day: int = origin.get("event_day",origin.last)
 	var hops := 1
+	var embellished := kind==Memory.REBUFFED and source.personality==Personality.DISHONEST
 	if kind not in [Memory.HELPED,Memory.REBUFFED,Memory.SIGHTING] or int(origin.heard_day)>event_day:
 		kind = int(origin.heard)
 		event_day = int(origin.heard_day)
 		hops = int(origin.get("heard_hops",1))+1
+		embellished = origin.get("embellished",false)
 	if kind not in [Memory.HELPED,Memory.REBUFFED,Memory.SIGHTING] or hops>NEWS_HOPS:
 		return
 	if event_day<=0 or day-event_day>NEWS_AGE: return
 	var entry := contact(listener.id)
-	if int(entry.last)>=event_day or int(entry.heard_day)>=event_day: return
+	if (entry.memory!=Memory.MET and int(entry.get("event_day",entry.last))>=event_day) or int(entry.heard_day)>=event_day: return
+	if embellished and (int(entry.trust)>=1 or bonds.status(relationship_id(source.id,listener.id),day)==Bonds.Status.RIVAL): return
 	entry.heard = kind
 	entry.heard_day = event_day
 	entry.heard_hops = hops
+	entry.embellished = embellished
 	contacts[listener.id] = entry
 
 func report_delay(actor: Node3D) -> float:
@@ -546,6 +647,7 @@ func witness(actor: Node3D, quiet: bool = false):
 	var citizen := resident_for(actor)
 	if not citizen: return
 	if not quiet: remember(citizen,Memory.SIGHTING,0)
+	affect(citizen,-1 if quiet else -2)
 	hold(citizen,2.6,Motion.Pose.LISTEN if quiet else Motion.Pose.STARTLED,world.alien)
 
 func clear_identity():
@@ -557,6 +659,9 @@ func clear_identity():
 			entry.heard_day = 0
 
 func new_day(day: int):
+	if not favor.is_empty() and int(favor.day)<day: settle_unclaimed_favor(day,0.0)
+	for id in resolutions.keys():
+		if day-int(resolutions[id].day)>RESOLUTION_AGE: resolutions.erase(id)
 	neighborhood_reputation.advance(day)
 	invited = null
 	invitation_ends = 0.0
@@ -569,6 +674,8 @@ func new_day(day: int):
 		citizen.greeted_day = 0
 		citizen.wave_after = 0.0
 		citizen.break_until = 0.0
+		citizen.mood = 0
+		citizen.mood_until = 0.0
 	bonds.age(day)
 	for pair in reunions.keys():
 		if int(reunions[pair].day)<day-1: reunions.erase(pair)
@@ -611,7 +718,9 @@ func open_to_chat(citizen: Resident) -> bool:
 	var entry := contact(citizen.id)
 	if entry.trust < 0: return false
 	var good_word: bool = entry.heard == Memory.HELPED and world.day - int(entry.heard_day) <= NEWS_AGE
-	var familiarity: int = 3 * entry.trust + int(good_word)
+	var bad_word: bool = entry.heard==Memory.REBUFFED and entry.get("embellished",false) \
+		and world.day-int(entry.heard_day)<=NEWS_AGE
+	var familiarity: int = 3*entry.trust+int(good_word)-int(bad_word)
 	return neighborhood_score(citizen.neighborhood) + familiarity >= REPUTATION_NEEDED[citizen.personality]
 
 func reachable(citizen: Resident, reach: float = INTERACTION_RANGE) -> bool:
@@ -640,6 +749,15 @@ func wave_to(citizen: Resident):
 	if open_to_chat(citizen):
 		citizen.greeted_day = world.day
 		invite_conversation(citizen)
+	elif can_apologize(citizen):
+		world.town_activities.hide_prompt()
+		invited = null
+		invitation.hide()
+		face_player(citizen)
+		world.technology.open_panel(display_name(citizen),"Neighborhood","I’m still sore about what happened. Did you want to say something?")
+		world.technology.add_choice("I’m sorry",apologize.bind(citizen))
+		world.technology.add_choice("See you around",world.technology.close_panel)
+		return
 	else:
 		if can_meet(citizen):
 			hold(citizen,.65,Motion.Pose.AGREE,world.alien)
@@ -649,6 +767,21 @@ func wave_to(citizen: Resident):
 	world.town_activities.begin_prompt_frame()
 	offer_dialogue()
 	world.town_activities.finish_prompt_frame()
+
+func can_apologize(citizen: Resident) -> bool:
+	var entry := contact(citizen.id)
+	return can_meet(citizen) and entry.trust<0 and int(entry.last)<world.day
+
+func apologize(citizen: Resident):
+	if not world.technology.panel.visible or not can_apologize(citizen): return
+	var entry := contact(citizen.id)
+	entry.trust += 1
+	entry.last = world.day
+	if entry.trust==0 and entry.memory==Memory.REBUFFED: entry.memory = Memory.MET
+	affect(citizen,1)
+	world.technology.open_panel(display_name(citizen),"Neighborhood",
+		"Thanks for saying that. Let’s start fresh." if entry.trust==0 else "I appreciate it. Give me a little more time.")
+	world.technology.add_choice("See you around",world.technology.close_panel)
 
 func offer_dialogue():
 	invitation.hide()
@@ -714,6 +847,20 @@ func call_over_for_favor():
 	hold(sender,2.0,Motion.Pose.WAVE,world.alien)
 	world.technology.robot.remind("Hey, could I ask you something?",display_name(sender))
 
+func resolution_line(citizen: Resident) -> String:
+	var result: Dictionary = resolutions.get(citizen.id,{})
+	if result.is_empty(): return ""
+	var peer := display_name(by_id[result.peer])
+	match int(result.kind):
+		FavorKind.NOISE, FavorKind.CLEAR_PATH:
+			if result.avoided: return "I’m giving "+peer+" some space after our argument."
+			return peer+" and I talked it over. We’re all right now."
+		FavorKind.CHECK_IN: return "I checked on "+peer+". They needed a quiet afternoon." if result.sender else peer+" stopped by to check on me."
+		FavorKind.LOST_ITEM: return "I found my missing "+str(Requests.ITEMS[citizen.job])+" with "+peer+"’s help." if result.sender else "I helped "+peer+" find something they dropped."
+		FavorKind.SUPPLIES: return "I brought the parcel to "+peer+" myself." if result.sender else peer+" dropped the supplies off for me."
+		FavorKind.CLEANUP: return peer+" and I cleared the papers the rain left on the path."
+	return ""
+
 func talk(citizen: Resident):
 	if not can_talk(citizen):
 		world.show_notice("They’ve moved on. Wave again when they’re nearby.")
@@ -726,7 +873,8 @@ func talk(citizen: Resident):
 	var greeting: String = PROFILE[citizen.personality][4]
 	if entry.memory in [Memory.NONE,Memory.MET] and entry.heard_day>0 and world.day-int(entry.heard_day)<=NEWS_AGE:
 		if entry.heard==Memory.HELPED: greeting = "A neighbor told me you helped them out. I thought that was kind of you."
-		elif entry.heard==Memory.REBUFFED: greeting = "I think one of my neighbors mentioned you."
+		elif entry.heard==Memory.REBUFFED:
+			greeting = "Someone told me you started a quarrel. There may be more to it." if entry.get("embellished",false) else "I think one of my neighbors mentioned you."
 		elif entry.heard==Memory.SIGHTING: greeting = "Someone saw strange lights the other night. Did you see anything?"
 	elif entry.memory==Memory.HELPED:
 		greeting = "Thanks for helping us sort things out the other day."
@@ -743,6 +891,8 @@ func talk(citizen: Resident):
 		text = "I’m heading back inside for a bit."
 	else:
 		var market_opinion: String = world.plaza_market_story.opinion(citizen.plaza_slot,world.day)
+		var local_news := resolution_line(citizen)
+		if not local_news.is_empty(): text = local_news
 		if not market_opinion.is_empty(): text = market_opinion
 	for pair: String in reunions:
 		var meeting: Dictionary = reunions[pair]
@@ -816,6 +966,7 @@ func friendly_reply(citizen: Resident):
 		var memory: int = Memory.MET if entry.memory == Memory.NONE else entry.memory
 		# A friendly answer grows trust once per day without erasing a remembered favor.
 		entry.memory = memory
+		if not entry.has("event_day"): entry.event_day = entry.last
 		entry.last = world.day
 		entry.trust = mini(int(entry.trust) + 1, 3)
 		if contacts.has(citizen.id) or contacts.size() < MAX_MEMORY:
@@ -859,8 +1010,12 @@ func choose_favor(expected: int, friendly: bool):
 			favor.clear()
 			for citizen in [sender,recipient]:
 				if practical and citizen==recipient and kind!=FavorKind.SUPPLIES: continue
-				if agreed: remember(citizen,Memory.HELPED,1)
-				elif not checking_in: remember(citizen,Memory.REBUFFED,-1)
+				if agreed:
+					remember(citizen,Memory.HELPED,1)
+					affect(citizen,2)
+				elif not checking_in:
+					remember(citizen,Memory.REBUFFED,-1)
+					affect(citizen,-2)
 			var pair := relationship_id(sender.id,recipient.id)
 			if agreed and not practical: bonds.record_repair(pair,world.day)
 			if agreed and not practical and (relationships.has(pair) or relationships.size()<MAX_RELATIONSHIPS):
@@ -918,7 +1073,7 @@ func bit_count(bits: int) -> int:
 
 func snapshot() -> Dictionary:
 	return {"contacts":contacts.duplicate(true),"rapport":household_rapport.duplicate(),
-		"favor":favor.duplicate(),"last_favor_day":last_favor_day,"goodwill":goodwill,"local_reputation":neighborhood_reputation.snapshot(),"last_recycle_day":last_recycle_day,"relationships":relationships.duplicate(),"reunions":reunions.duplicate(true),"bonds":bonds.snapshot()}
+		"favor":favor.duplicate(true),"last_favor_day":last_favor_day,"goodwill":goodwill,"local_reputation":neighborhood_reputation.snapshot(),"last_recycle_day":last_recycle_day,"relationships":relationships.duplicate(),"reunions":reunions.duplicate(true),"bonds":bonds.snapshot(),"resolutions":resolutions.duplicate(true)}
 
 func valid_snapshot(data: Variant, day: int) -> bool:
 	if not data is Dictionary: return false
@@ -940,12 +1095,21 @@ func valid_snapshot(data: Variant, day: int) -> bool:
 		if not valid_pair(pair): return false
 		var meeting: Variant = meetings[pair]
 		if not meeting is Dictionary or not bounded(meeting.get("day"),1,day+1) or not meeting.get("met") is bool: return false
+	var outcomes: Variant = data.get("resolutions",{})
+	if not outcomes is Dictionary or outcomes.size()>residents.size(): return false
+	for id in outcomes:
+		var result: Variant = outcomes[id]
+		if not by_id.has(id) or not result is Dictionary: return false
+		if not by_id.has(result.get("peer")) or result.peer==id or not bounded(result.get("day"),1,day) \
+			or not bounded(result.get("kind"),FavorKind.NOISE,FavorKind.CLEANUP) \
+			or not result.get("avoided") is bool or not result.get("sender") is bool: return false
 	if not saved is Dictionary or not rapport is Dictionary or not task is Dictionary: return false
 	if saved.size()>MAX_MEMORY or rapport.size()>residents.size()/2 or not bounded(last,0,day): return false
 	for id in saved:
 		if not by_id.has(id) or not saved[id] is Dictionary: return false
 		var entry: Dictionary = saved[id]
 		if not bounded(entry.get("heard_hops",1),1,NEWS_HOPS): return false
+		if not bounded(entry.get("event_day",0),0,day) or not entry.get("embellished",false) is bool: return false
 		if not bounded(entry.get("trust"),-3,3) or not bounded(entry.get("suspicion"),0,3) 			or not bounded(entry.get("memory"),Memory.NONE,Memory.SIGHTING) or not bounded(entry.get("heard"),Memory.NONE,Memory.SIGHTING) 			or not bounded(entry.get("last"),0,day) or not bounded(entry.get("heard_day"),0,day): return false
 	for home in rapport:
 		if not bounded(home,0,residents.size()/2-1) or not bounded(rapport[home],-3,3): return false
@@ -953,6 +1117,9 @@ func valid_snapshot(data: Variant, day: int) -> bool:
 	if not by_id.has(task.get("from")) or not by_id.has(task.get("to")) or task.from==task.to: return false
 	if task.get("day")!=last or last<=0 or not bounded(task.get("stage"),Favor.OFFER,Favor.SEARCH) 		or not bounded(task.get("kind"),FavorKind.NOISE,FavorKind.CLEANUP) or not task.get("agreed") is bool:
 		return false
+	if task.has("resolve_at"):
+		var deadline: Variant = task.resolve_at
+		if not deadline is float or not is_finite(deadline) or deadline<=0.0 or deadline>87.0: return false
 	if not requests.places_valid(task): return false
 	var item_count := requests.target_count(task.kind)
 	if item_count>0:
@@ -975,9 +1142,12 @@ func bounded(value: Variant, low: int, high: int) -> bool:
 func restore(data: Dictionary):
 	contacts = data.get("contacts",{}).duplicate(true)
 	household_rapport = data.get("rapport",{}).duplicate()
-	favor = data.get("favor",{}).duplicate()
+	favor = data.get("favor",{}).duplicate(true)
+	if not favor.is_empty() and favor.stage==Favor.OFFER and not favor.has("resolve_at"):
+		favor.resolve_at = minf(87.0,world.day_time+24.0)
 	relationships = data.get("relationships",{}).duplicate()
 	reunions = data.get("reunions",{}).duplicate(true)
+	resolutions = data.get("resolutions",{}).duplicate(true)
 	bonds.restore(data.get("bonds",{}))
 	last_favor_day = data.get("last_favor_day",0)
 	goodwill = data.get("goodwill",0)

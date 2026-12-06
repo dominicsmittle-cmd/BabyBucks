@@ -49,12 +49,14 @@ func run():
 	check_schedules(life)
 	check_outings(life)
 	check_neighbor_visit(life)
+	check_resident_decisions(life)
+	check_town_runs_without_player(life)
 	check_social_play(life)
 	check_weekly_bonds(life)
 	check_practical_favors(life)
 	check_gestures()
 	check_plaza_market(life)
-	if failures==0: print("Resident tap handling, reputation, schedules, relationships, favors, plaza market story, saves and gestures passed.")
+	if failures==0: print("Resident routines, decisions, relationships, autonomous favors, plaza market story, saves and gestures passed.")
 	quit(0 if failures==0 else 1)
 
 func resident_prompt(life: Life):
@@ -255,7 +257,120 @@ func check_neighbor_visit(life: Life):
 	town.reset_civilian_routes()
 	life.relationships.erase(pair)
 
+func check_resident_decisions(life: Life):
+	life.restore({})
+	var citizen := life.residents[0]
+	var neighbor := life.residents[1]
+	var personality := citizen.personality
+	var other_personality := neighbor.personality
+	citizen.personality = Life.Personality.WARM
+	citizen.hunger = .12
+	citizen.fatigue = .55
+	citizen.mood = 2
+	check(life.choose_need(citizen,3,60.0,false)==Life.Need.COMPANY,"A good mood did not favor time with neighbors")
+	citizen.mood = -3
+	check(life.choose_need(citizen,3,60.0,false)!=Life.Need.COMPANY,"A recent disagreement did not affect the next decision")
+	citizen.personality = Life.Personality.ANXIOUS
+	citizen.stress = 4
+	check(life.choose_need(citizen,4,60.0,true)==Life.Need.SHELTER,"A wary resident pushed through rain and stress")
+	citizen.personality = Life.Personality.DISHONEST
+	neighbor.personality = Life.Personality.WARM
+	life.remember(citizen,Life.Memory.REBUFFED,-1)
+	life.share_news(citizen,neighbor,town.day)
+	check(life.contact(neighbor.id).get("embellished",false) and not life.open_to_chat(neighbor),
+		"A dishonest resident's rumor did not influence an unfamiliar neighbor")
+	var acquaintance := life.residents[2]
+	life.remember(acquaintance,Life.Memory.MET,1)
+	life.share_news(citizen,acquaintance,town.day)
+	check(life.contact(acquaintance.id).heard==Life.Memory.NONE,"A resident believed gossip over their own experience")
+	var saved := life.snapshot()
+	life.restore(saved)
+	check(life.contact(neighbor.id).get("embellished",false),"A rumor lost its source's embellishment on reload")
+	var market_resident: Life.Resident
+	for candidate in life.residents:
+		if candidate.plaza_slot>=0 and candidate.job==Day.Job.SHOPPER:
+			market_resident = candidate
+			break
+	if check(market_resident!=null,"No plaza resident can run a shopping errand"):
+		town.day = 5
+		town.day_time = 55.0
+		market_resident.phase = Day.Phase.AFTERNOON
+		market_resident.purpose = Life.Need.ERRAND
+		check(life.begin_outing(market_resident) and market_resident.outing.destination==Trips.Destination.MERCHANT,
+			"An afternoon shopping errand ignored Rowe's open cart")
+		market_resident.outing = null
+		market_resident.last_outing_phase = -1
+		town.day_time = 70.0
+		check(life.begin_outing(market_resident) and market_resident.outing.destination!=Trips.Destination.MERCHANT,
+			"A resident planned to shop after Rowe left")
+		market_resident.outing = null
+	var safe := Vector3(-8,0,2)
+	for other in life.residents: other.actor.hide()
+	citizen.actor.show()
+	citizen.actor.remove_meta("night_step")
+	citizen.actor.position = safe
+	town.teleport_player(safe+Vector3(0,0,.8))
+	town.adventure.hide_action()
+	town.day = 6
+	town.day_time = 52.0
+	life.wave_to(citizen)
+	choose("I’m sorry")
+	check(life.contact(citizen.id).trust==0 and not life.can_apologize(citizen),"An apology did not repair the grudge once per day")
+	town.technology.close_panel()
+	citizen.personality = personality
+	neighbor.personality = other_personality
+	town.reset_civilian_routes()
+	town.day = 3
+
+func check_town_runs_without_player(life: Life):
+	life.restore({})
+	var sender := life.residents[0]
+	var recipient := life.residents[1]
+	var personality := sender.personality
+	var safe := Vector3(-8,0,2)
+	town.teleport_player(Vector3(43,0,-12))
+	town.day_time = 56.0
+	town.rain_today = false
+	sender.personality = Life.Personality.SHORT_TEMPERED
+	for citizen in [sender,recipient]:
+		citizen.actor.show()
+		citizen.actor.remove_meta("night_home")
+		citizen.actor.position = safe+Vector3(citizen.member*1.5,0,0)
+		citizen.need_day = town.day
+		citizen.needs_time = town.day_time
+		citizen.hunger = .12
+		citizen.fatigue = .20
+	var pair := life.relationship_id(sender.id,recipient.id)
+	life.relationships[pair] = -1
+	town.update_local_residents(Life.DECISION_INTERVAL)
+	if check(life.favor.get("from")==sender.id,"An offscreen disagreement waited for the player"):
+		check(sender.mood<0 and life.relationships[pair]<-1,"The offscreen event left no mood or relationship change")
+		var state := life.snapshot()
+		check(life.valid_snapshot(state,town.day),"The open town event could not be saved")
+		var legacy := state.duplicate(true)
+		legacy.favor.erase("resolve_at")
+		life.restore(legacy)
+		check(life.favor.has("resolve_at"),"An offer from an older save could no longer resolve on its own")
+		life.restore(state)
+		var money: int = town.cash_cents()
+		town.day_time = life.favor.resolve_at-.1
+		life.update_choices(town.day,town.day_time,false,Life.DECISION_INTERVAL)
+		check(not life.favor.is_empty(),"An open town event expired before its deadline")
+		town.day_time += .2
+		life.update_choices(town.day,town.day_time,false,Life.DECISION_INTERVAL)
+		check(life.favor.is_empty() and town.cash_cents()==money,"An unclaimed event did not resolve independently of the player")
+		check(life.resolution_line(sender).contains(life.display_name(recipient)),"Residents could not talk about their offscreen decision")
+		var outcome := life.snapshot()
+		check(life.valid_snapshot(outcome,town.day),"The town event outcome could not be saved")
+		life.restore(outcome)
+		check(life.resolution_line(sender).contains("giving"),"Loading lost the grudge left by the unclaimed event")
+		outcome.resolutions[sender.id].peer = "unknown resident"
+		check(not life.valid_snapshot(outcome,town.day),"A town event with an invalid participant survived validation")
+	sender.personality = personality
+	town.reset_civilian_routes()
+
 func check_social_play(life: Life):
+	life.restore({})
 	var from := life.residents[0]
 	var to := life.residents[1]
 	var third := life.residents[2]
@@ -409,6 +524,7 @@ func check_practical_favors(life: Life):
 		if not check(life.create_activity_request(from,to,kind,2),"Could not place a practical favor in the town"): continue
 		life.talk(from)
 		choose("I’ll ask")
+		life.settle_unclaimed_favor(town.day,90.0)
 		var goals = town.technology.goals
 		check(goals.NEIGHBOR_FAVOR in goals.active_quests(),"The accepted practical favor did not reach the robot")
 		var find_count := life.requests.target_count(kind)
