@@ -518,6 +518,7 @@ func _process(delta):
 	plaza_market_story.update_view()
 	town_activities.tick(delta)
 	soundscape.offer_tower()
+	lan_coop.offline_resident.offer_visit()
 	resident_life.update_overheard()
 	resident_life.offer_dialogue()
 	street_scenes.update_cues()
@@ -3233,6 +3234,7 @@ func update_alien(delta: float):
 	update_sanitation(delta)
 	update_office(delta)
 	update_local_residents(delta)
+	lan_coop.offline_resident.advance(delta)
 	update_living_town(delta)
 	update_bike_patrol(delta)
 	patrols.step(delta)
@@ -7480,6 +7482,7 @@ func restore_progress(progress: Dictionary):
 		lan_coop.lots.show_other(coop_player_two.lot,lan_coop.lots.property(coop_player_two.character))
 	else:
 		lan_coop.lots.hide_other()
+	lan_coop.sync_offline_resident()
 
 func nearest_clear_bog_position(position: Vector3) -> Vector3:
 	for distance in [1.0,2.5,4.0,5.5,7.0]:

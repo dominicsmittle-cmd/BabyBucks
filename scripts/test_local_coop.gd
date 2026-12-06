@@ -5,6 +5,8 @@ const Session := preload("res://LanCoopSession.gd")
 const Coop := preload("res://LanCoop.gd")
 const GameScript := preload("res://Main.gd")
 const Activities := preload("res://TownActivities.gd")
+const Appearance := preload("res://AppearanceMenu.gd")
+const Economy := preload("res://TownEconomy.gd")
 const HOST_SAVE := "user://local_coop_test_host.cfg"
 const GUEST_SAVE := "user://local_coop_test_guest.cfg"
 
@@ -41,6 +43,46 @@ func touch_joystick(game: Node3D, pressed: bool, offset: Vector2 = Vector2.ZERO)
 	touch.pressed = pressed
 	touch.position = game.stick_base.get_global_rect().get_center()+offset
 	game._input(touch)
+
+func check_offline_visit(host: Node3D):
+	var buddy: Coop.OfflineResident = host.lan_coop.offline_resident
+	if not is_instance_valid(buddy.actor):
+		check(false,"Player 2 did not become a resident after disconnecting")
+		return
+	var original_time: float = host.day_time
+	var original_position: Vector3 = host.alien.position
+	var profile: Dictionary = host.coop_player_two.character.duplicate(true)
+	check(buddy.has_tent and buddy.porch.distance_to(Coop.Lots.SITES[0])<7.0,"The offline resident did not live at the saved east lot")
+	var rig: Node3D = buddy.actor.get_meta("gobkit_character",null)
+	if is_instance_valid(rig):
+		var tint: Color = rig.wardrobe.get_shader_parameter("color_1")
+		check(rig.get_meta("preset_index")==profile.appearance_preset and rig.hat_mount.get_child_count()==1
+			and tint.is_equal_approx(Appearance.COLORS[0][Economy.OUTFITS[0][2]]),"The offline avatar lost its saved preset, outfit or hat")
+	host.day_time = 20.0
+	host.teleport_player(buddy.porch+Vector3(0,0,1.9))
+	host._process(.02)
+	check(host.town_activities.button.visible and host.town_activities.button.text=="Hang out with Player 2",
+		"Approaching the offline friend did not offer a visit")
+	host.town_activities.button.pressed.emit()
+	check(host.technology.panel.visible and host.technology.panel.heading.text=="Player 2","The offline visit did not open")
+	for button: Button in host.technology.actions.get_children():
+		if button.text=="Take a walk":
+			button.pressed.emit()
+			break
+	check(buddy.walk_until>host.clock,"The offline friend did not agree to take a walk")
+	var at := buddy.actor.position
+	host.teleport_player(buddy.porch+Vector3(0,0,6.0))
+	for step in range(14): host._process(.05)
+	check(buddy.actor.position.z>at.z+1.0,"The offline friend did not walk with the player")
+	host.teleport_player(buddy.porch+Vector3(0,0,30.0))
+	host._process(.02)
+	check(buddy.walk_until==0.0,"The offline friend followed beyond their neighborhood")
+	host.day_time = host.CIVILIAN_EVENING+1.0
+	for step in range(55): buddy.advance(.07)
+	check(not buddy.actor.visible and buddy.actor.position.distance_to(buddy.porch)<.25,"The offline friend did not return home by night")
+	check(host.coop_player_two.character==profile,"Hanging out changed the guest’s saved profile")
+	host.day_time = original_time
+	host.teleport_player(original_position)
 
 func run():
 	DirAccess.remove_absolute(HOST_SAVE)
@@ -100,6 +142,7 @@ func run():
 	check(guest.escape_pod.crash_time>=0.0 and guest.escape_pod.hole()==Coop.Lots.SITES[0],"Player 2 did not crash at the selected east lot")
 	check(host.alien.position.distance_to(Vector3(130,0,28))<.1,"Hosting moved Player 1")
 	check(guest.cash_cents()==0 and guest.fishing_bait==0 and guest.hat_owned.is_empty(),"Player 2 inherited money or items")
+	check(not is_instance_valid(host_lan.offline_resident.actor),"A second copy of the live guest appeared")
 	check(not guest.starter_home and guest.appearance_preset==1,"Player 2 did not start as a fresh character")
 	check(guest.day==host.day and guest.rain_today==host.rain_today,"Guest did not join the host's calendar and weather")
 	check(not host.plaza_market_story.stances.is_empty() and guest.plaza_market_story.snapshot()==host.plaza_market_story.snapshot(),
@@ -226,9 +269,16 @@ func run():
 	check(host.plaza_market_story.plan!=host.plaza_market_story.Plan.PENDING
 		and guest.plaza_market_story.snapshot()==host.plaza_market_story.snapshot(),"The market decision did not reach Player 2")
 	var guest_cash: int = guest.cash_cents()
+	guest.set_appearance_preset(4)
+	guest.hat_owned.append(3)
+	guest.equip_hat(3)
+	guest.town_economy.outfits |= 1
+	guest.town_economy.equip(0)
+	await cycle(host,guest,30)
 	guest_lan.leave_room()
 	await cycle(host,guest,50)
 	check(host_lan.session.state==Session.State.HOSTING and not guest_lan.playing(),"Leaving did not reopen the host’s room")
+	check_offline_visit(host)
 	# The guest’s outdoor clock can tick after returning to solo mode.
 	var solo_after: Dictionary = guest.capture_progress()
 	solo_after.day_time = guest_solo.day_time
@@ -243,10 +293,12 @@ func run():
 	check(host_disk.progress.coop_player_two.character.fishing_bait==8,"The host save did not contain Player 2’s items")
 	host.apply_save_menu_choice(host_disk.progress)
 	check(host.coop_player_two.lot==0 and host.coop_player_two.landed,"Reloading lost the original crash lot")
+	check(is_instance_valid(host_lan.offline_resident.actor),"Loading the host's save didn't bring the offline friend back")
 	check(host_lan.host_room("127.0.0.1"),"Host could not reopen the saved room")
 	guest_lan.session.join("127.0.0.1",host_lan.session.code)
 	await cycle(host,guest,36)
 	check(guest_lan.playing() and guest.escape_pod.crash_time<0.0 and guest.starter_home,"Resuming replayed the crash or reset Player 2")
+	check(not is_instance_valid(host_lan.offline_resident.actor),"Rejoining left an offline copy of Player 2")
 	check(guest.cash_cents()==guest_cash and guest.fishing_bait==8 and guest.house_owned.has(0),"Guest progress did not survive reloading the host save")
 	check(guest.resident_life.neighborhood_score(area)==1 and guest.resident_life.last_recycle_day==played_day,
 		"Player 2 recycling reputation or its daily limit was lost on rejoining")
@@ -263,6 +315,7 @@ func run():
 	check(host_resident.visible,"The plaza resident stayed hidden after co-op ended")
 
 	host.apply_save_menu_choice(host.save_defaults)
+	check(not is_instance_valid(host_lan.offline_resident.actor),"An offline friend followed the host into an unrelated save")
 	host.escape_pod.reset()
 	host.alien.show()
 	host_lan.lot_picker.select(1)
@@ -311,11 +364,17 @@ func run():
 	var ship_quest: int = host.technology.goals.part_quest(stabilizer)
 	check(host.adventure.recovered&(1<<stabilizer) and host.technology.goals.known(ship_quest),
 		"The guest’s new component and lead did not sync to the host")
-	guest_lan.finish_leave()
+	guest_lan.session.stop("Simulated Wi-Fi loss")
+	host_lan.session.deadline = 0
+	await cycle(host,guest,14)
+	check(not host_lan.playing() and not guest_lan.playing(),"The LAN session did not recover from Wi-Fi loss")
+	var west_buddy: Coop.OfflineResident = host_lan.offline_resident
+	check(is_instance_valid(west_buddy.actor) and west_buddy.porch.distance_to(Coop.Lots.SITES[1])<7.0,
+		"After Wi-Fi loss, the friend did not return to the west lot")
 	check(guest.escape_pod.crash_time>=0.0,"Leaving did not restore the guest’s unfinished solo intro")
 	host_lan.finish_leave()
 	DirAccess.remove_absolute(HOST_SAVE)
 	DirAccess.remove_absolute(GUEST_SAVE)
 	if failures==0:
-		print("PASS: LAN discovery, movement, both crash sites, separate cash and items, paid tent upgrades, shared quests and day, save isolation and rejoining.")
+		print("PASS: LAN discovery, shared quests, separate profiles, both crash lots, offline visits, save isolation and rejoining.")
 	quit(0 if failures==0 else 1)

@@ -27,9 +27,12 @@ func spend(price: int) -> bool:
 	return true
 
 func outfit_colors(colors: Array) -> Array:
-	if outfit>=0:
-		colors[0] = OUTFITS[outfit][2]
-		colors[4] = OUTFITS[outfit][3]
+	return colors_for_outfit(colors,outfit)
+
+static func colors_for_outfit(colors: Array, equipped: int) -> Array:
+	if equipped in range(OUTFITS.size()):
+		colors[0] = OUTFITS[equipped][2]
+		colors[4] = OUTFITS[equipped][3]
 	return colors
 
 func show_wardrobe():
