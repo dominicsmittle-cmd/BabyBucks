@@ -42,7 +42,9 @@ jobs:
           cp /tmp/city-kit/*/LICENSE godot/city_kit/LICENSE.txt
           test "$(find godot/city_kit -name '*.glb' | wc -l)" -ge 129
       - name: Prepare rigged Gobkit characters
-        run: python3 scripts/import_gobkit_characters.py
+        run: |
+          command -v python3 >/dev/null 2>&1 || (apt-get update && apt-get install -y python3) || exit 1
+          python3 scripts/import_gobkit_characters.py
       - name: Import furniture nature and survival props
         run: |
           python3 - <<'PY'
