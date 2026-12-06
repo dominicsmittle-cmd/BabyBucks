@@ -1,5 +1,7 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 const Pod := preload("res://EscapePod.gd")
 const Market := preload("res://NeithMarket.gd")
 const Hall := preload("res://HistoryHall.gd")
@@ -29,16 +31,16 @@ const JOBS := [
 		"pay":5,"steps":[[Vector3(-155.1,0,101.9),"Take spare compressor","Old Foundry Yard"],[Vector3(-225.0,0,72.5),"Fit spare to relay","West Woods trail"]]},
 	{"name":"The brass lens","kind":"Evidence recovery","sender":"Moth / signed",
 		"brief":"Area 51 swept the east bank. A brass lens from our convoy is still on the north boardwalk. Pick it up and bring it back to a relay.",
-		"pay":5,"steps":[[Vector3(114.0,0,-146.8),"Recover brass lens","Eastbank north boardwalk"]]},
+		"pay":5,"steps":[[(Vector3(114.0,0,-146.8)+WorldExpansion.EASTBANK_SHIFT),"Recover brass lens","Eastbank north boardwalk"]]},
 	{"name":"A parcel for Iven","kind":"Secret delivery","sender":"Sera / signed",
 		"brief":"The hill receiver left a sealed parcel at the cliffs trailhead. Bring it to Iven at the Undermarket relay.",
 		"pay":4,"steps":[[Vector3(-25.1,0,-85.2),"Pick up sealed parcel","Northside Cliffs trailhead"]]},
 	{"name":"An open door","kind":"Rescue","sender":"Kite / signed",
 		"brief":"An evacuee named Venn is waiting by the edge of the Old Town road. Escort them to the end of the wall, where a resident offered shelter.",
-		"pay":6,"steps":[[Vector3(-242.0,0,-58.0),"Meet Venn","Old Town road"],[Vector3(-242.0,0,-50.0),"Escort Venn to shelter","Old Town road"]]},
+		"pay":6,"steps":[[(Vector3(-242.0,0,-58.0)+WorldExpansion.OLD_TOWN_SHIFT),"Meet Venn","Old Town road"],[(Vector3(-242.0,0,-50.0)+WorldExpansion.OLD_TOWN_SHIFT),"Escort Venn to shelter","Old Town road"]]},
 	{"name":"Objects that sing","kind":"Human research","sender":"Iven / signed",
 		"brief":"Record a human bell and a ferry striker. Some of us are trying to rebuild the sound of the departure bells on Neith.",
-		"pay":4,"steps":[[Vector3(14.5,0,60.6),"Record plaza bell","Community plaza"],[Vector3(204.7,0,-90.6),"Record ferry striker","Eastbank tackle shop"]]},
+		"pay":4,"steps":[[Vector3(14.5,0,60.6),"Record plaza bell","Community plaza"],[(Vector3(204.7,0,-90.6)+WorldExpansion.EASTBANK_SHIFT),"Record ferry striker","Eastbank tackle shop"]]},
 	{"name":"Unclaimed pod core","kind":"Evidence recovery","sender":"Emergency broadcast / unsigned",
 		"brief":"A stranger promises a large payout for collecting a pod core near the Cemetery gate. The packet has no convoy signature.",
 		"pay":11,"steps":[[Vector3(-205.2,0,18.3),"Check unclaimed pod core","Cemetery gate"]]},

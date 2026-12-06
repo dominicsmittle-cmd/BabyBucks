@@ -6,6 +6,7 @@ uniform vec4 deep : source_color = vec4(0.21,0.41,0.46,1.0);
 uniform vec2 center;
 uniform vec2 radius = vec2(1.0);
 uniform bool river = false;
+uniform float west_reach_shift = 0.0;
 uniform float day_light = 1.0;
 varying vec2 world_xz;
 
@@ -16,7 +17,8 @@ void vertex() {
 void fragment() {
 	float rim = length((world_xz-center)/radius);
 	if (river) {
-		rim = abs(world_xz.y+27.0-sin(world_xz.x*0.065)*2.0)/3.4;
+		float reach = world_xz.x-west_reach_shift*(1.0-smoothstep(-268.0,-243.0,world_xz.x));
+		rim = abs(world_xz.y+27.0-sin(reach*0.065)*2.0)/3.4;
 	}
 	float ripples = sin(world_xz.x*1.02+world_xz.y*2.13+sin(world_xz.y*0.42)*1.1-TIME*1.5);
 	float glints = smoothstep(0.69,0.98,ripples)*smoothstep(-0.35,0.96,sin(world_xz.x*.41-world_xz.y*.71+TIME*.45));

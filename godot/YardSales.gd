@@ -1,8 +1,10 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 const Hall := preload("res://HistoryHall.gd")
 const Estate := preload("res://Westwood.gd")
-const SALE_SITES := [Vector3(26,0,10.9),Vector3(-34,0,10.9),Vector3(-197,0,-54)]
+const SALE_SITES := [Vector3(26,0,10.9),Vector3(-34,0,10.9),(Vector3(-197,0,-54)+WorldExpansion.OLD_TOWN_SHIFT)]
 const SELLERS := ["Nora’s Yard Sale","Eli’s Yard Sale","Old Town Yard Sale"]
 const DEALER := Vector3(-70,0,17.95)
 const GOOSE_OWNER := Estate.FRONT_GATE+Vector3(-4.5,0,2.5)

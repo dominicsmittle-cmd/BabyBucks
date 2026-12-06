@@ -1,5 +1,7 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 const Motion := preload("res://ResidentMotion.gd")
 
 const Plaza := preload("res://CommunityPlaza.gd")
@@ -38,7 +40,7 @@ const PORCH_TALES := [
 const PHOTO_SETS := [
 	[
 		[Vector3(-8,1.9,19),Vector3(-8,0,22.2),"A red canopy over the gas pumps."],
-		[Vector3(-227,1.8,-59.1),Vector3(-227,0,-56.5),"A museum with a broad stone doorstep in Old Town."],
+		[(Vector3(-227,1.8,-59.1)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-227,0,-56.5)+WorldExpansion.OLD_TOWN_SHIFT),"A museum with a broad stone doorstep in Old Town."],
 		[Vector3(4,2.1,77.85),Vector3(4,0,79.65),"The double doors on the south side of the Community Center."],
 	],
 	[

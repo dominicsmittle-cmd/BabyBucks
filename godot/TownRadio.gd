@@ -54,4 +54,4 @@ static func build_tower(world: Node3D):
 	map_pin.no_depth_test = true
 	world.add_child(map_pin)
 	map_pin.hide()
-	world.outer_areas.map_labels.append(map_pin)
+	world.outer_areas.map_detail_markers.append(map_pin)

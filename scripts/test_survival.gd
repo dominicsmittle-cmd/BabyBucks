@@ -763,7 +763,7 @@ func check_alien_disguise_and_bunker():
 	for station: Vector3 in town.Area51.Wing.YARD_STATIONS:
 		walk_custody(bunker,[station])
 		town.object_buttons[2].pressed.emit()
-	check(wing.yard_step==3 and town.area51.fog_known,"Yard rounds did not uncover the Graywater drain")
+	check(wing.yard_step==3 and not town.adventure.chapters.fog_active(),"Yard rounds did not uncover the drain, or released the town fog")
 	var held_save: Dictionary = town.capture_progress()
 	var saved_heat := team.heat
 	check(town.valid_saved_progress(held_save),"Containment and the hidden case could not be saved")
@@ -842,9 +842,16 @@ func check_graywater_bypass():
 	var story = town.adventure
 	var cases = story.casebook
 	var bypass: int = cases.graywater_case
+	story.chapters.flags |= story.Chapters.SETTLED
+	story.recovered |= story.bit(story.Part.ANTENNA)
+	town.resident_life.goodwill = 2
 	walk_bog(town.Area51.FOG_REPORT)
 	town.area51.tick(0.0)
 	town.area51.hatch_button.pressed.emit()
+	press_story_option("Start the Graywater investigation")
+	if town.world_cutscenes.active(): town.world_cutscenes.skip.pressed.emit()
+	town.technology.close_panel()
+	town.area51.use_surface_access()
 	var robot = town.technology.robot
 	check(robot.hint.text.contains("fog") and not town.technology.panel.visible
 		and town.technology.goals.sewer_log_read,"The outfall log did not start Graywater through the robot")
@@ -858,11 +865,11 @@ func check_graywater_bypass():
 	check(cases.waypoint_target==story.sites[cases.next_station(bypass)].global_position
 		and robot.route.to_lower().contains("pump note"),"Reading a clue did not advance the route while walking")
 
-	walk_bog(Vector3(138.35,0,-112.6))
+	walk_bog(Vector3(138.35,0,-112.6)+town.WorldExpansion.EASTBANK_SHIFT)
 	inspect_bog_clue(cases.next_station(bypass))
 	check(robot.hint.text.contains("DRAIN"),"The handover note did not identify the pump mode")
 	town.technology.close_panel()
-	walk_bog(Vector3(175.15,0,-112.6))
+	walk_bog(Vector3(175.15,0,-112.6)+town.WorldExpansion.EASTBANK_SHIFT)
 	inspect_bog_clue(cases.next_station(bypass))
 	press_story_option("Main pump, then Drain")
 	check(not cases.done(bypass) and not town.outer_areas.bog_mist.get_shader_parameter("bypass_stopped"),"A wrong setting stopped the west pump")
@@ -881,8 +888,9 @@ func check_graywater_bypass():
 	check(bog.porch_open() and not town.outer_areas.hollis_boards[0].visible and bog.residents[bog.HOLLIS].person.visible,
 		"Hollis did not remove the boards and come out the next morning")
 	town.teleport_player(town.Area51.VENT_EXIT)
-	walk_bog(Vector3(134.2,0,-137.89))
-	walk_bog(Vector3(134.2,0,-144.4))
+	walk_bog(Vector3(156,0,-137.89))
+	walk_bog(Vector3(134.2,0,-137.89)+town.WorldExpansion.EASTBANK_SHIFT)
+	walk_bog(Vector3(134.2,0,-144.4)+town.WorldExpansion.EASTBANK_SHIFT)
 	walk_bog(porch)
 	town.area51.tick(0.0)
 	check(town.area51.hatch_button.text=="Talk to Hollis","Hollis’s porch did not offer a conversation")

@@ -1,72 +1,29 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
 const Water := preload("res://TownWater.gdshader")
 const OuterAreas := preload("res://OuterAreas.gd")
-const MEADOW := Color("#738759")
-const HIGHLAND := Color("#777b5c")
-const WOOD := Color("#536c53")
-const MARSH := Color("#596f59")
 const VERGE := Color("#9e936c")
 const TRACK := Color("#b5a27c")
 const BANK_TRAIL_HALF_WIDTH := .73
+const LAND_TEXTURES := ["spring", "summer", "autumn", "winter"]
 
 var water_surfaces: Array[ShaderMaterial] = []
 var last_light := 1.0
-var land_texture: ImageTexture
-var land_texture_extent := Vector2.ZERO
 var land_material: StandardMaterial3D
-var base_land_image: Image
 var season_textures: Dictionary = {}
 var last_season := -1
 
-func terrain_texture(width: float, depth: float) -> ImageTexture:
-	var extent := Vector2(width,depth)
-	if land_texture_extent==extent and land_texture!=null: return land_texture
-	var clouds := FastNoiseLite.new()
-	clouds.seed = 8921
-	clouds.frequency = .039
-	var details := FastNoiseLite.new()
-	details.seed = 9602
-	details.frequency = .51
-	var tile := Image.create(384,288,false,Image.FORMAT_RGB8)
-	for y in range(tile.get_height()):
-		var z := lerpf(-depth,depth,float(y)/float(tile.get_height()-1))
-		for x in range(tile.get_width()):
-			var px := lerpf(-width,width,float(x)/float(tile.get_width()-1))
-			var wind := clouds.get_noise_2d(px,z)
-			var grain := details.get_noise_2d(px,z)
-			var woods := smoothstep(50.0,125.0,z+13.0*wind)*smoothstep(54.0,153.0,absf(px))
-			var bog := smoothstep(60.0,134.0,px+14.0*wind)*smoothstep(64.0,130.0,-z)
-			var ridge := smoothstep(70.0,152.0,-z+13.0*wind)*(1.0-smoothstep(34.0,86.0,absf(px)))
-			var bank := 1.0-smoothstep(4.0,10.4,absf(z+27.0-sin(px*.065)*2))
-			var grass := MEADOW.lerp(WOOD,woods*.83).lerp(MARSH,bog*.95).lerp(HIGHLAND,ridge*.79)
-			grass = grass.lerp(VERGE,bank*.72)
-			var light := wind*.065+grain*.037
-			tile.set_pixel(x,y,Color(grass.r+light,grass.g+light,grass.b+light))
-	tile.generate_mipmaps()
-	base_land_image = tile
-	season_textures.clear()
-	last_season = -1
-	land_texture = ImageTexture.create_from_image(tile)
-	land_texture_extent = extent
-	return land_texture
+# The map's seasonal color maps are baked for its fixed dimensions.
+func terrain_texture(season: int = 0) -> Texture2D:
+	if not season_textures.has(season):
+		season_textures[season] = load("res://terrain/%s.png" % LAND_TEXTURES[season])
+	return season_textures[season]
 
 func set_season(season: int):
-	if season==last_season: return
+	if season == last_season: return
 	last_season = season
-	if season==0:
-		land_material.albedo_texture = land_texture
-		return
-	if not season_textures.has(season):
-		var image := base_land_image.duplicate() as Image
-		var tint: Color = [Color.WHITE,Color("#b1a06a"),Color("#bb8d57"),Color("#dce6e2")][season]
-		var amount: float = [0.0,.20,.53,.76][season]
-		for y in range(image.get_height()):
-			for x in range(image.get_width()):
-				image.set_pixel(x,y,image.get_pixel(x,y).lerp(tint,amount))
-		image.generate_mipmaps()
-		season_textures[season] = ImageTexture.create_from_image(image)
-	land_material.albedo_texture = season_textures[season]
+	land_material.albedo_texture = terrain_texture(season)
 
 func paint_water(mesh: MeshInstance3D, shape: Vector4, marsh: bool = false, river: bool = false):
 	var material := ShaderMaterial.new()
@@ -74,6 +31,7 @@ func paint_water(mesh: MeshInstance3D, shape: Vector4, marsh: bool = false, rive
 	material.set_shader_parameter("center",Vector2(shape.x,shape.y))
 	material.set_shader_parameter("radius",Vector2(shape.z,shape.w))
 	material.set_shader_parameter("river",river)
+	if river: material.set_shader_parameter("west_reach_shift",WorldExpansion.OLD_TOWN_SHIFT.x)
 	material.set_shader_parameter("shallows",Color("#769388") if marsh else Color("#87b0a2"))
 	material.set_shader_parameter("deep",Color("#466465") if marsh else Color("#367182"))
 	mesh.material_override = material
@@ -116,10 +74,10 @@ func stitch_town(world: Node3D):
 		roadside_walk(world,world.outer_areas.access_roads[i],4.5 if i==0 or i==2 else -4.5)
 	for bank in [-1.0,1.0]:
 		var path := PackedVector3Array()
-		for x in range(-203,162):
+		for x in range(floori(world.BRIDGES[0])-34,247):
 			path.append(bank_trail_point(world,x,bank))
 		walk(world,path,BANK_TRAIL_HALF_WIDTH,.069)
-		for bridge in [-197.0,-145.0,-53.0,60.0,145.0]:
+		for bridge in world.BRIDGES.slice(0,5):
 			var landing := bank_trail_point(world,bridge,bank)
 			var stripes := PackedVector3Array()
 			for i in range(7):

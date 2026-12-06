@@ -1,5 +1,11 @@
 extends Node3D
 
+signal startup_progress(percent: int, stage: String)
+signal startup_finished
+
+const STARTUP_FRAME_BUDGET_MS := 28
+var startup_frame_started := 0
+
 var walkers: Array[Node3D] = []
 const ResidentLife := preload("res://ResidentLife.gd")
 const ResidentMotion := preload("res://ResidentMotion.gd")
@@ -12,8 +18,9 @@ var clock := 0.0
 var office_workers: Array[Node3D] = []
 var office_routes: Array[PackedVector3Array] = []
 const CIVILIAN_EVENING := 93.75
-const MAP_HALF_WIDTH := 255.0
-const MAP_HALF_DEPTH := 195.0
+const WorldExpansion := preload("res://WorldExpansion.gd")
+const MAP_HALF_WIDTH := WorldExpansion.HALF_WIDTH
+const MAP_HALF_DEPTH := WorldExpansion.HALF_DEPTH
 const GROUND_HALF_WIDTH := MAP_HALF_WIDTH+5.0
 const GROUND_HALF_DEPTH := MAP_HALF_DEPTH+5.0
 const OuterAreas := preload("res://OuterAreas.gd")
@@ -61,9 +68,9 @@ const HomeLot := preload("res://HomeLot.gd")
 var lot: HomeLot
 var indoor_contacts: Array[Dictionary] = []
 var ranger_recovered := false
-const ROAD_END := 236.0
-const TRAFFIC_EDGE := 280.0
-const TRAFFIC_PORTAL := 277.0
+const ROAD_END := MAP_HALF_WIDTH-11.0
+const TRAFFIC_EDGE := MAP_HALF_WIDTH+25.0
+const TRAFFIC_PORTAL := TRAFFIC_EDGE-3.0
 const TRAFFIC_MODELS := ["taxi","van","sedan-sports","delivery"]
 const CROSSWALK_STOP_LINE := 3.8
 const CROSSWALK_BRAKE_RANGE := 6.0
@@ -177,15 +184,18 @@ func mesh_at(mesh: Mesh, p: Vector3, tint: Color, parent: Node3D = self) -> Mesh
 	if parent.has_meta("no_character_shadow") or (parent.get_parent() is Node3D and parent.get_parent().has_meta("no_character_shadow")):
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = tint
-	mat.roughness = 1.0
-	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
-	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	if mesh is BoxMesh and mesh.size.x > 100 and mesh.size.z > 100:
-		mat.albedo_texture = surface_texture(tint)
-		mat.uv1_scale = Vector3(24,24,24)
-	node.material_override = district_art.surface("asphalt",tint) if tint==DistrictArt.ASPHALT else mat
+	if tint == DistrictArt.ASPHALT:
+		node.material_override = district_art.surface("asphalt",tint)
+	else:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = tint
+		mat.roughness = 1.0
+		mat.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
+		mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		if mesh is BoxMesh and mesh.size.x > 100 and mesh.size.z > 100:
+			mat.albedo_texture = surface_texture(tint)
+			mat.uv1_scale = Vector3(24,24,24)
+		node.material_override = mat
 	parent.add_child(node)
 	node.position = p
 	return node
@@ -193,12 +203,12 @@ func mesh_at(mesh: Mesh, p: Vector3, tint: Color, parent: Node3D = self) -> Mesh
 var box_meshes: Dictionary = {}
 var ball_mesh := SphereMesh.new()
 
-func box(p: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
+func box(p: Vector3, dimensions: Vector3, tint: Color, parent: Node3D = self) -> MeshInstance3D:
 	if not box_meshes.has(dimensions):
 		var mesh := BoxMesh.new()
 		mesh.size = dimensions
 		box_meshes[dimensions] = mesh
-	return mesh_at(box_meshes[dimensions],p,tint)
+	return mesh_at(box_meshes[dimensions],p,tint,parent)
 
 func ball(p: Vector3, dimensions: Vector3, tint: Color, parent: Node3D = self) -> MeshInstance3D:
 	var n := mesh_at(ball_mesh,p,tint,parent)
@@ -212,6 +222,7 @@ func group_since(parent: Node3D, start: int):
 		n.reparent(parent)
 
 func _ready():
+	startup_frame_started = Time.get_ticks_msec()
 	ball_mesh.radial_segments = 12
 	ball_mesh.rings = 6
 	var env := WorldEnvironment.new()
@@ -222,6 +233,8 @@ func _ready():
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#fff1de")
 	env.environment.ambient_light_energy = 0.48
+	env.environment.fog_light_color = Color("#adbdc4")
+	env.environment.fog_sky_affect = .55
 	add_child(env)
 	var sun := DirectionalLight3D.new()
 	sunlight = sun
@@ -245,6 +258,7 @@ func _ready():
 	camera.current = true
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	OuterAreas.build_land(self,GROUND_HALF_WIDTH,GROUND_HALF_DEPTH)
+	await startup_step(14,"Building the neighborhood")
 	var paving := PackedVector3Array()
 	for i in range(-162,163): paving.append(Vector3(i*1.2,0,1.55))
 	repeated_road_boxes(paving,Vector3(1.17,.22,1.6),Color("#b5ada0"))
@@ -310,6 +324,7 @@ func _ready():
 	add_child(rain_mesh)
 	rain_mesh.hide()
 
+	await startup_step(21,"Preparing the starter property")
 	var facade_start := get_child_count()
 	box(Vector3(-2,1,-3.25),Vector3(.85,2,.12),Color("#77513b"))
 	for x in [-3.65,-.35]:
@@ -413,35 +428,46 @@ func _ready():
 		box(Vector3(hx,1.5,3.0),Vector3(.09,3,.09),Color("#48545b"))
 		box(Vector3(hx,3,3.35),Vector3(.28,.16,.8),Color("#48545b"))
 		box(Vector3(hx,2.89,3.6),Vector3(.24,.08,.35),Color("#ffe4a1"))
+	await startup_step(26,"Building the neighborhood")
 	district_art.storefronts(self)
 	district_art.starter_yard(self)
 	build_loop_road()
 	build_backyards()
 	blueprint_details()
+	await startup_step(30,"Preparing roads and traffic")
 	seed_frontage_traffic()
 	build_town_exits()
 	neighborhood_details()
 	street_polish()
 	garden_finish()
+	await startup_step(34,"Opening the town center")
 	build_office()
 	final_neighborhood()
 	build_neighborhood_part_one()
 	improve_business_access()
+	await startup_step(38,"Planting the outskirts")
 	build_wild_edges()
+	await startup_step(42,"Getting residents ready")
 	build_living_town()
 	build_main_crosswalks()
 	build_shop_owners()
 	build_laundry_crew()
 	build_new_destinations()
 	build_riverside_district()
+	await startup_step(46,"Connecting the outer roads")
 	build_outer_loop()
+	await startup_step(50,"Building the outer districts")
 	build_outer_districts()
-	outer_areas.build(self)
+	await startup_step(54,"Building the forest and lake")
+	await outer_areas.build(self)
+	await startup_step(62,"Joining the town paths")
 	landscape.stitch_town(self)
+	await startup_step(66,"Preparing buses and patrols")
 	build_road_network()
 	build_bus_routes()
 	patrols.setup(self,bus_graph)
 	setup_ambulance()
+	await startup_step(71,"Opening community services")
 	build_sanitation()
 	build_residential_details()
 	build_community_update()
@@ -474,8 +500,11 @@ func _ready():
 				ball(Vector3(0,1.58,-.34),Vector3(.55,.075,.55),hat_color,person)
 		if i%3==0:
 			ball(Vector3(0,.86,-.28),Vector3(.48,.58,.28),hat_color,person)
-	setup_alien()
+	await startup_step(76,"Setting up your character")
+	await setup_alien()
+	await startup_step(92,"Bringing the town to life")
 	setup_ambient_wildlife()
+	await startup_step(95,"Setting up residents and audio")
 	resident_life.setup(self)
 	street_scenes.setup(self)
 	pod_link.setup(self)
@@ -484,10 +513,20 @@ func _ready():
 	add_child(soundscape)
 	soundscape.setup(self)
 	options_menu.set_audio_credits(soundscape.catalog)
+	await startup_step(98,"Checking your save")
 	save_defaults = capture_progress()
 	if not load_progress(): escape_pod.start_crash()
 	spawn_litter()
 	save_ready = true
+	startup_finished.emit()
+
+func startup_step(percent: int, stage: String):
+	# Direct scene users can still initialize the world synchronously.
+	if not startup_progress.has_connections(): return
+	startup_progress.emit(percent,stage)
+	if Time.get_ticks_msec()-startup_frame_started >= STARTUP_FRAME_BUDGET_MS:
+		await get_tree().process_frame
+		startup_frame_started = Time.get_ticks_msec()
 
 func _process(delta):
 	lan_coop.tick(delta)
@@ -519,6 +558,7 @@ func _process(delta):
 		return
 	if lan_coop.playing(): lan_coop.restore_plaza_residents()
 	update_alien(delta)
+	update_story_fog()
 	if lan_coop.playing(): lan_coop.hide_solo_plaza_residents()
 	if adventure.event_scenes.update(delta):
 		resident_life.invitation.hide()
@@ -549,6 +589,7 @@ func _process(delta):
 		player_art.animate(delta,alien_stride,moving)
 
 var prop_scenes: Dictionary = {}
+var prop_bounds: Dictionary = {}
 var vegetation_materials: Dictionary = {}
 
 func prop_scene(path: String) -> PackedScene:
@@ -574,26 +615,22 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 	var holder := Node3D.new()
 	parent.add_child(holder)
 	holder.add_child(model)
-	var bounds := AABB()
-	var found := false
-	for child in model.find_children("*","MeshInstance3D",true,false):
-		var mesh_node := child as MeshInstance3D
-		if asset.begins_with("tree") or asset == "plant-bush":
-			for surface in range(mesh_node.mesh.get_surface_count()):
-				var original := mesh_node.mesh.surface_get_material(surface) as StandardMaterial3D
-				if original != null:
-					var key := original.get_instance_id()
-					if not vegetation_materials.has(key):
-						var mat := original.duplicate() as StandardMaterial3D
-						mat.albedo_color = Color("#795238") if original.albedo_color.r > original.albedo_color.g * 1.1 else Color("#688954")
-						vegetation_materials[key] = mat
-					mesh_node.set_surface_override_material(surface,vegetation_materials[key])
-		var local_transform := holder.global_transform.affine_inverse() * mesh_node.global_transform
-		var mesh_bounds: AABB = local_transform * mesh_node.get_aabb()
-		bounds = bounds.merge(mesh_bounds) if found else mesh_bounds
-		found = true
+	var recolor := tree or asset == "plant-bush"
+	var measure := not prop_bounds.has(path)
+	var bounds: AABB = prop_bounds.get(path,AABB())
+	if measure or recolor:
+		var meshes := model.find_children("*","MeshInstance3D",true,false)
+		var to_holder := holder.global_transform.affine_inverse() if measure else Transform3D.IDENTITY
+		for part in meshes:
+			var mesh_node := part as MeshInstance3D
+			if recolor:
+				tint_vegetation(mesh_node)
+			if measure:
+				var mesh_bounds := (to_holder * mesh_node.global_transform) * mesh_node.get_aabb()
+				bounds = mesh_bounds if mesh_node == meshes[0] else bounds.merge(mesh_bounds)
+		prop_bounds[path] = bounds
 	var span := maxf(bounds.size.x,maxf(bounds.size.y,bounds.size.z))
-	if not found or span < .001:
+	if span < .001:
 		holder.queue_free()
 		return false
 	var factor := extent / span
@@ -604,6 +641,17 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 		var cover := register_cover(site,radius,maxf(.22,radius*.26))
 		track_yard_tree(LanCoop.Lots.yard_at(site),[holder],[cover])
 	return true
+
+func tint_vegetation(mesh_node: MeshInstance3D):
+	for surface in range(mesh_node.mesh.get_surface_count()):
+		var original := mesh_node.mesh.surface_get_material(surface) as StandardMaterial3D
+		if original == null: continue
+		var key := original.get_instance_id()
+		if not vegetation_materials.has(key):
+			var mat := original.duplicate() as StandardMaterial3D
+			mat.albedo_color = Color("#795238") if original.albedo_color.r > original.albedo_color.g * 1.1 else Color("#688954")
+			vegetation_materials[key] = mat
+		mesh_node.set_surface_override_material(surface,vegetation_materials[key])
 
 func build_backyards():
 	# Enclose the actual rear gardens, rather than fencing in front of furniture.
@@ -795,7 +843,7 @@ func pan_camera(relative: Vector2):
 	view_camera.position = camera_focus + map_offset()
 
 func map_offset() -> Vector3:
-	return Vector3(36,90,132)*(3.7 if wall_map_open else 1.0)
+	return Vector3(20,455,325) if wall_map_open else Vector3(36,90,132)
 
 func _input(event: InputEvent):
 	if world_cutscenes.active() or area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
@@ -832,7 +880,7 @@ func _unhandled_input(event: InputEvent):
 			fingers[event.index] = event.position
 			var new_distance: float = fingers[ids[0]].distance_to(fingers[ids[1]])
 			if old_distance > 4 and new_distance > 4:
-				view_camera.size = clampf(view_camera.size * old_distance / new_distance,7,440)
+				view_camera.size = clampf(view_camera.size * old_distance / new_distance,7,wall_map_max_zoom)
 		elif fingers.size() == 1:
 			fingers[event.index] = event.position
 			pan_camera(event.relative)
@@ -840,9 +888,9 @@ func _unhandled_input(event: InputEvent):
 		pan_camera(event.relative)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			view_camera.size = clampf(view_camera.size*.9,7,440)
+			view_camera.size = clampf(view_camera.size*.9,7,wall_map_max_zoom)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			view_camera.size = clampf(view_camera.size*1.1,7,440)
+			view_camera.size = clampf(view_camera.size*1.1,7,wall_map_max_zoom)
 
 func yield_to_side_route(car: Node3D, dir: float, lane: float) -> bool:
 	for other in traffic:
@@ -1670,12 +1718,12 @@ func setup_ambient_wildlife():
 		spawn_wildlife("duck",Vector3(x,0,river_z(x)),8.5,31+i)
 	spawn_wildlife("deer",Vector3(111,0,132),13.0,92)
 	spawn_wildlife("deer",Vector3(140,0,144),12.0,93)
-	spawn_wildlife("deer",Vector3(-132,0,61),14.0,94)
+	spawn_wildlife("deer",WorldExpansion.WEST_MEADOW,14.0,94)
 	spawn_wildlife("fox",Vector3(191,0,109),13.5,76)
-	spawn_wildlife("fox",Vector3(-81,0,51),9.0,77)
+	spawn_wildlife("fox",WorldExpansion.PARK_MEADOW,11.0,77)
 	spawn_wildlife("rabbit",Vector3(70,0,126),8.0,431)
 	spawn_wildlife("rabbit",Vector3(-30,0,123),8.0,432)
-	spawn_wildlife("rabbit",Vector3(100,0,83),9.0,433)
+	spawn_wildlife("rabbit",WorldExpansion.EAST_MEADOW,9.0,433)
 
 func spawn_wildlife(kind: String, home: Vector3, territory: float, seed_value: int, route: Array = []):
 	var animal := LandWildlife.new()
@@ -1848,7 +1896,7 @@ func build_living_town():
 
 func update_living_town(delta: float):
 	for lamp in town_lights:
-		lamp.visible = day_time >= 93.75 and day_time < 150 or rain_today
+		lamp.visible = day_time >= 93.75 and day_time < 150 or rain_today or adventure.chapters.fog_active()
 	if not is_instance_valid(postal_worker): return
 	if postal_delivered and postal_step == 0: return
 	if day_time < 8: return
@@ -2977,11 +3025,14 @@ func setup_alien():
 	setup_home_mode(root)
 	setup_hat_cart(root)
 	setup_fishing_controls(root)
+	await startup_step(79,"Preparing your home")
 	setup_interior(root)
 	setup_police(root)
 	shop_life.world = self
+	await startup_step(82,"Opening shops and services")
 	setup_business_rooms()
 	shop_life.setup(self,root)
+	await startup_step(86,"Preparing the districts")
 	forest.setup(self)
 	bog_town.setup(self)
 	maple_park.setup(self)
@@ -3000,6 +3051,7 @@ func setup_alien():
 	technology.setup(self,root)
 	adventure.setup(self,root)
 	escape_pod.setup(self,root)
+	await startup_step(89,"Preparing town quests")
 	area51.setup(self,root)
 	neith.setup(self,root)
 	disguise.setup(self,root)
@@ -3132,6 +3184,7 @@ func update_alien(delta: float):
 	adventure.quarry.tick(delta)
 	if house_co_owner.panel.visible: return
 	adventure.tick(delta)
+	if world_cutscenes.active(): return
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible:
 		southside.animate_conversation(delta)
 		if shop_life.panel.visible and Southside.venue_site(active_business)>=0:
@@ -3144,6 +3197,7 @@ func update_alien(delta: float):
 		return
 	player_stun.stun_cooldown = maxf(0.0,player_stun.stun_cooldown-delta)
 	if wall_map_open:
+		outer_areas.update_map_names(view_camera)
 		update_wildlife(delta,camera_focus,true)
 	if wall_map_open or load_menu.visible or options_menu.visible or bus_picker.visible or appearance_menu.visible:
 		escape_pod.hide_actions()
@@ -3342,11 +3396,12 @@ func update_water_view(delta: float):
 	update_daylight()
 
 func update_sidewalk_walkers(delta: float):
+	var fogged := adventure.chapters.fog_active()
 	for i in range(walkers.size()):
 		var person := walkers[i]
 		var evening := 87.0+float(i%8)*.65
 		var direction: float = person.get_meta("walk_dir",1.0)
-		if day_time>=evening:
+		if day_time>=evening or (fogged and i%5!=0):
 			if not person.visible: continue
 			if person.get_meta("crossing",false) and walk_crossing(person,delta,i): continue
 			if not person.has_meta("night_exit"):
@@ -3461,11 +3516,11 @@ const BUS_STOPS := [
 	{"name":"Maple Lake","shelter":Vector3(61,0,79.48),"bay":Vector3(61,0,77.9),"road_z":75.0,"branch":BusBranch.MAPLE_LAKE},
 	{"name":"Pinewatch Forest","shelter":Vector3(158,0,72.64),"bay":Vector3(158,0,71.14),"road_z":68.0,"branch":BusBranch.PINEWATCH},
 	{"name":"Northside Cliffs","shelter":NorthsideCliffs.BUS_PLATFORM,"bay":Vector3(-30,0,-91.14),"road_z":-88.0,"branch":BusBranch.CLIFFS,"color":Color("#846752")},
-	{"name":"Forgotten Town","shelter":Vector3(158,0,-89.96),"bay":Vector3(158,0,-88.42),"road_z":-85.0,"branch":BusBranch.FORGOTTEN_TOWN},
-	{"name":"Southside","shelter":Vector3(-164,0,101.04),"bay":Vector3(-164,0,102.58),"road_z":106.0,"branch":BusBranch.SOUTHSIDE},
+	{"name":"Forgotten Town","shelter":(Vector3(158,0,-89.96)+WorldExpansion.EASTBANK_SHIFT),"bay":(Vector3(158,0,-88.42)+WorldExpansion.EASTBANK_SHIFT),"road_z":-85.0,"branch":BusBranch.FORGOTTEN_TOWN},
+	{"name":"Southside","shelter":(Vector3(-164,0,101.04)+WorldExpansion.SOUTHSIDE_SHIFT),"bay":(Vector3(-164,0,102.58)+WorldExpansion.SOUTHSIDE_SHIFT),"road_z":Southside.BAY.z,"branch":BusBranch.SOUTHSIDE},
 	{"name":"Westwood Mall","shelter":Vector3(-108,0,-94.30),"bay":Vector3(-108,0,-96.0),"road_z":-99.0,"branch":BusBranch.MARKET,"color":Color("#886749")},
 	{"name":"Bait & Tackle","shelter":Vector3(-73.6,0,-38.05),"bay":Vector3(-73.6,0,-36.48),"road_z":-33.4,"branch":BusBranch.TACKLE},
-	{"name":"Historic Old Town","shelter":Vector3(-174,0,-74.34),"bay":Vector3(-174,0,-75.84),"road_z":-79.0,"branch":BusBranch.OLD_TOWN,"color":Color("#976951")},
+	{"name":"Historic Old Town","shelter":(Vector3(-174,0,-74.34)+WorldExpansion.OLD_TOWN_SHIFT),"bay":(Vector3(-174,0,-75.84)+WorldExpansion.OLD_TOWN_SHIFT),"road_z":-79.0,"branch":BusBranch.OLD_TOWN,"color":Color("#976951")},
 	{"name":"Cemetery","shelter":Vector3(-213,0,9.30),"bay":Vector3(-213,0,7.65),"road_z":4.7,"color":Color("#647568")},
 	{"name":"Quarry Gate","shelter":Vector3(-77,0,89.78),"bay":Vector3(-77,0,88.13),"road_z":85.0,"branch":BusBranch.QUARRY,"color":Color("#8f754f")},
 ]
@@ -4620,6 +4675,9 @@ const HISTORY_HALL := 26
 const AUCTION_HOUSE := 27
 const OLD_TOWN_FIRST := 34
 const OLD_TOWN_CELLAR := OLD_TOWN_FIRST+HistoricOldTown.Rooms.Room.CELLAR
+const RUINS_CATACOMBS := OLD_TOWN_CELLAR+1
+const RuinsSurface := preload("res://RuinsSurface.gd")
+var ruins_caches := 0
 const HistoryHall := preload("res://HistoryHall.gd")
 const QuarryMine := preload("res://QuarryMine.gd")
 const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
@@ -4628,12 +4686,12 @@ var mall_room: Node3D
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
 	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
-	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall","Auction House"] + Southside.EXTRA_NAMES + HistoricOldTown.Rooms.NAMES
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall","Auction House"] + Southside.EXTRA_NAMES + HistoricOldTown.Rooms.NAMES + ["Ruins Catacombs"]
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),CommunityPlaza.DOOR,Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
 	Vector3(76,0,19.98),Vector3(48,0,32.44),Vector3(-76,0,18.32),Vector3(-68,0,-59.5),
-	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR,AuctionHouse.FRONT] + Southside.EXTRA_DOORS + OldTownArt.DOORS + [HistoryHall.DOOR]
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR,AuctionHouse.FRONT] + Southside.EXTRA_DOORS + OldTownArt.DOORS + [HistoryHall.DOOR] + [RuinsSurface.ENTRANCE]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -4707,9 +4765,7 @@ func open_appearance_menu():
 	appearance_menu.open(gobkit_cast,appearance_preset,appearance_colors())
 
 func room_piece(parent: Node3D,pos: Vector3,dimensions: Vector3,tint: Color) -> MeshInstance3D:
-	var shape := BoxMesh.new()
-	shape.size = dimensions
-	return mesh_at(shape,pos,tint,parent)
+	return box(pos,dimensions,tint,parent)
 
 func setup_business_rooms():
 	mall_room = Node3D.new()
@@ -4735,21 +4791,23 @@ func setup_business_rooms():
 			business_rooms.append(room)
 			continue
 		add_child(room)
-		if i==QUARRY_MINE:
-			room.position = Vector3(150,0,294)
-			quarry_mine.build(self,room)
+		if i==RUINS_CATACOMBS:
+			room.position = Vector3(0,-30,450)
+			adventure.ruins.catacombs.room = room
 			room.hide()
 			business_rooms.append(room)
 			continue
-		if i==RUINS_VAULT:
-			room.position = Vector3(177,0,294)
-			adventure.ruins.build_vault(self,room)
-			room.hide()
-			business_rooms.append(room)
-			continue
-		if i==AREA_51:
-			room.position = Vector3(246,0,294)
-			Area51.build_room(self,room)
+		if i in [QUARRY_MINE,RUINS_VAULT,AREA_51]:
+			match i:
+				QUARRY_MINE:
+					room.position = Vector3(150,0,294)
+					quarry_mine.room = room
+				RUINS_VAULT:
+					room.position = Vector3(177,0,294)
+					adventure.ruins.world = self
+					adventure.ruins.room = room
+				AREA_51:
+					room.position = Vector3(246,0,294)
 			room.hide()
 			business_rooms.append(room)
 			continue
@@ -4853,7 +4911,7 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 		direction = view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y
 	if direction.z>=-.12: return
 	for i in range(business_doors.size()):
-		if i in [ShopLife.Venue.RETIRED_BANK,RUINS_VAULT,AREA_51,NEITH_MARKET,OLD_TOWN_CELLAR]: continue
+		if i in [ShopLife.Venue.RETIRED_BANK,RUINS_VAULT,AREA_51,NEITH_MARKET,OLD_TOWN_CELLAR,RUINS_CATACOMBS]: continue
 		if i in WestwoodMarket.DEPARTMENTS and i!=ShopLife.Venue.HOUSE_CO: continue
 		if near_business_door(i):
 			if i==QUARRY_MINE and adventure.quarry.after_hours():
@@ -4866,9 +4924,20 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 			enter_business_room(i)
 			return
 
+func prepare_business_room(index: int):
+	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51]: return
+	var room := business_rooms[index]
+	if room.has_meta("interior_built"): return
+	match index:
+		QUARRY_MINE: quarry_mine.build(self,room)
+		RUINS_VAULT: adventure.ruins.build_vault(self,room)
+		AREA_51: area51.build_interior(room)
+	room.set_meta("interior_built",true)
+
 func enter_business_room(index: int, via_hatch: bool = false):
 	escape_pod.hide_actions()
 	if active_business>=0: leave_business_room()
+	prepare_business_room(index)
 	cancel_bus_trip()
 	end_police_contact(5.0)
 	close_fishing()
@@ -4916,6 +4985,9 @@ func update_business_room(delta: float):
 	var motion := (player_motion()).limit_length()
 	var direction := right.normalized()*motion.x-forward.normalized()*motion.y
 	var step := direction*delta*walking_pace(2.8)
+	if active_business==RUINS_CATACOMBS:
+		adventure.ruins.catacombs.update_room(delta,step,direction)
+		return
 	if active_business==NEITH_MARKET:
 		var local := alien.position-room.position
 		local = neith.market.walk(local,Vector3(step.x,0,0))
@@ -5075,6 +5147,9 @@ func leave_business_room(via_service: bool = false):
 	if index==RUINS_VAULT:
 		adventure.ruins.leave()
 		exit = adventure.vault_surface_exit()
+	if index==RUINS_CATACOMBS:
+		adventure.ruins.catacombs.leave()
+		exit = adventure.ruins.catacombs.surface_exit()
 	if index==AREA_51: exit = area51.surface_exit(via_service)
 	if index==NEITH_MARKET: view_camera.environment = null
 	if at_mall: exit = WestwoodMarket.EXIT_AT
@@ -5091,7 +5166,13 @@ func refresh_season():
 	rain_streak.size = Vector3(.065,.065,.065) if season==3 else Vector3(.025,.35,.025)
 	rain_material.albedo_color = Color("#f4f8ff") if season==3 else Color("#a5c7dc")
 
+func update_story_fog():
+	var environment := day_environment.environment
+	environment.fog_enabled = adventure.chapters.fog_active() and not inside_mode and not escape_pod.inside 		and not at_home_mode and active_business<0 and not jailed and not wall_map_open
+	if environment.fog_enabled: environment.fog_density = .0055
+
 func update_daylight(at_time: float = -1.0):
+	update_story_fog()
 	var time := day_time if at_time<0.0 else at_time
 	var hour := fposmod(6.0+time/150.0*24.0,24.0)
 	var daylight := smoothstep(6.0,8.0,hour)*(1.0-smoothstep(21.0,23.5,hour))
@@ -5975,6 +6056,9 @@ func setup_object_controls(root: Control):
 		b.pressed.connect(object_action.bind(i))
 
 func object_action(i: int):
+	if active_business==RUINS_CATACOMBS:
+		adventure.ruins.catacombs.room_action(i)
+		return
 	if active_business==AUCTION_HOUSE:
 		if i==0: auction.show_counter()
 		return
@@ -6349,10 +6433,13 @@ func can_step_on_land(from: Vector3, to: Vector3, allow_water: bool = false) -> 
 	if not NorthsideCliffs.walkable(from,to): return false
 	if WestDistricts.in_quarry_cut(from) or WestDistricts.in_quarry_cut(to):
 		if absf(ground_height(from)-ground_height(to))>Vector2(to.x-from.x,to.z-from.z).length()*.94: return false
+	var terrace_rise := absf(RuinsSurface.height(to)-RuinsSurface.height(from))
+	if terrace_rise>Vector2(to.x-from.x,to.z-from.z).length()*.65: return false
 	return allow_water or not OuterAreas.in_district_water(to) or OuterAreas.in_district_water(from)
 
 func ground_height(at: Vector3) -> float:
-	return WestDistricts.quarry_height(at) if WestDistricts.in_quarry_cut(at) else NorthsideCliffs.height(at)
+	if WestDistricts.in_quarry_cut(at): return WestDistricts.quarry_height(at)
+	return maxf(RuinsSurface.height(at),NorthsideCliffs.height(at))
 
 var road_graph := AStar3D.new()
 var road_branches: Array[Curve3D] = []
@@ -6422,6 +6509,11 @@ func build_road_network():
 			var nodes := add_road(access)
 			connect_roads(spine,nodes,access.get_point_position(0))
 			road_nodes[access] = nodes
+
+	var country := outer_areas.countryside_road
+	var country_nodes := add_road(country)
+	connect_roads(main_nodes,country_nodes,country.get_point_position(0))
+	connect_roads(road_nodes[outer_areas.access_roads[3]],country_nodes,country.get_point_position(country.point_count-1))
 
 	var park := outer_areas.park_road
 	var park_nodes := add_road(park)
@@ -6733,7 +6825,9 @@ func park_road_clearance(p: Vector3) -> bool:
 		or AuctionDistrict.clears_vegetation(outer_areas.park_road,p,1.25)
 
 func river_z(x: float) -> float:
-	return -27.0+sin(x*.065)*2.0
+	# Keep the ferry landing against the riverbank in the western reach.
+	var reach := x-WorldExpansion.OLD_TOWN_SHIFT.x*(1.0-smoothstep(-268.0,-243.0,x))
+	return -27.0+sin(reach*.065)*2.0
 
 func bridge_distance(x: float) -> float:
 	var distance := INF
@@ -6913,6 +7007,9 @@ func attach_worn_hat():
 var wall_map_open := false
 var wall_map_route := false
 var wall_map_close: Button
+var wall_map_environment: Environment
+var previous_map_environment: Environment
+var wall_map_max_zoom := 560.0
 
 func setup_wall_map(root: Control):
 	room_piece(interior_room,Vector3(0,1.35,-2.39),Vector3(1.55,.95,.07),Color("#79563c"))
@@ -6922,6 +7019,7 @@ func setup_wall_map(root: Control):
 		room_piece(interior_room,Vector3(x,1.35,-2.29),Vector3(.065,.8,.025),Color("#a39b8a"))
 	for y in [1.12,1.65]:
 		room_piece(interior_room,Vector3(0,y,-2.29),Vector3(1.4,.055,.025),Color("#a39b8a"))
+	outer_areas.build_map_labels(root)
 	wall_map_close = Button.new()
 	root.add_child(wall_map_close)
 	wall_map_close.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -6951,8 +7049,17 @@ func open_wall_map(navigation: bool = false):
 	home_controls.hide()
 	apply_home_actions(["","",""])
 	reset_camera()
+	previous_map_environment = view_camera.environment
+	wall_map_environment = day_environment.environment.duplicate()
+	wall_map_environment.background_mode = Environment.BG_COLOR
+	wall_map_environment.background_color = Color("#a1dfe7")
+	wall_map_environment.fog_enabled = false
+	wall_map_environment.adjustment_enabled = true
+	wall_map_environment.adjustment_saturation = 1.16
+	wall_map_environment.adjustment_contrast = 1.06
+	view_camera.environment = wall_map_environment
 	fit_town_map()
-	outer_areas.show_map_names(true)
+	outer_areas.update_map_names(view_camera)
 	westwood.reset_controls()
 	southside.hide_action()
 	alien_status.text = "Town map • Drag or pinch"
@@ -6964,7 +7071,7 @@ func fit_town_map():
 	view_camera.look_at(camera_focus)
 	view_camera.size = 168.0
 	var corners := PackedVector2Array()
-	for x in [-TRAFFIC_EDGE-3.0,TRAFFIC_EDGE+3.0]:
+	for x in [-GROUND_HALF_WIDTH-19.0,GROUND_HALF_WIDTH+19.0]:
 		for z in [-GROUND_HALF_DEPTH-13.0,GROUND_HALF_DEPTH+13.0]:
 			corners.append(view_camera.unproject_position(Vector3(x,0,z)))
 	var bounds := Rect2(corners[0],Vector2.ZERO)
@@ -6972,6 +7079,7 @@ func fit_town_map():
 	var screen := get_viewport().get_visible_rect().size
 	var scale_to_fit := maxf(bounds.size.x/(screen.x*.89),bounds.size.y/(screen.y*.85))
 	view_camera.size *= maxf(1.0,scale_to_fit)
+	wall_map_max_zoom = maxf(view_camera.size*1.15,440.0)
 
 func close_wall_map():
 	if not wall_map_open: return
@@ -6979,7 +7087,8 @@ func close_wall_map():
 	wall_map_route = false
 	technology.chart.close()
 	fingers.clear()
-	outer_areas.show_map_names(false)
+	outer_areas.hide_map_names()
+	view_camera.environment = previous_map_environment
 	wall_map_close.hide()
 	stick_base.show()
 	if escape_pod.inside:
@@ -6996,7 +7105,7 @@ func close_wall_map():
 		follow_player(0.0)
 
 const SaveSlots := preload("res://SaveSlots.gd")
-const LAND_LAYOUT := 8
+const LAND_LAYOUT := WorldExpansion.LAYOUT
 const PREVIOUS_NORTH_DOORS := {
 	ShopLife.Venue.COMMUNITY:Vector3(4,0,69.38),ShopLife.Venue.CONVENIENCE:Vector3(76,0,13.98),
 	ShopLife.Venue.POST:Vector3(48,0,25.58),ShopLife.Venue.FLEA:Vector3(-76,0,13.74),
@@ -7008,7 +7117,7 @@ var autosave_enabled := true
 var save_ready := false
 var save_defaults := {}
 var coop_player_two := {}
-const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","appearance_preset","disguise_indices","eye_color_index","shoe_color_index","bed_index","rug_index","canvas_index","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
+const SAVE_FIELDS := ["day","day_time","recycling_cash","ruins_caches","collected_litter","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","appearance_preset","disguise_indices","eye_color_index","shoe_color_index","bed_index","rug_index","canvas_index","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
 	"jail_release_day","jail_losses","jail_cellmate","jail_escape_ready",
 	"wet_tires","peanut_butter_bait","discovered_bus_stops"]
 
@@ -7042,6 +7151,7 @@ func capture_progress() -> Dictionary:
 	if active_business==QUARRY_MINE:
 		progress.position = adventure.quarry.hatch_exit() if adventure.quarry.service_arrival else WestDistricts.MINE_EXIT
 	if active_business==RUINS_VAULT: progress.position = adventure.vault_surface_exit()
+	if active_business==RUINS_CATACOMBS: progress.position = adventure.ruins.catacombs.surface_exit()
 	if active_business==AREA_51: progress.position = Area51.LADDER_EXIT
 	if area51.emergence>0.0: progress.position = Area51.VENT_EXIT
 	if water.in_current(): progress.position = water.river_save_position(alien.position)
@@ -7084,6 +7194,8 @@ func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool
 					return false
 				if field == "fish_catch" and not FishingCatch.valid_fish(entry):
 					return false
+	var cache_mask: int = progress.get("ruins_caches",0)
+	if cache_mask<0 or cache_mask>RuinsInvestigation.Catacombs.PERSONAL_CACHE_MASK: return false
 	var stop_mask: int = progress.get("discovered_bus_stops",STARTER_BUS_STOPS)
 	if stop_mask<0 or stop_mask>=(1<<BUS_STOPS.size()): return false
 	if not progress.get("starter_home",true) is bool or not progress.get("inside_escape_pod",false) is bool: return false
@@ -7300,6 +7412,7 @@ func load_progress() -> bool:
 # Leave active gameplay modes without replacing the neighborhood scene.
 func reset_for_load():
 	world_cutscenes.reset()
+	adventure.ruins.catacombs.wildlife.reset()
 	disguise.reset()
 	area51.reset()
 	escape_pod.reset()
@@ -7435,9 +7548,12 @@ func restore_progress(progress: Dictionary):
 		hat_cart.hide()
 	var position: Vector3 = values.position
 	var land_layout := int(progress.get("land_layout",0))
-	if position.distance_to(NeithMarket.LEGACY_HATCH)<2.6: position = HistoryHall.DOOR+Vector3(0,0,1.8)
+	if land_layout<LAND_LAYOUT and position.distance_to(NeithMarket.LEGACY_HATCH)<2.6:
+		position = NeithMarket.LEGACY_HATCH+Vector3(3,0,10.9)
 	if land_layout==0: position = OuterAreas.relocate_old_position(position)
 	elif land_layout==1: position = OuterAreas.relocate_previous_layout(position)
+	if land_layout<LAND_LAYOUT:
+		position = WorldExpansion.relocate(position,land_layout>=2)
 	if land_layout<3 and Westwood.PREVIOUS_PROPERTY.has_point(Vector2(position.x,position.z)):
 		position = Westwood.FRONT_GATE+Vector3(0,0,6)
 	if position.z<=NorthsideCliffs.DROP_LINE and absf(position.x)<55.0:
@@ -7447,7 +7563,7 @@ func restore_progress(progress: Dictionary):
 	if starter_home and home_bounds.grow(.15).has_point(Vector2(position.x,position.z)):
 		position = Vector3(home_bounds.get_center().x,0,home_bounds.end.y+1.25)
 	if OuterAreas.in_district_water(position):
-		position = OuterAreas.PARK_DESK if OuterAreas.ellipse_contains(position,OuterAreas.LAKE) else Vector3(138,0,-90)
+		position = OuterAreas.PARK_DESK if OuterAreas.ellipse_contains(position,OuterAreas.LAKE) else (Vector3(138,0,-90)+WorldExpansion.EASTBANK_SHIFT)
 	elif water.river_entry(position):
 		position = water.river_save_position(position)
 	if OuterAreas.area_at(position)==1 and world_blocked(position,Vector3(-1000,0,-1000)):
@@ -7457,7 +7573,7 @@ func restore_progress(progress: Dictionary):
 	var expansion_area := WestDistricts.area_index(position)
 	if expansion_area>=0 and land_layout<4:
 		if world_blocked(position,Vector3.INF) or WestDistricts.in_quarry_cut(position):
-			position = [Vector3(-197,0,-60),Vector3(-116,0,-140),WestDistricts.GRAVE_GATE,WestDistricts.QUARRY_GATE][expansion_area]
+			position = [(Vector3(-197,0,-60)+WorldExpansion.OLD_TOWN_SHIFT),Vector3(-116,0,-140),WestDistricts.GRAVE_GATE,WestDistricts.QUARRY_GATE][expansion_area]
 	if CommunityPlaza.AREA.has_point(Vector2(position.x,position.z)) and world_blocked(position,Vector3.INF):
 		var clear_plaza := clear_item_position(position)
 		position = clear_plaza if clear_plaza.is_finite() else Vector3(4,0,67.8)
@@ -7477,6 +7593,8 @@ func restore_progress(progress: Dictionary):
 	if land_layout<7:
 		for shop: int in PREVIOUS_NORTH_DOORS:
 			var old_doorstep: Vector3 = PREVIOUS_NORTH_DOORS[shop]+Vector3(0,0,-1.8)
+			if shop in [ShopLife.Venue.BACKLOT,ShopLife.Venue.NO_REFUNDS,ShopLife.Venue.LOST_PROPERTY,ShopLife.Venue.RETURN_DEPOT]:
+				old_doorstep += WorldExpansion.SOUTHSIDE_SHIFT
 			if position.distance_squared_to(old_doorstep)<.01:
 				position = business_doorstep(shop)
 				break
@@ -7485,6 +7603,11 @@ func restore_progress(progress: Dictionary):
 	if land_layout<8 and expansion_area==0 and world_blocked(position,Vector3.INF):
 		var clear_old_town := clear_item_position(position)
 		position = clear_old_town if clear_old_town.is_finite() else WestDistricts.HISTORY_DESK
+	if expansion_area==1:
+		if world_blocked(position,Vector3.INF):
+			var clearing := clear_item_position(position)
+			position = clearing if clearing.is_finite() else RuinsSurface.RECOVERY
+		position.y = ground_height(position)
 	if WestDistricts.in_quarry_cut(position): position.y = ground_height(position)
 	if OuterAreas.is_forest(position) and world_blocked(position,Vector3.INF):
 		var clearing := clear_item_position(position)
@@ -7525,7 +7648,7 @@ func nearest_clear_bog_position(position: Vector3) -> Vector3:
 			if absf(spot.x)>MAP_HALF_WIDTH or absf(spot.z)>MAP_HALF_DEPTH: continue
 			if not world_blocked(spot,Vector3(-1000,0,-1000)) and not OuterAreas.in_bog_water(spot):
 				return spot
-	return Vector3(138,0,-90)
+	return (Vector3(138,0,-90)+WorldExpansion.EASTBANK_SHIFT)
 
 func _notification(what: int):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:

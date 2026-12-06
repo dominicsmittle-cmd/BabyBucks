@@ -1,5 +1,7 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 const Orbit := preload("res://AlienOrbit.gd")
 const District := preload("res://WestDistricts.gd")
 const Areas := preload("res://OuterAreas.gd")
@@ -11,11 +13,13 @@ const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
 const SignalInvestigations := preload("res://SignalInvestigations.gd")
 const FieldCases := preload("res://FieldCases.gd")
 const EventScenes := preload("res://ShipEventScenes.gd")
+const Chapters := preload("res://StoryChapters.gd")
 
 enum Part { REGULATOR, COMPUTER, ANTENNA, RADIATOR, STABILIZER, COUPLER }
-enum Ending { NONE, EARTH, HOMECOMING, BRIDGE }
+enum Ending { NONE, EARTH, HOMECOMING, BRIDGE, EXPOSE }
 
 const ENDINGS := {
+	Ending.EXPOSE: ["Expose the conspiracy","The town radio airs the Graywater file and Hollis’s account. The fog pumps are shut down and the recovered gear is on record. Tomorrow the town will have questions, and this time you can answer them."],
 	Ending.EARTH: ["Stay on Earth","You power down the launch engines and leave the hatch open. Tomorrow you’ll wake up in the town you chose to call home."],
 	Ending.HOMECOMING: ["Return to Neith","Relay Nine guides you home. You hand over the flight recorder, tell them who helped you, and ask for a return route. The next time the hatch opens, it’s back in your yard on Earth."],
 	Ending.BRIDGE: ["Link both worlds","You send Elin’s recording to Relay Nine and keep the channel open. Your pod becomes the place where neighbors on two worlds can hear each other."],
@@ -48,15 +52,15 @@ const FIELD_ROUTES := {
 	Part.COUPLER: [Site.FOREST_SURVEY,Site.FOREST_MARKER,Site.FOREST_CACHE],
 }
 const LEAD_EVENTS := {
-	Part.ANTENNA: {"day":8,"time":37.5,"name":"Northside relay test","hour":"noon","beat":EventScenes.Beat.RELAY,
+	Part.ANTENNA: {"time":37.5,"name":"Northside relay test","pending":"Reach Becoming Human.","beat":EventScenes.Beat.RELAY,
 		"report":"The relay is back on. Kit is checking the readings near the Northside trail."},
-	Part.RADIATOR: {"day":12,"time":81.25,"name":"Eastbank ferry lantern lighting","hour":"7 PM","beat":EventScenes.Beat.LANTERN,
+	Part.RADIATOR: {"time":81.25,"name":"Eastbank ferry lantern lighting","pending":"Investigate the Eastbank storm-line log.","beat":EventScenes.Beat.LANTERN,
 		"report":"The ferry lantern is lit. A waybill has turned up on the east boardwalk."},
-	Part.COMPUTER: {"day":17,"time":18.75,"name":"History Hall archive opening","hour":"9 AM","beat":EventScenes.Beat.ARCHIVE,
+	Part.COMPUTER: {"time":18.75,"name":"History Hall archive opening","pending":"Copy the Graywater experiment file from Area 51.","beat":EventScenes.Beat.ARCHIVE,
 		"report":"The archive is open. Look for a new notice outside History Hall."},
-	Part.STABILIZER: {"day":22,"time":18.75,"name":"Maple Lake salvage lift","hour":"9 AM","beat":EventScenes.Beat.SALVAGE,
+	Part.STABILIZER: {"time":18.75,"name":"Maple Lake salvage lift","pending":"Recover the flight computer from the ruins.","beat":EventScenes.Beat.SALVAGE,
 		"report":"The lake crew hauled up an unmarked crate. Check the salvage log at the park office."},
-	Part.COUPLER: {"day":28,"time":37.5,"name":"Pinewatch ridge search","hour":"noon","beat":EventScenes.Beat.SEARCH,
+	Part.COUPLER: {"time":37.5,"name":"Pinewatch ridge search","pending":"Recover the stabilizer from Maple Lake.","beat":EventScenes.Beat.SEARCH,
 		"report":"The ranger found a search beacon under a fallen branch. Check the log at the ranger station."},
 }
 const SITE_LABELS := [
@@ -72,7 +76,7 @@ const SITE_POINTS := [
 	Vector3(-4.4,0,-8.15),Vector3(4.1,0,-11.8),Vector3(0,0,-15.1),
 	District.RUIN_COURTS[0]+Vector3(-.8,0,.5),District.RUIN_COURTS[1]+Vector3(-.9,0,.4),
 	RuinsInvestigation.FRONT,
-	Cliffs.LOOKOUT+Vector3(2.3,0,4.1),SignalInvestigations.RELAY,Vector3(212.85,0,-142.8),
+	Cliffs.LOOKOUT+Vector3(2.3,0,4.1),SignalInvestigations.RELAY,(Vector3(212.85,0,-142.8)+WorldExpansion.EASTBANK_SHIFT),
 	Areas.FOREST_DESK+Vector3(-2.1,0,1.7),Vector3(121.3,0,88.8),Vector3(108.7,0,104.2),
 	District.GRAVE_GATE+Vector3(1.4,0,-3.0),District.GRAVE_GATE+Vector3(-1.7,0,4.9),
 	District.GRAVE_GATE+Vector3(3.6,0,5.9),
@@ -117,9 +121,11 @@ var ruins := RuinsInvestigation.new()
 var signals := SignalInvestigations.new()
 var casebook := FieldCases.new()
 var event_scenes := EventScenes.new()
+var chapters := Chapters.new()
 
 func setup(game: Node3D, root: Control):
 	world = game
+	chapters.world = world
 	signals.setup(world)
 	for i in range(SITE_POINTS.size()):
 		build_site(i)
@@ -325,20 +331,24 @@ func underground_site(index: int) -> bool:
 	return index<=Site.MINE_CORE or index in [Site.MINE_BYPASS,Site.RUINS_COMPUTER]
 
 func lead_event_happened(part: int) -> bool:
-	if not LEAD_EVENTS.has(part): return true
-	var event: Dictionary = LEAD_EVENTS[part]
-	return world.day>event.day or (world.day==event.day and world.day_time>=event.time)
+	match part:
+		Part.ANTENNA: return chapters.current()>=Chapters.Chapter.HUMAN
+		Part.RADIATOR: return chapters.current()>=Chapters.Chapter.MYSTERY
+		Part.COMPUTER: return chapters.file_copied()
+		Part.STABILIZER: return chapters.file_copied() and bool(recovered&bit(Part.COMPUTER))
+		Part.COUPLER: return chapters.file_copied() and bool(recovered&bit(Part.STABILIZER))
+	return true
 
 func lead_available(part: int) -> bool:
-	# Existing saves keep any lead they already started or explored.
-	return lead_event_happened(part) or world.technology.goals.known(world.technology.goals.part_quest(part)) or has_ship_clue(part) \
+	# Existing saves keep any lead they already found, explored, or saw announced.
+	return lead_event_happened(part) or bool(event_scenes.seen&bit(part)) or bool(recovered&bit(part)) 		or world.technology.goals.known(world.technology.goals.part_quest(part)) or has_ship_clue(part) \
 		or (part==Part.COMPUTER and (ruins.scan_step>=0 or ruins.routes!=0))
 
 func town_event_notices(page: int) -> String:
 	var notices: PackedStringArray = []
 	for part: int in LEAD_EVENTS.keys().slice(page*EVENTS_PER_PAGE,(page+1)*EVENTS_PER_PAGE):
 		var event: Dictionary = LEAD_EVENTS[part]
-		var detail: String = event.report if lead_event_happened(part) else "Day %d at %s" % [event.day,event.hour]
+		var detail: String = event.report if lead_available(part) else event.pending
 		notices.append("%s\n%s" % [event.name,detail])
 	return "\n\n".join(notices)
 
@@ -379,6 +389,10 @@ func tick(delta: float = 0.0):
 		for site: int in FIELD_ROUTES[part]:
 			sites[site].visible = unlocked and (site==FIELD_ROUTES[part][0] or saw(FIELD_ROUTES[part][0]))
 	ruins.tick(ready)
+	ruins.catacombs.update_surface(delta,ready)
+	if world.world_cutscenes.active():
+		hide_action()
+		return
 	signals.tick(delta,ready)
 	casebook.encounters.update_encounters(delta,ready)
 	if not ready:
@@ -390,7 +404,11 @@ func tick(delta: float = 0.0):
 		action.show()
 		return
 	var index := closest_site(true)
-	action.visible = index>=0
+	var ruin_action := ruins.catacombs.surface_label() if index<0 else ""
+	action.visible = index>=0 or not ruin_action.is_empty()
+	if not ruin_action.is_empty():
+		action.text = ruin_action
+		return
 	if not action.visible: return
 	match index:
 		Site.RANGER_STATION: action.text = "Talk to the lookout ranger"
@@ -418,6 +436,8 @@ func interact():
 	var index := closest_site()
 	if index>=0 and not world.technology.panel.visible and not world.shop_life.panel.visible and can_inspect(index):
 		show_site(index)
+	elif index<0:
+		ruins.catacombs.use_surface()
 
 func reveal(index: int, text: String):
 	clues |= bit(index)
@@ -1131,14 +1151,17 @@ func show_endings():
 		ui.add_choice("Back to ship repair",show_workstation)
 		return
 	var words := "Your ship is ready. You can settle here now or fly to orbit to open more routes."
-	if orbit_complete and not signals.answer_found:
-		words = "You made contact in orbit. Follow Relay Nine’s lead to find another way to end the story."
-	elif orbit_complete:
+	if orbit_complete:
 		words = "Relay Nine is listening. Decide where you want to take the ship’s story."
+		if not chapters.file_copied() and not signals.answer_found:
+			words = "You made contact in orbit. Follow Relay Nine’s lead to find another way to end the story."
+	elif ending_available(Ending.EXPOSE):
+		words = "Settle here, publish the Graywater file, or make contact in orbit for a route home."
 	ui.open_panel("Choose your ending","",words)
 	ui.add_choice(ENDINGS[Ending.EARTH][0],preview_ending.bind(Ending.EARTH))
 	if orbit_complete: ui.add_choice(ENDINGS[Ending.HOMECOMING][0],preview_ending.bind(Ending.HOMECOMING))
-	if orbit_complete and signals.answer_found: ui.add_choice(ENDINGS[Ending.BRIDGE][0],preview_ending.bind(Ending.BRIDGE))
+	if ending_available(Ending.EXPOSE): ui.add_choice(ENDINGS[Ending.EXPOSE][0],preview_ending.bind(Ending.EXPOSE))
+	elif ending_available(Ending.BRIDGE): ui.add_choice(ENDINGS[Ending.BRIDGE][0],preview_ending.bind(Ending.BRIDGE))
 	if world.old_town.has(world.old_town.PROOF): ui.add_choice("Read the founders’ testimony",show_old_town_testimony)
 	ui.add_choice("Back to ship repair",show_workstation)
 
@@ -1149,7 +1172,8 @@ func show_old_town_testimony():
 func ending_available(choice: int) -> bool:
 	if choice==Ending.EARTH: return true
 	if choice==Ending.HOMECOMING: return orbit_complete
-	return choice==Ending.BRIDGE and orbit_complete and signals.answer_found
+	if choice==Ending.EXPOSE: return chapters.file_copied() and installed==PART_MASK
+	return choice==Ending.BRIDGE and not chapters.file_copied() and orbit_complete and signals.answer_found
 
 func preview_ending(choice: int):
 	if not at_workstation() or not flight_ready() or ending!=Ending.NONE or not ending_available(choice): return
@@ -1158,6 +1182,7 @@ func preview_ending(choice: int):
 		Ending.EARTH:"Settle in town with the repaired ship beneath your home.",
 		Ending.HOMECOMING:"Follow Relay Nine home to Neith. The epilogue brings you back to town.",
 		Ending.BRIDGE:"Stay on Earth and keep a permanent relay connection with Neith.",
+		Ending.EXPOSE:"Publish the Graywater experiment file and Hollis’s account through the town radio.",
 	}[choice]
 	ui.open_panel(ENDINGS[choice][0],"Final story choice",words+"
 You can keep playing in town afterward.")
@@ -1198,7 +1223,7 @@ func return_to_pod():
 func snapshot() -> Dictionary:
 	return {"recovered":recovered,"installed":installed,"clues":clues,"attention":attention,
 		"orbit":orbit_complete,"ending":ending,"ranger":ranger_done,"ferry":ferry_ending,"shroud":shroud,"quarry":quarry.snapshot(),"ruins":ruins.snapshot(),
-		"signals":signals.snapshot(),"cases":casebook.snapshot(),"event_scenes":event_scenes.seen}
+		"signals":signals.snapshot(),"cases":casebook.snapshot(),"event_scenes":event_scenes.seen,"chapter_flags":chapters.flags}
 
 func valid_snapshot(data: Variant) -> bool:
 	if not data is Dictionary: return false
@@ -1211,6 +1236,16 @@ func valid_snapshot(data: Variant) -> bool:
 	var read: int = data.get("clues",0)
 	var finale: int = data.get("ending",Ending.NONE)
 	var original_installed := (built&ORIGINAL_PART_MASK)==ORIGINAL_PART_MASK
+	var chapter_flags: Variant = data.get("chapter_flags",0)
+	if not chapter_flags is int or chapter_flags<0 or (chapter_flags&~Chapters.FLAGS)!=0: return false
+	if chapter_flags!=0 and (chapter_flags&Chapters.SETTLED)==0: return false
+	if finale==Ending.EXPOSE and ((chapter_flags&Chapters.FILE_COPIED)==0 or built!=PART_MASK): return false
+	if chapter_flags&Chapters.FILE_COPIED:
+		var records: Variant = data.get("cases",{})
+		var graywater: Dictionary = casebook.CASES[casebook.graywater_case]
+		if not records is Dictionary: return false
+		var record: Variant = records.get(graywater.id,{})
+		if not record is Dictionary or record.get("step",0)!=graywater.tasks.size(): return false
 	var watched: Variant = data.get("event_scenes",0)
 	if not watched is int or watched<0 or (watched&~EVENT_MASK)!=0: return false
 	if finale not in Ending.values() or (finale!=Ending.NONE and not original_installed): return false
@@ -1240,6 +1275,9 @@ func restore(data: Dictionary):
 	signals.restore(data.get("signals",{}))
 	casebook.restore(data.get("cases",{}))
 	event_scenes.restore(data.get("event_scenes",recovered&EVENT_MASK))
+	chapters.flags = data.get("chapter_flags",0)
+	if not data.has("chapter_flags") and ((recovered&EVENT_MASK)!=0 or event_scenes.seen!=0):
+		chapters.flags = Chapters.SETTLED
 	launch.hide()
 	world.town_hud.show()
 	hide_action()

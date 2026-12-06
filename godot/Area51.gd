@@ -65,7 +65,9 @@ func setup(game: Node3D, root: Control):
 	compound.setup(world)
 	build_fog_report()
 	cutscene.setup(world,root)
-	var room: Node3D = world.business_rooms[world.AREA_51]
+
+func build_interior(room: Node3D):
+	build_room(world,room)
 	wing.setup(world,room)
 	guard = task_force.make_actor(room,GUARD_POST,Color("#2d3543"),3,5,"agent")
 	technician = task_force.make_actor(room,Vector3(3.76,0,-1.55),Color("#829ca2"),7,8,"worker")
@@ -188,7 +190,9 @@ static func build_room(game: Node3D, room: Node3D):
 
 func surface_action() -> String:
 	if not world.disguise.outdoors() or not world.disguise.playable() or not world.can_control_after_recall() or world.disguise.charging(): return ""
-	if world.alien.position.distance_to(FOG_REPORT)<1.26: return "Read storm-line log"
+	if world.alien.position.distance_to(FOG_REPORT)<1.26:
+		if fog_known: return "Read storm-line log"
+		if world.adventure.chapters.can_start_graywater(): return "Inspect storm-line log"
 	var porch: String = world.bog_town.porch_action()
 	if not porch.is_empty(): return porch
 	if world.alien.position.distance_to(WORK_ORDER)<1.24: return "Read maintenance slip"
@@ -199,8 +203,13 @@ func use_surface_access():
 	var action := surface_action()
 	if action.is_empty(): return
 	hatch_button.hide()
-	if action=="Read storm-line log":
-		fog_known = true
+	if action=="Inspect storm-line log":
+		var ui = world.technology
+		ui.open_panel("Storm-line log","Eastbank",
+			"The log points to a storm gate that’s still powered. Opening it will send fog through the whole town until you shut off the pump.")
+		ui.add_choice("Start the Graywater investigation",world.adventure.chapters.start_graywater)
+		ui.add_choice("Come back later",ui.close_panel)
+	elif action=="Read storm-line log":
 		var ui = world.technology
 		var cases = world.adventure.casebook
 		ui.goals.discover(ui.goals.GRAYWATER,true)
@@ -217,6 +226,9 @@ func use_surface_access():
 	else:
 		world.enter_business_room(world.AREA_51)
 		world.disguise.note("Area 51 • Unauthorized access. Stay out of sight.")
+
+func at_case_console() -> bool:
+	return world.active_business==world.AREA_51 and not detained and alarm_left<=0.0 and local_position().distance_to(CONSOLE)<1.4
 
 func local_position() -> Vector3:
 	return world.alien.position-world.business_rooms[world.AREA_51].position
@@ -383,7 +395,10 @@ func room_action(index: int):
 		world.technology.open_panel("Area 51 case file","Analyst Reyes • Internal use",
 			"Suspicion %d/3\nAssigned team: %s\n\nField orders: confirmed sightings go to the whole team. Search the last report when visual contact breaks.\n\nA false lead will redirect the team for a short while." %
 			[attention,assignment])
-		world.technology.add_choice("Graywater file",read_fog_account)
+		if fog_known: world.technology.add_choice("Graywater file",read_fog_account)
+		var chapters = world.adventure.chapters
+		if chapters.current()==chapters.Chapter.CONSPIRACY and not chapters.file_copied():
+			world.technology.add_choice("Copy experiment file",chapters.copy_file)
 		world.technology.add_choice("Close case file",world.technology.close_panel)
 	elif index==1 and diversion_day!=world.day:
 		diversion_day = world.day
@@ -425,7 +440,7 @@ func reset():
 	hatch_discovered = false
 	fog_known = false
 	emergence = 0.0
-	enter_room()
+	if is_instance_valid(guard): enter_room()
 	hatch_button.hide()
 	world.technology.robot.containment = ""
 
@@ -465,7 +480,7 @@ func clear_custody():
 	detained = false
 	captured_day = 0
 	intake_done = false
-	wing.reset()
+	if is_instance_valid(guard): wing.reset()
 
 func custody_snapshot() -> Dictionary:
 	return {"day":captured_day,"intake":intake_done,"vent":wing.yard_step==Wing.YARD_STATIONS.size(),
@@ -534,7 +549,6 @@ func use_custody_action(index: int):
 		_:
 			if not action.is_empty():
 				wing.interact(action,local_position())
-				if wing.yard_step==Wing.YARD_STATIONS.size(): fog_known = true
 	update_custody_actions()
 
 func start_emergence():

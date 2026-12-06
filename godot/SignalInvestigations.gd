@@ -1,13 +1,15 @@
 extends RefCounted
 
-const LANDING := Vector3(177.7,0,-95.1)
-const TAGS := [Vector3(213.5,0,-115.8),Vector3(213.5,0,-131.4)]
-const DOCK := Vector3(217.9,0,-147.57)
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
+const LANDING := (Vector3(177.7,0,-95.1)+WorldExpansion.EASTBANK_SHIFT)
+const TAGS := [(Vector3(213.5,0,-115.8)+WorldExpansion.EASTBANK_SHIFT),(Vector3(213.5,0,-131.4)+WorldExpansion.EASTBANK_SHIFT)]
+const DOCK := (Vector3(217.9,0,-147.57)+WorldExpansion.EASTBANK_SHIFT)
 const VALLEY := Vector3(8.5,0,-143.8)
 const WINCH := Vector3(31.4,0,-171.5)
 const RELAY := Vector3(42.25,0,-184.15)
-const KNOCKS := [Vector3(175.35,0,-101.6),Vector3(175.35,0,-125.2),Vector3(175.35,0,-152.15),
-	Vector3(194.4,0,-153.55),Vector3(213.55,0,-151.0),DOCK]
+const KNOCKS := [(Vector3(175.35,0,-101.6)+WorldExpansion.EASTBANK_SHIFT),(Vector3(175.35,0,-125.2)+WorldExpansion.EASTBANK_SHIFT),(Vector3(175.35,0,-152.15)+WorldExpansion.EASTBANK_SHIFT),
+	(Vector3(194.4,0,-153.55)+WorldExpansion.EASTBANK_SHIFT),(Vector3(213.55,0,-151.0)+WorldExpansion.EASTBANK_SHIFT),DOCK]
 const BANDS := ["Low band","Middle band","High band"]
 const CARRIER := 1
 const PULSE_COUNTS := [1,2,3]

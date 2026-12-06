@@ -1,6 +1,8 @@
 extends RefCounted
 
-const DOOR := Vector3(-227,0,-58.35)
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
+const DOOR := (Vector3(-227,0,-58.35)+WorldExpansion.OLD_TOWN_SHIFT)
 const ROOM := Vector3(-62,0,345)
 const HATCH := Vector3(0,0,-3.62)
 const DONATION_DESK := Vector3(3.38,0,4.06)

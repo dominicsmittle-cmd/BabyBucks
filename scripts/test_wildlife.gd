@@ -132,8 +132,8 @@ func check_gator_attack():
 	town.collision_cooldown = 0.0
 	town.recovery_time = 0.0
 	var gator: Gator = town.water.alligators[0]
-	var bank := Vector3(96,0,-120)
-	var player := bank+Vector3(0,0,2.23)
+	var bank: Vector3 = Vector3(96,0,-120)+town.WorldExpansion.EASTBANK_SHIFT
+	var player: Vector3 = bank+Vector3(0,0,2.23)
 	town.teleport_player(player)
 	gator.position = bank
 	gator.rotation.y = 0.0
@@ -151,9 +151,9 @@ func check_gator_attack():
 	town.escape_pod.inside = false
 	town.water.reset()
 	gator = town.water.alligators[0]
-	player = Vector3(108,-.25,-118.7)
+	player = Vector3(108,-.25,-118.7)+town.WorldExpansion.EASTBANK_SHIFT
 	town.teleport_player(player)
-	gator.position = Vector3(108,Gator.SWIM_LEVEL,-121)
+	gator.position = Vector3(108,Gator.SWIM_LEVEL,-121)+town.WorldExpansion.EASTBANK_SHIFT
 	gator.rotation.y = 0.0
 	town.water.update_footing(STEP,false)
 	for i in range(110):
@@ -162,9 +162,9 @@ func check_gator_attack():
 	check(town.water.in_recovery() and town.water.cause==Water.Cause.ALLIGATOR,"Wading in the bog did not trigger the existing water attack")
 
 	town.water.reset()
-	player = Vector3(111,0,-113)
+	player = Vector3(111,0,-113)+town.WorldExpansion.EASTBANK_SHIFT
 	town.teleport_player(player)
-	gator.position = Vector3(111,Gator.SWIM_LEVEL,-115)
+	gator.position = Vector3(111,Gator.SWIM_LEVEL,-115)+town.WorldExpansion.EASTBANK_SHIFT
 	gator.heading = Vector3.BACK
 	gator.enter(Gator.State.LUNGE)
 	for i in range(24): town.update_wildlife(STEP,player)

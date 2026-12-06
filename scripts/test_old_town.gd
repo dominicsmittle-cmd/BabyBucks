@@ -169,6 +169,7 @@ func check_story():
 	town.object_action(0)
 	check(town.active_business==town.HISTORY_HALL,"Cellar opened before the archive event")
 	town.day = 17
+	town.adventure.chapters.flags = town.adventure.Chapters.SETTLED|town.adventure.Chapters.FOG_RELEASED
 	town.day_time = 20.0
 	town.technology.close_panel()
 	town.object_action(0)

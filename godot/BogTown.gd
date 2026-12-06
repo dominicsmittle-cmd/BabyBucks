@@ -39,12 +39,12 @@ func updates(delta: float):
 		return
 	for i in range(residents.size()):
 		if i==HOLLIS: continue
-		update_resident(residents[i],delta)
+		update_resident(residents[i],delta,i%4==0 or not world.adventure.chapters.fog_active())
 	refresh_porch()
 
-func update_resident(resident: Dictionary, delta: float):
+func update_resident(resident: Dictionary, delta: float, allowed_out: bool):
 	var person: Node3D = resident.person
-	var open_hours: bool = world.day_time<world.CIVILIAN_EVENING
+	var open_hours: bool = allowed_out and world.day_time<world.CIVILIAN_EVENING
 	var gap: float = person.position.distance_to(world.alien.position)
 	match resident.state:
 		Mood.HOME:

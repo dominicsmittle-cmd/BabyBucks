@@ -1,5 +1,7 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 const DROP_LINE := -195.0
 const AREA := Rect2(-64,DROP_LINE,128,105)
 const FORMER_LOOKOUT := Rect2(-24,-166,48,25)
@@ -11,7 +13,7 @@ const BUS_PLATFORM := Vector3(-30,0,-92.76)
 const STOP_WALK := [Vector3(-14,0,-54.96),Vector3(-18.5,0,-55.05),Vector3(-20,0,-60),Vector3(-19.5,0,-69),TRAIL[0]]
 const BUS_TRAIL := [BUS_PLATFORM+Vector3(0,0,1.5),Vector3(-26.3,0,-91.8),Vector3(-25.4,0,-95.2),TRAIL[1]]
 const EAST_TRAIL := [LOOKOUT,Vector3(25,0,-177),Vector3(39,0,-162),Vector3(29,0,-147),Vector3(40,0,-134),Vector3(48,0,-121),
-	Vector3(64,0,-115),Vector3(70,0,-102),Vector3(74,0,-96),Vector3(89,0,-88),Vector3(101,0,-89),Vector3(117,0,-88.7),Vector3(138,0,-90)]
+	Vector3(64,0,-115),Vector3(70,0,-102),Vector3(74,0,-96),Vector3(89,0,-88),Vector3(101,0,-89),Vector3(117,0,-88.7),Vector3(150,0,-90),Vector3(138,0,-90)+WorldExpansion.EASTBANK_SHIFT]
 const LIGHTNING_MARKS := [Vector3(27,0,-177.8), Vector3(39.8,0,-181.8), Vector3(45,0,-186.5)]
 const LIGHTNING_PATH := [Vector3(22,0,-177.8), LIGHTNING_MARKS[0], Vector3(33,0,-179),
 	LIGHTNING_MARKS[1], Vector3(43.6,0,-184.0), LIGHTNING_MARKS[2]]

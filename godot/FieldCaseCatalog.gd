@@ -1,18 +1,20 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 const Southside := preload("res://Southside.gd")
 
 const GRAYWATER := {
 	"id":"graywater_bypass","title":"The Graywater Bypass",
 	"evidence":[
-		{"name":"Pump tag","where":"Eastbank · West boardwalk entrance","at":Vector3(138.35,0,-130.8),
+		{"name":"Pump tag","where":"Eastbank · West boardwalk entrance","at":(Vector3(138.35,0,-130.8)+WorldExpansion.EASTBANK_SHIFT),
 			"directions":"Find the tag where the west boardwalk starts.",
 			"text":"W-2 sends fog to the sewer. That’s the pump to stop."},
-		{"name":"Pump note","where":"Eastbank · Main boardwalk","at":Vector3(149.2,0,-112.6),
+		{"name":"Pump note","where":"Eastbank · Main boardwalk","at":(Vector3(149.2,0,-112.6)+WorldExpansion.EASTBANK_SHIFT),
 			"directions":"Follow the boardwalk south. Turn east at the fork.",
 			"text":"Choose DRAIN to stop the fog. RECIRCULATE keeps it going."},
 	],
-	"terminal":{"name":"Pump controls","where":"Eastbank · North fork of the main boardwalk","at":Vector3(175.15,0,-116.8),
+	"terminal":{"name":"Pump controls","where":"Eastbank · North fork of the main boardwalk","at":(Vector3(175.15,0,-116.8)+WorldExpansion.EASTBANK_SHIFT),
 		"text":"Which pump and setting will stop the fog by the sewer?"},
 	"tasks":[{"choices":["W-2, then Drain","W-2, then Recirculate","Main pump, then Drain"],"answer":0}],
 	"result":"The fog is clearing by the sewer. Visit the house by the pipe tomorrow morning.",
@@ -41,7 +43,7 @@ const CASES := [
 	{
 		"id":"ruins_archive","title":"The Buried Survey",
 		"evidence":[
-			{"name":"Survey index","where":"Historic Old Town · History Hall front wall","at":Vector3(-225.4,0,-58.32),
+			{"name":"Survey index","where":"Historic Old Town · History Hall front wall","at":(Vector3(-225.4,0,-58.32)+WorldExpansion.OLD_TOWN_SHIFT),
 				"text":"The original survey was stamped with a reed. Later public copies used a tower. Only the original can configure the hidden cradle."},
 			{"name":"Ridge sighting stone","where":"Overgrown Ruins · West of the Sunken Garden","at":Vector3(-135.1,0,-171.1),
 				"text":"A channel and a well line up with the two survey slots. The channel was cut first. The well was added to correct drift in the far slot."},
@@ -77,14 +79,14 @@ const CASES := [
 	{
 		"id":"eastbank_manifest","title":"Under the Waterline",
 		"evidence":[
-			{"name":"Night ferry waybill","where":"Eastbank · Foggy east boardwalk","at":Vector3(213.46,0,-107.0),
+			{"name":"Night ferry waybill","where":"Eastbank · Foggy east boardwalk","at":(Vector3(213.46,0,-107.0)+WorldExpansion.EASTBANK_SHIFT),
 				"text":"Rook’s repaired heat exchanger shipped as crate 27. The crew hid it under a shipment labeled gear housing, with a blue stripe on the crate."},
-			{"name":"Sling load card","where":"Eastbank · West arm of the boardwalk","at":Vector3(139.5,0,-112.65),
+			{"name":"Sling load card","where":"Eastbank · West arm of the boardwalk","at":(Vector3(139.5,0,-112.65)+WorldExpansion.EASTBANK_SHIFT),
 				"text":"Anything with an internal coil must travel upright. Tip it onto its side and the coil slides into the hinge."},
-			{"name":"High-water repair note","where":"Eastbank · North fishing crossing","at":Vector3(193.1,0,-153.5),
+			{"name":"High-water repair note","where":"Eastbank · North fishing crossing","at":(Vector3(193.1,0,-153.5)+WorldExpansion.EASTBANK_SHIFT),
 				"text":"During high water, the inner chain is jammed. Rook’s emergency note says to hoist from the outer chain after securing the crate."},
 		],
-		"terminal":{"name":"Transfer sling controls","where":"Eastbank · Eastern boardwalk fork","at":Vector3(213.73,0,-138.5),
+		"terminal":{"name":"Transfer sling controls","where":"Eastbank · Eastern boardwalk fork","at":(Vector3(213.73,0,-138.5)+WorldExpansion.EASTBANK_SHIFT),
 			"text":"A chain disappears under the boards. Enter the cargo mark and set the sling before opening the salvage rack or maintenance compartment."},
 		"tasks":[
 			{"prompt":"Which cargo mark should the sling select?","choices":["27, blue stripe","31, blue stripe","27, white stripe"],"answer":0},
@@ -97,7 +99,7 @@ const CASES := [
 		"evidence":[
 			{"name":"Unclaimed letter","where":"Post office · South entrance walkway","at":Vector3(45.5,0,37.4),
 				"text":"A letter for Tessa says: ‘I still leave your violet on the library step.’ The number 16 has been crossed out twice."},
-			{"name":"Renumbering notice","where":"Historic Old Town · History Hall front wall","at":Vector3(-228.65,0,-58.32),
+			{"name":"Renumbering notice","where":"Historic Old Town · History Hall front wall","at":(Vector3(-228.65,0,-58.32)+WorldExpansion.OLD_TOWN_SHIFT),
 				"text":"The library closed years ago. Its keeper Tessa moved to the old reading room beside the community plaza."},
 		],
 		"terminal":{"name":"Reading room letterbox","where":"Community plaza · Along the north side of the green","at":Vector3(12.8,0,60.6),
@@ -121,12 +123,12 @@ const CASES := [
 	{
 		"id":"bell_below","title":"The Bell Below","reward":"Brass ferry striker",
 		"evidence":[
-			{"name":"Bellmaker’s tally","where":"Eastbank · North boardwalk entrance","at":Vector3(113.4,0,-143.4),
+			{"name":"Bellmaker’s tally","where":"Eastbank · North boardwalk entrance","at":(Vector3(113.4,0,-143.4)+WorldExpansion.EASTBANK_SHIFT),
 				"text":"The original bell cracked on the last crossing. This one is the practice bell the crew used to teach new deckhands."},
-			{"name":"Deckhand’s note","where":"Eastbank · Western public boardwalk","at":Vector3(138.3,0,-123.6),
+			{"name":"Deckhand’s note","where":"Eastbank · Western public boardwalk","at":(Vector3(138.3,0,-123.6)+WorldExpansion.EASTBANK_SHIFT),
 				"text":"They boxed the spare during the flood. Two wishes were written on the lid: keep it at the water, or let the children ring it in town."},
 		],
-		"terminal":{"name":"Spare ferry bell","where":"Eastbank · Tackle shop turnout","at":Vector3(207.1,0,-90.6),
+		"terminal":{"name":"Spare ferry bell","where":"Eastbank · Tackle shop turnout","at":(Vector3(207.1,0,-90.6)+WorldExpansion.EASTBANK_SHIFT),
 			"text":"A salvaged crate holds the bell and two spare strikers. There is room on the lid for a destination."},
 		"tasks":[{"choices":["Hang it at the landing","Send it to the community plaza"]}],
 		"endings":["The bell goes back to the water. Its first ring carries over the boardwalk.","Children at the plaza ring the bell when the evening stalls close."],
@@ -147,12 +149,12 @@ const CASES := [
 	{
 		"id":"blue_hour","title":"Blue Hour","reward":"Hand-painted sky card",
 		"evidence":[
-			{"name":"Painter’s color card","where":"Historic Old Town · By the well","at":Vector3(-214.9,0,-58.7),
+			{"name":"Painter’s color card","where":"Historic Old Town · By the well","at":(Vector3(-214.9,0,-58.7)+WorldExpansion.OLD_TOWN_SHIFT),
 				"text":"The painter used slate for the hills and a warm edge for the final window. The window held on to sunset after the hill went blue."},
 			{"name":"Evening sketch","where":"Northside Cliffs · Summit picnic area","at":Vector3(6.2,0,-182.4),
 				"text":"The finished sketch leaves the hill quiet and cool. The window on the left is a warm amber. The right window was already dark."},
 		],
-		"terminal":{"name":"Painter’s display frame","where":"Historic Old Town · Main street","at":Vector3(-206.5,0,-58.1),
+		"terminal":{"name":"Painter’s display frame","where":"Historic Old Town · Main street","at":(Vector3(-206.5,0,-58.1)+WorldExpansion.OLD_TOWN_SHIFT),
 			"text":"The empty frame is waiting for someone to finish the study."},
 		"tasks":[{"choices":["Slate hills, amber left window","Amber hills, blue left window","Slate hills, amber right window"],"answer":0}],
 		"result":"The completed study goes into the street-facing frame. Tucked inside is a sky card the painter left for whoever finished it.",

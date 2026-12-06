@@ -1,13 +1,16 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 const OldTownArt := preload("res://OldTownArt.gd")
 const OLD_TOWN := OldTownArt.AREA
-const RUINS := Rect2(-145,-179,70,54)
+const RuinsSurface := preload("res://RuinsSurface.gd")
+const RUINS := RuinsSurface.AREA
 const CEMETERY := Rect2(-246,18,66,50)
 const QUARRY := Rect2(-114,93,73,76)
 const QUARRY_CENTER := Vector2(-77,131)
 const QUARRY_RADIUS := Vector2(32,34)
-const OLD_BRIDGE_X := -197.0
+const OLD_BRIDGE_X := -197.0+WorldExpansion.OLD_TOWN_SHIFT.x
 const GRAVE_GATE := Vector3(-213,0,18.0)
 const CEMETERY_SIDE_GATE := Vector3(-180,0,58)
 const KEEPER_POST := Vector3(-235.5,0,22.5)
@@ -16,7 +19,7 @@ const QUARRY_GATE := Vector3(-77,0,95.0)
 const MINE_DOOR := Vector3(-72.5,-9.6,131.8)
 const MINE_EXIT := MINE_DOOR+Vector3(0,0,2.1)
 const SERVICE_HATCH := Vector3(-43.6,0,113.6)
-const HISTORY_DESK := Vector3(-227,0,-56.6)
+const HISTORY_DESK := (Vector3(-227,0,-56.6)+WorldExpansion.OLD_TOWN_SHIFT)
 const RUIN_COURTS := [Vector3(-131,0,-150),Vector3(-120,0,-173),Vector3(-82,0,-157)]
 const QUARRY_APPROACH := [
 	Vector3(-77,0,87.36), Vector3(-80.9,0,87.36), Vector3(-81.1,0,90.5),
@@ -24,8 +27,7 @@ const QUARRY_APPROACH := [
 ]
 const RUINS_TRAIL := [
 	Vector3(-80,0,-103.7), Vector3(-79.0,0,-117.5), Vector3(-97,0,-120.7), Vector3(-115.9,0,-126),
-	Vector3(-116,0,-139.8), Vector3(-117.5,0,-143.5), Vector3(-117.1,0,-146.6),
-	Vector3(-111,0,-150.5), Vector3(-111,0,-154.8), Vector3(-101,0,-160), Vector3(-91,0,-163),
+	Vector3(-116,0,-139.8),
 ]
 const QUARRY_SAMPLE_STEPS := [32,76,126]
 const QuarryGround := preload("res://QuarryGround.gdshader")
@@ -33,7 +35,7 @@ const STONE := Color("#93897c")
 const IRON := Color("#414c49")
 const EARTH := Color("#bb986d")
 const NAMES := ["Historic Old Town","Overgrown Ruins","Cemetery","Quarry"]
-const MAP_POSITIONS := [Vector3(-216,8,-76),Vector3(-110,8,-153),Vector3(-213,8,40),Vector3(-77,8,132)]
+const MAP_POSITIONS := [(Vector3(-216,8,-76)+WorldExpansion.OLD_TOWN_SHIFT),Vector3(-110,8,-153),Vector3(-213,8,40),Vector3(-77,8,132)]
 
 var streets: Dictionary = {}
 var old_town := OldTownArt.new()
@@ -61,15 +63,15 @@ static func craft_street(anchors: Array) -> Curve3D:
 func build(world: Node3D, westwood: Curve3D, market: Curve3D, southside: Curve3D):
 	var old_junction := westwood.get_closest_point(Vector3(-138,0,-80))
 	streets.old_town = craft_street([Vector3(OLD_BRIDGE_X,0,4.7),Vector3(OLD_BRIDGE_X,0,-47),Vector3(OLD_BRIDGE_X,0,-68),
-		Vector3(-189,0,-79),Vector3(-155,0,-79),old_junction])
+		(Vector3(-189,0,-79)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-155,0,-79)+WorldExpansion.OLD_TOWN_SHIFT),Vector3(-177,0,-77),Vector3(-157,0,-72),old_junction])
 	var ruin_junction := westwood.get_closest_point(Vector3(-162,0,-116))
 	streets.ruins = craft_street([ruin_junction,Vector3(-145,0,-126),Vector3(-128,0,-134),Vector3(-80,0,-134)])
 	var market_end := market.get_point_position(market.point_count-1)
 	streets.market_link = craft_street([market_end,Vector3(-76,0,-99),Vector3(-72,0,-106),Vector3(-74,0,-120),Vector3(-80,0,-134)])
 	var hill_junction: Vector3 = streets.market_link.get_closest_point(Vector3(-72,0,-109))
 	streets.hill_link = craft_street([hill_junction,Vector3(-64,0,-99),Vector3(-61,0,-89),Vector3(-49.6,0,-84)])
-	var quarry_junction := southside.get_closest_point(Vector3(-142,0,94))
-	streets.quarry = craft_street([quarry_junction,Vector3(-128,0,92),Vector3(-110,0,85),Vector3(-92,0,85),
+	var quarry_junction := southside.get_closest_point(Vector3(-162,0,95))
+	streets.quarry = craft_street([quarry_junction,Vector3(-139,0,95),Vector3(-110,0,85),Vector3(-92,0,85),
 		Vector3(-58,0,85),Vector3(-49,0,89),Vector3(-46,0,96),Vector3(-46,0,105)])
 	for street: Curve3D in streets.values():
 		world.town_strip(street.get_baked_points(),3.0,.086,Color("#aa9d85"))
@@ -100,71 +102,17 @@ func build(world: Node3D, westwood: Curve3D, market: Curve3D, southside: Curve3D
 	quarry(world)
 
 func ruins(world: Node3D):
-	var path := craft_street(RUINS_TRAIL)
-	world.landscape.walk(world,path.get_baked_points(),1.35,.092)
-	var west_path := craft_street([Vector3(-115.7,0,-148.1),Vector3(-118,0,-151),Vector3(-119,0,-155)])
-	world.landscape.walk(world,west_path.get_baked_points(),.8,.087)
-	for i in range(3):
-		var pad: Vector3 = [Vector3(-115.8,0,-139.9),Vector3(-101,0,-164),Vector3(-91,0,-164)][i]
-		var stone: MeshInstance3D = world.box(pad+Vector3(0,.052,0),Vector3(3.55,.10,3.35),STONE)
-		stone.material_override = world.district_art.surface("stone",STONE)
-	for i in range(8):
-		var x := -87.5-float(i)*.91
-		world.box(Vector3(x,.15,-165.85),Vector3(.88,.3,.67),STONE.darkened(float(i%3)*.07))
-	for lamp in [Vector3(-114.3,0,-138.5),Vector3(-109.4,0,-155.0),Vector3(-94,0,-163),Vector3(-120.4,0,-153.9)]:
-		world.community_lamp(lamp)
-	wayfinding(world,Vector3(-118,0,-147.3),"Bell post")
-	wayfinding(world,Vector3(-101,0,-159.5),"Canal gate • Cistern")
-	for i in range(6):
-		world.box(Vector3(-80.05,.190,-100.77+i*.69),Vector3(1.51,.017,.27),Color("#ece0c4")).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Keep the mall-side approach and all existing quest landmarks.
+	var approach := craft_street(RUINS_TRAIL)
+	world.landscape.walk(world,approach.get_baked_points(),.72,.092)
 	world.destination_sign("RUINS TRAIL ↑",Vector3(-80.05,1.48,-103.2),34)
 	world.destination_sign("OVERGROWN RUINS",Vector3(-115,1.55,-140),42)
-	for line: Array in [[-129.0,-120.0,-156.0],[-105.0,-88.0,-169.0],[-114.0,-100.0,-145.0],[-139.0,-127.0,-167.0]]:
-		for i in range(ceili((line[1]-line[0])/1.56)):
-			var x: float = line[0]+i*1.56
-			var at := Vector3(x,0,line[2])
-			var rows := 1+posmod(i*7+roundi(absf(x)),4)
-			for j in range(rows):
-				world.box(at+Vector3((j%2)*.13,.255+j*.51,0),Vector3(1.49,.50,.67),STONE.darkened(.05*posmod(j+i,4)))
-			if rows>=2:
-				world.register_world_solid(Rect2(x-.77,line[2]-.37,1.7,.74),false)
-			if i%3==0:
-				world.ball(at+Vector3(.34,.18,.66),Vector3(1.31,.43,.97),Color("#596745"))
-	var arch := Vector3(-111,0,-153)
-	for side in [-1.0,1.0]:
-		for j in range(5):
-			world.box(arch+Vector3(side*1.64,.24+j*.48,0),Vector3(.68,.47,.83),STONE.darkened(.035*j))
-		world.register_world_solid(Rect2(arch.x+side*1.64-.34,arch.z-.415,.68,.83),false)
-	for j in range(9):
-		var angle := PI*float(j)/8.0
-		var wedge: MeshInstance3D = world.box(arch+Vector3(cos(angle)*1.64,2.38+sin(angle)*1.02,0),Vector3(.55,.52,.86),STONE)
-		wedge.rotation.z = angle-PI*.5
-	wayfinding(world,Vector3(-107,0,-143),"Old cistern • North wall")
-	for i in range(17):
-		var x := -139.0+fmod(i*11.7,62.0)
-		var z := -144.0-fmod(i*7.8,29.0)
-		var at := Vector3(x,0,z)
-		if minf(path.get_closest_point(at).distance_to(at),west_path.get_closest_point(at).distance_to(at))<3.4: continue
-		world.imported_prop("plant-bush",at,1.36+float(i%3)*.37,world)
-		if i%4==1:
-			world.imported_prop("tree-oak-dark",at,4.8,world)
-
-	extend_ruins(world)
-
-func extend_ruins(world: Node3D):
-	var lanes := [
-		[Vector3(-116.5,0,-142.9),Vector3(-123,0,-143),RUIN_COURTS[0],Vector3(-129,0,-159),Vector3(-124,0,-162),RUIN_COURTS[1]],
-		[RUIN_COURTS[1],Vector3(-113,0,-171),Vector3(-109.5,0,-167.8),Vector3(-104.5,0,-161.0)],
-		[Vector3(-93.5,0,-161.4),Vector3(-86,0,-160.5),RUIN_COURTS[2],Vector3(-85,0,-150.5),Vector3(-98,0,-147.6),Vector3(-105,0,-141.3),Vector3(-114,0,-141.3)]
-	]
-	for anchors: Array in lanes:
-		world.landscape.walk(world,craft_street(anchors).get_baked_points(),1.12,.098)
+	RuinsSurface.new().build(world)
 	for i in range(RUIN_COURTS.size()):
 		var at: Vector3 = RUIN_COURTS[i]
-		var flag: MeshInstance3D = world.box(at+Vector3(0,.066,0),Vector3(8.1,.12,6.4),STONE)
+		var flag: MeshInstance3D = world.box(at+Vector3(0,.066,0),Vector3(6.7,.12,4.8),STONE)
 		flag.material_override = world.district_art.surface("stone",STONE.lightened(float(i)*.05))
 		wayfinding(world,at+Vector3(-3.25,0,2.44),["Old pump court","Sunken garden","Watchtower foundations"][i])
-		world.community_lamp(at+Vector3(3.62,0,-2.28))
 		for side in [-1.0,1.0]:
 			for j in range(4):
 				var corner := at+Vector3(side*3.43,0,-1.75+float(j)*1.38)
@@ -308,24 +256,35 @@ static func in_quarry_cut(at: Vector3) -> bool:
 func quarry(world: Node3D):
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for x in range(int(QUARRY.position.x),int(QUARRY.end.x)):
-		for z in range(int(QUARRY.position.y),int(QUARRY.end.y)):
-			var grid := [Vector3(x,0,z),Vector3(x+1,0,z),Vector3(x+1,0,z+1),Vector3(x,0,z+1)]
-			for index in [0,1,2,0,2,3]:
-				var v: Vector3 = grid[index]
-				v.y = quarry_surface(v)-.025
-				var gravel := .45+.18*sin(v.x*.69+v.z*.56)+.12*sin(v.z*1.83)
-				var stratum := smoothstep(.38,.66,absf(sin(v.y*PI/2.4)))
-				var dirt := Color("#b19779").lerp(Color("#726254"),stratum*.65).lerp(Color("#d6c0a1"),gravel*.42)
-				surface.set_color(dirt)
-				surface.set_uv(Vector2(v.x/(world.GROUND_HALF_WIDTH*2.0)+.5,v.z/(world.GROUND_HALF_DEPTH*2.0)+.5))
-				surface.add_vertex(v)
-	surface.index()
+	# Each grid point supplies the same height, UV and color to its neighboring triangles.
+	var columns := int(QUARRY.size.x)+1
+	var rows := int(QUARRY.size.y)+1
+	var ground_uv := Vector2(world.GROUND_HALF_WIDTH,world.GROUND_HALF_DEPTH)*2.0
+	var sand := Color("#b19779")
+	var stone_tint := Color("#726254")
+	var dust := Color("#d6c0a1")
+	for x in range(columns):
+		for z in range(rows):
+			var v := Vector3(QUARRY.position.x+x,0,QUARRY.position.y+z)
+			v.y = quarry_surface(v)-.025
+			var gravel := .45+.18*sin(v.x*.69+v.z*.56)+.12*sin(v.z*1.83)
+			var stratum := smoothstep(.38,.66,absf(sin(v.y*PI/2.4)))
+			surface.set_color(sand.lerp(stone_tint,stratum*.65).lerp(dust,gravel*.42))
+			surface.set_uv(Vector2(v.x/ground_uv.x+.5,v.z/ground_uv.y+.5))
+			surface.add_vertex(v)
+	for x in range(columns-1):
+		for z in range(rows-1):
+			var northwest := x*rows+z
+			var northeast := northwest+rows
+			var southeast := northeast+1
+			var southwest := northwest+1
+			for index in [northwest,northeast,southeast,northwest,southeast,southwest]:
+				surface.add_index(index)
 	surface.generate_normals()
 	var bowl: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
 	var ground := ShaderMaterial.new()
 	ground.shader = QuarryGround
-	ground.set_shader_parameter("meadow",world.landscape.terrain_texture(world.GROUND_HALF_WIDTH,world.GROUND_HALF_DEPTH))
+	ground.set_shader_parameter("meadow",world.landscape.terrain_texture())
 	bowl.material_override = ground
 	var ramp := spiral_route()
 	world.town_strip(ramp,2.04,.062,Color("#ad875f"),quarry_height)

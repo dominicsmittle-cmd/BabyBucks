@@ -1,20 +1,22 @@
 extends RefCounted
 
-const AREA := Rect2(-249,-136,94,102)
-const HALL := Vector3(-227,0,-63)
-const SQUARE := Vector3(-220,0,-53)
-const ANTIQUES := Vector3(-238,0,-86)
-const LIBRARY := Vector3(-218,0,-84)
-const INN := Vector3(-234,0,-105)
-const WORKSHOP := Vector3(-211,0,-105)
-const TOWER := Vector3(-209,0,-70)
-const CHAPEL := Vector3(-242,0,-64)
-const MILL := Vector3(-237,0,-40)
-const MILL_WALK := Vector3(-237,0,-35)
-const FERRY_PIER := Rect2(-235.82,-35.4,2.16,6.34)
-const GRAVE := Vector3(-244,0,-49)
-const STAGE := Vector3(-231,0,-48)
-const BULLETIN := Vector3(-203,0,-61)
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
+const AREA := Rect2(WorldExpansion.OLD_TOWN_ORIGINAL.position+Vector2(WorldExpansion.OLD_TOWN_SHIFT.x,0),WorldExpansion.OLD_TOWN_ORIGINAL.size)
+const HALL := (Vector3(-227,0,-63)+WorldExpansion.OLD_TOWN_SHIFT)
+const SQUARE := (Vector3(-220,0,-53)+WorldExpansion.OLD_TOWN_SHIFT)
+const ANTIQUES := (Vector3(-238,0,-86)+WorldExpansion.OLD_TOWN_SHIFT)
+const LIBRARY := (Vector3(-218,0,-84)+WorldExpansion.OLD_TOWN_SHIFT)
+const INN := (Vector3(-234,0,-105)+WorldExpansion.OLD_TOWN_SHIFT)
+const WORKSHOP := (Vector3(-211,0,-105)+WorldExpansion.OLD_TOWN_SHIFT)
+const TOWER := (Vector3(-209,0,-70)+WorldExpansion.OLD_TOWN_SHIFT)
+const CHAPEL := (Vector3(-242,0,-64)+WorldExpansion.OLD_TOWN_SHIFT)
+const MILL := (Vector3(-237,0,-40)+WorldExpansion.OLD_TOWN_SHIFT)
+const MILL_WALK := (Vector3(-237,0,-35)+WorldExpansion.OLD_TOWN_SHIFT)
+const FERRY_PIER := Rect2(-235.82+WorldExpansion.OLD_TOWN_SHIFT.x,-35.4,2.16,6.34)
+const GRAVE := (Vector3(-244,0,-49)+WorldExpansion.OLD_TOWN_SHIFT)
+const STAGE := (Vector3(-231,0,-48)+WorldExpansion.OLD_TOWN_SHIFT)
+const BULLETIN := (Vector3(-203,0,-61)+WorldExpansion.OLD_TOWN_SHIFT)
 const VENUE_POINTS := [ANTIQUES,LIBRARY,INN,WORKSHOP,TOWER]
 const DOORS := [
 	ANTIQUES+Vector3(0,0,2.49),LIBRARY+Vector3(0,0,2.49),INN+Vector3(0,0,2.49),
@@ -27,28 +29,28 @@ const WOOD := Color("#805342")
 const IRON := Color("#414b48")
 const COPPER := Color("#52786c")
 const HOMES := [
-	Vector3(-240,0,-124),Vector3(-225,0,-124),Vector3(-209,0,-123),
-	Vector3(-192,0,-117),Vector3(-174,0,-107),
+	(Vector3(-240,0,-124)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-225,0,-124)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-209,0,-123)+WorldExpansion.OLD_TOWN_SHIFT),
+	(Vector3(-192,0,-117)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-174,0,-107)+WorldExpansion.OLD_TOWN_SHIFT),
 ]
 const HOME_LANE := [
-	Vector3(-242,0,-119),Vector3(-225,0,-119),Vector3(-209,0,-118),
-	Vector3(-192,0,-112),Vector3(-174,0,-102),Vector3(-170,0,-87),Vector3(-174,0,-84.5),
+	(Vector3(-242,0,-119)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-225,0,-119)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-209,0,-118)+WorldExpansion.OLD_TOWN_SHIFT),
+	(Vector3(-192,0,-112)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-174,0,-102)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-170,0,-87)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-174,0,-84.5)+WorldExpansion.OLD_TOWN_SHIFT),
 ]
 const HALL_LANE := [
-	Vector3(-243,0,-92),Vector3(-239,0,-81.5),Vector3(-226,0,-79.6),Vector3(-215,0,-79.6),
-	Vector3(-204,0,-81.1),Vector3(-191,0,-84.5),Vector3(-174,0,-84.5),
+	(Vector3(-243,0,-92)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-239,0,-81.5)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-226,0,-79.6)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-215,0,-79.6)+WorldExpansion.OLD_TOWN_SHIFT),
+	(Vector3(-204,0,-81.1)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-191,0,-84.5)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-174,0,-84.5)+WorldExpansion.OLD_TOWN_SHIFT),
 ]
 
 const RESIDENTS := ["Old Man Walter","Eleanor","Arthur","Mabel","The Clockkeeper"]
 const PERSONALITIES := [5,1,8,2,7]
 const WORK_PATHS := [
-	[Vector3(-243,0,-115),Vector3(-245,0,-94),Vector3(-246,0,-76),Vector3(-247.16,0,-59),Vector3(-247.16,0,-51),Vector3(-245.5,0,-48)],
-	[Vector3(-220,0,-108),Vector3(-222,0,-95),Vector3(-225,0,-79.6),Vector3(-218,0,-79.6)],
-	[Vector3(-218,0,-117),Vector3(-224,0,-113.7),Vector3(-242,0,-113.7),Vector3(-244,0,-99),Vector3(-243,0,-81.5),Vector3(-238,0,-81.1)],
-	[Vector3(-181,0,-106),Vector3(-170,0,-93),Vector3(-170,0,-85),Vector3(-183,0,-84.6),Vector3(-183,0,-72.7),
-		Vector3(-189,0,-68),Vector3(-194,0,-67.7),Vector3(-194,0,-64),Vector3(-200,0,-64),Vector3(-205,0,-59),Vector3(-212,0,-55.9),
-		Vector3(-224,0,-54.9),Vector3(-230,0,-46)],
-	[Vector3(-170,0,-87),Vector3(-178,0,-84.8),Vector3(-205,0,-84.8),Vector3(-203.9,0,-76),Vector3(-204.2,0,-67),Vector3(-209,0,-65.5)],
+	[(Vector3(-243,0,-115)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-245,0,-94)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-246,0,-76)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-247.16,0,-59)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-247.16,0,-51)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-245.5,0,-48)+WorldExpansion.OLD_TOWN_SHIFT)],
+	[(Vector3(-220,0,-108)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-222,0,-95)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-225,0,-79.6)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-218,0,-79.6)+WorldExpansion.OLD_TOWN_SHIFT)],
+	[(Vector3(-218,0,-117)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-224,0,-113.7)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-242,0,-113.7)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-244,0,-99)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-243,0,-81.5)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-238,0,-81.1)+WorldExpansion.OLD_TOWN_SHIFT)],
+	[(Vector3(-181,0,-106)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-170,0,-93)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-170,0,-85)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-183,0,-84.6)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-183,0,-72.7)+WorldExpansion.OLD_TOWN_SHIFT),
+		(Vector3(-189,0,-68)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-194,0,-67.7)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-194,0,-64)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-200,0,-64)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-205,0,-59)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-212,0,-55.9)+WorldExpansion.OLD_TOWN_SHIFT),
+		(Vector3(-224,0,-54.9)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-230,0,-46)+WorldExpansion.OLD_TOWN_SHIFT)],
+	[(Vector3(-170,0,-87)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-178,0,-84.8)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-205,0,-84.8)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-203.9,0,-76)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-204.2,0,-67)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-209,0,-65.5)+WorldExpansion.OLD_TOWN_SHIFT)],
 ]
 
 var world: Node3D
@@ -61,19 +63,19 @@ func build(game: Node3D, road: Curve3D):
 	art = world.district_art
 	lane(HOME_LANE,1.36)
 	lane(HALL_LANE,1.36)
-	lane([Vector3(-239,0,-119),Vector3(-243,0,-113),Vector3(-243,0,-94),Vector3(-243,0,-92)],1.16)
-	lane([Vector3(-218,0,-118.6),Vector3(-220,0,-108),Vector3(-222,0,-95),Vector3(-225,0,-79.6)],1.28)
-	lane([Vector3(-239,0,-81.5),Vector3(-233,0,-77),Vector3(-220,0,-76),Vector3(-205,0,-76),Vector3(-200.2,0,-68),Vector3(-203,0,-64),Vector3(-205,0,-58)],1.34)
-	lane([Vector3(-244,0,-78),Vector3(-247,0,-71),Vector3(-247,0,-58),Vector3(-239,0,-50)],.99)
-	lane([Vector3(-225,0,-52),Vector3(-232,0,-45),Vector3(-230.5,0,-39),Vector3(-230.5,0,-35),MILL_WALK],1.13)
-	lane([Vector3(-206,0,-53),Vector3(-202,0,-53.5),Vector3(-201,0,-47)],1.03)
-	lane([Vector3(-204,0,-64),Vector3(-199.9,0,-64)],1.12)
-	lane([Vector3(-194,0,-64),Vector3(-194,0,-67.7),Vector3(-189,0,-68),Vector3(-178,0,-73.1),Vector3(-161,0,-73.1)],1.10)
-	lane([Vector3(-183,0,-84.5),Vector3(-183,0,-73.1)],1.16)
-	lane([Vector3(-172,0,-102),Vector3(-166,0,-100),Vector3(-166,0,-91.5),Vector3(-170,0,-87)],.88)
-	crosswalk(Vector3(-183,0,-79),false)
-	crosswalk(road.get_closest_point(Vector3(-197,0,-64)),true)
-	archway(Vector3(-183,0,-86.1))
+	lane([(Vector3(-239,0,-119)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-243,0,-113)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-243,0,-94)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-243,0,-92)+WorldExpansion.OLD_TOWN_SHIFT)],1.16)
+	lane([(Vector3(-218,0,-118.6)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-220,0,-108)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-222,0,-95)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-225,0,-79.6)+WorldExpansion.OLD_TOWN_SHIFT)],1.28)
+	lane([(Vector3(-239,0,-81.5)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-233,0,-77)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-220,0,-76)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-205,0,-76)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-200.2,0,-68)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-203,0,-64)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-205,0,-58)+WorldExpansion.OLD_TOWN_SHIFT)],1.34)
+	lane([(Vector3(-244,0,-78)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-247,0,-71)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-247,0,-58)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-239,0,-50)+WorldExpansion.OLD_TOWN_SHIFT)],.99)
+	lane([(Vector3(-225,0,-52)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-232,0,-45)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-230.5,0,-39)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-230.5,0,-35)+WorldExpansion.OLD_TOWN_SHIFT),MILL_WALK],1.13)
+	lane([(Vector3(-206,0,-53)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-202,0,-53.5)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-201,0,-47)+WorldExpansion.OLD_TOWN_SHIFT)],1.03)
+	lane([(Vector3(-204,0,-64)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-199.9,0,-64)+WorldExpansion.OLD_TOWN_SHIFT)],1.12)
+	lane([(Vector3(-194,0,-64)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-194,0,-67.7)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-189,0,-68)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-178,0,-73.1)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-161,0,-73.1)+WorldExpansion.OLD_TOWN_SHIFT)],1.10)
+	lane([(Vector3(-183,0,-84.5)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-183,0,-73.1)+WorldExpansion.OLD_TOWN_SHIFT)],1.16)
+	lane([(Vector3(-172,0,-102)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-166,0,-100)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-166,0,-91.5)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-170,0,-87)+WorldExpansion.OLD_TOWN_SHIFT)],.88)
+	crosswalk((Vector3(-183,0,-79)+WorldExpansion.OLD_TOWN_SHIFT),false)
+	crosswalk(road.get_closest_point((Vector3(-197,0,-64)+WorldExpansion.OLD_TOWN_SHIFT)),true)
+	archway((Vector3(-183,0,-86.1)+WorldExpansion.OLD_TOWN_SHIFT))
 	build_square()
 	build_hall()
 	build_shops()
@@ -81,13 +83,13 @@ func build(game: Node3D, road: Curve3D):
 	build_churchyard()
 	build_wharf()
 	build_first_landing()
-	for at in [Vector3(-243,0,-114),Vector3(-221,0,-112),Vector3(-201,0,-117),Vector3(-184,0,-107),
-		Vector3(-163,0,-97),Vector3(-190,0,-88),Vector3(-176,0,-86),Vector3(-225,0,-77),
-		Vector3(-235,0,-56),Vector3(-207,0,-63),Vector3(-207,0,-49),Vector3(-231,0,-43),Vector3(-244,0,-55)]:
+	for at in [(Vector3(-243,0,-114)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-221,0,-112)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-201,0,-117)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-184,0,-107)+WorldExpansion.OLD_TOWN_SHIFT),
+		(Vector3(-163,0,-97)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-190,0,-88)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-176,0,-86)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-225,0,-77)+WorldExpansion.OLD_TOWN_SHIFT),
+		(Vector3(-235,0,-56)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-207,0,-63)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-207,0,-49)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-231,0,-43)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-244,0,-55)+WorldExpansion.OLD_TOWN_SHIFT)]:
 		world.community_lamp(at)
-	for at in [Vector3(-247,0,-128),Vector3(-233,0,-129),Vector3(-216,0,-127),Vector3(-201,0,-127),
-		Vector3(-181,0,-121),Vector3(-164,0,-111),Vector3(-246,0,-86),Vector3(-243,0,-75),
-		Vector3(-205,0,-91),Vector3(-237,0,-56),Vector3(-205,0,-45)]:
+	for at in [(Vector3(-247,0,-128)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-233,0,-129)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-216,0,-127)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-201,0,-127)+WorldExpansion.OLD_TOWN_SHIFT),
+		(Vector3(-181,0,-121)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-164,0,-111)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-246,0,-86)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-243,0,-75)+WorldExpansion.OLD_TOWN_SHIFT),
+		(Vector3(-205,0,-91)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-237,0,-56)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-205,0,-45)+WorldExpansion.OLD_TOWN_SHIFT)]:
 		world.imported_prop("tree-oak-dark",at,4.2,world)
 
 func lane(points: Array, width: float):
@@ -146,7 +148,7 @@ func archway(at: Vector3):
 	art.paint_sign(gate,"HISTORIC OLD TOWN",board.position-Vector3(0,0,.12),48,Color("#fff0c5"),-1.0)
 
 func build_square():
-	var plaza := node(Vector3(-222,0,-61))
+	var plaza := node((Vector3(-222,0,-61)+WorldExpansion.OLD_TOWN_SHIFT))
 	piece(plaza,Vector3(0,.077,0),Vector3(33,.13,29),COBBLES,"cobble")
 	var court := node(SQUARE+Vector3(1,0,0))
 	disc(court,Vector3(0,.17,0),2.63,.13,STONE.darkened(.13))
@@ -160,12 +162,12 @@ func build_square():
 	for i in range(8):
 		var angle := float(i)*TAU/8
 		flower_patch(court.position+Vector3(cos(angle)*2.34,0,sin(angle)*2.34),i)
-	var well := node(Vector3(-215,0,-63))
+	var well := node((Vector3(-215,0,-63)+WorldExpansion.OLD_TOWN_SHIFT))
 	disc(well,Vector3(0,.4,0),.84,.72,STONE)
 	disc(well,Vector3(0,.81,0),.93,.12,SCALLOP)
 	disc(well,Vector3(0,.885,0),.64,.028,Color("#486d71"))
 	rect(well.position,Vector2(1.59,1.59))
-	for at in [Vector3(-228,0,-53.5),Vector3(-210.5,0,-52),Vector3(-240,0,-54)]:
+	for at in [(Vector3(-228,0,-53.5)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-210.5,0,-52)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-240,0,-54)+WorldExpansion.OLD_TOWN_SHIFT)]:
 		var bench := node(at)
 		piece(bench,Vector3(0,.39,0),Vector3(1.8,.15,.58),WOOD)
 		piece(bench,Vector3(0,.66,-.22),Vector3(1.8,.26,.13),WOOD)
@@ -178,7 +180,7 @@ func build_square():
 		piece(stage,Vector3(x,1.4,-.98),Vector3(.15,2.60,.16),WOOD)
 	for i in range(7):
 		piece(stage,Vector3((i-3)*.58,2.58,-.30),Vector3(.58,.11,1.67),Color("#b1634d") if i%2==0 else SCALLOP)
-	for at in [Vector3(-225,0,-47.5),Vector3(-213,0,-47.5)]:
+	for at in [(Vector3(-225,0,-47.5)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-213,0,-47.5)+WorldExpansion.OLD_TOWN_SHIFT)]:
 		var stall := node(at)
 		piece(stall,Vector3(0,.43,0),Vector3(2.03,.68,.72),COPPER,"siding")
 		for x in [-.86,.86]:
@@ -240,7 +242,7 @@ func build_shops():
 		art.planter(world,shop,Vector3(3.16,0,2.86),accents[i])
 		rect(at,Vector2(7.77,4.61),true)
 		if i>=2:
-			lane([at+Vector3(0,0,3),at+Vector3(0,0,7.0),Vector3(-243,0,-98) if i==2 else Vector3(-221,0,-98)],.99)
+			lane([at+Vector3(0,0,3),at+Vector3(0,0,7.0),(Vector3(-243,0,-98)+WorldExpansion.OLD_TOWN_SHIFT) if i==2 else (Vector3(-221,0,-98)+WorldExpansion.OLD_TOWN_SHIFT)],.99)
 	var tower := node(TOWER)
 	piece(tower,Vector3(0,3.73,0),Vector3(4.43,7.46,4.38),Color("#a27057"),"brick")
 	piece(tower,Vector3(0,5.19,0),Vector3(4.62,.19,4.61),SCALLOP)
@@ -315,9 +317,9 @@ func build_churchyard():
 	art.window(world,chapel,Vector3(0,4.70,2.50),Vector2(.76,.81),COPPER)
 	art.paint_sign(chapel,"FERRY CHAPEL",Vector3(0,2.55,2.94),32,WOOD)
 	rect(CHAPEL,Vector2(5.8,5.80),true)
-	lane([Vector3(-242,0,-60.9),Vector3(-243,0,-56.9),Vector3(-244,0,-54),GRAVE],.92)
+	lane([(Vector3(-242,0,-60.9)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-243,0,-56.9)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-244,0,-54)+WorldExpansion.OLD_TOWN_SHIFT),GRAVE],.92)
 	for i in range(8):
-		var at := Vector3(-240.85-float(i%2)*5.35,0,-53.7-float(i/2)*1.67)
+		var at := Vector3(-240.85-float(i%2)*5.35,0,-53.7-float(i/2)*1.67)+WorldExpansion.OLD_TOWN_SHIFT
 		var headstone := node(at)
 		var height := .57+float(i%3)*.16
 		piece(headstone,Vector3(0,.10,0),Vector3(.91,.19,.58),STONE.darkened(.21))
@@ -331,7 +333,7 @@ func build_churchyard():
 	art.paint_sign(memorial,"FERRY CREW",Vector3(0,.93,.23),30,IRON)
 	rect(memorial.position,Vector2(1.20,.78))
 	for x in [-247.8,-240.0]:
-		var fence := node(Vector3(x,0,-55.3))
+		var fence := node(Vector3(x+WorldExpansion.OLD_TOWN_SHIFT.x,0,-55.3))
 		for y in [.36,.78]:
 			piece(fence,Vector3(0,y,0),Vector3(.12,.08,6.3),IRON)
 		for j in range(9):
@@ -377,7 +379,7 @@ func build_wharf():
 	rect(pier.position+Vector3(0,0,3.08),Vector2(2.14,.13))
 
 func build_first_landing():
-	var at := Vector3(-241,0,-44.8)
+	var at := (Vector3(-241,0,-44.8)+WorldExpansion.OLD_TOWN_SHIFT)
 	var arch := node(at)
 	for side in [-1.0,1.0]:
 		for row in range(5):
@@ -388,4 +390,4 @@ func build_first_landing():
 		var wedge := piece(arch,Vector3(cos(angle)*1.36,2.13+sin(angle)*.94,0),Vector3(.46,.55,.70),STONE,"stone")
 		wedge.rotation.z = angle-PI*.5
 	art.paint_sign(arch,"FIRST FERRY LANDING",Vector3(0,2.99,.39),30,SCALLOP)
-	lane([Vector3(-239,0,-50),Vector3(-239,0,-47),at,Vector3(-240,0,-45.4),Vector3(-235,0,-44.3),Vector3(-230.5,0,-39)],.79)
+	lane([(Vector3(-239,0,-50)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-239,0,-47)+WorldExpansion.OLD_TOWN_SHIFT),at,(Vector3(-240,0,-45.4)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-235,0,-44.3)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-230.5,0,-39)+WorldExpansion.OLD_TOWN_SHIFT)],.79)

@@ -1,12 +1,14 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 const Art := preload("res://SouthsideArt.gd")
 const Stories := preload("res://SouthsideStories.gd")
 const Motion := preload("res://ResidentMotion.gd")
 const FIRST_VENUE := 28
 const EXTRA_NAMES := ["Southside Diner","The Low Lantern","Bell Court Apartments","Underpass Workshop","Larry’s Laundry","Southside Scrapyard"]
-const EXTRA_DOORS := [Vector3(-202,0,104.9),Vector3(-228,0,137),Vector3(-224,0,159),
-	Vector3(-177,0,154),Vector3(-199,0,148),Vector3(-232.3,0,125)]
+const EXTRA_DOORS := [(Vector3(-202,0,104.9)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-228,0,137)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-224,0,159)+WorldExpansion.SOUTHSIDE_SHIFT),
+	(Vector3(-177,0,154)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-199,0,148)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-232.3,0,125)+WorldExpansion.SOUTHSIDE_SHIFT)]
 const RANKS := ["Outsider","Familiar Face","Trusted Associate","Inner Circle","Southside Legend"]
 const SITE_NAMES := ["Southside Scrapyard","Backlot Storage","No Refunds","Lost Property","Return to Sender",
 	"Southside Diner","The Low Lantern","Bell Court Apartments","Underpass Workshop","Larry’s Laundry","Swap stalls"]
@@ -28,25 +30,25 @@ static func reward_limit() -> int:
 const LOT_STOCK := ["a sealed box of stationery","copper parts","an alien contact pin","wrapped spare laces"]
 
 
-const OFFSET := Vector3(-202,0,12)
+const OFFSET := Vector3(-202,0,12)+WorldExpansion.SOUTHSIDE_SHIFT
 const OLD_AREA := Rect2(-44,73,121,105)
 const AREA := Rect2(OLD_AREA.position+Vector2(OFFSET.x,OFFSET.z),OLD_AREA.size)
 const ENTER := Vector3(-145,0,52)
 const POLICE_START := Vector3(-145,0,24)
 const PREVIOUS_AREA := Rect2(OLD_AREA.position+Vector2(-166,0),OLD_AREA.size)
-const PREVIOUS_SHIFT := Vector3(-36,0,12)
+const PREVIOUS_SHIFT := Vector3(-36,0,12)+WorldExpansion.SOUTHSIDE_SHIFT
 const BAY := Vector3(42,0,94)+OFFSET
-const FOUNDRY_CHART := Vector3(-157,0,99.4)
+const FOUNDRY_CHART := (Vector3(-157,0,99.4)+WorldExpansion.SOUTHSIDE_SHIFT)
 const WALKWAY := Vector3(36,0,95.8)+OFFSET
 const MEMBER_SPOTS := [Vector3(22,0,102)+OFFSET,Vector3(29,0,99.2)+OFFSET,Vector3(20,0,94.5)+OFFSET,Vector3(13,0,101)+OFFSET]
 const NAMES := ["Mona Two-Coats","Sal the Receipt","No-Shoes Nico","Vinny Velvet"]
 const SWAP_STALL := Vector3(39,0,150)+OFFSET
 const WICK_STAND := SWAP_STALL+Vector3(0,0,2.05)
-const DELIVERY_BAY := Vector3(-149.5,0,170)
-const LOADING_CRATE := Vector3(-152.5,0,169.0)
+const DELIVERY_BAY := (Vector3(-149.5,0,170)+WorldExpansion.SOUTHSIDE_SHIFT)
+const LOADING_CRATE := (Vector3(-152.5,0,169.0)+WorldExpansion.SOUTHSIDE_SHIFT)
 const SERVICE_LANE := [
-	Vector3(-160,0,106), Vector3(-167,0,110), Vector3(-170,0,123), Vector3(-167,0,141),
-	Vector3(-162,0,157), Vector3(-154.5,0,160.7), Vector3(-148,0,164.5), DELIVERY_BAY,
+	(Vector3(-160,0,106)+WorldExpansion.SOUTHSIDE_SHIFT), (Vector3(-167,0,110)+WorldExpansion.SOUTHSIDE_SHIFT), (Vector3(-170,0,123)+WorldExpansion.SOUTHSIDE_SHIFT), (Vector3(-167,0,141)+WorldExpansion.SOUTHSIDE_SHIFT),
+	(Vector3(-162,0,157)+WorldExpansion.SOUTHSIDE_SHIFT), (Vector3(-154.5,0,160.7)+WorldExpansion.SOUTHSIDE_SHIFT), (Vector3(-148,0,164.5)+WorldExpansion.SOUTHSIDE_SHIFT), DELIVERY_BAY,
 ]
 const BACKLOT_DOOR := Vector3(13,0,122.62)+OFFSET
 const NO_REFUNDS_DOOR := Vector3(49,0,113.27)+OFFSET
@@ -107,10 +109,10 @@ static func service_lane() -> Curve3D:
 static func build(world: Node3D) -> Curve3D:
 	var route := Curve3D.new()
 	route.add_point(ENTER,Vector3.ZERO,Vector3(0,0,11))
-	route.add_point(Vector3(-156,0,79),Vector3(1,0,-8),Vector3(-1,0,7))
-	route.add_point(Vector3(-142,0,95),Vector3(0,0,-5),Vector3(0,0,5))
-	route.add_point(Vector3(-150,0,BAY.z),Vector3(8,0,0),Vector3(-4,0,0))
-	route.add_point(Vector3(-183,0,BAY.z))
+	route.add_point(Vector3(-162,0,86),Vector3(0,0,-12),Vector3(0,0,12))
+	route.add_point((Vector3(-142,0,95)+WorldExpansion.SOUTHSIDE_SHIFT),Vector3(0,0,-5),Vector3(0,0,5))
+	route.add_point(Vector3(-150+WorldExpansion.SOUTHSIDE_SHIFT.x,0,BAY.z),Vector3(8,0,0),Vector3(-4,0,0))
+	route.add_point(Vector3(-183+WorldExpansion.SOUTHSIDE_SHIFT.x,0,BAY.z))
 	Art.street(world,route)
 	for street in neighborhood_streets(route):
 		Art.street(world,street)
@@ -121,8 +123,8 @@ static func build(world: Node3D) -> Curve3D:
 	for i in range(first_lamp,world.community_lights.size()):
 		world.community_lights[i].set_meta("southside_light",true)
 	for route_points in [
-		[Vector3(-238,0,128),Vector3(-232,0,128),Vector3(-220,0,127),Vector3(-207,0,127),Vector3(-207,0,137),Vector3(-191,0,137)],
-		[Vector3(-238,0,161.6),Vector3(-222,0,161.6),Vector3(-209,0,161.6),Vector3(-209,0,149.0),Vector3(-197,0,150.6),Vector3(-184,0,151.0),Vector3(-184,0,156.6),Vector3(-177,0,156.6)],
+		[(Vector3(-238,0,128)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-232,0,128)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-220,0,127)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-207,0,127)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-207,0,137)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-191,0,137)+WorldExpansion.SOUTHSIDE_SHIFT)],
+		[(Vector3(-238,0,161.6)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-222,0,161.6)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-209,0,161.6)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-209,0,149.0)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-197,0,150.6)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-184,0,151.0)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-184,0,156.6)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-177,0,156.6)+WorldExpansion.SOUTHSIDE_SHIFT)],
 	]:
 		world.landscape.walk(world,PackedVector3Array(route_points),1.22,.108)
 	world.town_strip(PackedVector3Array([Vector3(45,0,94)+OFFSET,Vector3(25,0,101)+OFFSET,Vector3(6,0,109)+OFFSET,Vector3(-13,0,109)+OFFSET]),6.8,.085,Color("#8d8070"))
@@ -183,31 +185,31 @@ static func build(world: Node3D) -> Curve3D:
 
 static func neighborhood_streets(access: Curve3D) -> Array[Curve3D]:
 	var west := Curve3D.new()
-	for point in [access.get_point_position(access.point_count-1),Vector3(-192,0,109.1),Vector3(-209,0,109.1),
-		Vector3(-239,0,109.1),Vector3(-239,0,169),Vector3(-209,0,169),Vector3(-174,0,169),Vector3(-149.5,0,169)]:
+	for point in [access.get_point_position(access.point_count-1),(Vector3(-192,0,109.1)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-209,0,109.1)+WorldExpansion.SOUTHSIDE_SHIFT),
+		(Vector3(-239,0,109.1)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-239,0,169)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-209,0,169)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-174,0,169)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-149.5,0,169)+WorldExpansion.SOUTHSIDE_SHIFT)]:
 		west.add_point(point)
 	var east := Curve3D.new()
-	for point in [BAY,Vector3(-140,0,106),Vector3(-140,0,153),Vector3(-144,0,169),Vector3(-149.5,0,169)]:
+	for point in [BAY,(Vector3(-140,0,106)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-140,0,153)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-144,0,169)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-149.5,0,169)+WorldExpansion.SOUTHSIDE_SHIFT)]:
 		east.add_point(point)
 	return [west,east]
 
 static func build_foundry_yard(world: Node3D):
-	var slab: MeshInstance3D = world.box(Vector3(-159,.03,98.6),Vector3(8,.18,6.6),Color("#a39882"))
+	var slab: MeshInstance3D = world.box((Vector3(-159,.03,98.6)+WorldExpansion.SOUTHSIDE_SHIFT),Vector3(8,.18,6.6),Color("#a39882"))
 	slab.material_override = world.district_art.surface("concrete",Color("#a39882"))
-	world.landscape.walk(world,PackedVector3Array([Vector3(-157,0,102),Vector3(-157,0,103.4)]),.85,.106)
+	world.landscape.walk(world,PackedVector3Array([(Vector3(-157,0,102)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-157,0,103.4)+WorldExpansion.SOUTHSIDE_SHIFT)]),.85,.106)
 	var brick := Color("#8e5948")
-	var wall: MeshInstance3D = world.box(Vector3(-159,.74,95.85),Vector3(7.7,1.48,.55),brick)
+	var wall: MeshInstance3D = world.box((Vector3(-159,.74,95.85)+WorldExpansion.SOUTHSIDE_SHIFT),Vector3(7.7,1.48,.55),brick)
 	wall.material_override = world.district_art.surface("brick",brick)
-	world.register_world_solid(Rect2(-162.85,95.575,7.7,.55),true)
+	world.register_world_solid(Rect2(-162.85+WorldExpansion.SOUTHSIDE_SHIFT.x,95.575+WorldExpansion.SOUTHSIDE_SHIFT.z,7.7,.55),true)
 	for x in [-161.65,-159.2]:
-		var furnace: MeshInstance3D = world.box(Vector3(x,.78,96.55),Vector3(1.30,1.56,1.18),brick)
+		var furnace: MeshInstance3D = world.box((Vector3(x,.78,96.55)+WorldExpansion.SOUTHSIDE_SHIFT),Vector3(1.30,1.56,1.18),brick)
 		furnace.material_override = wall.material_override
-		world.box(Vector3(x,1.66,96.55),Vector3(1.46,.21,1.32),Color("#6d5146"))
-		world.box(Vector3(x,.46,97.16),Vector3(.65,.58,.09),Color("#483936"))
-		world.register_world_solid(Rect2(x-.65,95.96,1.30,1.18),true)
-	world.box(Vector3(-163,.61,99.2),Vector3(.27,1.22,3.6),brick)
-	world.box(Vector3(-161.7,.26,100.7),Vector3(1.1,.52,.75),Color("#827b69"))
-	world.destination_sign("OLD FOUNDRY YARD",Vector3(-158.1,1.92,98.3),39)
+		world.box((Vector3(x,1.66,96.55)+WorldExpansion.SOUTHSIDE_SHIFT),Vector3(1.46,.21,1.32),Color("#6d5146"))
+		world.box((Vector3(x,.46,97.16)+WorldExpansion.SOUTHSIDE_SHIFT),Vector3(.65,.58,.09),Color("#483936"))
+		world.register_world_solid(Rect2(x-.65+WorldExpansion.SOUTHSIDE_SHIFT.x,95.96+WorldExpansion.SOUTHSIDE_SHIFT.z,1.30,1.18),true)
+	world.box((Vector3(-163,.61,99.2)+WorldExpansion.SOUTHSIDE_SHIFT),Vector3(.27,1.22,3.6),brick)
+	world.box((Vector3(-161.7,.26,100.7)+WorldExpansion.SOUTHSIDE_SHIFT),Vector3(1.1,.52,.75),Color("#827b69"))
+	world.destination_sign("OLD FOUNDRY YARD",(Vector3(-158.1,1.92,98.3)+WorldExpansion.SOUTHSIDE_SHIFT),39)
 
 static func warehouse(world: Node3D, center: Vector3, size: Vector3, tint: Color, title: String):
 	var building := Node3D.new()
@@ -295,10 +297,10 @@ func setup(game: Node3D, root: Control):
 	fog.material_override = mist
 	fog.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(fog)
-	fog.position = Vector3(-191,.44,138)
+	fog.position = (Vector3(-191,.44,138)+WorldExpansion.SOUTHSIDE_SHIFT)
 	investigators = Node3D.new()
 	world.add_child(investigators)
-	investigators.position = Vector3(-184,0,173)
+	investigators.position = (Vector3(-184,0,173)+WorldExpansion.SOUTHSIDE_SHIFT)
 	world.imported_prop("van",Vector3.ZERO,3.5,investigators)
 	world.district_art.paint_sign(investigators,"COUNTY INSPECTION",Vector3(0,1.55,.6),28,Color("#eeddbd"))
 	outage = Node3D.new()
@@ -337,7 +339,7 @@ func build_walk_graph():
 	var cells := {}
 	for z in range(102,176,4):
 		for x in range(-242,-134,4):
-			var point := Vector3(x,0,z)
+			var point := Vector3(x,0,z)+WorldExpansion.SOUTHSIDE_SHIFT
 			if world.world_blocked(point,Vector3.INF): continue
 			var key := Vector2i(x,z)
 			var id := nav.get_available_point_id()
@@ -346,7 +348,7 @@ func build_walk_graph():
 			for step in [Vector2i(-4,0),Vector2i(0,-4)]:
 				var neighbor: Vector2i = key+step
 				if not cells.has(neighbor): continue
-				if clear_walk_line(point,Vector3(neighbor.x,0,neighbor.y)):
+				if clear_walk_line(point,nav.get_point_position(cells[neighbor])):
 					nav.connect_points(id,cells[neighbor])
 	# Every doorstep and event anchor receives reachable local connections.
 	for site in range(SITE_NAMES.size()):
@@ -355,7 +357,7 @@ func build_walk_graph():
 			var id := nav.get_available_point_id()
 			nav.add_point(id,point)
 			for key: Vector2i in cells:
-				var other := Vector3(key.x,0,key.y)
+				var other := nav.get_point_position(cells[key])
 				if other.distance_squared_to(point)<49 and clear_walk_line(point,other):
 					nav.connect_points(id,cells[key])
 

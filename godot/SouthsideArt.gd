@@ -1,5 +1,7 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 const ROOM_TINTS := ["#827461","#886080","#7f8a76","#627d83","#b87754",
 	"#634d78","#898070","#608179","#627b86","#87745d"]
 const ROOM_SIGNS := ["UNIT KEY DESK","SAL’S RETURNS","CLAIM TICKETS","UNCLAIMED PARCELS","PIE & COFFEE",
@@ -74,27 +76,27 @@ static func facade(world: Node3D, door: Vector3, variant: int, title: String):
 
 static func yards(world: Node3D):
 	var art: RefCounted = world.district_art
-	var yard: MeshInstance3D = world.box(Vector3(-232,.054,118),Vector3(10,.12,8.3),Color("#8a7e70"))
+	var yard: MeshInstance3D = world.box((Vector3(-232,.054,118)+WorldExpansion.SOUTHSIDE_SHIFT),Vector3(10,.12,8.3),Color("#8a7e70"))
 	yard.material_override = art.surface("concrete",Color("#8a7e70"))
-	for pos in [Vector3(-235,0,117),Vector3(-230,0,116),Vector3(-219,0,139),Vector3(-184,0,142),Vector3(-166,0,160)]:
+	for pos in [(Vector3(-235,0,117)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-230,0,116)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-219,0,139)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-184,0,142)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-166,0,160)+WorldExpansion.SOUTHSIDE_SHIFT)]:
 		world.box(pos+Vector3.UP*.46,Vector3(1.49,.91,.83),Color("#4e6763"))
 		world.box(pos+Vector3.UP*.97,Vector3(1.61,.15,.91),Color("#343f43"))
 		world.register_world_solid(Rect2(Vector2(pos.x-.75,pos.z-.42),Vector2(1.5,.84)),false)
 	# The scrap stacks, damaged siding, and utility lines use shared meshes/materials.
 	for i in range(5):
-		var pos := Vector3(-234.8+i*1.15,.21,118.4)
+		var pos := (Vector3(-234.8+i*1.15,.21,118.4)+WorldExpansion.SOUTHSIDE_SHIFT)
 		world.box(pos,Vector3(.91,.42,.69),Color("#82766d") if i%2==0 else Color("#9c725c"))
 		world.box(pos+Vector3(.12,.35,.04),Vector3(.82,.34,.68),Color("#6f7679"))
-	for pos in [Vector3(-238,0,111),Vector3(-238,0,137),Vector3(-238,0,162),Vector3(-200,0,145),Vector3(-171,0,145)]:
+	for pos in [(Vector3(-238,0,111)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-238,0,137)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-238,0,162)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-200,0,145)+WorldExpansion.SOUTHSIDE_SHIFT),(Vector3(-171,0,145)+WorldExpansion.SOUTHSIDE_SHIFT)]:
 		world.community_lamp(pos)
 		world.box(pos+Vector3(0,3.37,0),Vector3(1.25,.10,.14),Color("#51494b"))
 	for z in [124.0,149.5]:
-		world.box(Vector3(-238,3.34,z),Vector3(.037,.037,26),Color("#51494b"))
+		world.box((Vector3(-238,3.34,z)+WorldExpansion.SOUTHSIDE_SHIFT),Vector3(.037,.037,26),Color("#51494b"))
 	for i in range(3):
 		var x := -226.4+i*.65
-		world.box(Vector3(x,.027,143),Vector3(.47,.022,1.13),Color("#746e6b"))
-	world.destination_sign("SCRAP & SALVAGE",Vector3(-232,1.8,118.5),33)
-	world.destination_sign("BELL COURT",Vector3(-218,2.01,151),34)
+		world.box((Vector3(x,.027,143)+WorldExpansion.SOUTHSIDE_SHIFT),Vector3(.47,.022,1.13),Color("#746e6b"))
+	world.destination_sign("SCRAP & SALVAGE",(Vector3(-232,1.8,118.5)+WorldExpansion.SOUTHSIDE_SHIFT),33)
+	world.destination_sign("BELL COURT",(Vector3(-218,2.01,151)+WorldExpansion.SOUTHSIDE_SHIFT),34)
 
 static func decorate(world: Node3D, room: Node3D, style: int):
 	var tint := Color(ROOM_TINTS[style])

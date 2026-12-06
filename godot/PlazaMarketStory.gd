@@ -348,6 +348,13 @@ func show_board():
 	world.town_activities.note("Market notice","Community Plaza",words)
 	if not stances.is_empty(): world.town_activities.choice("What the neighbors said",show_opinions)
 	world.town_activities.choice("Town events",show_town_events)
+	if world.adventure.ending==world.adventure.Ending.EXPOSE:
+		world.town_activities.choice("Graywater broadcast",show_broadcast)
+	world.town_activities.close_choice()
+
+func show_broadcast():
+	world.town_activities.note("Graywater broadcast","Community Plaza",
+		"Hollis: I saw them open the storm gate. Now we have the experiment file. Copies are here at the plaza for anyone who wants to read them.")
 	world.town_activities.close_choice()
 
 func show_town_events(page: int = 0):

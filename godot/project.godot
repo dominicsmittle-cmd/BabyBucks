@@ -1,7 +1,9 @@
 config_version=5
 [application]
 config/name="Baby Bucks 3D"
-run/main_scene="res://Main.tscn"
+run/main_scene="res://Loading.tscn"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.133333, 0.211765, 0.188235, 1)
 [display]
 window/size/viewport_width=960
 window/size/viewport_height=540

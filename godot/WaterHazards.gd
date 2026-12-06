@@ -1,5 +1,7 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 const Areas := preload("res://OuterAreas.gd")
 const Alligator := preload("res://BogAlligator.gd")
 const RIVER_WIDTH := 3.4
@@ -9,11 +11,11 @@ const SWIM_TIME := 8.0
 const LAKE_DROP := 2.45
 const RECOVERY_FADE := 1.50
 const GATOR_ROUTES := [
-	[Vector3(108,0,-121),Vector3(103,0,-119),Vector3(96,0,-120),Vector3(103,0,-123)],
-	[Vector3(157,0,-124),Vector3(164,0,-127),Vector3(163,0,-135),Vector3(154,0,-130)],
-	[Vector3(187,0,-168),Vector3(193,0,-175),Vector3(193,0,-183.4),Vector3(185,0,-173)],
-	[Vector3(219,0,-163),Vector3(224,0,-162),Vector3(232,0,-160),Vector3(224,0,-167)],
-	[Vector3(96,0,-164),Vector3(92,0,-163),Vector3(86,0,-166),Vector3(93,0,-167)],
+	[(Vector3(108,0,-121)+WorldExpansion.EASTBANK_SHIFT),(Vector3(103,0,-119)+WorldExpansion.EASTBANK_SHIFT),(Vector3(96,0,-120)+WorldExpansion.EASTBANK_SHIFT),(Vector3(103,0,-123)+WorldExpansion.EASTBANK_SHIFT)],
+	[(Vector3(157,0,-124)+WorldExpansion.EASTBANK_SHIFT),(Vector3(164,0,-127)+WorldExpansion.EASTBANK_SHIFT),(Vector3(163,0,-135)+WorldExpansion.EASTBANK_SHIFT),(Vector3(154,0,-130)+WorldExpansion.EASTBANK_SHIFT)],
+	[(Vector3(187,0,-168)+WorldExpansion.EASTBANK_SHIFT),(Vector3(193,0,-175)+WorldExpansion.EASTBANK_SHIFT),(Vector3(193,0,-183.4)+WorldExpansion.EASTBANK_SHIFT),(Vector3(185,0,-173)+WorldExpansion.EASTBANK_SHIFT)],
+	[(Vector3(219,0,-163)+WorldExpansion.EASTBANK_SHIFT),(Vector3(224,0,-162)+WorldExpansion.EASTBANK_SHIFT),(Vector3(232,0,-160)+WorldExpansion.EASTBANK_SHIFT),(Vector3(224,0,-167)+WorldExpansion.EASTBANK_SHIFT)],
+	[(Vector3(96,0,-164)+WorldExpansion.EASTBANK_SHIFT),(Vector3(92,0,-163)+WorldExpansion.EASTBANK_SHIFT),(Vector3(86,0,-166)+WorldExpansion.EASTBANK_SHIFT),(Vector3(93,0,-167)+WorldExpansion.EASTBANK_SHIFT)],
 ]
 # Swim pace, crawl pace, basking time, and the distance each will investigate.
 const GATOR_TEMPERAMENTS := [

@@ -1,14 +1,16 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 const Auction := preload("res://AuctionHouse.gd")
 const Hall := preload("res://HistoryHall.gd")
 const NAMING_DESK := Vector3(13.0,0,78.5)
 const DEALER := Vector3(-86,0,16.85)
 const MECHANIC := 3
 const SAFE_COUNTER := Vector3(2.88,0,-1.82)
-const FILE_DESK := Vector3(-231,0,-56.4)
+const FILE_DESK := (Vector3(-231,0,-56.4)+WorldExpansion.OLD_TOWN_SHIFT)
 const PROPERTY_AREAS := ["the west edge of Old Town","the river trail east of the Old Bridge"]
-const PROPERTY_SITES := [Vector3(-189,0,-62.5),Vector3(-187,0,-15.0)]
+const PROPERTY_SITES := [(Vector3(-189,0,-62.5)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-187,0,-15.0)+WorldExpansion.OLD_TOWN_SHIFT)]
 const PROPERTY_CLUES := [Vector3(3.65,0,-.10),Vector3(-3.65,0,-.10)]
 const PROPERTY_NAMES := ["Old Pump Shed","Ferry Waiting Room"]
 const NAME_SITES := ["Park Bench","West Fishing Pier","Community Center"]
