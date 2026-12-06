@@ -59,6 +59,21 @@ static func build_estate(game: Node3D):
 	for x in [-179.0,-159.0,-135.0,-112.0,-96.0]:
 		game.box(Vector3(x,.92,-101),Vector3(5.0,1.84,2.0),Color("#4e7352"))
 		game.box(Vector3(x,1.85,-101),Vector3(4.8,.12,1.95),Color("#668957"))
+	var forecourt := CylinderMesh.new()
+	forecourt.top_radius = 6.05
+	forecourt.bottom_radius = 6.05
+	forecourt.height = .105
+	forecourt.radial_segments = 24
+	game.mesh_at(forecourt,Vector3(-137,.044,-104),Color("#cfc09e"))
+	var shrubs := PackedVector3Array()
+	var blossoms := PackedVector3Array()
+	for i in range(12):
+		var angle := TAU*i/12.0
+		var at := Vector3(-137+cos(angle)*5.16,.16,-104+sin(angle)*3.84)
+		shrubs.append(at)
+		blossoms.append(at+Vector3.UP*.21)
+	game.repeated_road_boxes(shrubs,Vector3(.82,.30,.65),Color("#6e9b55"))
+	game.repeated_road_boxes(blossoms,Vector3(.33,.17,.28),Color("#c98695"))
 	var fountain := CylinderMesh.new()
 	fountain.top_radius = 3.25
 	fountain.bottom_radius = 3.35

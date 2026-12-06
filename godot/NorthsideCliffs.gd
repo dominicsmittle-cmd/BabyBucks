@@ -8,9 +8,9 @@ const TERRAIN := Rect2(-165,-214,234,125)
 const WEST_TRAIL := [Vector3(-132,0,-149),Vector3(-120,0,-147),Vector3(-105,0,-145),
 	Vector3(-91,0,-140),Vector3(-77,0,-139),Vector3(-60,0,-132),Vector3(-40,0,-121),TRAIL[2]]
 const ROCK_RIBS := [
-	Vector4(-46,-181,17.5,26),Vector4(-39,-174,12,18),Vector4(-52,-161,15,9),
-	Vector4(-38,-190,12,10),Vector4(57,-180,10,21),Vector4(54,-160,8,7),
-	Vector4(-88,-188,15,19),Vector4(-109,-189,13,8),Vector4(-128,-186,14,9),
+	Vector4(-46,-181,17.5,36),Vector4(-39,-174,12,18),Vector4(-52,-161,15,9),
+	Vector4(-38,-190,12,16),Vector4(57,-180,10,29),Vector4(54,-160,8,7),
+	Vector4(-88,-188,15,22),Vector4(-109,-189,13,8),Vector4(-128,-186,14,9),
 ]
 const FORMER_LOOKOUT := Rect2(-24,-166,48,25)
 const RAIL := Rect2(-14.25,DROP_LINE+4.03,28.5,.64)
@@ -110,22 +110,6 @@ static func build_face(world: Node3D):
 	face.material_override.vertex_color_use_as_albedo = true
 	face.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 
-static func build_northern_shelf(world: Node3D):
-	var shelf := SurfaceTool.new()
-	shelf.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for x in range(-85,85,5):
-		for point in [Vector2(x,0),Vector2(x+5,0),Vector2(x+5,1),Vector2(x,0),Vector2(x+5,1),Vector2(x,1)]:
-			var coast_x: float = point.x
-			var coast_z := -232.0+5.0*cos(coast_x*.062)
-			var y := -7.8+4.0*smoothstep(34.0,83.0,absf(coast_x))
-			shelf.set_color(Color("#6d7e56").lerp(Color("#919e68"),.5+.33*sin(coast_x*.79)))
-			shelf.add_vertex(Vector3(coast_x,y,lerpf(DROP_LINE+3.0,coast_z,point.y)))
-	shelf.generate_normals()
-	var coast: MeshInstance3D = world.mesh_at(shelf.commit(),Vector3.ZERO,Color.WHITE)
-	coast.material_override.vertex_color_use_as_albedo = true
-	coast.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
-	coast.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
 static func build_ridge_woodland(world: Node3D):
 	var trails := [trail_curve(TRAIL),trail_curve(EAST_TRAIL),trail_curve(WEST_TRAIL)]
 	var sites: Array[Vector3] = []
@@ -157,7 +141,6 @@ static func trace_trail(world: Node3D, trail: Array, width: float, tint: Color):
 	world.town_strip(trail_curve(trail).get_baked_points(),width,.18,tint,height)
 
 static func build(world: Node3D):
-	build_northern_shelf(world)
 	frame_terrain(world)
 	build_face(world)
 	build_ridge_woodland(world)

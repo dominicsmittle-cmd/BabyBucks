@@ -68,6 +68,16 @@ func run():
 		check(town.water.river_channel(under_bridge) and not town.water.river_entry(under_bridge),"A bridge crossing triggers the current")
 		check(town.water.river_entry(beyond_bridge),"A new river channel has no current hazard")
 
+	var stream_bridge := Layout.channel_point(Layout.SOUTH_STREAM,Layout.COAST_TRAIL_BRIDGE)
+	var stream_water := Layout.channel_point(Layout.SOUTH_STREAM,Layout.COAST_TRAIL_BRIDGE+8.0)
+	check(town.water.river_channel(stream_bridge) and not town.water.river_entry(stream_bridge),
+		"The southern coastal bridge registered as water")
+	check(town.water.river_entry(stream_water)
+		and not town.water.river_channel(town.water.river_save_position(stream_water)),
+		"The southern stream must recover to a dry bank")
+	var south_walk: Vector3 = town.solid_walk(stream_bridge+Vector3.FORWARD*5.0,Vector3.BACK*10.0)
+	check(south_walk.z>stream_bridge.z+4.7,"The coastal timber bridge blocks foot travel")
+
 	var north_join := Layout.channel_point(Layout.WEST_FORK,Layout.CHANNEL_STARTS[Layout.WEST_FORK]+.3)
 	var south_join := Layout.channel_point(Layout.WEST_FORK,Layout.CHANNEL_ENDS[Layout.WEST_FORK]-.3)
 	check(absf(north_join.z-Layout.river_z(north_join.x))<Layout.CHANNEL_WIDTHS[Layout.MAIN_RIVER],
@@ -136,6 +146,14 @@ func run():
 	town.restore_progress(below_old_quarry)
 	check(town.alien.position.is_equal_approx(Vector3(-80,0,127)),
 		"A save inside the former quarry should load at ground level")
+	var future_cottage: Dictionary = fixture.duplicate(true)
+	future_cottage.position = town.OuterAreas.RIVERSIDE_COTTAGES[0]
+	town.reset_for_load()
+	town.restore_progress(future_cottage)
+	check(not town.world_blocked(town.alien.position,Vector3.INF)
+		and town.alien.position.distance_to(future_cottage.position)<5.0,
+		"A save on a new cottage footprint should load outside the building")
+
 	var previous: Dictionary = fixture.duplicate(true)
 	previous.land_layout = 8
 	for migration in [

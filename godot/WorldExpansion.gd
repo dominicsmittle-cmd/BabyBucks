@@ -45,18 +45,22 @@ static func river_z(x: float) -> float:
 	var east := smoothstep(149.0,197.0,x)
 	var meander := 7.5*(smoothstep(-140.0,-115.0,x)-smoothstep(-96.0,-64.0,x))
 	meander -= 6.2*(smoothstep(65.0,91.0,x)-smoothstep(117.0,142.0,x))
-	return -27.0+sin(x*.065)*2.0+meander-west*(72.0+sin(x*.044)*11.0)-east*(38.0+sin(x*.037)*5.0)
+	var west_bay := 13.0*(smoothstep(-273.0,-244.0,x)-smoothstep(-217.0,-192.0,x))
+	var east_bay := 16.0*(smoothstep(79.0,106.0,x)-smoothstep(115.0,150.0,x))
+	return -27.0+sin(x*.065)*2.0+meander-west*(72.0+sin(x*.044)*11.0)-east*(38.0+sin(x*.037)*5.0)+west_bay-east_bay
 
 const MAIN_RIVER := 0
 const EAST_RIVER := 1
 const WEST_BROOK := 2
 const WEST_FORK := 3
-const CHANNEL_STARTS := [-HALF_WIDTH-5.0,166.0,-HALF_WIDTH-5.0,-103.0]
+const SOUTH_STREAM := 4
+const COAST_TRAIL_BRIDGE := -116.0
+const CHANNEL_STARTS := [-HALF_WIDTH-5.0,166.0,-HALF_WIDTH-5.0,-103.0,-242.0]
 const WEST_FORK_ROAD := 4.7
 const WEST_FORK_FOOTPATH := -56.0
 const CIVIC_RIVER_CROSSING := Vector3(178,0,4.7)
-const CHANNEL_ENDS := [HALF_WIDTH+5.0,HALF_WIDTH+5.0,-185.0,80.0]
-const CHANNEL_WIDTHS := [3.4,3.1,2.6,2.75]
+const CHANNEL_ENDS := [HALF_WIDTH+5.0,HALF_WIDTH+5.0,-185.0,80.0,-49.0]
+const CHANNEL_WIDTHS := [3.4,3.1,2.6,2.75,2.1]
 
 static func channel_center(channel: int, x: float) -> float:
 	match channel:
@@ -65,6 +69,7 @@ static func channel_center(channel: int, x: float) -> float:
 			downstream += 8.0*(smoothstep(265.0,280.0,x)-smoothstep(286.0,304.0,x))
 			return lerpf(river_z(x),downstream,smoothstep(166.0,185.0,x))
 		WEST_BROOK: return 76.0+sin((x+285.0)*.054)*7.0
+		SOUTH_STREAM: return 234.0+3.9*sin((x+238.0)*.062)+17.0*smoothstep(-87.0,-50.0,x)
 		WEST_FORK: return -278.0+6.4*sin((x+103.0)*.037)*sin(clampf((x+103.0)/183.0,0.0,1.0)*PI)+4.0*smoothstep(42.0,80.0,x)
 	return river_z(x)
 

@@ -83,6 +83,13 @@ const LAKE_DOCKS := [(Vector3(24,0,96)+WorldExpansion.MAPLE_SHIFT),(Vector3(48,0
 const PARK_DESK := (Vector3(68,0,81.8)+WorldExpansion.MAPLE_SHIFT)
 const PARK_LITTER := [Vector3(113,0,85),Vector3(163,0,111),Vector3(85,0,174),Vector3(35,0,123)]
 const PARK_PHOTOS := [(Vector3(-19,0,133)+WorldExpansion.MAPLE_SHIFT),Vector3(73,0,174),Vector3(149,0,153)]
+const BOATHOUSE := Vector3(84,0,82)
+const BOATHOUSE_FOOTPRINT := Rect2(80.84,79.74,6.32,4.52)
+const RIVERSIDE_COTTAGES := [Vector3(-108,0,-3),Vector3(127,0,36),Vector3(221,0,55),Vector3(235,0,61)]
+
+static func cottage_footprint(site: Vector3) -> Rect2:
+	return Rect2(site.x-2.6,site.z-2.2,5.2,4.4)
+
 static func is_maple_pier(p: Vector3) -> bool:
 	if ellipse_contains(p,MAPLE_ISLET) or MAPLE_CAUSEWAY.has_point(Vector2(p.x,p.z)): return true
 	for tip in LAKE_DOCKS:
@@ -173,21 +180,20 @@ static func build_land(world: Node3D, half_width: float, half_depth: float):
 	for side in range(corners.size()):
 		var first: Vector3 = corners[side]
 		var last: Vector3 = corners[(side+1)%corners.size()]
-		var samples := 46 if side!=0 else ceili(half_width/2.0)
+		var samples := ceili(first.distance_to(last)/3.2)
 		for i in range(samples):
 			var point := WorldExpansion.rounded_shore(first.lerp(last,float(i)/samples),half_width,half_depth)
 			var radial := Vector3(point.x/half_width,0,point.z/half_depth).normalized()
-			var distance := 14.0+6.0*sin(radial.x*12.0+radial.z*13.0)+5.0*cos(radial.x*21.0-radial.z*18.0)
+			var distance := 13.0+7.5*sin(radial.x*12.0+radial.z*13.0)+4.6*cos(radial.x*27.0-radial.z*22.0)
+			distance += 1.7*sin(point.x*.43+point.z*.37)
 			if absf(point.x)>=half_width-1.0:
 				for channel in range(WorldExpansion.CHANNEL_STARTS.size()):
 					if channel==WorldExpansion.WEST_FORK or point.x<WorldExpansion.CHANNEL_STARTS[channel] or point.x>WorldExpansion.CHANNEL_ENDS[channel]: continue
 					distance *= smoothstep(5.5,22.0,absf(point.z-WorldExpansion.channel_center(channel,point.x)))
-			if side==0:
-				var shoreline := smoothstep(64.0,85.0,absf(point.x))
-				point.z = lerpf(NorthsideCliffs.DROP_LINE,point.z,shoreline)
-				distance *= shoreline
+			if side==2:
+				distance *= smoothstep(5.0,25.0,absf(point.x-WorldExpansion.CHANNEL_ENDS[WorldExpansion.SOUTH_STREAM]))
 			rim.append(point)
-			slopes.append(point+radial*distance-Vector3(0,distance*.18,0))
+			slopes.append(point+radial*distance-Vector3(0,distance*.058,0))
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(rim.size()):
@@ -217,11 +223,11 @@ static func build_island_face(world: Node3D, rim: PackedVector3Array):
 				var along := (rim[(corner.x+1)%rim.size()]-rim[posmod(corner.x-1,rim.size())]).normalized()
 				var outward := Vector3(-along.z,0,along.x)
 				var thrust := (sin(point.x*.68+point.z*.49)+1.0)*.60
-				var rock := Color("#b3a888").lerp(Color("#505a55"),clampf(depth*.75+thrust*.32,0.0,1.0))
+				var rock := Color("#ada07b").lerp(Color("#535b50"),clampf(depth*.75+thrust*.32,0.0,1.0))
 				if corner.y==1: rock = rock.lerp(Color("#829357"),.36)
 				ledge.set_color(rock)
 				point += outward*(depth*(2.65+thrust+scallop*.9))
-				point.y -= depth*(7.6+scallop*1.25)
+				point.y -= depth*(9.5+scallop*2.15)
 				ledge.add_vertex(point)
 	ledge.generate_normals()
 	var sides: MeshInstance3D = world.mesh_at(ledge.commit(),Vector3.ZERO,Color.WHITE)
@@ -283,6 +289,7 @@ func build(world: Node3D):
 	await world.startup_step(61,"Preparing the outskirts")
 	build_outskirts(world)
 	build_countryside(world)
+	build_riverside_cottages(world)
 
 func build_map_labels(root: Control):
 	var positions := [Vector3(-215,10,-150)+WorldExpansion.WESTWOOD_SHIFT,Vector3(216,8,-157),Vector3(LAKE.x-4.0,3,LAKE.y+15.0),
@@ -363,6 +370,9 @@ func build_countryside(world: Node3D):
 			Vector3(-260,0,143),Vector3(-257,0,174),Vector3(-241,0,201),Vector3(-212,0,215),Vector3(-181,0,212)]),
 		smooth_walk([Vector3(-30,0,166),Vector3(-30,0,180),Vector3(-26,0,200),Vector3(9,0,215),
 			Vector3(54,0,215),Vector3(86,0,195),Vector3(93,0,171),Vector3(106,0,163)]),
+		smooth_walk([Vector3(-184,0,211),Vector3(-164,0,223),Vector3(-140,0,227),
+			Vector3(-116,0,227),WorldExpansion.channel_point(WorldExpansion.SOUTH_STREAM,WorldExpansion.COAST_TRAIL_BRIDGE),
+			Vector3(-116,0,242),Vector3(-101,0,241)]),
 		smooth_walk([Vector3(225,0,155),Vector3(240,0,165),Vector3(264,0,177),Vector3(282,0,161),
 			Vector3(286,0,125),Vector3(278,0,102),Vector3(261,0,79)]),
 		smooth_walk([Vector3(113.3,0,-142),Vector3(118,0,-151),Vector3(125,0,-150),
@@ -382,7 +392,14 @@ func build_countryside(world: Node3D):
 		Vector3(258,0,-169),Vector3(268,0,-193),Vector3(261,0,-25),Vector3(268,0,38),
 		Vector3(195,0,65),Vector3(175,0,111),Vector3(225,0,198),Vector3(141,0,204),Vector3(-228,0,226),Vector3(-136,0,226),
 		Vector3(-54,0,224),Vector3(53,0,226),Vector3(104,0,220),Vector3(169,0,223),
-		Vector3(255,0,220),Vector3(298,0,145),Vector3(-302,0,-46),Vector3(285,0,-224)]
+		Vector3(255,0,220),Vector3(298,0,145),Vector3(-302,0,-46),Vector3(285,0,-224),
+		Vector3(-298,0,216),Vector3(-257,0,225),Vector3(-197,0,228),Vector3(-163,0,231),
+		Vector3(-81,0,229),Vector3(-38,0,235),Vector3(12,0,234),Vector3(187,0,230),
+		Vector3(-149,0,-232),Vector3(-112,0,-230),Vector3(-75,0,-228),Vector3(-41,0,-230),
+		Vector3(8,0,-231),Vector3(43,0,-233),Vector3(73,0,-228),Vector3(103,0,-221),
+		Vector3(-101,0,88),Vector3(-50,0,63),Vector3(-93,0,-82),Vector3(-71,0,-86),
+		Vector3(62,0,-91),Vector3(88,0,-81),Vector3(107,0,-73),Vector3(130,0,53),
+		Vector3(151,0,66),Vector3(137,0,71),Vector3(211,0,111),Vector3(-294,0,180)]
 	for center in groves:
 		var sites: Array[Vector3] = []
 		var sizes: Array[float] = []
@@ -391,16 +408,42 @@ func build_countryside(world: Node3D):
 			var point: Vector3 = center+Vector3(cos(angle)*sqrt(float(i)+1.0)*4,0,sin(angle)*sqrt(float(i)+1.0)*3.4)
 			if not WorldExpansion.walkable_shore(point).is_equal_approx(point): continue
 			if absf(point.x)>WorldExpansion.HALF_WIDTH-6.0 or absf(point.z)>WorldExpansion.HALF_DEPTH-5.0: continue
-			if absf(point.z-world.river_z(point.x))<8 or absf(point.z-4.7)<8 or expansion.reserves_ground(point): continue
+			if absf(point.z-world.river_z(point.x))<8 or absf(point.z-world.highway_z(point.x))<8 or expansion.reserves_ground(point): continue
 			if Westwood.inside(point) or Southside.AREA.has_point(Vector2(point.x,point.z)) or in_district_water(point): continue
 			if is_forest(point) or Compound.reserves(point,3.0) or point.distance_to(WorldExpansion.EAST_MEADOW)<5.0: continue
 			if countryside_road.get_closest_point(point).distance_squared_to(point)<31.0 or western_bypass.get_closest_point(point).distance_squared_to(point)<31.0 or world.water.river_channel(point): continue
 			if walks.any(func(trail): return on_path(point,trail,3.7)): continue
 			if access_roads.any(func(road): return road.get_closest_point(point).distance_squared_to(point)<35.0): continue
-			if NorthsideCliffs.height(point)>.25: continue
+			if NorthsideCliffs.height(point)>.25 or not world.item_ground_is_clear(point): continue
+			if center.z>214 and WorldExpansion.channel_axes(WorldExpansion.SOUTH_STREAM,point).x>=WorldExpansion.CHANNEL_STARTS[WorldExpansion.SOUTH_STREAM] and point.x<=WorldExpansion.CHANNEL_ENDS[WorldExpansion.SOUTH_STREAM]:
+				if absf(point.z-WorldExpansion.channel_center(WorldExpansion.SOUTH_STREAM,point.x))<4.1: continue
 			sites.append(point)
 			sizes.append(1.4+.56*absf(sin(angle)))
 		world.build_tree_grove(sites,sizes,true,1.56)
+
+func build_riverside_cottages(world: Node3D):
+	var plaster := [Color("#d5b184"),Color("#d29b81"),Color("#d8c59d"),Color("#8caaa6")]
+	var slate := [Color("#64788a"),Color("#885448"),Color("#506a85"),Color("#6f5245")]
+	var trim := Color("#eadac2")
+	var art: RefCounted = world.district_art
+	for i in range(RIVERSIDE_COTTAGES.size()):
+		var site: Vector3 = RIVERSIDE_COTTAGES[i]
+		var cottage := Node3D.new()
+		cottage.name = "Riverside cottage"
+		world.add_child(cottage)
+		cottage.position = site
+		art.piece(world,cottage,Vector3(0,1.74,0),Vector3(5.2,3.48,4.4),plaster[i],"brick")
+		art.piece(world,cottage,Vector3(0,.17,0),Vector3(5.35,.34,4.48),Color("#a59b86"),"stone")
+		art.gable(world,cottage,Vector3(0,4.11,0),Vector3(5.69,1.41,4.92),slate[i])
+		art.piece(world,cottage,Vector3(1.37,4.67,-.9),Vector3(.58,1.40,.62),plaster[i].darkened(.22),"brick")
+		art.door(world,cottage,Vector3(0,1.07,2.27),slate[i])
+		art.window(world,cottage,Vector3(0,3.02,2.27),Vector2(.76,.67),trim)
+		for side in [-1.0,1.0]:
+			art.window(world,cottage,Vector3(side*1.67,1.65,2.27),Vector2(.98,1.04),trim)
+			art.planter(world,cottage,Vector3(side*1.68,0,2.59),Color("#c6ac89"))
+		world.register_world_solid(cottage_footprint(site),true)
+		world.landscape.walk(world,PackedVector3Array([site+Vector3(0,0,2.2),site+Vector3(0,0,3.5),
+			site+Vector3(1.07,0,4.08)]),.58)
 
 func paint_country_lane(world: Node3D, road: Curve3D):
 	var paint := SurfaceTool.new()
@@ -674,6 +717,7 @@ func build_maple_lake(world: Node3D):
 	var lake_surface := maple_surface(world,0.0,.098,Color("#38a1b9"))
 	world.landscape.paint_water(lake_surface,LAKE,false,-1,true)
 	build_maple_islet(world)
+	build_lakeside_boathouse(world)
 	var footpath := PackedVector3Array()
 	for i in range(LAKE_SEGMENTS+1):
 		footpath.append(maple_shore(i*TAU/LAKE_SEGMENTS,3.55))
@@ -770,7 +814,7 @@ func build_maple_lake(world: Node3D):
 		for limb in range(4):
 			var angle: float = TAU*float(limb)/4.0+site.x*.13
 			var crown := world.ball(site+Vector3(cos(angle)*.77,2.47+sin(angle)*.37,sin(angle)*.72),
-				Vector3(2.26,1.85,2.05),Color("#d69b9c").lerp(Color("#f3c6bd"),limb*.22)) as MeshInstance3D
+				Vector3(2.95,2.21,2.70),Color("#b96591").lerp(Color("#efb6c0"),limb*.24)) as MeshInstance3D
 			crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
@@ -787,6 +831,27 @@ func maple_surface(world: Node3D, padding: float, y: float, tint: Color) -> Mesh
 	mesh.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mesh
+
+func build_lakeside_boathouse(world: Node3D):
+	var house := Node3D.new()
+	house.name = "Maple Lake boathouse"
+	world.add_child(house)
+	house.position = BOATHOUSE
+	var roof := Color("#587b76")
+	var timber := Color("#ab7850")
+	var trim := Color("#f1d7a2")
+	var art: RefCounted = world.district_art
+	art.piece(world,house,Vector3(0,.19,0),Vector3(7.8,.38,5.9),timber.darkened(.21),"siding")
+	art.piece(world,house,Vector3(0,1.66,0),Vector3(6.32,2.60,4.52),timber,"siding")
+	art.gable(world,house,Vector3(0,3.38,0),Vector3(7.25,1.43,5.39),roof)
+	art.door(world,house,Vector3(0,1.42,2.29),roof.darkened(.27))
+	for x in [-2.02,2.02]:
+		art.window(world,house,Vector3(x,1.58,2.28),Vector2(.92,.92),trim)
+		art.piece(world,house,Vector3(x,.94,2.51),Vector3(1.32,.27,.58),roof)
+	for x in [-3.29,3.29]:
+		art.piece(world,house,Vector3(x,1.33,3.23),Vector3(.19,2.18,.19),timber)
+	art.gable(world,house,Vector3(0,2.67,2.93),Vector3(7.02,.81,1.81),roof.lightened(.12))
+	world.register_world_solid(BOATHOUSE_FOOTPRINT,true)
 
 func build_maple_camp(world: Node3D):
 	var camp := Vector3(128,0,172)

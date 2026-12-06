@@ -6,7 +6,11 @@ vec3 grass_color(vec3 color_map, vec2 site, vec3 grass_tint, vec3 forest_tint, v
 	float southeast = 1.0 - smoothstep(.37, 1.21, length((site - vec2(231, 174)) / vec2(109, 65)));
 	float west = 1.0 - smoothstep(.46, 1.31, length((site - vec2(-234, 94)) / vec2(80, 181)));
 	float bog = 1.0 - smoothstep(.25, 1.18, length((site - vec2(220, -155)) / vec2(99, 55)));
-	vec3 grass = mix(grass_tint, forest_tint, max(northwest, max(southeast, west)) * .82);
+	float coast = smoothstep(.69, 1.03, length((site - vec2(2., 58.)) / vec2(320., 191.)));
+	float knolls = sin(site.x*.034 + cos(site.y*.058)*2.17) * sin(site.y*.049 + site.x*.017);
+	float shelter = max(max(northwest, west), southeast);
+	vec3 grass = mix(grass_tint, forest_tint, min(.86, shelter * .81 + coast * (.10 + .14 * knolls)));
+	grass *= 1.0 + knolls * .085;
 	grass = mix(grass, marsh_tint, bog * .78);
-	return grass * (.62 + broken_ground + (shade - .34) * .22);
+	return grass * (.60 + broken_ground + (shade - .34) * .29);
 }

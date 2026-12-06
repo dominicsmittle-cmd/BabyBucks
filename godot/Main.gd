@@ -259,9 +259,11 @@ func _ready():
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	OuterAreas.build_land(self,GROUND_HALF_WIDTH,GROUND_HALF_DEPTH)
 	await startup_step(14,"Building the neighborhood")
-	var paving := PackedVector3Array()
-	for i in range(-162,163): paving.append(Vector3(i*1.2,0,1.55))
-	repeated_road_boxes(paving,Vector3(1.17,.22,1.6),Color("#b5ada0"))
+	for limits in [Vector2i(-105,-80),Vector2i(-55,60),Vector2i(71,102),Vector2i(181,235)]:
+		var pavement := PackedVector3Array()
+		for x in range(limits.x,limits.y+1):
+			pavement.append(Vector3(x,0,highway_z(x)-3.15))
+		town_strip(pavement,.77,.104,Color("#b6af96"))
 	var stand_start := get_child_count()
 	box(Vector3(0,.65,0),Vector3(2.6,1.3,1.25),Color("#98705c"))
 	box(Vector3(0,1.35,0),Vector3(2.9,.18,1.5),Color("#deb38b"))
@@ -350,6 +352,7 @@ func _ready():
 	var highway_surface := PackedVector3Array()
 	for x in range(-int(GROUND_HALF_WIDTH),int(ROAD_END)+1):
 		highway_surface.append(Vector3(x,0,highway_z(float(x))))
+	town_strip(highway_surface,2.79,.030,Color("#a99a7c"))
 	town_strip(highway_surface,2.2,.045,Color("#515462"))
 	var lane_marks := PackedVector3Array()
 	for i in range(-floori(GROUND_HALF_WIDTH/1.8),floori(ROAD_END/1.8)+1):
@@ -359,7 +362,7 @@ func _ready():
 	repeated_road_boxes(lane_marks,Vector3(.9,.025,.08),Color("#f4df9a"),true)
 	for x in [-225.0,225.0]:
 		for i in range(6):
-			box(Vector3(x,.081,3.05+i*.66),Vector3(1.83,.024,.31),Color("#ddd5c2"))
+			box(Vector3(x,.081,highway_z(x)-1.65+i*.66),Vector3(1.83,.024,.31),Color("#ddd5c2"))
 	for x in [-9.5,9.5]:
 		imported_prop("tree-oak",Vector3(x,0,-2.8),3.8,self)
 
@@ -847,7 +850,7 @@ func pan_camera(relative: Vector2):
 	view_camera.position = camera_focus + map_offset()
 
 func map_offset() -> Vector3:
-	return Vector3(24,352,548) if wall_map_open else Vector3(36,90,132)
+	return Vector3(43,418,561) if wall_map_open else Vector3(36,90,132)
 
 func _input(event: InputEvent):
 	if world_cutscenes.active() or area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
@@ -1433,11 +1436,29 @@ func build_river_outlet(channel: int, side: float):
 	var foam := ball(Vector3(x+side*.95,-4.54,z),Vector3(2.5,.52,width*2.3),Color("#c3eeee"))
 	foam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+func build_south_waterfall():
+	var lip := WorldExpansion.channel_point(WorldExpansion.SOUTH_STREAM,WorldExpansion.CHANNEL_ENDS[WorldExpansion.SOUTH_STREAM])
+	var ribbon := SurfaceTool.new()
+	ribbon.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for uv in [Vector2(0,0),Vector2(0,1),Vector2(1,1),Vector2(0,0),Vector2(1,1),Vector2(1,0)]:
+		var at: Vector3 = lip+Vector3((uv.y-.5)*(4.3+uv.x*1.8),.055-uv.x*9.5,uv.x*3.2)
+		ribbon.set_uv(uv)
+		ribbon.add_vertex(at)
+	landscape.paint_water(mesh_at(ribbon.commit(),Vector3.ZERO,Color("#6dc9d2")),Vector4.ZERO,false,WorldExpansion.SOUTH_STREAM)
+	var spray := PackedVector3Array()
+	for i in range(8):
+		spray.append(lip+Vector3(-2.7+i*.73,-9.4,3.3+.38*sin(i*2.3)))
+	repeated_road_boxes(spray,Vector3(.85,.1,1.05),Color("#b8e7e4"),true)
+
 func build_neighborhood_part_one():
 	var river := build_river(WorldExpansion.MAIN_RIVER)
 	build_river(WorldExpansion.EAST_RIVER)
 	build_river(WorldExpansion.WEST_BROOK)
 	build_river(WorldExpansion.WEST_FORK)
+	build_river(WorldExpansion.SOUTH_STREAM)
+	build_south_waterfall()
+	var south_bridge := WorldExpansion.channel_point(WorldExpansion.SOUTH_STREAM,WorldExpansion.COAST_TRAIL_BRIDGE)
+	build_channel_bridge(south_bridge,true,1.74)
 	var west_crossing := WorldExpansion.channel_point(WorldExpansion.WEST_FORK,WorldExpansion.WEST_FORK_ROAD)
 	build_channel_bridge(west_crossing,false,2.24,true)
 	build_arch_trim(west_crossing,true)
@@ -6932,6 +6953,7 @@ func bridge_lane(p: Vector3, width: float, channel: int = WorldExpansion.MAIN_RI
 			var civic := p-WorldExpansion.CIVIC_RIVER_CROSSING
 			return absf(p.x-259.0)<minf(width,2.38) or (absf(civic.x)<6.75 and absf(civic.z)<minf(width,2.29))
 		WorldExpansion.WEST_BROOK: return absf(p.x+260.0)<minf(width,2.38)
+		WorldExpansion.SOUTH_STREAM: return absf(p.x-WorldExpansion.COAST_TRAIL_BRIDGE)<minf(width,1.74)
 		WorldExpansion.WEST_FORK:
 			return absf(p.z-WorldExpansion.WEST_FORK_ROAD)<minf(width,2.24) \
 				or absf(p.z-WorldExpansion.WEST_FORK_FOOTPATH)<minf(width,1.65)
@@ -6968,9 +6990,9 @@ func pedestrian_target(p: Vector3, target: Vector3) -> Vector3:
 			if absf(entry.x-foot)+absf(destination.x-foot)<absf(entry.x-crossing)+absf(destination.x-crossing):
 				crossing = foot
 		else:
-			crossing = 259.0 if channel==WorldExpansion.EAST_RIVER else -260.0
+			crossing = WorldExpansion.COAST_TRAIL_BRIDGE if channel==WorldExpansion.SOUTH_STREAM else (259.0 if channel==WorldExpansion.EAST_RIVER else -260.0)
 			# Walking around the inland end of a short tributary can be faster.
-			var tip: float = WorldExpansion.CHANNEL_STARTS[channel]-7.0 if channel==WorldExpansion.EAST_RIVER else WorldExpansion.CHANNEL_ENDS[channel]+7.0
+			var tip: float = WorldExpansion.CHANNEL_ENDS[channel]+7.0 if channel==WorldExpansion.WEST_BROOK else WorldExpansion.CHANNEL_STARTS[channel]-7.0
 			if absf(p.x-tip)+absf(target.x-tip)+12.0<absf(p.x-crossing)+absf(target.x-crossing):
 				crossing = tip
 		var side := 1.0 if north else -1.0
@@ -7125,6 +7147,7 @@ func attach_worn_hat():
 
 var wall_map_open := false
 var wall_map_route := false
+var recall_before_map := false
 var wall_map_close: Button
 var world_map_gear: Button
 var wall_map_environment: Environment
@@ -7155,6 +7178,8 @@ func open_wall_map(navigation: bool = false):
 	for control in [enter_home_button,recycle_button,pickup_button,hat_buy]: control.hide()
 	wall_map_open = true
 	wall_map_route = navigation
+	recall_before_map = recall_button.visible
+	recall_button.visible = not escape_pod.inside and not area51.detained
 	technology.robot.clear()
 	technology.field_button.hide()
 	stop_player_input()
@@ -7176,9 +7201,9 @@ func open_wall_map(navigation: bool = false):
 	wall_map_environment.background_color = Color("#9bdce7")
 	wall_map_environment.fog_enabled = false
 	wall_map_environment.adjustment_enabled = true
-	wall_map_environment.adjustment_saturation = 1.17
+	wall_map_environment.adjustment_saturation = 1.12
 	wall_map_environment.ambient_light_color = Color("#fff1d1")
-	wall_map_environment.ambient_light_energy = .46
+	wall_map_environment.ambient_light_energy = .42
 	wall_map_environment.adjustment_contrast = 1.09
 	view_camera.environment = wall_map_environment
 	fit_town_map()
@@ -7205,7 +7230,7 @@ func set_map_buttons(compact: bool):
 	world_map_gear.set_end(Vector2(-18,64))
 
 func fit_town_map():
-	camera_focus = Vector3(0,0,-15)
+	camera_focus = Vector3(0,0,-9)
 	view_camera.position = camera_focus+map_offset()
 	view_camera.look_at(camera_focus)
 	view_camera.size = 168.0
@@ -7229,6 +7254,7 @@ func close_wall_map():
 	outer_areas.hide_map_names()
 	town_hud.set_map_view(false)
 	set_map_buttons(false)
+	recall_button.visible = recall_before_map
 	view_camera.environment = previous_map_environment
 	wall_map_close.hide()
 	stick_base.show()
@@ -7754,6 +7780,12 @@ func restore_progress(progress: Dictionary):
 	if OuterAreas.is_forest(position) and world_blocked(position,Vector3.INF):
 		var clearing := clear_item_position(position)
 		position = clearing if clearing.is_finite() else OuterAreas.FOREST_RECOVERY
+	if OuterAreas.BOATHOUSE_FOOTPRINT.grow(.22).has_point(Vector2(position.x,position.z)):
+		position = OuterAreas.BOATHOUSE+Vector3(0,0,3.0)
+	for site: Vector3 in OuterAreas.RIVERSIDE_COTTAGES:
+		if OuterAreas.cottage_footprint(site).grow(.22).has_point(Vector2(position.x,position.z)):
+			position = site+Vector3(0,0,3.3)
+			break
 	teleport_player(WorldExpansion.walkable_shore(position))
 	reset_civilian_routes()
 	var custody: Dictionary = progress.get("area51_custody",{})

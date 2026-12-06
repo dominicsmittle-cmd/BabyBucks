@@ -20,7 +20,7 @@ void fragment() {
 	vec3 color_map = texture(season_texture, UV).rgb;
 	vec3 turf = grass_color(color_map, ground, meadow, woods, marsh);
 	if (rocky_ridge) {
-		vec3 bedrock = mix(vec3(.22,.225,.20),vec3(.45,.43,.36),strata.y);
+		vec3 bedrock = mix(vec3(.185,.215,.225),vec3(.43,.45,.43),strata.y);
 		ALBEDO = mix(turf,bedrock,strata.x);
 	} else {
 		ALBEDO = turf;

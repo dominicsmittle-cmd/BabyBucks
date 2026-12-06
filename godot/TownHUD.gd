@@ -47,5 +47,5 @@ func show_day(day: int, phase: String, fraction: float, season: String):
 	meter.set_time(fraction)
 
 func set_map_view(compact: bool):
-	scale = Vector2.ONE*(.63 if compact else 1.0)
+	scale = Vector2.ONE*(.56 if compact else 1.0)
 	position = Vector2(9,9) if compact else Vector2(14,14)
