@@ -234,8 +234,7 @@ func step_current(delta: float, direction: Vector3):
 	var stroke_direction := WorldExpansion.channel_axes(current_channel,direction)
 	var offset := flow.y-WorldExpansion.channel_center(current_channel,flow.x)
 	var forward := CURRENT_SPEED+stroke_direction.x*.64
-	var limit: float = world.MAP_HALF_DEPTH if current_channel==WorldExpansion.WEST_FORK else world.MAP_HALF_WIDTH
-	var along := clampf(flow.x+forward*delta,-limit,limit)
+	var along := minf(flow.x+forward*delta,WorldExpansion.CHANNEL_ENDS[current_channel])
 	var sideways := stroke_direction.y*PADDLE_SPEED-offset*.14
 	var new_offset := offset+sideways*delta
 	var next_position := WorldExpansion.channel_point(current_channel,along,new_offset)

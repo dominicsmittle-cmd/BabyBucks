@@ -141,7 +141,7 @@ const CASES := [
 			{"name":"Caretaker’s sketch","where":"Maple Lake · South shore trail","at":Vector3(22.3,0,138.1),
 				"text":"The original bench was made from maple. A bench with a spare seat still stands by the southeast path, facing the lake."},
 		],
-		"terminal":{"name":"The vacant bench","where":"Maple Lake · Southeast shore","at":Vector3(157,0,162),
+		"terminal":{"name":"The vacant bench","where":"Maple Lake · Southeast shore","at":Vector3(166,0,246),
 			"text":"There is space for an inscription or a simple sign asking people to leave one seat free."},
 		"tasks":[{"choices":["Add the caretaker’s story","Keep the seat free and unmarked"]}],
 		"endings":["You leave a small inscription for new travelers. There is still room to sit down.","You keep its story between you and the lake. The extra seat stays open."],

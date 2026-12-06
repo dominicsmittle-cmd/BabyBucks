@@ -10,9 +10,9 @@ var hollis_boards: Array[MeshInstance3D] = []
 const Pod := preload("res://EscapePod.gd")
 const TRAIL_COLOR := Color("#aa9675")
 const FOREST_CROSSING := 225.0
-const PARK_BENCHES := [(Vector3(-24,0,134)+WorldExpansion.MAPLE_SHIFT),(Vector3(24,0,166)+WorldExpansion.MAPLE_SHIFT),Vector3(133,0,152)]
-const PARK_PICNICS := [Vector3(135,0,89),Vector3(162,0,137),(Vector3(-15.5,0,105)+WorldExpansion.MAPLE_SHIFT),Vector3(98,0,174)]
-const PARK_SWINGS := Vector3(151,0,96)
+const PARK_BENCHES := [Vector3(6,0,202),Vector3(68,0,248),Vector3(165,0,242)]
+const PARK_PICNICS := [Vector3(96,0,129),Vector3(195,0,191),Vector3(7,0,159),Vector3(126,0,248)]
+const PARK_SWINGS := Vector3(145,0,133)
 const GLADE_BENCHES := [(Vector3(147.5,0,176.6)+WorldExpansion.PINEWATCH_SHIFT),(Vector3(158.5,0,177.3)+WorldExpansion.PINEWATCH_SHIFT)]
 const FOREST_SHELTER := Vector3(-192,0,-212.36)
 const FOREST_DESK := (Vector3(141,0,68.5)+WorldExpansion.PINEWATCH_SHIFT)
@@ -74,47 +74,60 @@ const BOG_TACKLE_DOOR := (Vector3(215,0,-89.6)+WorldExpansion.EASTBANK_SHIFT)
 const BOG_BELL := (Vector3(168,0,-113)+WorldExpansion.EASTBANK_SHIFT)
 const PARK_OFFSET := Vector3(180,0,0)
 const OLD_PARK_AREA := Rect2(-224,77,140,109)
-const PARK_AREA := Rect2(4,77,175,123)
-const LAKE := Vector4(95,125,62,38)
-const LAKE_SEGMENTS := 112
-const MAPLE_ISLET := Vector4(119,117,10.1,7.4)
-const MAPLE_CAUSEWAY := Rect2(127.5,115.7,40.5,2.6)
-const LAKE_DOCKS := [(Vector3(24,0,96)+WorldExpansion.MAPLE_SHIFT),(Vector3(48,0,98)+WorldExpansion.MAPLE_SHIFT)]
-const PARK_DESK := (Vector3(68,0,81.8)+WorldExpansion.MAPLE_SHIFT)
-const PARK_LITTER := [Vector3(113,0,85),Vector3(163,0,111),Vector3(85,0,174),Vector3(35,0,123)]
-const PARK_PHOTOS := [(Vector3(-19,0,133)+WorldExpansion.MAPLE_SHIFT),Vector3(73,0,174),Vector3(149,0,153)]
-const BOATHOUSE := Vector3(84,0,82)
-const BOATHOUSE_FOOTPRINT := Rect2(80.84,79.74,6.32,4.52)
+const PARK_AREA := Rect2(-6,77,218,226)
+const LAKE := Vector4(90.5,190.625,90.0,56.0)
+const MAPLE_ISLET := Vector4(125.5,158.5,19.3,10.6)
+const LAKE_DOCKS := [Vector3(24,0,160.15),Vector3(57,0,202.35)]
+const LAKE_DOCK_BANKS := [Vector3(42,0,147.5),Vector3(35,0,218.0)]
+const PARK_DESK := Vector3(116,0,81.8)
+const PARK_LITTER := [Vector3(113,0,110),Vector3(193,0,215),Vector3(85,0,251),Vector3(4,0,183)]
+const PARK_PHOTOS := [Vector3(11,0,202),Vector3(73,0,251),Vector3(183,0,226)]
+const BOATHOUSE := Vector3(49,0,142)
+const BOATHOUSE_FOOTPRINT := Rect2(45.84,139.74,6.32,4.52)
 const RIVERSIDE_COTTAGES := [Vector3(-108,0,-3),Vector3(127,0,36),Vector3(221,0,55),Vector3(235,0,61)]
+
+static var lake_outline := WorldExpansion.ReferenceMap.outline(WorldExpansion.ReferenceMap.MAPLE, 4)
 
 static func cottage_footprint(site: Vector3) -> Rect2:
 	return Rect2(site.x-2.6,site.z-2.2,5.2,4.4)
 
 static func is_maple_pier(p: Vector3) -> bool:
-	if ellipse_contains(p,MAPLE_ISLET) or MAPLE_CAUSEWAY.has_point(Vector2(p.x,p.z)): return true
-	for tip in LAKE_DOCKS:
-		if absf(p.x-tip.x)<1.43 and p.z>=82.0 and p.z<tip.z+.51: return true
+	if ellipse_contains(p,MAPLE_ISLET): return true
+	for i in range(LAKE_DOCKS.size()):
+		var tip: Vector3 = LAKE_DOCKS[i]
+		var bank: Vector3 = LAKE_DOCK_BANKS[i]
+		var delta := tip-bank
+		var local := Vector3(p.x,0,p.z)-bank
+		var along := local.dot(delta)/delta.length_squared()
+		if along>=-.02 and along<=1.02 and (local-delta*along).length_squared()<2.04: return true
 	return false
 
 static func ellipse_contains(p: Vector3, ellipse: Vector4) -> bool:
 	return Vector2((p.x-ellipse.x)/ellipse.z,(p.z-ellipse.y)/ellipse.w).length_squared()<.98
 
 static func in_district_water(p: Vector3) -> bool:
-	if maple_depth(p) > 0.0: return true
-	return in_bog_water(p)
-
-static func maple_radius(angle: float) -> float:
-	return .98 + .09*cos(angle*3.0+.48) + .068*sin(angle*5.0-.6) + .034*cos(angle*8.0+1.1)
+	return maple_depth(p)>0.0 or in_bog_water(p)
 
 static func maple_shore(angle: float, padding: float = 0.0) -> Vector3:
-	var radius := maple_radius(angle)
-	return Vector3(LAKE.x+cos(angle)*(LAKE.z*radius+padding),0,LAKE.y+sin(angle)*(LAKE.w*radius+padding))
+	var center := Vector2(LAKE.x,LAKE.y)
+	var direction := Vector2.from_angle(angle)
+	for i in range(lake_outline.size()):
+		var point = Geometry2D.segment_intersects_segment(center,center+direction*130.0,
+			lake_outline[i],lake_outline[(i+1)%lake_outline.size()])
+		if point != null:
+			var shore: Vector2 = point+direction*padding
+			return Vector3(shore.x,0,shore.y)
+	return Vector3(center.x,0,center.y)
 
 static func maple_depth(p: Vector3) -> float:
-	if absf(p.x-LAKE.x)>LAKE.z*1.18 or absf(p.z-LAKE.y)>LAKE.w*1.18: return 0.0
-	if is_maple_pier(p): return 0.0
-	var delta := Vector2((p.x-LAKE.x)/LAKE.z,(p.z-LAKE.y)/LAKE.w)
-	return maxf(0.0,(maple_radius(delta.angle())-delta.length())*LAKE.w)
+	if absf(p.x-LAKE.x)>LAKE.z+2.0 or absf(p.z-LAKE.y)>LAKE.w+3.0: return 0.0
+	var point := Vector2(p.x,p.z)
+	if is_maple_pier(p) or not Geometry2D.is_point_in_polygon(point,lake_outline): return 0.0
+	var distance := INF
+	for i in range(lake_outline.size()):
+		var edge := Geometry2D.get_closest_point_to_segment(point,lake_outline[i],lake_outline[(i+1)%lake_outline.size()])
+		distance = minf(distance,point.distance_squared_to(edge))
+	return sqrt(distance)
 
 static func on_bog_boardwalk(p: Vector3) -> bool:
 	var point := Vector2(p.x,p.z)
@@ -174,26 +187,8 @@ static func ground_rim_at(point: Vector3) -> Vector3:
 
 static func build_land(world: Node3D, half_width: float, half_depth: float):
 	var rim := PackedVector3Array()
-	var slopes := PackedVector3Array()
-	var corners := [Vector3(-half_width,-.05,-half_depth),Vector3(half_width,-.05,-half_depth),
-		Vector3(half_width,-.05,half_depth),Vector3(-half_width,-.05,half_depth)]
-	for side in range(corners.size()):
-		var first: Vector3 = corners[side]
-		var last: Vector3 = corners[(side+1)%corners.size()]
-		var samples := ceili(first.distance_to(last)/3.2)
-		for i in range(samples):
-			var point := WorldExpansion.rounded_shore(first.lerp(last,float(i)/samples),half_width,half_depth)
-			var radial := Vector3(point.x/half_width,0,point.z/half_depth).normalized()
-			var distance := 13.0+7.5*sin(radial.x*12.0+radial.z*13.0)+4.6*cos(radial.x*27.0-radial.z*22.0)
-			distance += 1.7*sin(point.x*.43+point.z*.37)
-			if absf(point.x)>=half_width-1.0:
-				for channel in range(WorldExpansion.CHANNEL_STARTS.size()):
-					if channel==WorldExpansion.WEST_FORK or point.x<WorldExpansion.CHANNEL_STARTS[channel] or point.x>WorldExpansion.CHANNEL_ENDS[channel]: continue
-					distance *= smoothstep(5.5,22.0,absf(point.z-WorldExpansion.channel_center(channel,point.x)))
-			if side==2:
-				distance *= smoothstep(5.0,25.0,absf(point.x-WorldExpansion.CHANNEL_ENDS[WorldExpansion.SOUTH_STREAM]))
-			rim.append(point)
-			slopes.append(point+radial*distance-Vector3(0,distance*.058,0))
+	for point in WorldExpansion.coast:
+		rim.append(Vector3(point.x,-.05,point.y))
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(rim.size()):
@@ -202,11 +197,10 @@ static func build_land(world: Node3D, half_width: float, half_depth: float):
 		var b := ground_rim_at(rim[next])
 		land_face(surface,[a,rim[i],rim[next]],half_width,half_depth)
 		land_face(surface,[a,rim[next],b],half_width,half_depth)
-		land_face(surface,[rim[i],slopes[i],slopes[next],rim[i],slopes[next],rim[next]],half_width,half_depth)
 	var terrain: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
 	terrain.material_override = world.landscape.build_ground_material()
 	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	build_island_face(world,slopes)
+	build_island_face(world,rim)
 
 static func build_island_face(world: Node3D, rim: PackedVector3Array):
 	var ledge := SurfaceTool.new()
@@ -243,7 +237,7 @@ static func land_face(surface: SurfaceTool, points: Array, half_width: float, ha
 
 func build(world: Node3D):
 	var routes := [
-		[Vector3(-145,0,4.7),Vector3(-145,0,-13),Vector3(-151,0,-21),Vector3(-167,0,-24),Westwood.FRONT_GATE+Vector3(0,0,4),Vector3(-215,0,-24),Vector3(-239,0,-24)],
+		[Vector3(-145,0,4.7),Vector3(-145,0,-3),Vector3(-145,0,-11),Vector3(-149,0,-14),Vector3(-156,0,-14),Vector3(-163,0,-14),Vector3(-170,0,-23),Westwood.FRONT_GATE+Vector3(0,0,4),Vector3(-215,0,-24),Vector3(-239,0,-24)],
 		[Vector3(145,0,-49),Vector3(145,0,-65),Vector3(151,0,-76),Vector3(138,0,-85)+WorldExpansion.EASTBANK_SHIFT,Vector3(177,0,-85)+WorldExpansion.EASTBANK_SHIFT],
 		[],
 		[Vector3(-145,0,-49),Vector3(-147,0,-72),Vector3(-151,0,-88),Vector3(-156,0,-108),Vector3(-151,0,-134),Vector3(-156,0,-180),Vector3(-175,0,-216),Vector3(-202,0,-217)],
@@ -263,7 +257,7 @@ func build(world: Node3D):
 	var southside_roads := Southside.neighborhood_streets(access_roads[2])
 	var foundry_turn := southside_roads[0].get_closest_point(Vector3(-286,0,119))
 	western_bypass = WestDistricts.craft_street([estate_end,Vector3(-253,0,-24),Vector3(-260,0,-14),
-		Vector3(-266,0,25),Vector3(-263,0,51),Vector3(-260,0,65),Vector3(-260,0,86),Vector3(-264,0,96),Vector3(-267,0,106),Vector3(-280,0,112),foundry_turn])
+		Vector3(-260,0,4.7),Vector3(-266,0,25),Vector3(-263,0,51),Vector3(-260,0,65),Vector3(-260,0,86),Vector3(-264,0,96),Vector3(-267,0,106),Vector3(-280,0,112),foundry_turn])
 	world.town_strip(western_bypass.get_baked_points(),3.05,.083,Color("#c0ae8a"))
 	world.town_strip(western_bypass.get_baked_points(),2.25,.17,Color("#515462"))
 	await world.startup_step(55,"Building Westwood")
@@ -274,10 +268,13 @@ func build(world: Node3D):
 	AuctionDistrict.build_exterior(world)
 	await world.startup_step(57,"Building Eastbank")
 	build_forgotten_town(world)
-	countryside_road = WestDistricts.craft_street([Vector3(259,0,4.7),Vector3(259,0,66),
-		Vector3(254,0,84),Vector3(238,0,97),Vector3(206,0,101),Vector3(184,0,115),Vector3(176,0,139),
-		Vector3(159,0,171),Vector3(135,0,186),Vector3(105,0,191),Vector3(68,0,186),
-		Vector3(46,0,169),Vector3(31,0,151),Vector3(26,0,130),Vector3(29,0,110),Vector3(30,0,75),Vector3(36.8,0,75)])
+	countryside_road = WestDistricts.craft_street([Vector3(259,0,4.7),Vector3(259,0,91),
+		Vector3(245,0,119),Vector3(222,0,139),Vector3(211,0,177),Vector3(200,0,210),
+		Vector3(183,0,235),Vector3(151,0,244),Vector3(129,0,259),Vector3(113,0,268),
+		Vector3(77,0,270),Vector3(51,0,265),Vector3(28,0,251),Vector3(11,0,242),
+		Vector3(-7,0,224),Vector3(-21,0,211),Vector3(-35,0,209),Vector3(-53,0,214),
+		Vector3(-58,0,202),Vector3(-51,0,181),WestDistricts.MAPLE_RUINS_JUNCTION,Vector3(-48,0,158),Vector3(-40,0,145),
+		Vector3(-29,0,130),Vector3(-17,0,106),Vector3(1,0,93),Vector3(18,0,85),Vector3(36.8,0,75)])
 	await world.startup_step(58,"Building Maple Lake")
 	build_maple_lake(world)
 	await world.startup_step(59,"Building Pinewatch Forest")
@@ -292,7 +289,7 @@ func build(world: Node3D):
 	build_riverside_cottages(world)
 
 func build_map_labels(root: Control):
-	var positions := [Vector3(-215,10,-150)+WorldExpansion.WESTWOOD_SHIFT,Vector3(216,8,-157),Vector3(LAKE.x-4.0,3,LAKE.y+15.0),
+	var positions := [Vector3(-215,10,-150)+WorldExpansion.WESTWOOD_SHIFT,Vector3(216,8,-157),Vector3(LAKE.x+9.0,3,LAKE.y+7.0),
 		Vector3(156,7,155)+WorldExpansion.PINEWATCH_SHIFT,NorthsideCliffs.LOOKOUT+Vector3(4,12,13),Vector3(22,9,136)+Southside.OFFSET]
 	positions.append_array(WestDistricts.MAP_POSITIONS)
 	positions.append_array([Vector3(12,7,16),Vector3(-111,7,-104),AuctionDistrict.FRONT+Vector3(0,5,0)])
@@ -368,16 +365,19 @@ func build_countryside(world: Node3D):
 	var walks := [
 		smooth_walk([Vector3(-246,0,74),Vector3(-264,0,83),Vector3(-283,0,101),Vector3(-278,0,126),
 			Vector3(-260,0,143),Vector3(-257,0,174),Vector3(-241,0,201),Vector3(-212,0,215),Vector3(-181,0,212)]),
-		smooth_walk([Vector3(-30,0,166),Vector3(-30,0,180),Vector3(-26,0,200),Vector3(9,0,215),
-			Vector3(54,0,215),Vector3(86,0,195),Vector3(93,0,171),Vector3(106,0,163)]),
-		smooth_walk([Vector3(-184,0,211),Vector3(-164,0,223),Vector3(-140,0,227),
-			Vector3(-116,0,227),WorldExpansion.channel_point(WorldExpansion.SOUTH_STREAM,WorldExpansion.COAST_TRAIL_BRIDGE),
-			Vector3(-116,0,242),Vector3(-101,0,241)]),
+		smooth_walk([Vector3(-30,0,166),Vector3(-30,0,180),Vector3(-26,0,200),Vector3(5,0,221),
+			Vector3(32,0,230),Vector3(54,0,248),Vector3(86,0,252),Vector3(106,0,250)]),
+		smooth_walk([Vector3(-184,0,211),Vector3(-164,0,223),Vector3(-181,0,236),
+			Vector3(-182,0,247),WorldExpansion.channel_point(WorldExpansion.SOUTH_STREAM,WorldExpansion.COAST_TRAIL_BRIDGE),
+			Vector3(-183,0,268),Vector3(-179,0,272)]),
 		smooth_walk([Vector3(225,0,155),Vector3(240,0,165),Vector3(264,0,177),Vector3(282,0,161),
 			Vector3(286,0,125),Vector3(278,0,102),Vector3(261,0,79)]),
 		smooth_walk([Vector3(113.3,0,-142),Vector3(118,0,-151),Vector3(125,0,-150),
 			Vector3(130,0,-142),BOG_BOARDING_ROUTES[0][-1]]),
 	]
+	var inlet_path := WorldExpansion.channel_point(WorldExpansion.BOG_OUTLET,WorldExpansion.BOG_PATH_CROSSING)
+	walks.append(smooth_walk([Vector3(58,0,-58),inlet_path+Vector3.LEFT*8,inlet_path,
+		inlet_path+Vector3.RIGHT*8,Vector3(126,0,-53),Vector3(151,0,-53)]))
 	for trail in walks: world.landscape.walk(world,trail,1.0)
 	var groves := [Vector3(-269,0,107),Vector3(-275,0,151),Vector3(-263,0,207),Vector3(-165,0,216),
 		Vector3(-101,0,199),Vector3(-44,0,207),Vector3(26,0,205),Vector3(96,0,203),Vector3(156,0,214),
@@ -400,6 +400,11 @@ func build_countryside(world: Node3D):
 		Vector3(-101,0,88),Vector3(-50,0,63),Vector3(-93,0,-82),Vector3(-71,0,-86),
 		Vector3(62,0,-91),Vector3(88,0,-81),Vector3(107,0,-73),Vector3(130,0,53),
 		Vector3(151,0,66),Vector3(137,0,71),Vector3(211,0,111),Vector3(-294,0,180)]
+	# Plant the newly playable coastal margins in small, culled batches.
+	for i in range(0,WorldExpansion.coast.size(),9):
+		var point: Vector2 = WorldExpansion.coast[i]
+		var interior := point-point.normalized()*22.0
+		groves.append(Vector3(interior.x,0,interior.y))
 	for center in groves:
 		var sites: Array[Vector3] = []
 		var sizes: Array[float] = []
@@ -408,15 +413,13 @@ func build_countryside(world: Node3D):
 			var point: Vector3 = center+Vector3(cos(angle)*sqrt(float(i)+1.0)*4,0,sin(angle)*sqrt(float(i)+1.0)*3.4)
 			if not WorldExpansion.walkable_shore(point).is_equal_approx(point): continue
 			if absf(point.x)>WorldExpansion.HALF_WIDTH-6.0 or absf(point.z)>WorldExpansion.HALF_DEPTH-5.0: continue
-			if absf(point.z-world.river_z(point.x))<8 or absf(point.z-world.highway_z(point.x))<8 or expansion.reserves_ground(point): continue
+			if world.water.channel_at(point,5.0)>=0 or absf(point.z-world.highway_z(point.x))<8 or expansion.reserves_ground(point): continue
 			if Westwood.inside(point) or Southside.AREA.has_point(Vector2(point.x,point.z)) or in_district_water(point): continue
 			if is_forest(point) or Compound.reserves(point,3.0) or point.distance_to(WorldExpansion.EAST_MEADOW)<5.0: continue
 			if countryside_road.get_closest_point(point).distance_squared_to(point)<31.0 or western_bypass.get_closest_point(point).distance_squared_to(point)<31.0 or world.water.river_channel(point): continue
 			if walks.any(func(trail): return on_path(point,trail,3.7)): continue
 			if access_roads.any(func(road): return road.get_closest_point(point).distance_squared_to(point)<35.0): continue
 			if NorthsideCliffs.height(point)>.25 or not world.item_ground_is_clear(point): continue
-			if center.z>214 and WorldExpansion.channel_axes(WorldExpansion.SOUTH_STREAM,point).x>=WorldExpansion.CHANNEL_STARTS[WorldExpansion.SOUTH_STREAM] and point.x<=WorldExpansion.CHANNEL_ENDS[WorldExpansion.SOUTH_STREAM]:
-				if absf(point.z-WorldExpansion.channel_center(WorldExpansion.SOUTH_STREAM,point.x))<4.1: continue
 			sites.append(point)
 			sizes.append(1.4+.56*absf(sin(angle)))
 		world.build_tree_grove(sites,sizes,true,1.56)
@@ -711,7 +714,7 @@ func bog_house(world: Node3D, p: Vector3, closed: bool, index: int, hollis: bool
 
 func build_maple_lake(world: Node3D):
 	world.destination_sign("MAPLE LAKE & PARK",(Vector3(62,2.5,77.5)+WorldExpansion.MAPLE_SHIFT),44)
-	world.destination_sign("DROP-OFF PAST SHALLOWS",(Vector3(63,1.45,98)+WorldExpansion.MAPLE_SHIFT),30)
+	world.destination_sign("DROP-OFF PAST SHALLOWS",Vector3(27,1.45,155),30)
 	maple_surface(world,4.0,.052,Color("#93a653"))
 	maple_surface(world,1.65,.070,Color("#c0ad77"))
 	var lake_surface := maple_surface(world,0.0,.098,Color("#38a1b9"))
@@ -719,20 +722,22 @@ func build_maple_lake(world: Node3D):
 	build_maple_islet(world)
 	build_lakeside_boathouse(world)
 	var footpath := PackedVector3Array()
-	for i in range(LAKE_SEGMENTS+1):
-		footpath.append(maple_shore(i*TAU/LAKE_SEGMENTS,3.55))
-	world.town_strip(footpath,1.08,.103,TRAIL_COLOR)
-	var back_loop := smooth_walk([Vector3(34,0,95),Vector3(30,0,116),PARK_PHOTOS[0],
-		Vector3(39,0,151),PARK_PHOTOS[1],Vector3(100,0,175),Vector3(121,0,165),PARK_PHOTOS[2],
-		Vector3(160,0,142),Vector3(168,0,119),Vector3(148,0,94),PARK_DESK])
-	world.town_strip(back_loop,1.22,.084,TRAIL_COLOR)
+	for site in lake_outline:
+		footpath.append(maple_edge(site,4.05))
+	footpath.append(footpath[0])
+	world.landscape.walk(world,footpath,1.0,.097)
+	var lakeside_walk := smooth_walk([Vector3(49,0,133),Vector3(57,0,125),Vector3(89,0,124),
+		Vector3(106,0,112),Vector3(111,0,96),PARK_DESK])
+	world.landscape.walk(world,lakeside_walk,1.25,.091)
+	var second_pier := smooth_walk([LAKE_DOCK_BANKS[1],Vector3(34,0,221),Vector3(32,0,225)])
+	world.landscape.walk(world,second_pier,1.0,.097)
 	build_maple_camp(world)
 	var town_walk := smooth_walk([Vector3(82,0,77.5),Vector3(91,0,81),Vector3(104,0,81),PARK_DESK])
 	var stop_walk := smooth_walk([Vector3(93,0,80.5),Vector3(93,0,83.0),Vector3(96,0,85.5),Vector3(96,0,89.0)])
 	world.landscape.walk(world,stop_walk,.97,.111)
 	world.town_strip(town_walk,1.42,.087,TRAIL_COLOR)
 	path_join(world,PARK_DESK,1.44,.103)
-	world.destination_sign("← MAPLE LAKE",Vector3(171,1.38,128),38)
+	world.destination_sign("← MAPLE LAKE",Vector3(171,1.38,145),38)
 	for i in range(PARK_BENCHES.size()):
 		var seat: Vector3 = PARK_BENCHES[i]
 		trail_bench(world,seat)
@@ -747,16 +752,21 @@ func build_maple_lake(world: Node3D):
 	roof_piece(world,PARK_DESK+Vector3(0,2.52,-1),Vector3(3.86,.68,2.35),Color("#62856d"))
 	world.destination_sign("PARK KEEPERS",PARK_DESK+Vector3(0,2.05,.2),33)
 	for i in range(LAKE_DOCKS.size()):
+		var bank: Vector3 = LAKE_DOCK_BANKS[i]
 		var tip: Vector3 = LAKE_DOCKS[i]
-		var length := tip.z-82.0
-		world.box(Vector3(tip.x,.177,82.0+length*.5),Vector3(2.9,.18,length+1.0),Color("#ac8257"))
-		var grooves := PackedVector3Array()
-		for row in range(int(length/.70)): grooves.append(Vector3(tip.x,.276,82.3+row*.70))
-		world.repeated_road_boxes(grooves,Vector3(2.84,.022,.045),Color("#876c52"))
-		for side in [-1.0,1.0]:
-			for offset in [-.65,-length*.57]:
-				world.box(tip+Vector3(side*1.32,.35,offset),Vector3(.16,.71,.15),Color("#785b46"))
-		world.destination_sign("LAKE PIER %d" % (i+1),Vector3(tip.x,1.1,84),30)
+		var direction := (tip-bank).normalized()
+		var across := Vector3(-direction.z,0,direction.x)
+		var length := bank.distance_to(tip)
+		var pier := Node3D.new()
+		world.add_child(pier)
+		pier.position = bank
+		pier.rotation.y = atan2(direction.x,direction.z)
+		world.box(Vector3(0,.177,length*.5),Vector3(2.9,.18,length+1.0),Color("#ac8257"),pier)
+		for offset in [0.5,length*.49,length-.3]:
+			for side in [-1.0,1.0]:
+				world.box(Vector3(side*1.32,.29,offset),Vector3(.2,.65,.2),Color("#785b46"),pier)
+		var sign_at := bank+across*1.82+Vector3.UP*1.1
+		world.destination_sign("LAKE PIER %d" % (i+1),sign_at,30)
 		if i==0: world.TownPurchases.mark_sign(world.get_child(-1),1)
 	for p in PARK_PICNICS:
 		ground_tint(world,p+Vector3(0,.035,0),Vector2(2.43,1.91),Color("#a79c75ac"))
@@ -777,38 +787,23 @@ func build_maple_lake(world: Node3D):
 			world.box(swing+Vector3(x+strap,1.80,0),Vector3(.045,2.04,.045),Color("#647570"))
 	var trees: Array[Vector3] = []
 	var heights: Array[float] = []
-	for i in range(18):
-		var angle := i*TAU/18.0
-		var point := maple_shore(angle,6.3)
-		if point.distance_to(Vector3(157,0,162))<3.0: continue
-		if point.z>85.0 and not (point.x>67+WorldExpansion.MAPLE_SHIFT.x and point.z>92 and point.z<123):
-			trees.append(point)
-			heights.append(1.68+sin(i)*.28)
 	var reeds: Array[Vector3] = []
-	for i in range(56):
-		var angle := i*TAU/56.0
-		var shore := maple_shore(angle,1.3)
-		if LAKE_DOCKS.any(func(tip): return absf(tip.x-shore.x)<3.7 and shore.z<LAKE.y): continue
-		var edge_scale := .54+.39*absf(cos(i*1.73))
-		world.ball(shore+Vector3(0,.15,0),Vector3(edge_scale,.41,edge_scale*.88),Color("#8d9580"))
-		if i%3!=0: reeds.append(shore)
-	world.landscape.add_rushes(world,reeds)
-	for i in range(35):
-		var x := -40.0+fmod(float(i)*17.43,134.0)
-		var z := 126.0+fmod(float(i)*7.57,54.0)
-		var site := (Vector3(x,0,z)+WorldExpansion.MAPLE_SHIFT)
-		if maple_depth(site)>0.0 or on_path(site,back_loop,4.8) or site.distance_to(Vector3(128,0,172))<11.0: continue
+	for i in range(0,lake_outline.size(),3):
+		var shore := maple_edge(lake_outline[i],1.3)
+		if is_maple_pier(shore) or shore.distance_to(BOATHOUSE)<5: continue
+		var scale := .54+.39*absf(cos(i*1.73))
+		world.ball(shore+Vector3(0,.15,0),Vector3(scale,.41,scale*.88),Color("#909381"))
+		if i%2==0: reeds.append(shore)
+		if i%4!=0: continue
+		var site := maple_edge(lake_outline[i],8.0)
+		if countryside_road.get_closest_point(site).distance_squared_to(site)<26.0 or not world.item_ground_is_clear(site): continue
 		trees.append(site)
-		heights.append(1.25+absf(sin(i*1.71))*.8)
-	for i in range(trees.size()-1,-1,-1):
-		if countryside_road.get_closest_point(trees[i]).distance_squared_to(trees[i])<28.0:
-			trees.remove_at(i)
-			heights.remove_at(i)
+		heights.append(1.6+sin(i)*.28)
+	world.landscape.add_rushes(world,reeds)
 	world.build_tree_grove(trees,heights)
 
-	for site in [Vector3(43,0,92),maple_shore(2.78,5.1),maple_shore(2.05,4.7),
-			maple_shore(1.04,4.9),maple_shore(.35,4.1),Vector3(132,0,91),Vector3(114,.33,114),
-			Vector3(45,0,145),Vector3(78,0,174),Vector3(119,0,163),Vector3(164,0,125)]:
+	for site in [Vector3(-5,0,150),Vector3(12,0,215),Vector3(64,0,252),Vector3(134,0,244),
+			Vector3(197,0,195),Vector3(158,0,131),Vector3(119,.34,156)]:
 		var trunk := world.box(site+Vector3.UP*1.02,Vector3(.27,2.04,.29),Color("#7b5d42")) as MeshInstance3D
 		trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for limb in range(4):
@@ -817,20 +812,26 @@ func build_maple_lake(world: Node3D):
 				Vector3(2.95,2.21,2.70),Color("#b96591").lerp(Color("#efb6c0"),limb*.24)) as MeshInstance3D
 			crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+static func maple_edge(at: Vector2, padding: float) -> Vector3:
+	var outward := (at-Vector2(LAKE.x,LAKE.y)).normalized()
+	return Vector3(at.x+outward.x*padding,0,at.y+outward.y*padding)
 
 func maple_surface(world: Node3D, padding: float, y: float, tint: Color) -> MeshInstance3D:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(LAKE_SEGMENTS):
-		var a := maple_shore(i*TAU/LAKE_SEGMENTS,padding)
-		var b := maple_shore((i+1)*TAU/LAKE_SEGMENTS,padding)
-		for point in [Vector3(LAKE.x,0,LAKE.y),a,b]:
+	for i in range(lake_outline.size()):
+		var a := maple_edge(lake_outline[i],padding)
+		var b := maple_edge(lake_outline[(i+1)%lake_outline.size()],padding)
+		var points := [Vector3(LAKE.x,0,LAKE.y),a,b]
+		for j in range(points.size()):
 			surface.set_normal(Vector3.UP)
-			surface.add_vertex(point+Vector3.UP*y)
+			surface.set_uv(Vector2(0.0,0.0 if j==0 else 1.0))
+			surface.add_vertex(points[j]+Vector3.UP*y)
 	var mesh: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,tint)
 	mesh.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mesh
+
 
 func build_lakeside_boathouse(world: Node3D):
 	var house := Node3D.new()
@@ -854,8 +855,8 @@ func build_lakeside_boathouse(world: Node3D):
 	world.register_world_solid(BOATHOUSE_FOOTPRINT,true)
 
 func build_maple_camp(world: Node3D):
-	var camp := Vector3(128,0,172)
-	world.landscape.walk(world,smooth_walk([Vector3(119,0,165),Vector3(124,0,169),camp]),1.08,.09)
+	var camp := Vector3(165,0,280)
+	world.landscape.walk(world,smooth_walk([Vector3(151,0,257),Vector3(155,0,268),camp]),1.08,.09)
 	ground_tint(world,camp+Vector3.UP*.048,Vector2(12,8),Color("#cbb782b5"))
 	var tent_colors := [Color("#e1c3a2"),Color("#bd866a"),Color("#f0d9b3"),Color("#9baf80")]
 	for i in range(tent_colors.size()):
@@ -874,16 +875,11 @@ func build_maple_islet(world: Node3D):
 	ellipse_surface(world,MAPLE_ISLET,.29,Color("#a7a16d"))
 	ellipse_surface(world,Vector4(MAPLE_ISLET.x,MAPLE_ISLET.y,MAPLE_ISLET.z-.65,MAPLE_ISLET.w-.65),.33,Color("#85a954"))
 	var center := Vector3(MAPLE_ISLET.x-.65,.35,MAPLE_ISLET.y-.1)
-	var deck := Vector3(MAPLE_CAUSEWAY.get_center().x,.20,MAPLE_CAUSEWAY.get_center().y)
-	world.box(deck,Vector3(MAPLE_CAUSEWAY.size.x,.20,MAPLE_CAUSEWAY.size.y),Color("#c39d6b"))
-	var slats := PackedVector3Array()
-	for i in range(int(MAPLE_CAUSEWAY.size.x/.72)): slats.append(deck+Vector3(-MAPLE_CAUSEWAY.size.x*.5+.40+i*.72,.11,0))
-	world.repeated_road_boxes(slats,Vector3(.05,.023,MAPLE_CAUSEWAY.size.y),Color("#8f6948"))
 	for x in [-2.25,2.25]:
 		for z in [-1.75,1.75]:
 			world.box(center+Vector3(x,1.57,z),Vector3(.18,3.14,.18),Color("#855936"))
 	world.box(center+Vector3(0,.09,0),Vector3(5.3,.18,4.3),Color("#d4b77d"))
-	roof_piece(world,center+Vector3(0,3.35,0),Vector3(6.2,1.65,5.2),Color("#4e7467"))
+	roof_piece(world,center+Vector3(0,3.35,0),Vector3(8.7,2.8,7.2),Color("#4e7467"))
 	for offset in [Vector3(-4,0,1.8),Vector3(3.6,0,-2.25)]:
 		world.ball(center+offset+Vector3(0,.55,0),Vector3(2.3,1.35,2.0),Color("#668a42"))
 

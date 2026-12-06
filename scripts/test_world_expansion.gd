@@ -21,7 +21,7 @@ func run():
 	town.escape_pod.reset()
 	town.escape_pod.inside = false
 	var growth := float(town.MAP_HALF_WIDTH*town.MAP_HALF_DEPTH)/(299.0*229.0)-1.0
-	check(growth>=.12 and growth<=.15,"Playable area is outside the requested expansion")
+	check(growth>.60,"The reference map needs more space for the coast and districts")
 	for index in [4,6,7,8,9,10,13]:
 		var stop: Dictionary = town.BUS_STOPS[index]
 		var dock: int = town.bus_docks[index]
@@ -102,16 +102,27 @@ func run():
 	var shore := Layout.walkable_shore(corner)
 	check(shore.x<corner.x-8 and shore.z<corner.z-8,"The southeast corner still has a rectangular play boundary")
 
+	check(not town.water.river_channel(Vector3(0,0,-27)),
+		"The former cross-town channel still cuts through the civic district")
+	var inlet := Layout.channel_point(Layout.BOG_OUTLET,Layout.BOG_PATH_CROSSING)
+	check(town.water.river_channel(inlet) and not town.water.river_entry(inlet),
+		"The Eastbank inlet footbridge registered as water")
+	check(town.water.river_entry(Layout.channel_point(Layout.BOG_OUTLET,Layout.BOG_PATH_CROSSING+5.0)),
+		"The Eastbank outlet needs a current beside its bridge")
+
 	var lake: Vector4 = town.OuterAreas.LAKE
 	var island: Vector4 = town.OuterAreas.MAPLE_ISLET
-	var causeway: Rect2 = town.OuterAreas.MAPLE_CAUSEWAY
 	check(lake.z>=60.0,"Maple Lake lost its expanded shoreline")
 	check(town.OuterAreas.maple_depth(Vector3(lake.x,0,lake.y))>3.0,"Deep water no longer starts a lake recovery")
 	check(town.OuterAreas.maple_depth(Vector3(island.x,0,island.y))==0.0,"The Maple Lake gazebo registered as deep water")
-	for step in range(ceili(causeway.size.x)-1):
-		var crossing := Vector3(causeway.position.x+step+.1,0,causeway.get_center().y)
-		check(not town.water.river_entry(crossing) and town.OuterAreas.maple_depth(crossing)==0.0,
-			"The Maple Lake boardwalk registered as water")
+	for i in range(town.OuterAreas.LAKE_DOCKS.size()):
+		var tip: Vector3 = town.OuterAreas.LAKE_DOCKS[i]
+		var bank: Vector3 = town.OuterAreas.LAKE_DOCK_BANKS[i]
+		check(town.OuterAreas.maple_depth(bank)==0.0,"A Maple Lake pier has no dry landing")
+		for step in range(1,10):
+			var crossing := bank.lerp(tip,float(step)/10.0)
+			check(town.on_fishing_dock(crossing) and town.OuterAreas.maple_depth(crossing)==0.0,
+				"A Maple Lake fishing pier registered as water")
 
 	check(lake.w>=37.0,"Maple Lake should extend farther into the southern park")
 	for angle in [0.0,.76,1.84,3.0,4.17,5.46]:
@@ -135,7 +146,8 @@ func run():
 
 	var fixture: Dictionary = town.capture_progress()
 	var on_old_shore: Dictionary = fixture.duplicate(true)
-	on_old_shore.position = Vector3(88,0,143)
+	on_old_shore.position = Vector3(88,0,149)
+	on_old_shore.land_layout = Layout.REFERENCE_LAYOUT
 	town.reset_for_load()
 	town.restore_progress(on_old_shore)
 	check(town.alien.position.is_equal_approx(town.OuterAreas.PARK_DESK),
@@ -174,6 +186,17 @@ func run():
 	town.open_wall_map()
 	await process_frame
 	town.outer_areas.update_map_names(town.view_camera)
+	# Compare the actual orthographic overview to traced shore anchors at the
+	# reference aspect ratio. Camera and shoreline drift used to flatten the lake.
+	var viewport := root.get_visible_rect().size
+	if is_equal_approx(viewport.aspect(),16.0/9.0):
+		var reference := Layout.ReferenceMap
+		for pixel in [Vector2(780,618),Vector2(1113,634),Vector2(948,718),Vector2(1015,577)]:
+			var point: Vector2 = reference.ground(pixel)
+			var direction := (point-Vector2(lake.x,lake.y)).angle()
+			var traced_shore: Vector3 = town.OuterAreas.maple_shore(direction)
+			var projected: Vector2 = town.view_camera.unproject_position(traced_shore)*Vector2(1536,864)/viewport
+			check(projected.distance_to(pixel)<2.0,"The Maple Lake render moved away from the traced reference")
 	var labels: Array[PanelContainer] = town.outer_areas.map_labels
 	var overview := 0
 	var playable_screen := root.get_visible_rect()

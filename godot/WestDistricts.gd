@@ -10,6 +10,7 @@ const CEMETERY := Rect2(-246,18,66,50)
 const AMPHITHEATRE := Rect2(-114,93,73,76)
 const OLD_TOWN_JUNCTION := 187.0
 const HERITAGE_BRIDGE_X := 291.0
+const MAPLE_RUINS_JUNCTION := Vector3(-50,0,174)
 const GRAVE_GATE := Vector3(-213,0,18.0)
 const CEMETERY_SIDE_GATE := Vector3(-180,0,58)
 const KEEPER_POST := Vector3(-235.5,0,22.5)
@@ -61,11 +62,11 @@ func build(world: Node3D, eastbank: Curve3D, park: Curve3D, southside: Curve3D):
 	var east_junction := eastbank.get_point_position(eastbank.point_count-1)
 	streets.old_town = craft_street([Vector3(OLD_TOWN_JUNCTION,0,4.7),Vector3(191,0,-3.5),
 		Vector3(205,0,-7),Vector3(241,0,-7),Vector3(274,0,-7),Vector3(288,0,-17),
-		Vector3(HERITAGE_BRIDGE_X,0,-54),Vector3(HERITAGE_BRIDGE_X,0,-84),Vector3(270,0,-88),east_junction])
+		Vector3(HERITAGE_BRIDGE_X,0,-54),Vector3(HERITAGE_BRIDGE_X,0,-74),Vector3(269,0,-77),Vector3(238,0,-86),east_junction])
 	var ruin_junction := southside.get_closest_point(Vector3(-187,0,104))
 	streets.ruins = craft_street([ruin_junction,Vector3(-178,0,119),Vector3(-178,0,150),Vector3(-175,0,163),Vector3(-150,0,172)])
 	streets.market_link = craft_street([park.get_point_position(0),Vector3(20,0,80),Vector3(12,0,110),
-		Vector3(4,0,148),Vector3(-25,0,175),Vector3(-70,0,181),Vector3(-97,0,173),
+		Vector3(4,0,148),Vector3(-25,0,175),MAPLE_RUINS_JUNCTION,Vector3(-70,0,181),Vector3(-97,0,173),
 		Vector3(-123,0,163),Vector3(-150,0,172)])
 	var quarry_junction := southside.get_closest_point(Vector3(-167,0,68))
 	streets.quarry = craft_street([quarry_junction,Vector3(-139,0,87),Vector3(-110,0,85),Vector3(-92,0,85),
@@ -85,14 +86,6 @@ func build(world: Node3D, eastbank: Curve3D, park: Curve3D, southside: Curve3D):
 				var stripe: MeshInstance3D = world.box(point,Vector3(.080,.016,1.03),Color("#e2d1a5"))
 				stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		world.repeated_road_boxes(marks,Vector3(1.02,.016,.08),Color("#e2d1a5"),true)
-	# A single deck bridges the full channel without breaking up the road surface.
-	var channel: float = world.river_z(HERITAGE_BRIDGE_X)
-	for side in [-1.0,1.0]:
-		var x: float = HERITAGE_BRIDGE_X+side*2.73
-		world.box(Vector3(x,.34,channel),Vector3(.38,.43,10.4),STONE)
-		world.box(Vector3(x,.80,channel),Vector3(.16,.17,10.4),IRON)
-		for step in range(-4,5,2):
-			world.box(Vector3(x,.53,channel+step),Vector3(.16,.64,.16),STONE)
 	old_town.build(world,streets.old_town)
 	ruins(world)
 	cemetery(world)

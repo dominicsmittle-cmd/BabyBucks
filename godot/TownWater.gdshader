@@ -18,10 +18,7 @@ void vertex() {
 void fragment() {
 	vec2 shore_position = (world_xz-center)/radius;
 	float rim = length(shore_position);
-	if (maple) {
-		float angle = atan(shore_position.y, shore_position.x);
-		rim /= .98 + .09*cos(angle*3.0+.48) + .068*sin(angle*5.0-.6) + .034*cos(angle*8.0+1.1);
-	}
+	if (maple) { rim = UV.y; }
 	if (channel >= 0) {
 		rim = abs(UV.y * 2.0 - 1.0);
 	}

@@ -68,7 +68,8 @@ const HomeLot := preload("res://HomeLot.gd")
 var lot: HomeLot
 var indoor_contacts: Array[Dictionary] = []
 var ranger_recovered := false
-const ROAD_END := MAP_HALF_WIDTH-11.0
+const ROAD_END := 288.0
+const WEST_ROAD_END := -260.0
 const TRAFFIC_EDGE := MAP_HALF_WIDTH+25.0
 const TRAFFIC_PORTAL := TRAFFIC_EDGE-3.0
 const TRAFFIC_MODELS := ["taxi","van","sedan-sports","delivery"]
@@ -80,7 +81,7 @@ const WestDistricts := preload("res://WestDistricts.gd")
 const OldTownArt := preload("res://OldTownArt.gd")
 const HistoricOldTown := preload("res://HistoricOldTown.gd")
 var old_town := HistoricOldTown.new()
-const BRIDGES := [-145.0,-53.0,60.0,145.0,WestDistricts.HERITAGE_BRIDGE_X]
+const BRIDGES := [-145.0,-129.0]
 var office_door_user: Node3D
 var day := 1
 var day_time := 0.0
@@ -350,12 +351,12 @@ func _ready():
 	for n in get_children().slice(canopy_start):
 		n.reparent(stand)
 	var highway_surface := PackedVector3Array()
-	for x in range(-int(GROUND_HALF_WIDTH),int(ROAD_END)+1):
+	for x in range(int(WEST_ROAD_END),int(ROAD_END)+1):
 		highway_surface.append(Vector3(x,0,highway_z(float(x))))
 	town_strip(highway_surface,2.79,.030,Color("#a99a7c"))
 	town_strip(highway_surface,2.2,.045,Color("#515462"))
 	var lane_marks := PackedVector3Array()
-	for i in range(-floori(GROUND_HALF_WIDTH/1.8),floori(ROAD_END/1.8)+1):
+	for i in range(ceili(WEST_ROAD_END/1.8),floori(ROAD_END/1.8)+1):
 		var at := Vector3(i*1.8,.06,highway_z(i*1.8))
 		if absf(absf(at.x)-108.0)>3.0 and absf(absf(at.x)-145.0)>3.0 and absf(absf(at.x)-OuterAreas.FOREST_CROSSING)>1.30:
 			lane_marks.append(at)
@@ -750,7 +751,7 @@ func spawn_civilian_car(dir: float, x: float, model: int, purpose: int, unmarked
 		room_piece(car,Vector3(0,.46,0),Vector3(1.40,.65,2.88),Color("#a57351"))
 		room_piece(car,Vector3(0,.91,-.12),Vector3(1.11,.44,1.32),Color("#81999a"))
 	car.position = Vector3(x,.18,highway_z(x)+(1.10 if dir>0 else -1.10))
-	car.visible = x<=ROAD_END
+	car.visible = x>=WEST_ROAD_END and x<=ROAD_END
 	car.rotation.y = dir*PI/2
 	car.set_meta("dir",dir)
 	car.set_meta("trip",purpose if dir>0 else mini(purpose,1))
@@ -850,7 +851,7 @@ func pan_camera(relative: Vector2):
 	view_camera.position = camera_focus + map_offset()
 
 func map_offset() -> Vector3:
-	return Vector3(43,418,561) if wall_map_open else Vector3(36,90,132)
+	return WorldExpansion.ReferenceMap.CAMERA_OFFSET if wall_map_open else Vector3(36,90,132)
 
 func _input(event: InputEvent):
 	if world_cutscenes.active() or area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
@@ -964,7 +965,7 @@ func advance_traffic(car: Node3D, delta: float):
 		if yield_to_side_route(car,dir,lane) or yield_to_bus(car.position,Vector2(dir,0)): return
 		if patrols.blocks_main_traffic(car.position,dir): return
 		car.position.x += dir*delta*6.0
-		car.visible = car.position.x<=ROAD_END
+		car.visible = car.position.x>=WEST_ROAD_END and car.position.x<=ROAD_END
 		car.position.z = highway_z(car.position.x)+lane-4.7
 		var road_slope := highway_z(car.position.x+.5)-highway_z(car.position.x-.5)
 		car.rotation.y = atan2(dir,dir*road_slope)
@@ -1377,7 +1378,7 @@ func town_strip(points: PackedVector3Array, width: float, height: float, tint: C
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return m
 
-func build_river(channel: int) -> PackedVector3Array:
+func build_river(channel: int):
 	var points := PackedVector3Array()
 	var width: float = WorldExpansion.CHANNEL_WIDTHS[channel]
 	for along in range(int(WorldExpansion.CHANNEL_STARTS[channel]),int(WorldExpansion.CHANNEL_ENDS[channel])+1):
@@ -1392,7 +1393,6 @@ func build_river(channel: int) -> PackedVector3Array:
 			surface.add_vertex(WorldExpansion.channel_point(channel,along+corner.x,(corner.y*2.0-1.0)*width,.047))
 	var mesh := mesh_at(surface.commit(),Vector3.ZERO,Color("#5899b1"))
 	landscape.paint_water(mesh,Vector4.ZERO,false,channel)
-	return points
 
 func build_channel_bridge(center: Vector3, timber: bool, width: float, along_x := false):
 	box(center+Vector3(0,.13,0),Vector3(13.5,.18,width*2.0) if along_x else Vector3(width*2.0,.18,12.5),Color("#997552") if timber else Color("#515462"))
@@ -1424,7 +1424,7 @@ func build_arch_trim(center: Vector3, along_x: bool = false):
 	repeated_road_boxes(trim,Vector3(.93,.16,.53) if along_x else Vector3(.53,.16,.93),Color("#dfc296"))
 
 func build_river_outlet(channel: int, side: float):
-	var x := GROUND_HALF_WIDTH*side
+	var x: float = WorldExpansion.CHANNEL_STARTS[channel] if side<0 else WorldExpansion.CHANNEL_ENDS[channel]
 	var z := WorldExpansion.channel_center(channel,x)
 	var width: float = WorldExpansion.CHANNEL_WIDTHS[channel]
 	var face := box(Vector3(x+side*.15,-2.25,z),Vector3(.31,4.65,width*2.0),Color("#62bdd5"))
@@ -1451,37 +1451,34 @@ func build_south_waterfall():
 	repeated_road_boxes(spray,Vector3(.85,.1,1.05),Color("#b8e7e4"),true)
 
 func build_neighborhood_part_one():
-	var river := build_river(WorldExpansion.MAIN_RIVER)
+	build_river(WorldExpansion.MAIN_RIVER)
 	build_river(WorldExpansion.EAST_RIVER)
 	build_river(WorldExpansion.WEST_BROOK)
 	build_river(WorldExpansion.WEST_FORK)
 	build_river(WorldExpansion.SOUTH_STREAM)
+	build_river(WorldExpansion.BOG_OUTLET)
 	build_south_waterfall()
 	var south_bridge := WorldExpansion.channel_point(WorldExpansion.SOUTH_STREAM,WorldExpansion.COAST_TRAIL_BRIDGE)
 	build_channel_bridge(south_bridge,true,1.74)
 	var west_crossing := WorldExpansion.channel_point(WorldExpansion.WEST_FORK,WorldExpansion.WEST_FORK_ROAD)
-	build_channel_bridge(west_crossing,false,2.24,true)
+	build_channel_bridge(west_crossing,false,2.65,true)
 	build_arch_trim(west_crossing,true)
+	var estate_bridge := WorldExpansion.channel_point(WorldExpansion.WEST_FORK,WorldExpansion.WESTWOOD_CROSSING)
+	build_channel_bridge(estate_bridge,false,2.6,true)
 	var forest_crossing := WorldExpansion.channel_point(WorldExpansion.WEST_FORK,WorldExpansion.WEST_FORK_FOOTPATH)
 	build_channel_bridge(forest_crossing,true,1.65,true)
-	landscape.walk(self,PackedVector3Array([forest_crossing+Vector3(-15,0,-2),forest_crossing,
-		forest_crossing+Vector3(12,0,0),Vector3(-250,0,-59)]),1.12,.091)
+	landscape.walk(self,PackedVector3Array([forest_crossing+Vector3(-12,0,-2),forest_crossing,
+		forest_crossing+Vector3(13,0,0),Vector3(-138,0,33)]),1.12,.091)
 	build_channel_bridge(WorldExpansion.CIVIC_RIVER_CROSSING,false,2.24,true)
 	build_arch_trim(WorldExpansion.CIVIC_RIVER_CROSSING,true)
-	for x in [-53.0,60.0]:
-		build_arch_trim(Vector3(x,0,river_z(x)))
+	for along in [WorldExpansion.BOG_ROAD_CROSSING,WorldExpansion.BOG_PATH_CROSSING]:
+		var crossing := WorldExpansion.channel_point(WorldExpansion.BOG_OUTLET,along)
+		build_channel_bridge(crossing,along==WorldExpansion.BOG_PATH_CROSSING,2.48,true)
 	build_channel_bridge(Vector3(259,0,WorldExpansion.channel_center(WorldExpansion.EAST_RIVER,259)),false,2.32)
 	build_channel_bridge(Vector3(-260,0,WorldExpansion.channel_center(WorldExpansion.WEST_BROOK,-260)),false,2.32)
+	build_river_outlet(WorldExpansion.MAIN_RIVER,-1.0)
 	build_river_outlet(WorldExpansion.WEST_BROOK,-1.0)
 	build_river_outlet(WorldExpansion.EAST_RIVER,1.0)
-	for i in range(0,181,6):
-		var p := river[i+int(GROUND_HALF_WIDTH)-90]
-		if absf(p.x-60)<5 or absf(p.x+53)<5: continue
-		var side := -1.0 if i%12 == 0 else 1.0
-		if not fishing_clearance(p+Vector3(0,0,side*4.02)):
-			imported_prop("tree-oak-dark",p+Vector3(0,0,side*4.02),3.5+float(i%5)*.3,self)
-		if not fishing_clearance(p+Vector3(1,0,side*3.9)):
-			ball(p+Vector3(1,.2,side*3.9),Vector3(.8,.5,.6),Color("#8c9387"))
 
 	var colors := [Color("#a46e50"),Color("#536e83"),Color("#84775d"),Color("#826078"),Color("#596d55")]
 	for i in range(5):
@@ -1815,7 +1812,7 @@ func build_wild_edges():
 
 func setup_ambient_wildlife():
 	for i in range(4):
-		var x := -70.0+i*46.0
+		var x := -283.0+i*36.0
 		spawn_wildlife("duck",Vector3(x,0,river_z(x)),8.5,31+i)
 	spawn_wildlife("deer",(Vector3(111,0,132)+WorldExpansion.PINEWATCH_SHIFT),13.0,92)
 	spawn_wildlife("deer",(Vector3(140,0,144)+WorldExpansion.PINEWATCH_SHIFT),12.0,93)
@@ -5651,7 +5648,7 @@ var peanut_butter_bait := 0
 var fish_catch: Array = []
 var wet_boots := 0
 var wet_tires := 0
-var dock_positions := [dock_tip(-76),dock_tip(-26.5),dock_tip(7.5),dock_tip(41.5)] + OuterAreas.LAKE_DOCKS + OuterAreas.BOG_DOCKS
+var dock_positions := [dock_tip(-279),dock_tip(-235),dock_tip(-192),dock_tip(-166)] + OuterAreas.LAKE_DOCKS + OuterAreas.BOG_DOCKS
 var dock_odds: Array[Array] = []
 var dock_day := -1
 
@@ -5680,11 +5677,14 @@ var scale_fish: Node3D
 var fishing_scales := {}
 
 func dock_tip(x: float) -> Vector3:
-	return Vector3(x,0,-27+sin(x*.065)*2-1.5)
+	return Vector3(x,0,WorldExpansion.river_z(x)+1.45)
 
 func on_fishing_dock(p: Vector3) -> bool:
 	if OuterAreas.is_maple_pier(p): return true
-	for tip in dock_positions:
+	for i in range(FishingCatch.RIVER_DOCKS):
+		var tip: Vector3 = dock_positions[i]
+		if absf(p.x-tip.x)<1.35 and p.z>=tip.z-.45 and p.z<=tip.z+5.5: return true
+	for tip: Vector3 in OuterAreas.BOG_DOCKS:
 		if absf(p.x-tip.x)<1.35 and p.z>=tip.z-5.5 and p.z<=tip.z+.45: return true
 	return false
 
@@ -5726,12 +5726,12 @@ func build_fishing_shop():
 	destination_sign("RODS • BAIT • FISH SCALE",p+Vector3(0,1.0,3.9),28)
 	for i in range(FishingCatch.RIVER_DOCKS):
 		var p2: Vector3 = dock_positions[i]
-		box(p2+Vector3(0,.18,-2.5),Vector3(2.8,.24,6),Color("#a77b50"))
+		box(p2+Vector3(0,.18,2.5),Vector3(2.8,.24,6),Color("#a77b50"))
 		for side in [-1.0,1.0]:
-			for z in [-4.5,-2.5,-.2]:
+			for z in [4.5,2.5,.2]:
 				box(p2+Vector3(side*1.2,.12,z),Vector3(.18,.8,.18),Color("#73563b"))
-		box(p2+Vector3(0,.08,-6.2),Vector3(1.5,.1,2),Color("#c9c1b0"))
-		destination_sign("DOCK %d" % (i+1),p2+Vector3(0,1.2,-4),30)
+		box(p2+Vector3(0,.08,6.2),Vector3(1.5,.1,2),Color("#c9c1b0"))
+		destination_sign("DOCK %d" % (i+1),p2+Vector3(0,1.2,4),30)
 
 func setup_fishing_controls(root: Control):
 	rod_visual = FishingRod.new()
@@ -6385,7 +6385,9 @@ func set_cover_registered(cover: Vector4, registered: bool):
 				if cover_cells[cell].is_empty(): cover_cells.erase(cell)
 
 func cover_is_clear(at: Vector3, radius: float) -> bool:
+	if water.channel_at(at,.6)>=0 or OuterAreas.maple_depth(at)>0.0: return false
 	var point := Vector2(at.x,at.z)
+	if Rect2(-48,56,8,8).grow(radius).has_point(point): return false
 	if at.distance_to(EscapePod.HOLE)<radius+2.1 or LanCoop.Lots.reserves_tree(at,radius): return false
 	if AuctionDistrict.clears_vegetation(outer_areas.park_road,at,radius): return false
 	for spot: Vector3 in OuterAreas.FIND_CLEARINGS:
@@ -6558,6 +6560,11 @@ func expansion_roads() -> Array:
 		[roads.quarry,outer_areas.access_roads[2],null],
 	]
 
+const WEST_APPROACH := [
+	Vector2(-305,29),Vector2(-288,27),Vector2(-272,16),Vector2(-260,4.7),
+	Vector2(-248,2),Vector2(-228,8),Vector2(-210,-2),Vector2(-192,-6),Vector2(-173,4.7),Vector2(-151,4.7),
+]
+
 func highway_z(x: float) -> float:
 	var east := -7.9*smoothstep(189.0,203.0,x)+7.9*smoothstep(235.0,253.0,x)
 	var west_meadow := 7.6*(smoothstep(-203.0,-190.0,x)-smoothstep(-171.0,-151.0,x))
@@ -6565,12 +6572,13 @@ func highway_z(x: float) -> float:
 	var civic_bend := 6.1*(smoothstep(111.0,122.0,x)-smoothstep(128.0,143.0,x))
 	var civic_approach := 5.7*(smoothstep(66.0,77.0,x)-smoothstep(91.0,105.0,x))
 	var old_town_turn := -21.7*smoothstep(265.0,288.0,x)
-	return 4.7+east+west_meadow+estate_bend+civic_approach+civic_bend+old_town_turn
+	var west_approach := WorldExpansion.ReferenceMap.profile(WEST_APPROACH,x)
+	return lerpf(4.7+east+west_meadow+estate_bend+civic_approach+civic_bend+old_town_turn,west_approach,1.0-smoothstep(-154.0,-147.0,x))
 
 func highway_curve() -> Curve3D:
 	var curve := Curve3D.new()
-	curve.add_point(Vector3(-ROAD_END,0,4.7))
-	for x in range(-int(ROAD_END)+2,int(ROAD_END),2):
+	curve.add_point(Vector3(WEST_ROAD_END,0,highway_z(WEST_ROAD_END)))
+	for x in range(int(WEST_ROAD_END)+2,int(ROAD_END),2):
 		curve.add_point(Vector3(x,0,highway_z(float(x))))
 	curve.add_point(Vector3(ROAD_END,0,highway_z(ROAD_END)))
 	return curve
@@ -6658,6 +6666,8 @@ func build_road_network():
 		var from: PackedInt32Array = main_nodes if link[1] is float else road_nodes[link[1]]
 		connect_roads(from,road_nodes[road],road.get_point_position(0))
 		# The two ruins-approach roads share one terminal junction.
+		if road==outer_areas.expansion.streets.market_link:
+			connect_roads(country_nodes,road_nodes[road],WestDistricts.MAPLE_RUINS_JUNCTION)
 		if link[2]==outer_areas.expansion.streets.ruins or link[2]==null: continue
 		connect_roads(road_nodes[road],road_nodes[link[2]],road.get_point_position(road.point_count-1))
 
@@ -6949,14 +6959,18 @@ func bridge_distance(x: float) -> float:
 
 func bridge_lane(p: Vector3, width: float, channel: int = WorldExpansion.MAIN_RIVER) -> bool:
 	match channel:
+		WorldExpansion.BOG_OUTLET:
+			return absf(p.z-WorldExpansion.BOG_ROAD_CROSSING)<minf(width,2.48) \
+				or absf(p.z-WorldExpansion.BOG_PATH_CROSSING)<minf(width,2.48)
 		WorldExpansion.EAST_RIVER:
 			var civic := p-WorldExpansion.CIVIC_RIVER_CROSSING
 			return absf(p.x-259.0)<minf(width,2.38) or (absf(civic.x)<6.75 and absf(civic.z)<minf(width,2.29))
 		WorldExpansion.WEST_BROOK: return absf(p.x+260.0)<minf(width,2.38)
 		WorldExpansion.SOUTH_STREAM: return absf(p.x-WorldExpansion.COAST_TRAIL_BRIDGE)<minf(width,1.74)
 		WorldExpansion.WEST_FORK:
-			return absf(p.z-WorldExpansion.WEST_FORK_ROAD)<minf(width,2.24) \
-				or absf(p.z-WorldExpansion.WEST_FORK_FOOTPATH)<minf(width,1.65)
+			return absf(p.z-WorldExpansion.WEST_FORK_ROAD)<minf(width,2.65) \
+				or absf(p.z-WorldExpansion.WEST_FORK_FOOTPATH)<minf(width,1.65) \
+				or absf(p.z-WorldExpansion.WESTWOOD_CROSSING)<minf(width,2.60)
 	return bridge_distance(p.x)<width
 
 func bridge_edge_blocked(previous: Vector3, next: Vector3) -> bool:
@@ -6984,9 +6998,9 @@ func pedestrian_target(p: Vector3, target: Vector3) -> Vector3:
 				if score<best:
 					best = score
 					crossing = bridge
-		elif channel==WorldExpansion.WEST_FORK:
-			crossing = WorldExpansion.WEST_FORK_ROAD
-			var foot := WorldExpansion.WEST_FORK_FOOTPATH
+		elif channel in [WorldExpansion.WEST_FORK,WorldExpansion.BOG_OUTLET]:
+			crossing = WorldExpansion.WEST_FORK_ROAD if channel==WorldExpansion.WEST_FORK else WorldExpansion.BOG_ROAD_CROSSING
+			var foot := WorldExpansion.WEST_FORK_FOOTPATH if channel==WorldExpansion.WEST_FORK else WorldExpansion.BOG_PATH_CROSSING
 			if absf(entry.x-foot)+absf(destination.x-foot)<absf(entry.x-crossing)+absf(destination.x-crossing):
 				crossing = foot
 		else:
@@ -7230,20 +7244,13 @@ func set_map_buttons(compact: bool):
 	world_map_gear.set_end(Vector2(-18,64))
 
 func fit_town_map():
-	camera_focus = Vector3(0,0,-9)
+	var reference := WorldExpansion.ReferenceMap
+	camera_focus = reference.CAMERA_FOCUS
 	view_camera.position = camera_focus+map_offset()
 	view_camera.look_at(camera_focus)
-	view_camera.size = 168.0
-	var corners := PackedVector2Array()
-	for x in [-GROUND_HALF_WIDTH-13.0,GROUND_HALF_WIDTH+13.0]:
-		for z in [-GROUND_HALF_DEPTH-8.0,GROUND_HALF_DEPTH+8.0]:
-			corners.append(view_camera.unproject_position(Vector3(x,0,z)))
-	var bounds := Rect2(corners[0],Vector2.ZERO)
-	for corner in corners: bounds = bounds.expand(corner)
 	var screen := get_viewport().get_visible_rect().size
-	var scale_to_fit := maxf(bounds.size.x/(screen.x*.98),bounds.size.y/(screen.y*.90))
-	view_camera.size *= maxf(1.0,scale_to_fit)
-	wall_map_max_zoom = maxf(view_camera.size*1.15,440.0)
+	view_camera.size = reference.CAMERA_DEPTH*maxf(1.0,screen.y/screen.x*16.0/9.0)
+	wall_map_max_zoom = view_camera.size*1.15
 
 func close_wall_map():
 	if not wall_map_open: return
@@ -7721,7 +7728,7 @@ func restore_progress(progress: Dictionary):
 	elif land_layout==1: position = OuterAreas.relocate_previous_layout(position)
 	if land_layout<9:
 		position = WorldExpansion.relocate(position,land_layout>=2)
-	if land_layout<LAND_LAYOUT:
+	if land_layout<WorldExpansion.REFERENCE_LAYOUT:
 		position = WorldExpansion.relocate_reference(position)
 	if land_layout<3 and Westwood.PREVIOUS_PROPERTY.has_point(Vector2(position.x,position.z)):
 		position = Westwood.FRONT_GATE+Vector3(0,0,6)

@@ -98,26 +98,18 @@ func stitch_town(world: Node3D):
 		roadside_walk(world,world.outer_areas.access_roads[i],4.5 if i==0 or i==2 else -4.5)
 	for bank in [-1.0,1.0]:
 		var path := PackedVector3Array()
-		for x in range(-286,291):
+		for x in range(-306,-148):
 			path.append(bank_trail_point(world,x,bank))
 		walk(world,path,BANK_TRAIL_HALF_WIDTH,.069)
-		for bridge in world.BRIDGES:
-			var landing := bank_trail_point(world,bridge,bank)
-			var stripes := PackedVector3Array()
-			for i in range(7):
-				stripes.append(landing+Vector3(-2.07+i*.69,.201,0))
-			world.repeated_road_boxes(stripes,Vector3(.27,.016,1.35),Color("#e5dcbe"),true)
-	walk(world,OuterAreas.smooth_walk([Vector3(-88,0,1.8),Vector3(-89,0,-12),bank_trail_point(world,-89.0,1.0)]),.68)
-	walk(world,OuterAreas.smooth_walk([bank_trail_point(world,88.0,1.0),Vector3(91,0,-13),Vector3(91,0,-8),Vector3(92,0,1.6)]),.72)
+	for x in [-280.0,-235.0,-192.0]:
+		path_marker(world,bank_trail_point(world,x,1.0)+Vector3(0,0,1.15))
 	walk(world,OuterAreas.smooth_walk([Vector3(-88,0,7.9),Vector3(-89,0,17),Vector3(-83,0,23),Vector3(-77,0,28)]),.87)
-	for p in [bank_trail_point(world,-68.0,1.0)+Vector3(0,0,1.15),bank_trail_point(world,29.0,-1.0)+Vector3(0,0,-1.15),Vector3(-120,0,-62),Vector3(133,0,-78),Vector3(-149,0,74)]:
-		path_marker(world,p)
-	var patches: Array[Vector3] = []
-	for bank in [-1.0,1.0]:
-		for x in range(-159,160,3):
-			if world.bridge_distance(x)<6 or world.fishing_clearance(Vector3(x,0,world.river_z(x))): continue
-			patches.append(Vector3(x,0,world.river_z(x)+bank*3.92))
-	add_rushes(world,patches)
+	var reeds: Array[Vector3] = []
+	for x in range(-305,-150,3):
+		for bank in [-1.0,1.0]:
+			var shore := Vector3(x,0,world.river_z(x)+bank*4.3)
+			if not world.fishing_clearance(shore): reeds.append(shore)
+	add_rushes(world,reeds)
 
 func path_marker(world: Node3D, at: Vector3):
 	world.box(at+Vector3(0,.49,0),Vector3(.16,.98,.16),Color("#6b5c4a"))
