@@ -128,6 +128,9 @@ func register(actor: Node3D, house: int, member: int, route: PackedVector3Array)
 	citizen.personality = posmod(house*5+member*3,Personality.INDEPENDENT+1)
 	if house>=8 and citizen.plaza_slot<0 and member==1 and house%2==0:
 		citizen.personality = Personality.GREEDY+posmod(house/2,3)
+	var heritage: int = actor.get_meta("old_town_role",-1)
+	if heritage>=0:
+		citizen.personality = preload("res://OldTownArt.gd").PERSONALITIES[heritage]
 	citizen.shift = float(posmod(house*7+member*3,11))*.43
 	residents.append(citizen)
 	by_id[citizen.id] = citizen
@@ -160,7 +163,7 @@ func departure(citizen: Resident) -> float:
 	return 1.0+citizen.shift
 
 func evening(citizen: Resident) -> float:
-	return 88.0+citizen.shift
+	return 113.0 if citizen.actor.get_meta("old_town_role",-1)==4 else 88.0+citizen.shift
 
 func update_choices(day: int, time: float, raining: bool, delta: float):
 	next_update -= delta
@@ -260,6 +263,7 @@ func affect(citizen: Resident, change: int):
 	citizen.mood_until = world.day_time+14.0
 
 func wants_home(citizen: Resident) -> bool:
+	if citizen.actor.has_meta("old_town_role"): return false
 	if citizen.purpose==Need.SHELTER: return true
 	return world.day_time<citizen.break_until and not is_favor_participant(citizen)
 
@@ -268,6 +272,9 @@ func is_favor_participant(citizen: Resident) -> bool:
 
 func pause_at(citizen: Resident, route: PackedVector3Array, step: int):
 	if step==int(route.size()/2):
+		if citizen.actor.has_meta("old_town_role"):
+			hold(citizen,16.0+citizen.shift,Motion.Pose.WORK)
+			return
 		if begin_outing(citizen): return
 		var phase := citizen.phase
 		if phase!=citizen.last_outing_phase and phase in [Day.Phase.MORNING,Day.Phase.LUNCH,Day.Phase.AFTERNOON,Day.Phase.EVENING]:
@@ -995,6 +1002,8 @@ func talk(citizen: Resident):
 	else:
 		var market_opinion: String = world.plaza_market_story.opinion(citizen.plaza_slot,world.day)
 		var local_news := resolution_line(citizen)
+		var heritage: int = citizen.actor.get_meta("old_town_role",-1)
+		if heritage>=0: text = world.old_town.resident_line(heritage,entry)
 		if not local_news.is_empty(): text = local_news
 		if not market_opinion.is_empty(): text = market_opinion
 	for pair: String in reunions:

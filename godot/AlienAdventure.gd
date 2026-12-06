@@ -1127,6 +1127,7 @@ func show_endings():
 	var ui = world.technology
 	if ending!=Ending.NONE:
 		ui.open_panel(ENDINGS[ending][0],"Post-story",ENDINGS[ending][1])
+		if world.old_town.has(world.old_town.PROOF): ui.add_choice("Read the founders’ testimony",show_old_town_testimony)
 		ui.add_choice("Back to ship repair",show_workstation)
 		return
 	var words := "Your ship is ready. You can settle here now or fly to orbit to open more routes."
@@ -1138,7 +1139,12 @@ func show_endings():
 	ui.add_choice(ENDINGS[Ending.EARTH][0],preview_ending.bind(Ending.EARTH))
 	if orbit_complete: ui.add_choice(ENDINGS[Ending.HOMECOMING][0],preview_ending.bind(Ending.HOMECOMING))
 	if orbit_complete and signals.answer_found: ui.add_choice(ENDINGS[Ending.BRIDGE][0],preview_ending.bind(Ending.BRIDGE))
+	if world.old_town.has(world.old_town.PROOF): ui.add_choice("Read the founders’ testimony",show_old_town_testimony)
 	ui.add_choice("Back to ship repair",show_workstation)
+
+func show_old_town_testimony():
+	world.old_town.show_proof()
+	world.technology.add_choice("Back to endings",show_endings)
 
 func ending_available(choice: int) -> bool:
 	if choice==Ending.EARTH: return true

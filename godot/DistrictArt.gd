@@ -50,6 +50,11 @@ func surface_pattern(kind: String) -> ImageTexture:
 				"brick":
 					var column := posmod(x+int(y/8)*8,16)
 					if y%8==0 or column==0: grain -= .17
+				"cobble":
+					var course := y/11
+					var joint := posmod(x+posmod(course,2)*6,13)
+					if y%11<2 or joint<2: grain -= .24
+					else: grain += .10*sin(float(x/13)*2.3+float(course)*3.4)
 				"roof":
 					if y%9==0 or posmod(x+int(y/9)*5,10)==0: grain -= .14
 			tile.set_pixel(x,y,Color(grain,grain,grain))

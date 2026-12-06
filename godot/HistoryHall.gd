@@ -103,6 +103,7 @@ static func walk(local: Vector3, step: Vector3) -> Vector3:
 
 static func floor_clear(local: Vector3) -> bool:
 	var point := Vector2(local.x,local.z)
+	if Rect2(2.05,-4.26,1.46,.78).has_point(point): return false
 	var desk := Vector2(DONATION_DESK.x,DONATION_DESK.z)
 	if Rect2(desk-Vector2(.96,.39),Vector2(1.92,.78)).has_point(point): return false
 	for display: Vector3 in DONATION_CASES:

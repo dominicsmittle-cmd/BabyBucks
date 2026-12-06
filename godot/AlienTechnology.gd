@@ -157,6 +157,8 @@ func show_pack():
 	open_panel("Pack","","Fishing rod  %s\nFish  %d  •  Bait  %d\nPeanut butter bait  %d" %
 		["Packed" if world.fishing_pole else "None",world.fish_catch.size(),world.fishing_bait,world.peanut_butter_bait],true)
 	if world.pod_link.linked(): description.text += "\n"+world.pod_link.KEY_NAME
+	var relic: String = world.old_town.pack_item()
+	if not relic.is_empty(): description.text += "\n"+relic
 	if world.town_economy.outfits>0: add_choice("Owned outfits",world.town_economy.show_wardrobe)
 	add_choice("Back to Firmware",show_firmware)
 

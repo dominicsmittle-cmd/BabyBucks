@@ -70,6 +70,9 @@ const CROSSWALK_BRAKE_RANGE := 6.0
 const CROSSWALK_TAIL_CLEARANCE := 2.0
 var traffic_spawn_timer := 9.0
 const WestDistricts := preload("res://WestDistricts.gd")
+const OldTownArt := preload("res://OldTownArt.gd")
+const HistoricOldTown := preload("res://HistoricOldTown.gd")
+var old_town := HistoricOldTown.new()
 const BRIDGES := [WestDistricts.OLD_BRIDGE_X,-145.0,-53.0,60.0,145.0,OuterAreas.EAST_FOOTBRIDGE]
 var office_door_user: Node3D
 var day := 1
@@ -1466,22 +1469,27 @@ var household_names := ["Miller","Parker","Garcia","Bennett","Wilson","Brooks","
 var household_first := ["James","Henry","Miguel","Jack","Robert","Daniel","Evan","Alex","Min","Ravi","Luis","Sam","Theo","Leo"]
 var household_partner := ["Sarah","Margaret","Elena","Emily","Noah","Ashley","June","Robin","Hana","Priya","Rosa","Taylor","Grace","Anna"]
 
-func add_household(route: PackedVector3Array, tint: Color):
+func add_household(route: PackedVector3Array, tint: Color, heritage: int = -1, work_route: PackedVector3Array = PackedVector3Array()):
 	var index := household_count
 	household_count += 1
 	var surname: String = household_names[index % household_names.size()]
 	for member in range(2):
-		add_local_resident(route,tint.lightened(float(member)*.18))
+		var assigned_route := work_route if member==0 and heritage>=0 else route
+		add_local_resident(assigned_route,tint.lightened(float(member)*.18))
 		var p := local_residents.back() as Node3D
 		var first_index := index+int(index/household_names.size())
 		var first: String = household_first[first_index % household_first.size()] if member==0 else household_partner[first_index % household_partner.size()]
-		p.set_meta("resident_name",first+" "+surname)
+		var resident_name := first+" "+surname
+		if member==0 and heritage>=0:
+			p.set_meta("old_town_role",heritage)
+			resident_name = OldTownArt.RESIDENTS[heritage]
+		p.set_meta("resident_name",resident_name)
 		p.set_meta("household",index)
-		resident_life.register(p,index,member,route)
+		resident_life.register(p,index,member,assigned_route)
 		p.set_meta("wait",float(index%5)*3.0+member*9.0)
 		p.set_meta("home_wait",12.0+float(index%4)*4.0+member*5.0)
 		var label := Label3D.new()
-		label.text = first+" "+surname
+		label.text = resident_name
 		label.font_size = 32
 		label.pixel_size = .009
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -2999,6 +3007,7 @@ func setup_alien():
 	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
 	first_day.setup(self,mall_room)
 	town_activities.setup(self,root)
+	old_town.setup(self)
 	world_cutscenes.setup(self,root.theme)
 	town_legacy.setup(self)
 	odd_jobs.setup(self)
@@ -4609,6 +4618,8 @@ const AREA_51 := 24
 const NEITH_MARKET := 25
 const HISTORY_HALL := 26
 const AUCTION_HOUSE := 27
+const OLD_TOWN_FIRST := 34
+const OLD_TOWN_CELLAR := OLD_TOWN_FIRST+HistoricOldTown.Rooms.Room.CELLAR
 const HistoryHall := preload("res://HistoryHall.gd")
 const QuarryMine := preload("res://QuarryMine.gd")
 const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
@@ -4617,12 +4628,12 @@ var mall_room: Node3D
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
 	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
-	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall","Auction House"] + Southside.EXTRA_NAMES
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall","Auction House"] + Southside.EXTRA_NAMES + HistoricOldTown.Rooms.NAMES
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),CommunityPlaza.DOOR,Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
 	Vector3(76,0,19.98),Vector3(48,0,32.44),Vector3(-76,0,18.32),Vector3(-68,0,-59.5),
-	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR,AuctionHouse.FRONT] + Southside.EXTRA_DOORS
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR,AuctionHouse.FRONT] + Southside.EXTRA_DOORS + OldTownArt.DOORS + [HistoryHall.DOOR]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -4747,8 +4758,12 @@ func setup_business_rooms():
 			room.hide()
 			business_rooms.append(room)
 			continue
-		if i==HISTORY_HALL:
-			HistoryHall.build(self,room)
+		if i==HISTORY_HALL or i>=OLD_TOWN_FIRST:
+			if i==HISTORY_HALL:
+				HistoryHall.build(self,room)
+				old_town.build_hall_fixtures(self,room)
+			else:
+				old_town.rooms.build(self,room,i-OLD_TOWN_FIRST)
 			room.hide()
 			business_rooms.append(room)
 			continue
@@ -4838,7 +4853,7 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 		direction = view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y
 	if direction.z>=-.12: return
 	for i in range(business_doors.size()):
-		if i in [ShopLife.Venue.RETIRED_BANK,RUINS_VAULT,AREA_51,NEITH_MARKET]: continue
+		if i in [ShopLife.Venue.RETIRED_BANK,RUINS_VAULT,AREA_51,NEITH_MARKET,OLD_TOWN_CELLAR]: continue
 		if i in WestwoodMarket.DEPARTMENTS and i!=ShopLife.Venue.HOUSE_CO: continue
 		if near_business_door(i):
 			if i==QUARRY_MINE and adventure.quarry.after_hours():
@@ -4860,7 +4875,7 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	southside.hide_action()
 	active_business = index
 	if index==ShopLife.Venue.HOUSE_CO: house_co_owner.return_to_shop()
-	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET,HISTORY_HALL,AUCTION_HOUSE]: shop_life.enter(index)
+	if index<OLD_TOWN_FIRST and index not in [QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET,HISTORY_HALL,AUCTION_HOUSE]: shop_life.enter(index)
 	if fishing_scales.has(index):
 		var parts: Array = fishing_scales[index]
 		scale_seller_arm = parts[0]
@@ -4875,7 +4890,8 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	view_camera.size = 16.5 if at_mall or index==QUARRY_MINE else (14.2 if index==ShopLife.Venue.COMMUNITY else 10.0)
 	if index==QUARRY_MINE: quarry_mine.enter()
 	if index==AREA_51: area51.enter_room()
-	if index in [HISTORY_HALL,AUCTION_HOUSE]: view_camera.size = 13.0
+	if index in [HISTORY_HALL,AUCTION_HOUSE] or index>=OLD_TOWN_FIRST:
+		view_camera.size = 13.7 if index==OLD_TOWN_CELLAR else 13.0
 	if index==NEITH_MARKET:
 		teleport_player(room.position+NeithMarket.ARRIVAL)
 		view_camera.size = 15.5
@@ -4931,21 +4947,28 @@ func update_business_room(delta: float):
 		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.28 and direction.z>.12:
 			leave_business_room()
 		return
-	if active_business==HISTORY_HALL:
-		var local := HistoryHall.walk(alien.position-room.position,step)
+	if active_business==HISTORY_HALL or active_business>=OLD_TOWN_FIRST:
+		var local := alien.position-room.position
+		var heritage_room := old_town.room_index(active_business)
+		var cellar_open := old_town.has(HistoricOldTown.INNER_OPEN)
+		local = HistoryHall.walk(local,step) if active_business==HISTORY_HALL else old_town.rooms.walk(heritage_room,local,step,cellar_open)
+		if active_business==OLD_TOWN_CELLAR: old_town.rooms.gate.visible = not cellar_open
+		if heritage_room==HistoricOldTown.Rooms.Room.TOWER: old_town.rooms.gear.rotate_z(-delta*.34)
 		alien.position = room.position+local
 		if motion.length()>.08: alien.rotation.y = atan2(direction.x,direction.z)
 		alien_stride += delta*9.0*motion.length()
 		animate_walking_pose(alien,sin(alien_stride)*.65*motion.length())
-		view_camera.position = room.position+Vector3(4,13,19)
-		view_camera.look_at(room.position)
-		alien_status.text = "History Hall"
-		var actions := HistoryHall.actions(local)
-		if town_legacy.near_museum_desk(local): actions[0] = "Museum donations"
+		var focus := room.position + (Vector3(0,0,-1.45) if active_business==OLD_TOWN_CELLAR else Vector3.ZERO)
+		view_camera.position = focus+Vector3(4,13,19)
+		view_camera.look_at(focus)
+		alien_status.text = business_names[active_business]
+		var actions := [old_town.room_action(heritage_room,local),"",""] if heritage_room>=0 else old_town.hall_actions(local)
+		if active_business==HISTORY_HALL and town_legacy.near_museum_desk(local): actions[0] = "Museum donations"
 		apply_home_actions(actions)
 		update_main_building_controls(room,delta)
 		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.28 and direction.z>.12:
-			leave_business_room()
+			if active_business==OLD_TOWN_CELLAR: old_town.enter_cellar_return()
+			else: leave_business_room()
 		return
 	if in_mine:
 		alien.position = quarry_mine.clear_step(alien.position,alien.position+Vector3(step.x,0,0))
@@ -5958,9 +5981,12 @@ func object_action(i: int):
 	if active_business in WestwoodMarket.DEPARTMENTS:
 		if i==0: first_day.stack_box()
 		return
-	if active_business==HISTORY_HALL:
-		if i==0 and town_legacy.at_museum(): town_legacy.show_museum()
-		else: HistoryHall.interact(self,i,alien.position-business_rooms[HISTORY_HALL].position)
+	if active_business==HISTORY_HALL or active_business>=OLD_TOWN_FIRST:
+		if i!=0 or not technology.field_safe() or technology.panel.visible: return
+		var local := alien.position-business_rooms[active_business].position
+		if active_business>=OLD_TOWN_FIRST: old_town.interact_room(old_town.room_index(active_business),local)
+		elif town_legacy.at_museum(): town_legacy.show_museum()
+		else: old_town.hall_interact(local)
 		return
 	if active_business==NEITH_MARKET:
 		neith.market_action(i)
@@ -6970,7 +6996,7 @@ func close_wall_map():
 		follow_player(0.0)
 
 const SaveSlots := preload("res://SaveSlots.gd")
-const LAND_LAYOUT := 7
+const LAND_LAYOUT := 8
 const PREVIOUS_NORTH_DOORS := {
 	ShopLife.Venue.COMMUNITY:Vector3(4,0,69.38),ShopLife.Venue.CONVENIENCE:Vector3(76,0,13.98),
 	ShopLife.Venue.POST:Vector3(48,0,25.58),ShopLife.Venue.FLEA:Vector3(-76,0,13.74),
@@ -6991,6 +7017,7 @@ func capture_progress() -> Dictionary:
 		"resident_life":resident_life.snapshot(),"street_scenes":street_scenes.snapshot(),"partner_pod_quest":pod_link.snapshot(),
 		"plaza_market_story":plaza_market_story.snapshot(),
 		"town_activities":town_activities.snapshot(),"town_legacy":town_legacy.snapshot(),
+		"old_town_flags":old_town.flags,"old_town_relic":old_town.relic,"old_town_inn":old_town.inn_job,"old_town_clock_job":old_town.clock_job,
 		"odd_jobs":odd_jobs.snapshot(),"yard_sales":yard_sales.snapshot(),
 		"auction":auction.snapshot(),"town_purchases":town_purchases.snapshot(),
 		"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
@@ -7081,6 +7108,12 @@ func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool
 		or link_progress.get("step")!=pod_link.Step.LINKED)): return false
 	if not plaza_market_story.valid_snapshot(progress.get("plaza_market_story",{}),progress.day): return false
 	if not town_legacy.valid_snapshot(progress.get("town_legacy",{}),progress.day): return false
+	if not HistoricOldTown.valid_flags(progress.get("old_town_flags",0)): return false
+	var old_town_relic: Variant = progress.get("old_town_relic",0)
+	if not old_town_relic is int or old_town_relic not in HistoricOldTown.Relic.values(): return false
+	for field in ["old_town_inn","old_town_clock_job"]:
+		var step: Variant = progress.get(field,0)
+		if not step is int or step not in range(4): return false
 	if not odd_jobs.valid_snapshot(progress.get("odd_jobs",{}),progress.day,progress.get("wet_boots",0)): return false
 	if not yard_sales.valid_snapshot(progress.get("yard_sales",{}),progress.day): return false
 	var saved_auction: Variant = progress.get("auction",{})
@@ -7362,6 +7395,10 @@ func restore_progress(progress: Dictionary):
 	street_scenes.restore(progress.get("street_scenes",{}))
 	plaza_market_story.restore(progress.get("plaza_market_story",{}))
 	town_legacy.restore(progress.get("town_legacy",{}))
+	old_town.flags = progress.get("old_town_flags",0)
+	old_town.relic = progress.get("old_town_relic",0)
+	old_town.inn_job = progress.get("old_town_inn",0)
+	old_town.clock_job = progress.get("old_town_clock_job",0)
 	odd_jobs.restore(progress.get("odd_jobs",{}))
 	yard_sales.restore(progress.get("yard_sales",{}))
 	auction.restore(progress.get("auction",{}))
@@ -7445,6 +7482,9 @@ func restore_progress(progress: Dictionary):
 				break
 	if Southside.AREA.has_point(Vector2(position.x,position.z)) and world_blocked(position,Vector3.INF):
 		position = southside.nav.get_point_position(southside.nav.get_closest_point(position))
+	if land_layout<8 and expansion_area==0 and world_blocked(position,Vector3.INF):
+		var clear_old_town := clear_item_position(position)
+		position = clear_old_town if clear_old_town.is_finite() else WestDistricts.HISTORY_DESK
 	if WestDistricts.in_quarry_cut(position): position.y = ground_height(position)
 	if OuterAreas.is_forest(position) and world_blocked(position,Vector3.INF):
 		var clearing := clear_item_position(position)

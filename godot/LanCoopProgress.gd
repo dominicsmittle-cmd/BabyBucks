@@ -35,7 +35,7 @@ static func capture(world: Node3D) -> Dictionary:
 		"sewer":goals.sewer_log_read,"connected":network.connected,"assignment":select(network,NETWORK_FIELDS),
 		"hatch":world.area51.hatch_discovered,"fog":world.area51.fog_known,
 		"witness":world.bog_town.witness_snapshot(),"legends":legends,
-		"southside":world.southside.steps.duplicate(),"southside_choice":world.southside.ledger_choice})
+		"old_town":world.old_town.flags,"southside":world.southside.steps.duplicate(),"southside_choice":world.southside.ledger_choice})
 	for group in QUEST_GROUPS:
 		quests[group] = select(world.town_activities.state,QUEST_GROUPS[group])
 	return quests
@@ -75,6 +75,7 @@ static func apply(world: Node3D, quests: Dictionary):
 		world.neith.update_sites()
 	world.area51.hatch_discovered = quests.hatch
 	world.area51.fog_known = quests.fog
+	world.old_town.flags = quests.old_town
 	if current.witness != quests.witness:
 		world.bog_town.restore_witness(quests.witness,story.casebook.done(story.casebook.graywater_case))
 	if current.legends != quests.legends:
@@ -96,7 +97,7 @@ static func merge(current: Dictionary, base: Dictionary, proposed: Dictionary) -
 		if proposed.get(key) == base.get(key) or not proposed.has(key) or not base.has(key):
 			continue
 		match key:
-			"clues","recovered","installed","discovered":
+			"clues","recovered","installed","discovered","old_town":
 				next[key] = current[key] | proposed[key]
 			"orbit","ranger","sewer","connected","hatch","fog":
 				next[key] = current[key] or proposed[key]
@@ -136,7 +137,7 @@ static func valid(world: Node3D, quests: Variant, day: int) -> bool:
 	if not world.southside.valid_story(quests.southside,quests.southside_choice): return false
 	var story := select(quests,STORY_FLAGS + ["ferry","cases","ruins","signals"])
 	story.quarry = {"bypass":quests.bypass}
-	if not world.adventure.valid_snapshot(story): return false
+	if not world.adventure.valid_snapshot(story) or not world.old_town.valid_flags(quests.old_town): return false
 	if quests.legends.size() != Legacy.LEGENDS.size(): return false
 	var legends := {"legend_steps":[],"legend_due":[]}
 	for chapter in quests.legends:

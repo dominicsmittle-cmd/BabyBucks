@@ -134,7 +134,8 @@ func river_channel(p: Vector3) -> bool:
 	return absf(p.z-world.river_z(p.x))<RIVER_WIDTH
 
 func river_entry(p: Vector3) -> bool:
-	return river_channel(p) and not world.bridge_lane(p,3.1) and not world.on_fishing_dock(p)
+	return river_channel(p) and not world.bridge_lane(p,3.1) and not world.on_fishing_dock(p) \
+		and not preload("res://OldTownArt.gd").FERRY_PIER.has_point(Vector2(p.x,p.z))
 
 func dry_river_bank(p: Vector3, side: float) -> Vector3:
 	var exit := Vector3(p.x,0,world.river_z(p.x)+side*(RIVER_WIDTH+.33))
