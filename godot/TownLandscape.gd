@@ -128,8 +128,7 @@ func stitch_town(world: Node3D):
 	walk(world,OuterAreas.smooth_walk([Vector3(-88,0,1.8),Vector3(-89,0,-12),bank_trail_point(world,-89.0,1.0)]),.68)
 	walk(world,OuterAreas.smooth_walk([bank_trail_point(world,88.0,1.0),Vector3(91,0,-13),Vector3(91,0,-8),Vector3(92,0,1.6)]),.72)
 	walk(world,OuterAreas.smooth_walk([Vector3(-88,0,7.9),Vector3(-89,0,17),Vector3(-83,0,23),Vector3(-77,0,28)]),.87)
-	walk(world,OuterAreas.smooth_walk([Vector3(76,0,49),Vector3(80,0,64),Vector3(77,0,74),Vector3(72,0,76)]),.9)
-	for p in [bank_trail_point(world,-68.0,1.0)+Vector3(0,0,1.15),bank_trail_point(world,29.0,-1.0)+Vector3(0,0,-1.15),Vector3(-120,0,-62),Vector3(133,0,-78),Vector3(74,0,70),Vector3(-149,0,74)]:
+	for p in [bank_trail_point(world,-68.0,1.0)+Vector3(0,0,1.15),bank_trail_point(world,29.0,-1.0)+Vector3(0,0,-1.15),Vector3(-120,0,-62),Vector3(133,0,-78),Vector3(-149,0,74)]:
 		path_marker(world,p)
 	var patches: Array[Vector3] = []
 	for bank in [-1.0,1.0]:

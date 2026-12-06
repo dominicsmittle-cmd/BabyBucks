@@ -530,6 +530,8 @@ func _process(delta):
 	town_activities.finish_prompt_frame()
 	odd_jobs.animate(delta)
 	yard_sales.update_sign()
+	auction.sync_day()
+	town_purchases.sync_day()
 	area51.tick(delta)
 	disguise.tick(delta)
 	discover_visible_bus_stops()
@@ -1285,7 +1287,7 @@ func final_neighborhood():
 var local_residents: Array[Node3D] = []
 var local_routes: Array[PackedVector3Array] = []
 
-func town_strip(points: PackedVector3Array, width: float, height: float, tint: Color, elevation: Callable = Callable()) -> MeshInstance3D:
+func town_strip(points: PackedVector3Array, width: float, height: float, tint: Color, elevation: Callable = Callable(), width_at: Callable = Callable()) -> MeshInstance3D:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var divisions := 4 if elevation.is_valid() else 1
@@ -1293,7 +1295,8 @@ func town_strip(points: PackedVector3Array, width: float, height: float, tint: C
 	var edges := PackedVector3Array()
 	for i in range(points.size()):
 		var tangent := points[mini(i+1,points.size()-1)]-points[maxi(i-1,0)]
-		var side := Vector3(-tangent.z,0,tangent.x).normalized()*width
+		var half_width: float = width_at.call(points[i]) if width_at.is_valid() else width
+		var side := Vector3(-tangent.z,0,tangent.x).normalized()*half_width
 		for j in range(columns):
 			var vertex := points[i]+side*lerpf(-1.0,1.0,float(j)/divisions)
 			if elevation.is_valid(): vertex.y = elevation.call(vertex)
@@ -2462,27 +2465,7 @@ func build_river_homes():
 		add_household(PackedVector3Array([front,entry[1],entry[2],Vector3(x,0,-46.3),entry[2],entry[1],front]),Color("#728b9c"))
 
 func build_south_district():
-	for side in [-1.0,1.0]:
-		var x: float = -72.0 if side<0 else 76.0
-		var junction: float = -53.0 if side<0 else 60.0
-		var access := Curve3D.new()
-		access.add_point(Vector3(junction,0,40),Vector3.ZERO,Vector3(side*5,0,0))
-		access.add_point(Vector3(x,0,49),Vector3(0,0,-5),Vector3(0,0,5))
-		access.add_point(Vector3(x,0,57))
-		road_branches.append(access)
-		town_strip(access.get_baked_points(),3.0,.14,Color("#b5ada0"))
-		town_strip(access.get_baked_points(),2.2,.20,Color("#515462"))
-		box(Vector3(x,.04,65),Vector3(18,.08,14),Color("#ad9878"))
-		for dx in [-8.5,8.5]:
-			box(Vector3(x+dx,.55,65),Vector3(.15,1.1,13),Color("#b7a58b"))
-		box(Vector3(x,.55,71.5),Vector3(17,1.1,.15),Color("#b7a58b"))
-		for j in range(5):
-			var px: float = x-7+j*3.5
-			box(Vector3(px,.45,59),Vector3(1.8,.9,.16),Color("#e4a34e"))
-			box(Vector3(px,.65,58.9),Vector3(1.8,.16,.06),Color("#f4e7d1"))
-		box(Vector3(x-4,.35,66),Vector3(3,.7,2),Color("#947653"))
-		box(Vector3(x+4,.25,68),Vector3(3,.5,2),Color("#aaa39a"))
-		destination_sign("CONSTRUCTION",Vector3(x,2.0,60),48)
+	build_west_construction()
 	box(Vector3(3,.095,57.4),Vector3(78,.08,1.4),Color("#c9c1b0"))
 	for i in range(4):
 		var x: float = [-31.0,-12.0,20.0,39.0][i]
@@ -2507,6 +2490,28 @@ func build_south_district():
 		town_strip(entry,.74,.096,Color("#c9c1b0"))
 		add_household(PackedVector3Array([front,entry[1],entry[2],Vector3(x+2,0,57.4),entry[2],entry[1],front]),Color("#728b9c"))
 	build_community_center()
+	TownPurchases.add_property_buildings(self)
+
+func build_west_construction():
+	var x := -72.0
+	var access := Curve3D.new()
+	access.add_point(Vector3(-53,0,40),Vector3.ZERO,Vector3(-5,0,0))
+	access.add_point(Vector3(x,0,49),Vector3(0,0,-5),Vector3(0,0,5))
+	access.add_point(Vector3(x,0,57))
+	road_branches.append(access)
+	town_strip(access.get_baked_points(),3.0,.14,Color("#b5ada0"))
+	town_strip(access.get_baked_points(),2.2,.20,Color("#515462"))
+	box(Vector3(x,.04,65),Vector3(18,.08,14),Color("#ad9878"))
+	for dx in [-8.5,8.5]:
+		box(Vector3(x+dx,.55,65),Vector3(.15,1.1,13),Color("#b7a58b"))
+	box(Vector3(x,.55,71.5),Vector3(17,1.1,.15),Color("#b7a58b"))
+	for j in range(5):
+		var px: float = x-7+j*3.5
+		box(Vector3(px,.45,59),Vector3(1.8,.9,.16),Color("#e4a34e"))
+		box(Vector3(px,.65,58.9),Vector3(1.8,.16,.06),Color("#f4e7d1"))
+	box(Vector3(x-4,.35,66),Vector3(3,.7,2),Color("#947653"))
+	box(Vector3(x+4,.25,68),Vector3(3,.5,2),Color("#aaa39a"))
+	destination_sign("CONSTRUCTION",Vector3(x,2.0,60),48)
 
 var district_spines: Array[Curve3D] = []
 var district_links: Array[Curve3D] = []
@@ -2997,6 +3002,8 @@ func setup_alien():
 	town_legacy.setup(self)
 	odd_jobs.setup(self)
 	yard_sales.setup(self)
+	auction.setup(self)
+	town_purchases.setup(self)
 	refresh_season()
 	camera_focus = alien.position
 	follow_player(0.0)
@@ -3422,6 +3429,11 @@ const OddJobs := preload("res://OddJobs.gd")
 const YardSales := preload("res://YardSales.gd")
 var odd_jobs := OddJobs.new()
 var yard_sales := YardSales.new()
+const AuctionHouse := preload("res://AuctionHouse.gd")
+const AuctionDistrict := preload("res://AuctionDistrict.gd")
+const TownPurchases := preload("res://TownPurchases.gd")
+var auction := AuctionHouse.new()
+var town_purchases := TownPurchases.new()
 const BUS_DETOUR_CHANCE := .10
 
 enum BusBranch { WESTWOOD, FORGOTTEN_TOWN, SOUTHSIDE, PINEWATCH, MAPLE_LAKE, MARKET, CLIFFS, TACKLE, OLD_TOWN, QUARRY }
@@ -4591,6 +4603,7 @@ const RUINS_VAULT := 23
 const AREA_51 := 24
 const NEITH_MARKET := 25
 const HISTORY_HALL := 26
+const AUCTION_HOUSE := 27
 const HistoryHall := preload("res://HistoryHall.gd")
 const QuarryMine := preload("res://QuarryMine.gd")
 const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
@@ -4599,12 +4612,12 @@ var mall_room: Node3D
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
 	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
-	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall"]
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall","Auction House"]
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),CommunityPlaza.DOOR,Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
 	Vector3(76,0,19.98),Vector3(48,0,32.44),Vector3(-76,0,18.32),Vector3(-68,0,-59.5),
-	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR]
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR,AuctionHouse.FRONT]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -4734,6 +4747,11 @@ func setup_business_rooms():
 			room.hide()
 			business_rooms.append(room)
 			continue
+		if i==AUCTION_HOUSE:
+			AuctionHouse.build_room(self,room)
+			room.hide()
+			business_rooms.append(room)
+			continue
 		room.position = Vector3(i*18,0,250)
 		var width := CommunityPlaza.INSIDE_WIDTH if i==ShopLife.Venue.COMMUNITY else 10.0
 		var depth := CommunityPlaza.INSIDE_DEPTH if i==ShopLife.Venue.COMMUNITY else 8.0
@@ -4831,7 +4849,7 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	southside.hide_action()
 	active_business = index
 	if index==ShopLife.Venue.HOUSE_CO: house_co_owner.return_to_shop()
-	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET,HISTORY_HALL]: shop_life.enter(index)
+	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET,HISTORY_HALL,AUCTION_HOUSE]: shop_life.enter(index)
 	if fishing_scales.has(index):
 		var parts: Array = fishing_scales[index]
 		scale_seller_arm = parts[0]
@@ -4846,7 +4864,7 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	view_camera.size = 16.5 if at_mall or index==QUARRY_MINE else (14.2 if index==ShopLife.Venue.COMMUNITY else 10.0)
 	if index==QUARRY_MINE: quarry_mine.enter()
 	if index==AREA_51: area51.enter_room()
-	if index==HISTORY_HALL: view_camera.size = 13.0
+	if index in [HISTORY_HALL,AUCTION_HOUSE]: view_camera.size = 13.0
 	if index==NEITH_MARKET:
 		teleport_player(room.position+NeithMarket.ARRIVAL)
 		view_camera.size = 15.5
@@ -4887,6 +4905,20 @@ func update_business_room(delta: float):
 		refresh_recycling_hud()
 		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.35 and direction.z>.12:
 			return_to_history_hall()
+		return
+	if active_business==AUCTION_HOUSE:
+		var local := AuctionHouse.walk(alien.position-room.position,step)
+		alien.position = room.position+local
+		if motion.length()>.08: alien.rotation.y = atan2(direction.x,direction.z)
+		alien_stride += delta*9.0*motion.length()
+		animate_walking_pose(alien,sin(alien_stride)*.65*motion.length())
+		view_camera.position = room.position+Vector3(4,13,19)
+		view_camera.look_at(room.position)
+		alien_status.text = "Auction House"
+		apply_home_actions(["Talk to the auction clerk" if auction.at_desk() else "","",""])
+		update_main_building_controls(room,delta)
+		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.28 and direction.z>.12:
+			leave_business_room()
 		return
 	if active_business==HISTORY_HALL:
 		var local := HistoryHall.walk(alien.position-room.position,step)
@@ -5109,6 +5141,8 @@ func apply_day_advance():
 	street_scenes.reset_chase()
 	plaza_merchant.update()
 	town_legacy.next_day()
+	auction.sync_day()
+	town_purchases.sync_day()
 	yard_sales.refresh()
 	odd_jobs.stop_horns()
 	refresh_season()
@@ -5904,6 +5938,9 @@ func setup_object_controls(root: Control):
 		b.pressed.connect(object_action.bind(i))
 
 func object_action(i: int):
+	if active_business==AUCTION_HOUSE:
+		if i==0: auction.show_counter()
+		return
 	if active_business in WestwoodMarket.DEPARTMENTS:
 		if i==0: first_day.stack_box()
 		return
@@ -6130,6 +6167,7 @@ func set_cover_registered(cover: Vector4, registered: bool):
 func cover_is_clear(at: Vector3, radius: float) -> bool:
 	var point := Vector2(at.x,at.z)
 	if at.distance_to(EscapePod.HOLE)<radius+2.1 or LanCoop.Lots.reserves_tree(at,radius): return false
+	if AuctionDistrict.clears_vegetation(outer_areas.park_road,at,radius): return false
 	for spot: Vector3 in OuterAreas.FIND_CLEARINGS:
 		if point.distance_to(Vector2(spot.x,spot.z))<radius+1.85: return false
 	for spot: Vector3 in OuterAreas.FOREST_SIGN_SPOTS:
@@ -6345,7 +6383,10 @@ func build_road_network():
 			connect_roads(spine,nodes,access.get_point_position(0))
 			road_nodes[access] = nodes
 
-	connect_roads(outer_nodes,add_road(outer_areas.park_road),outer_areas.park_road.get_point_position(0))
+	var park := outer_areas.park_road
+	var park_nodes := add_road(park)
+	for endpoint in [0,park.point_count-1]:
+		connect_roads(outer_nodes,park_nodes,park.get_point_position(endpoint))
 
 	var market := outer_areas.market_road
 	var market_nodes := add_road(market)
@@ -6407,8 +6448,8 @@ func build_bus_routes():
 
 	var park := outer_areas.park_road
 	var park_lanes := bus_lane_pair(park,.91)
-	join_bus_lanes(circuit,park_lanes,park.get_point_position(0))
-	add_bus_turnaround(park,park_lanes,1)
+	for endpoint in [0,park.point_count-1]:
+		join_bus_lanes(circuit,park_lanes,park.get_point_position(endpoint))
 	branches[BusBranch.MAPLE_LAKE] = park_lanes
 
 	var market := outer_areas.market_road
@@ -6444,7 +6485,8 @@ func build_bus_routes():
 		var branch: int = stop.get("branch",-1)
 		var lanes: Array = branches[branch] if branch>=0 else (highway if on_main else circuit)
 		var width := 2.2 if on_main else 2.45
-		if branch in [BusBranch.MAPLE_LAKE,BusBranch.MARKET]: width = 1.90
+		if branch==BusBranch.MAPLE_LAKE: width = AuctionDistrict.ROAD_HALF_WIDTH
+		if branch==BusBranch.MARKET: width = 1.90
 		if branch in [BusBranch.CLIFFS,BusBranch.TACKLE,BusBranch.OLD_TOWN,BusBranch.QUARRY]: width = 2.25
 		add_bus_stop_route(stop,lanes,width)
 
@@ -6639,7 +6681,8 @@ func advance_vehicle_route(vehicle: Node3D, delta: float, speed: float) -> bool:
 	return index>=points.size()
 
 func park_road_clearance(p: Vector3) -> bool:
-	return p.x < -55 and p.x > -91 and p.z > -24 and p.z < 10
+	return (p.x < -55 and p.x > -91 and p.z > -24 and p.z < 10) \
+		or AuctionDistrict.clears_vegetation(outer_areas.park_road,p,1.25)
 
 func river_z(x: float) -> float:
 	return -27.0+sin(x*.065)*2.0
@@ -6927,6 +6970,7 @@ func capture_progress() -> Dictionary:
 		"plaza_market_story":plaza_market_story.snapshot(),
 		"town_activities":town_activities.snapshot(),"town_legacy":town_legacy.snapshot(),
 		"odd_jobs":odd_jobs.snapshot(),"yard_sales":yard_sales.snapshot(),
+		"auction":auction.snapshot(),"town_purchases":town_purchases.snapshot(),
 		"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
 		"pda_goals":technology.goals.snapshot(),"graywater_witness":bog_town.witness_snapshot(),
@@ -7016,6 +7060,9 @@ func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool
 	if not town_legacy.valid_snapshot(progress.get("town_legacy",{}),progress.day): return false
 	if not odd_jobs.valid_snapshot(progress.get("odd_jobs",{}),progress.day,progress.get("wet_boots",0)): return false
 	if not yard_sales.valid_snapshot(progress.get("yard_sales",{}),progress.day): return false
+	var saved_auction: Variant = progress.get("auction",{})
+	if not auction.valid_snapshot(saved_auction,progress.day): return false
+	if not town_purchases.valid_snapshot(progress.get("town_purchases",{}),progress.day,saved_auction.get("deeds",0)): return false
 	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
 	if not technology.goals.valid_snapshot(progress.get("pda_goals",{})): return false
 	if not bog_town.valid_witness(progress.get("graywater_witness",{}),progress.day): return false
@@ -7293,6 +7340,8 @@ func restore_progress(progress: Dictionary):
 	town_legacy.restore(progress.get("town_legacy",{}))
 	odd_jobs.restore(progress.get("odd_jobs",{}))
 	yard_sales.restore(progress.get("yard_sales",{}))
+	auction.restore(progress.get("auction",{}))
+	town_purchases.restore(progress.get("town_purchases",{}))
 	refresh_season()
 	dock_day = -1
 	restore_house_account(progress)
@@ -7351,6 +7400,8 @@ func restore_progress(progress: Dictionary):
 	if CommunityPlaza.AREA.has_point(Vector2(position.x,position.z)) and world_blocked(position,Vector3.INF):
 		var clear_plaza := clear_item_position(position)
 		position = clear_plaza if clear_plaza.is_finite() else Vector3(4,0,67.8)
+	if AuctionDistrict.GROUNDS.has_point(Vector2(position.x,position.z)) and world_blocked(position,Vector3.INF):
+		position = business_doorstep(AUCTION_HOUSE)
 	if land_layout<5 and world_blocked(position,Vector3.INF):
 		if WestwoodMarket.AREA.has_point(Vector2(position.x,position.z)):
 			position = WestwoodMarket.EXIT_AT

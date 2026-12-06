@@ -219,6 +219,7 @@ func tick(delta: float):
 	var outdoors: bool = world.technology.outdoor_safe() and world.alien.visible and world.escape_pod.crash_time<0.0
 	update_actors(delta,outdoors)
 	if not town_ready(): return
+	if world.town_purchases.offer_safe(self): return
 	if world.active_business==Shops.Venue.GAS:
 		tick_shift()
 	elif world.inside_mode:
@@ -229,6 +230,7 @@ func tick(delta: float):
 
 func tick_outdoors():
 	if world.odd_jobs.offer_activity(self) or world.yard_sales.offer_activity(self) or world.town_legacy.offer_activity(self): return
+	if world.town_purchases.offer_activity(self): return
 	if near(OWNER,2.4) and state.dog in [Dog.OFFER,Dog.REUNITE]:
 		offer("Talk to Nora" if state.dog==Dog.OFFER else "Bring Biscuit home",talk_to_owner)
 	elif state.dog==Dog.SEARCH and near(dog.position):

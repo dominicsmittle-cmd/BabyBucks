@@ -3,7 +3,7 @@ on:
   push:
     branches: [godot-3.0, living-neighborhood, feature/local-coop, feature/living-personalities, feature/dynamic-audio, integration/combined-town-preview]
   pull_request:
-    branches: [living-neighborhood]
+    branches: [living-neighborhood, integration/combined-town-preview]
   workflow_dispatch:
 jobs:
   export:
@@ -84,7 +84,7 @@ jobs:
           godot --headless --path godot --quit-after 120 > /tmp/baby-launch.log 2>&1 || { cat /tmp/baby-launch.log; exit 1; }
           cat /tmp/baby-launch.log
           if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/baby-launch.log; then exit 1; fi
-          for suite in gobkit_motion survival adventure local_coop resident_life audio wildlife; do
+          for suite in gobkit_motion survival adventure local_coop resident_life audio wildlife auction; do
             log="/tmp/baby-$suite.log"
             timeout 120s godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_$suite.gd" > "$log" 2>&1 || { cat "$log"; exit 1; }
             cat "$log"

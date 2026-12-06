@@ -109,7 +109,8 @@ static func in_bog_water(p: Vector3) -> bool:
 
 var map_labels: Array[Label3D] = []
 var access_roads: Array[Curve3D] = []
-var park_road: Curve3D
+const AuctionDistrict := preload("res://AuctionDistrict.gd")
+var park_road := AuctionDistrict.road()
 var market_road: Curve3D
 
 static func relocate_old_position(p: Vector3) -> Vector3:
@@ -236,13 +237,8 @@ func build(world: Node3D):
 	for x in [-230.0,-218.0,-207.0,-193.0,-182.0]:
 		world.imported_prop("tree-oak-dark",Vector3(x,0,-134.5+sin(x)*2.2),4.4,world)
 		world.imported_prop("tree-oak",Vector3(x-2.8,0,-153+cos(x)*2.0),3.7,world)
-	park_road = Curve3D.new()
-	park_road.add_point(Vector3(29.5,0,53))
-	park_road.add_point(Vector3(29.5,0,72.8),Vector3(0,0,-3),Vector3(0,0,3))
-	park_road.add_point(Vector3(36.8,0,75),Vector3(-3,0,0),Vector3(5,0,0))
-	park_road.add_point(Vector3(74,0,75))
-	world.town_strip(park_road.get_baked_points(),2.08,.095,Color("#b5ada0"))
-	world.town_strip(park_road.get_baked_points(),1.90,.16,Color("#515462"))
+	AuctionDistrict.build_road(world,park_road)
+	AuctionDistrict.build_exterior(world)
 	build_forgotten_town(world)
 	build_maple_lake(world)
 	build_forest(world)
@@ -253,6 +249,8 @@ func build(world: Node3D):
 	positions.append_array(WestDistricts.MAP_POSITIONS)
 	var names := AREA_NAMES+["Westwood Mall • House Co"]
 	positions.append(Vector3(-111,7,-103))
+	positions.append(AuctionDistrict.FRONT+Vector3(0,4.5,0))
+	names.append("Auction House")
 	for i in range(names.size()):
 		var label := Label3D.new()
 		label.text = names[i].to_upper()
@@ -506,6 +504,7 @@ func build_maple_lake(world: Node3D):
 		trail_bench(world,seat)
 		var title: String = ["HERON HIDE","MAPLE GROVE","WILDFLOWER HILL"][i]
 		world.destination_sign(title,seat+Vector3(0,1.46,-.68),37)
+		if i==1: world.TownPurchases.mark_sign(world.get_child(-1),0)
 	world.box(Vector3(63,.064,81),Vector3(14,.13,7.8),Color("#c9b691"))
 	world.box(PARK_DESK+Vector3(0,.55,-.73),Vector3(3.3,1.08,.83),Color("#937153"))
 	world.box(PARK_DESK+Vector3(0,1.12,-.73),Vector3(3.52,.13,1.01),Color("#bf9861"))
@@ -524,6 +523,7 @@ func build_maple_lake(world: Node3D):
 			for offset in [-.65,-length*.57]:
 				world.box(tip+Vector3(side*1.32,.35,offset),Vector3(.16,.71,.15),Color("#785b46"))
 		world.destination_sign("LAKE PIER %d" % (i+1),Vector3(tip.x,1.1,84),30)
+		if i==0: world.TownPurchases.mark_sign(world.get_child(-1),1)
 	for p in PARK_PICNICS:
 		ground_tint(world,p+Vector3(0,.035,0),Vector2(2.43,1.91),Color("#a79c75ac"))
 		world.box(p+Vector3(0,.81,0),Vector3(2.15,.14,1.22),Color("#a87956"))
