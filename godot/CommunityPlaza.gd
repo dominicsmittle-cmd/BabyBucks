@@ -25,6 +25,7 @@ static func build(world: Node3D):
 	for x in [-14.8,15.2]:
 		var paving: MeshInstance3D = world.box(Vector3(x,.116,64.94),Vector3(6.6,.018,5.45),Color("#9aa392"))
 		paving.material_override = world.district_art.surface("concrete",Color("#9aa392"))
+	build_fountain(world,Vector3(3.7,0,64.7))
 	var hall := Node3D.new()
 	world.add_child(hall)
 	hall.position = HALL
@@ -72,6 +73,34 @@ static func build(world: Node3D):
 	world.box(MERCHANT+Vector3(0,.103,0),Vector3(4.45,.047,3.20),Color("#b5aa8e"))
 	world.destination_sign("PAVILION →",Vector3(10.3,1.50,63.3),30)
 	world.destination_sign("← WEST PLAZA",Vector3(-10.3,1.57,62.6),30)
+
+static func build_fountain(world: Node3D, at: Vector3):
+	var base := CylinderMesh.new()
+	base.top_radius = 1.94
+	base.bottom_radius = 2.04
+	base.height = .58
+	base.radial_segments = 16
+	world.mesh_at(base,at+Vector3.UP*.33,Color("#b7a88c"))
+	var basin := CylinderMesh.new()
+	basin.top_radius = 1.65
+	basin.bottom_radius = 1.65
+	basin.height = .06
+	basin.radial_segments = 16
+	world.mesh_at(basin,at+Vector3.UP*.638,Color("#518e9d"))
+	var stem := CylinderMesh.new()
+	stem.top_radius = .24
+	stem.bottom_radius = .36
+	stem.height = 1.35
+	stem.radial_segments = 12
+	world.mesh_at(stem,at+Vector3.UP*1.1,Color("#c5b59b"))
+	var bowl := CylinderMesh.new()
+	bowl.top_radius = .83
+	bowl.bottom_radius = .44
+	bowl.height = .22
+	bowl.radial_segments = 16
+	world.mesh_at(bowl,at+Vector3.UP*1.68,Color("#c6b69d"))
+	world.ball(at+Vector3.UP*1.89,Vector3(.48,.58,.48),Color("#a0d4d4"))
+	world.register_world_solid(Rect2(at.x-1.65,at.z-1.65,3.3,3.3),false)
 
 static func bench(world: Node3D, at: Vector3):
 	world.box(at+Vector3(0,.42,0),Vector3(2.65,.18,.73),Color("#9d7b5a"))

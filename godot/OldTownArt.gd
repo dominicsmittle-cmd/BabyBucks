@@ -208,6 +208,12 @@ func build_hall():
 	piece(hall,Vector3(0,2.28,0),Vector3(12.8,4.56,8.3),brick,"brick")
 	piece(hall,Vector3(0,4.47,0),Vector3(13.12,.24,8.52),SCALLOP)
 	art.gable(world,hall,Vector3(0,5.34,0),Vector3(8.95,1.71,13.4),Color("#535654")).rotation.y = PI*.5
+	var tower_tint := Color("#b47a5e")
+	piece(hall,Vector3(0,5.64,-.99),Vector3(4.25,3.05,3.55),tower_tint,"brick")
+	piece(hall,Vector3(0,7.11,-.99),Vector3(4.52,.20,3.78),SCALLOP)
+	art.gable(world,hall,Vector3(0,7.78,-.99),Vector3(4.8,1.35,4.07),Color("#536c76"))
+	art.window(world,hall,Vector3(0,6.32,.83),Vector2(1.21,1.42),SCALLOP)
+	piece(hall,Vector3(0,8.72,-.99),Vector3(.16,1.14,.16),IRON)
 	art.gable(world,hall,Vector3(0,4.6,4.04),Vector3(3.55,1.13,7.92),Color("#715347")).rotation.y = PI*.5
 	piece(hall,Vector3(0,3.85,4.41),Vector3(8.3,.65,.45),SCALLOP)
 	piece(hall,Vector3(0,.126,4.66),Vector3(8.05,.18,1.02),STONE)

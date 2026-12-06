@@ -68,6 +68,30 @@ func run():
 		check(town.water.river_channel(under_bridge) and not town.water.river_entry(under_bridge),"A bridge crossing triggers the current")
 		check(town.water.river_entry(beyond_bridge),"A new river channel has no current hazard")
 
+	var north_join := Layout.channel_point(Layout.WEST_FORK,Layout.CHANNEL_STARTS[Layout.WEST_FORK]+.3)
+	var south_join := Layout.channel_point(Layout.WEST_FORK,Layout.CHANNEL_ENDS[Layout.WEST_FORK]-.3)
+	check(absf(north_join.z-Layout.river_z(north_join.x))<Layout.CHANNEL_WIDTHS[Layout.MAIN_RIVER],
+		"The west fork does not join the northern river")
+	check(absf(south_join.z-Layout.channel_center(Layout.WEST_BROOK,south_join.x))<Layout.CHANNEL_WIDTHS[Layout.WEST_BROOK],
+		"The west fork does not reach the Southside brook")
+	for crossing in [Layout.WEST_FORK_ROAD,Layout.WEST_FORK_FOOTPATH]:
+		var deck := Layout.channel_point(Layout.WEST_FORK,crossing)
+		check(town.water.river_channel(deck) and not town.water.river_entry(deck),"A west fork bridge triggers the current")
+		var walk: Vector3 = town.solid_walk(deck+Vector3.LEFT*5.0,Vector3.RIGHT*10.0)
+		check(walk.x>deck.x+4.6,"A west fork bridge blocks passage")
+	var fork := Layout.channel_point(Layout.WEST_FORK,30.0)
+	town.teleport_player(fork)
+	check(town.water.update_footing(0.0,false),"The new river branch has no current")
+	town.water.step_current(.35,Vector3.ZERO)
+	check(town.alien.position.z>fork.z+.5,"The west fork current should move south")
+	check(not town.water.river_channel(town.water.river_save_position(town.alien.position)),
+		"Loading in the west fork must put the player on a dry bank")
+	town.water.reset()
+	town.teleport_player(town.alien_home)
+	var corner := Vector3(Layout.HALF_WIDTH,0,Layout.HALF_DEPTH)
+	var shore := Layout.walkable_shore(corner)
+	check(shore.x<corner.x-8 and shore.z<corner.z-8,"The southeast corner still has a rectangular play boundary")
+
 	var lake: Vector4 = town.OuterAreas.LAKE
 	var island: Vector4 = town.OuterAreas.MAPLE_ISLET
 	var causeway: Rect2 = town.OuterAreas.MAPLE_CAUSEWAY

@@ -161,14 +161,14 @@ static func build_land(world: Node3D, half_width: float, half_depth: float):
 	for side in range(corners.size()):
 		var first: Vector3 = corners[side]
 		var last: Vector3 = corners[(side+1)%corners.size()]
-		var samples := 26 if side!=0 else ceili(half_width/2.0)
+		var samples := 46 if side!=0 else ceili(half_width/2.0)
 		for i in range(samples):
-			var point := first.lerp(last,float(i)/samples)
+			var point := WorldExpansion.rounded_shore(first.lerp(last,float(i)/samples),half_width,half_depth)
 			var radial := Vector3(point.x/half_width,0,point.z/half_depth).normalized()
-			var distance := 12.0+5.0*sin(radial.x*8.0+radial.z*9.0)+4.0*cos(radial.x*19.0-radial.z*13.0)
+			var distance := 14.0+6.0*sin(radial.x*12.0+radial.z*13.0)+5.0*cos(radial.x*21.0-radial.z*18.0)
 			if absf(point.x)>=half_width-1.0:
 				for channel in range(WorldExpansion.CHANNEL_STARTS.size()):
-					if point.x<WorldExpansion.CHANNEL_STARTS[channel] or point.x>WorldExpansion.CHANNEL_ENDS[channel]: continue
+					if channel==WorldExpansion.WEST_FORK or point.x<WorldExpansion.CHANNEL_STARTS[channel] or point.x>WorldExpansion.CHANNEL_ENDS[channel]: continue
 					distance *= smoothstep(5.5,22.0,absf(point.z-WorldExpansion.channel_center(channel,point.x)))
 			if side==0:
 				var shoreline := smoothstep(64.0,85.0,absf(point.x))
@@ -384,6 +384,7 @@ func build_countryside(world: Node3D):
 		for i in range(18):
 			var angle: float = float(i)*2.4+center.x
 			var point: Vector3 = center+Vector3(cos(angle)*sqrt(float(i)+1.0)*4,0,sin(angle)*sqrt(float(i)+1.0)*3.4)
+			if not WorldExpansion.walkable_shore(point).is_equal_approx(point): continue
 			if absf(point.x)>WorldExpansion.HALF_WIDTH-6.0 or absf(point.z)>WorldExpansion.HALF_DEPTH-5.0: continue
 			if absf(point.z-world.river_z(point.x))<8 or absf(point.z-4.7)<8 or expansion.reserves_ground(point): continue
 			if Westwood.inside(point) or Southside.AREA.has_point(Vector2(point.x,point.z)) or in_district_water(point): continue
@@ -473,6 +474,7 @@ func woodland(world: Node3D, zone: Rect2, spacing: float, paths: Array, west: bo
 		for row in range(ceili(zone.size.y/spacing)):
 			if (column*17+row*13)%9<3: continue
 			var site := Vector3(zone.position.x+column*spacing+sin(column+row)*2.4,0,zone.position.y+row*spacing+cos(column*3+row)*2.1)
+			if world.water.channel_at(site,2.6)>=0 or world.world_blocked(site,Vector3.INF): continue
 			if west:
 				if expansion.reserves_ground(site) or Compound.reserves(site,2.4): continue
 				if site.x> -142 and site.z<80 or Southside.AREA.grow(3).has_point(Vector2(site.x,site.z)): continue
@@ -544,6 +546,15 @@ func build_forgotten_town(world: Node3D):
 		var p: Vector3 = BOG_DOCKS[i]
 		world.box(p+Vector3(0,.16,0),Vector3(2.68,.21,3.1),Color("#917456"))
 		world.destination_sign("BOG FISHING %d" % (i+1),p+Vector3(0,1.0,1.8),27)
+	for site in [Vector3(167,0,-133),Vector3(180,0,-149),Vector3(199,0,-128),
+			Vector3(215,0,-175),Vector3(247,0,-163),Vector3(257,0,-171),Vector3(267,0,-118)]:
+		var trunk := world.box(site+Vector3(0,2.1,0),Vector3(.41,4.56,.43),Color("#675e4d")) as MeshInstance3D
+		trunk.rotation.z = .16*sin(site.x)
+		trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for side in [-1.0,1.0]:
+			var limb := world.box(site+Vector3(side*.53,2.79+side*.31,.1),Vector3(.19,1.81,.19),Color("#766952")) as MeshInstance3D
+			limb.rotation.z = -side*.72
+			limb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bog_mist = ShaderMaterial.new()
 	bog_mist.shader = preload("res://BogMist.gdshader")
 	bog_mist.set_shader_parameter("density",.21)
@@ -699,6 +710,17 @@ func build_maple_lake(world: Node3D):
 			heights.remove_at(i)
 	world.build_tree_grove(trees,heights)
 
+	for site in [Vector3(40,0,92),Vector3(36,0,135),Vector3(60,0,144),
+			Vector3(100,0,143),Vector3(129,0,128),Vector3(132,0,93)]:
+		var trunk := world.box(site+Vector3.UP*1.02,Vector3(.27,2.04,.29),Color("#7b5d42")) as MeshInstance3D
+		trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for limb in range(4):
+			var angle: float = TAU*float(limb)/4.0+site.x*.13
+			var crown := world.ball(site+Vector3(cos(angle)*.77,2.47+sin(angle)*.37,sin(angle)*.72),
+				Vector3(2.26,1.85,2.05),Color("#d69b9c").lerp(Color("#f3c6bd"),limb*.22)) as MeshInstance3D
+			crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 func build_maple_islet(world: Node3D):
 	ellipse_surface(world,MAPLE_ISLET,.29,Color("#a7a16d"))
 	ellipse_surface(world,Vector4(MAPLE_ISLET.x,MAPLE_ISLET.y,MAPLE_ISLET.z-.65,MAPLE_ISLET.w-.65),.33,Color("#85a954"))
@@ -716,7 +738,52 @@ func build_maple_islet(world: Node3D):
 	for offset in [Vector3(-4,0,1.8),Vector3(3.6,0,-2.25)]:
 		world.ball(center+offset+Vector3(0,.55,0),Vector3(2.3,1.35,2.0),Color("#668a42"))
 
+func build_pinewatch_falls(world: Node3D):
+	var center := Vector3(-116,0,-181)
+	var foothill := SurfaceTool.new()
+	foothill.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in range(-18,18,2):
+		for column in range(-23,23,2):
+			for corner in [Vector2(0,0),Vector2(2,0),Vector2(2,2),Vector2(0,0),Vector2(2,2),Vector2(0,2)]:
+				var point: Vector2 = Vector2(column,row)+corner
+				var rim := (point/Vector2(22,17)).length()
+				var rise := (1.0-smoothstep(.12,1.0,rim))*15.4
+				rise *= .90+.10*sin(point.x*.27+point.y*.42)
+				var shade := .39+.28*sin(point.x*.26+point.y*.44)
+				foothill.set_color(Color("#596842").lerp(Color("#8c9071"),shade+rise*.025))
+				foothill.add_vertex(center+Vector3(point.x,rise-.11,point.y))
+	foothill.generate_normals()
+	var rock: MeshInstance3D = world.mesh_at(foothill.commit(),Vector3.ZERO,Color.WHITE)
+	rock.material_override.vertex_color_use_as_albedo = true
+	rock.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+	rock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.register_world_solid(Rect2(center.x-15.2,center.z-11.6,30.4,23.2),true)
+
+	var cascade := SurfaceTool.new()
+	cascade.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var waterline := PackedVector3Array([Vector3(-116,14.7,-180),Vector3(-116,11.4,-170),
+		Vector3(-116,6.1,-166.4),Vector3(-116,.15,-161.0)])
+	for i in range(waterline.size()-1):
+		var start := waterline[i]
+		var finish := waterline[i+1]
+		for corner in [Vector2(0,0),Vector2(0,1),Vector2(1,1),Vector2(0,0),Vector2(1,1),Vector2(1,0)]:
+			cascade.set_uv(corner)
+			cascade.add_vertex(start.lerp(finish,corner.x)+Vector3.RIGHT*(corner.y-.5)*(4.2+(i+corner.x)*.6))
+	var sheet: MeshInstance3D = world.mesh_at(cascade.commit(),Vector3.ZERO,Color("#64b9ca"))
+	world.landscape.paint_water(sheet,Vector4.ZERO,false,WorldExpansion.MAIN_RIVER)
+	var pool := Vector4(-116,-160.8,9.3,6.8)
+	var basin := ellipse_surface(world,Vector4(pool.x,pool.y,pool.z+1.1,pool.w+.9),.07,Color("#aeaa7c"))
+	basin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.landscape.paint_water(ellipse_surface(world,pool,.095,Color("#69b4c9")),pool)
+	var spray := PackedVector3Array()
+	for i in range(11):
+		spray.append(Vector3(-119.2+i*.63,.164,-163.5+sin(i*1.4)*.88))
+	world.repeated_road_boxes(spray,Vector3(.71,.065,.96),Color("#d3eee3"),true)
+	for site in [Vector3(-126,0,-158),Vector3(-107,0,-164),Vector3(-104,0,-158),Vector3(-119,0,-154)]:
+		world.ball(site+Vector3(0,.63,0),Vector3(3.5,1.45,2.2),Color("#7c7e65"))
+
 func build_forest(world: Node3D):
+	build_pinewatch_falls(world)
 	var main_trail := smooth_walk(FOREST_TRAIL)
 	world.town_strip(main_trail,2.15,.095,TRAIL_COLOR)
 	var ridge := smooth_walk([FOREST_MARKS[0],(Vector3(142,0,82)+WorldExpansion.PINEWATCH_SHIFT),(Vector3(149,0,91)+WorldExpansion.PINEWATCH_SHIFT),(Vector3(159,0,100)+WorldExpansion.PINEWATCH_SHIFT),FOREST_LOOP[-1]])

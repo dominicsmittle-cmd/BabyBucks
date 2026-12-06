@@ -838,7 +838,7 @@ func check_street_scenes():
 		var vehicle := scenes.van
 		var before := vehicle.position
 		town.advance_traffic(vehicle,.5)
-		check(vehicle.position.x<before.x and is_equal_approx(vehicle.position.z,3.6),"The van failed to follow its highway lane")
+		check(vehicle.position.x<before.x and is_equal_approx(vehicle.position.z,town.highway_z(vehicle.position.x)-1.10),"The van failed to follow its highway lane")
 		vehicle.position.x = -town.TRAFFIC_EDGE+.2
 		town.advance_traffic(vehicle,.5)
 		check(not town.traffic.has(vehicle) and vehicle.is_queued_for_deletion(),"The passing van did not leave town")

@@ -135,8 +135,9 @@ func walk_speed(base: float) -> float:
 
 func channel_at(p: Vector3, margin: float = 0.0) -> int:
 	for channel in range(WorldExpansion.CHANNEL_STARTS.size()):
-		if p.x<WorldExpansion.CHANNEL_STARTS[channel] or p.x>WorldExpansion.CHANNEL_ENDS[channel]: continue
-		if absf(p.z-WorldExpansion.channel_center(channel,p.x))<WorldExpansion.CHANNEL_WIDTHS[channel]+margin:
+		var flow := WorldExpansion.channel_axes(channel,p)
+		if flow.x<WorldExpansion.CHANNEL_STARTS[channel] or flow.x>WorldExpansion.CHANNEL_ENDS[channel]: continue
+		if absf(flow.y-WorldExpansion.channel_center(channel,flow.x))<WorldExpansion.CHANNEL_WIDTHS[channel]+margin:
 			return channel
 	return -1
 
@@ -149,17 +150,21 @@ func river_entry(p: Vector3) -> bool:
 		and not preload("res://OldTownArt.gd").FERRY_PIER.has_point(Vector2(p.x,p.z))
 
 func dry_river_bank(p: Vector3, side: float, channel: int = WorldExpansion.MAIN_RIVER) -> Vector3:
-	var width: float = WorldExpansion.CHANNEL_WIDTHS[channel]+.33
-	var exit := Vector3(p.x,0,WorldExpansion.channel_center(channel,p.x)+side*width)
-	for offset in [0.0,1.0,-1.0,2.3,-2.3,4.5,-4.5]:
-		var x := clampf(p.x+offset,-world.MAP_HALF_WIDTH,world.MAP_HALF_WIDTH)
-		var bank := Vector3(x,0,WorldExpansion.channel_center(channel,x)+side*width)
-		if not world.world_blocked(bank,p): return bank
+	var width: float = WorldExpansion.CHANNEL_WIDTHS[channel]+.43
+	var along := WorldExpansion.channel_axes(channel,p).x
+	var exit := WorldExpansion.walkable_shore(WorldExpansion.channel_point(channel,along,side*width))
+	# At a confluence the first bank can still be in the joining stream.
+	for bank_side in [side,-side]:
+		for shift in [0.0,1.0,-1.0,2.5,-2.5,4.5,-4.5,7.0,-7.0]:
+			for setback in [0.0,2.1,4.3]:
+				var bank := WorldExpansion.walkable_shore(WorldExpansion.channel_point(channel,along+shift,bank_side*(width+setback)))
+				if not river_channel(bank) and not world.world_blocked(bank,p): return bank
 	return exit
 
 func river_save_position(p: Vector3) -> Vector3:
 	var channel: int = current_channel if in_current() else maxi(0,channel_at(p))
-	var side := -1.0 if p.z<WorldExpansion.channel_center(channel,p.x) else 1.0
+	var flow := WorldExpansion.channel_axes(channel,p)
+	var side := -1.0 if flow.y<WorldExpansion.channel_center(channel,flow.x) else 1.0
 	return dry_river_bank(p,side,channel)
 
 func stage(next: Phase, text: String):
@@ -225,15 +230,19 @@ func step_current(delta: float, direction: Vector3):
 	var player: Node3D = world.alien
 	var p := player.position
 	phase_time += delta
-	var offset: float = p.z-WorldExpansion.channel_center(current_channel,p.x)
-	var forward := CURRENT_SPEED+direction.x*.64
-	var x := clampf(p.x+forward*delta,-world.MAP_HALF_WIDTH,world.MAP_HALF_WIDTH)
-	var sideways := direction.z*PADDLE_SPEED-offset*.14
-	var z: float = WorldExpansion.channel_center(current_channel,x)+offset+sideways*delta
-	var steer := absf(direction.z)
+	var flow := WorldExpansion.channel_axes(current_channel,p)
+	var stroke_direction := WorldExpansion.channel_axes(current_channel,direction)
+	var offset := flow.y-WorldExpansion.channel_center(current_channel,flow.x)
+	var forward := CURRENT_SPEED+stroke_direction.x*.64
+	var limit: float = world.MAP_HALF_DEPTH if current_channel==WorldExpansion.WEST_FORK else world.MAP_HALF_WIDTH
+	var along := clampf(flow.x+forward*delta,-limit,limit)
+	var sideways := stroke_direction.y*PADDLE_SPEED-offset*.14
+	var new_offset := offset+sideways*delta
+	var next_position := WorldExpansion.channel_point(current_channel,along,new_offset)
+	var steer := absf(stroke_direction.y)
 	if phase==Phase.RIVER_SLIP:
 		var fall := smoothstep(0.0,.48,phase_time)
-		player.position = Vector3(x,-.81*fall,z)
+		player.position = next_position+Vector3.DOWN*.81*fall
 		player.rotation.x = .92*sin(fall*PI)
 		player.rotation.z = -.42*sin(fall*PI)
 		pose_arms(-1.65*fall,-1.25*fall)
@@ -243,8 +252,9 @@ func step_current(delta: float, direction: Vector3):
 			stamina.value = swim_left
 	else:
 		swim_left = maxf(0.0,swim_left-delta)
-		player.position = Vector3(x,-.81+sin(phase_time*8.0)*.10,z)
-		player.rotation.y = lerp_angle(player.rotation.y,atan2(forward,sideways),minf(delta*5.0,1.0))
+		player.position = next_position+Vector3.UP*(-.81+sin(phase_time*8.0)*.10)
+		var tangent := next_position-p
+		player.rotation.y = lerp_angle(player.rotation.y,atan2(tangent.x,tangent.z),minf(delta*5.0,1.0))
 		player.rotation.x = .72+sin(phase_time*7.0)*.12
 		player.rotation.z = direction.z*.19+sin(phase_time*9.0)*.13
 		var stroke := sin(phase_time*11.0)
@@ -252,8 +262,7 @@ func step_current(delta: float, direction: Vector3):
 		pose_legs(stroke*.27,-stroke*.27)
 		stamina.value = swim_left
 		if splash_time>=.43: splash_at(player.position,.71+steer*.16)
-	var new_offset: float = z-WorldExpansion.channel_center(current_channel,x)
-	if absf(new_offset)>=WorldExpansion.CHANNEL_WIDTHS[current_channel]+.10 or x>=WorldExpansion.CHANNEL_ENDS[current_channel]:
+	if absf(new_offset)>=WorldExpansion.CHANNEL_WIDTHS[current_channel]+.10 or along>=WorldExpansion.CHANNEL_ENDS[current_channel]:
 		var bank := dry_river_bank(player.position,1.0 if new_offset>=0 else -1.0,current_channel)
 		player.position = bank
 		player.rotation.x = 0.0
@@ -312,9 +321,10 @@ func step_recovery(delta: float):
 			pose_legs(.48*sin(t*TAU*2.6),-.38*sin(t*TAU*2.6))
 			attacker.animate_grab(t)
 		Cause.CURRENT:
-			var x: float = minf(sink_origin.x+phase_time*CURRENT_SPEED,world.MAP_HALF_WIDTH)
-			var z: float = sink_origin.z-WorldExpansion.channel_center(current_channel,sink_origin.x)+WorldExpansion.channel_center(current_channel,x)
-			player.position = Vector3(x,sink_origin.y-1.55*under,z)
+			var flow := WorldExpansion.channel_axes(current_channel,sink_origin)
+			var along: float = minf(flow.x+phase_time*CURRENT_SPEED,WorldExpansion.CHANNEL_ENDS[current_channel])
+			var offset := flow.y-WorldExpansion.channel_center(current_channel,flow.x)
+			player.position = WorldExpansion.channel_point(current_channel,along,offset,sink_origin.y-1.55*under)
 			player.rotation.x = .72+under*.76
 			player.rotation.z = .18*sin(t*TAU)+under*.32
 			var fade_stroke := sin(t*TAU*1.7)*(1.0-t)*.55

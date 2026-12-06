@@ -50,15 +50,39 @@ static func river_z(x: float) -> float:
 const MAIN_RIVER := 0
 const EAST_RIVER := 1
 const WEST_BROOK := 2
-const CHANNEL_STARTS := [-304.0,166.0,-304.0]
+const WEST_FORK := 3
+const CHANNEL_STARTS := [-304.0,166.0,-304.0,-103.0]
+const WEST_FORK_ROAD := 4.7
+const WEST_FORK_FOOTPATH := -56.0
 const CIVIC_RIVER_CROSSING := Vector3(178,0,4.7)
-const CHANNEL_ENDS := [304.0,304.0,-185.0]
-const CHANNEL_WIDTHS := [3.4,3.1,2.6]
+const CHANNEL_ENDS := [304.0,304.0,-185.0,80.0]
+const CHANNEL_WIDTHS := [3.4,3.1,2.6,2.75]
 
 static func channel_center(channel: int, x: float) -> float:
 	match channel:
 		EAST_RIVER:
 			var downstream := 39.0+sin((x-191.0)*.042)*9.0+smoothstep(240.0,304.0,x)*24.0
+			downstream += 8.0*(smoothstep(265.0,280.0,x)-smoothstep(286.0,304.0,x))
 			return lerpf(river_z(x),downstream,smoothstep(166.0,185.0,x))
 		WEST_BROOK: return 76.0+sin((x+285.0)*.054)*7.0
+		WEST_FORK: return -278.0+6.4*sin((x+103.0)*.037)*sin(clampf((x+103.0)/183.0,0.0,1.0)*PI)+4.0*smoothstep(42.0,80.0,x)
 	return river_z(x)
+
+static func channel_axes(channel: int, at: Vector3) -> Vector2:
+	return Vector2(at.z,at.x) if channel==WEST_FORK else Vector2(at.x,at.z)
+
+static func channel_point(channel: int, along: float, lateral: float = 0.0, height: float = 0.0) -> Vector3:
+	var cross := channel_center(channel,along)+lateral
+	return Vector3(cross,height,along) if channel==WEST_FORK else Vector3(along,height,cross)
+
+static func rounded_shore(at: Vector3, half_width: float, half_depth: float) -> Vector3:
+	var xy := Vector2(clampf(at.x,-half_width,half_width),clampf(at.z,-half_depth,half_depth))
+	var arc := Vector2(51.0,42.0)
+	var shoulder := Vector2(half_width,half_depth)-arc
+	var corner := (xy.abs()-shoulder).max(Vector2.ZERO)/arc
+	if corner.length_squared()>1.0:
+		xy = (shoulder+corner.normalized()*arc)*xy.sign()
+	return Vector3(xy.x,at.y,xy.y)
+
+static func walkable_shore(at: Vector3) -> Vector3:
+	return rounded_shore(at,HALF_WIDTH,HALF_DEPTH)
