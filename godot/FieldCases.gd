@@ -219,7 +219,9 @@ func sync_station(case_index: int):
 	lamps[case_index].albedo_color = tint
 	lamps[case_index].emission = tint
 	if case_index==graywater_case:
-		world.outer_areas.set_graywater_pump_off(done(case_index))
+		var stopped := done(case_index)
+		world.adventure.chapters.pump_stopped = stopped
+		world.outer_areas.set_graywater_pump_off(stopped)
 
 func linked_title(part: int) -> String:
 	return CASES[part].title

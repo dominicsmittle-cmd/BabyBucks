@@ -97,6 +97,7 @@ func setup(game: Node3D, root: Control):
 	var neighborhood := HBoxContainer.new()
 	quest.add_child(neighborhood)
 	add_button(neighborhood,"Town reputation",show_reputation)
+	add_button(neighborhood,"Chapter",func(): world.adventure.chapters.show())
 
 
 	var route_column := add_card_column(root,Control.PRESET_TOP_LEFT)

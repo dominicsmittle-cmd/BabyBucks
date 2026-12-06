@@ -92,6 +92,7 @@ func show_quests():
 	var story = world.adventure
 	open_panel("Pod log","Found quests","Pick a quest you found in town.")
 	var main := add_row()
+	add_choice("Chapter",story.chapters.show,false,main)
 	add_choice("Ship parts",story.show_investigation,false,main)
 	add_choice("Side quests",story.show_side_stories,false,main)
 	if world.area51.fog_known or world.neith.connected:
