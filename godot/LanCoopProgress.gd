@@ -6,7 +6,7 @@ const Story := preload("res://AlienAdventure.gd")
 const Activities := preload("res://TownActivities.gd")
 const Neith := preload("res://NeithNetwork.gd")
 const Legacy := preload("res://TownLegacy.gd")
-const STORY_FLAGS := ["recovered","installed","clues","orbit","ranger","ending"]
+const STORY_FLAGS := ["recovered","installed","clues","orbit","ranger","ending","chapter_flags"]
 const QUEST_GROUPS := {
 	"dog":["dog","echo_follow"],
 	"shift":["shift","coffee_tip","tab","shift_day"],
@@ -46,6 +46,7 @@ static func apply(world: Node3D, quests: Dictionary):
 		match key:
 			"orbit": story.orbit_complete = quests[key]
 			"ranger": story.ranger_done = quests[key]
+			"chapter_flags": story.chapters.flags = quests[key]
 			_: story.set(key,quests[key])
 	if current.ferry != quests.ferry:
 		story.ferry_ending = quests.ferry
@@ -92,7 +93,7 @@ static func merge(current: Dictionary, base: Dictionary, proposed: Dictionary) -
 		if proposed.get(key) == base.get(key) or not proposed.has(key) or not base.has(key):
 			continue
 		match key:
-			"clues","recovered","installed","discovered":
+			"clues","recovered","installed","discovered","chapter_flags":
 				next[key] = current[key] | proposed[key]
 			"orbit","ranger","sewer","connected","hatch","fog":
 				next[key] = current[key] or proposed[key]

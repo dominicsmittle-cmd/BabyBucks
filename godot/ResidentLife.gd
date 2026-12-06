@@ -146,7 +146,9 @@ func display_name(citizen: Resident) -> String:
 	return citizen.actor.get_meta("resident_name","Neighbor")
 
 func pace(citizen: Resident) -> float:
-	return 2.2*float(PROFILE[citizen.personality][0])
+	var stride := 2.2*float(PROFILE[citizen.personality][0])
+	if graywater_unsettled(citizen,world.day,world.day_time): stride *= 1.24
+	return stride
 
 func departure(citizen: Resident) -> float:
 	return 1.0+citizen.shift
@@ -164,7 +166,9 @@ func update_choices(day: int, time: float, raining: bool, delta: float):
 		citizen.phase = Day.phase(time,departure(citizen),evening(citizen),citizen.shift)
 		if time>=citizen.mood_until: citizen.mood = 0
 		var rapport: int = household_rapport.get(citizen.household,0)
-		citizen.stress = clampi(-rapport-citizen.mood+int(raining)+int(citizen.hunger>=.76),0,5)
+		var stress := -rapport-citizen.mood+int(raining)+int(citizen.hunger>=.76)
+		if graywater_unsettled(citizen,day,time): stress += 2
+		citizen.stress = clampi(stress,0,5)
 		citizen.purpose = choose_need(citizen,day,time,raining)
 	if time<12.0 or time>=79.0: return
 	# Inspect a few residents on each pass, rather than comparing every pair every frame.
@@ -197,7 +201,18 @@ func update_needs(citizen: Resident, day: int, time: float):
 	citizen.hunger = minf(1.0,citizen.hunger+passed*.014)
 	citizen.fatigue = minf(1.0,citizen.fatigue+passed*(.009 if citizen.actor.visible else .004))
 
+func graywater_unsettled(citizen: Resident, day: int, time: float) -> bool:
+	if not world.adventure.chapters.fog_cleared(): return false
+	var shift := floori(time/11.0)
+	var swing := posmod(citizen.household*17+citizen.member*11+day*13+shift*7,19)
+	return swing<(8 if citizen.personality in [Personality.RESERVED,Personality.ANXIOUS,Personality.SHORT_TEMPERED] else 4)
+
 func choose_need(citizen: Resident, day: int, time: float, raining: bool) -> int:
+	if not is_favor_participant(citizen):
+		if world.adventure.chapters.fog_active() and posmod(citizen.household+citizen.member*3,5)!=0:
+			return Need.SHELTER
+		if time>35.0 and graywater_unsettled(citizen,day,time):
+			return Need.SHELTER if citizen.personality in [Personality.RESERVED,Personality.ANXIOUS] else Need.COMPANY
 	var profile: Array = PROFILE[citizen.personality]
 	var hour := time+citizen.shift
 	var shift := time>=departure(citizen) and hour<32.0 and citizen.job<=Day.Job.COURIER and not Day.rest_day(day,citizen.job)
@@ -894,6 +909,12 @@ func talk(citizen: Resident):
 		var local_news := resolution_line(citizen)
 		if not local_news.is_empty(): text = local_news
 		if not market_opinion.is_empty(): text = market_opinion
+	if world.adventure.chapters.fog_active():
+		text = "My neighbors shut their blinds. I’m only out because someone has to check on the street."
+	elif world.adventure.ending==world.adventure.Ending.EXPOSE:
+		text = "I heard Hollis on the radio. I’m going by the plaza to read the file for myself."
+	elif graywater_unsettled(citizen,world.day,world.day_time):
+		text = "The air cleared, but my plans keep changing. People I know are saying different things about that fog."
 	for pair: String in reunions:
 		var meeting: Dictionary = reunions[pair]
 		if not meeting.met or world.day-int(meeting.day)>1: continue

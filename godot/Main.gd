@@ -217,6 +217,8 @@ func _ready():
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color("#fff1de")
 	env.environment.ambient_light_energy = 0.48
+	env.environment.fog_light_color = Color("#adbdc4")
+	env.environment.fog_sky_affect = .55
 	add_child(env)
 	var sun := DirectionalLight3D.new()
 	sunlight = sun
@@ -507,6 +509,7 @@ func _process(delta):
 		return
 	if lan_coop.playing(): lan_coop.restore_plaza_residents()
 	update_alien(delta)
+	update_story_fog()
 	if lan_coop.playing(): lan_coop.hide_solo_plaza_residents()
 	if adventure.event_scenes.update(delta):
 		resident_life.invitation.hide()
@@ -1853,7 +1856,7 @@ func build_living_town():
 
 func update_living_town(delta: float):
 	for lamp in town_lights:
-		lamp.visible = day_time >= 93.75 and day_time < 150 or rain_today
+		lamp.visible = day_time >= 93.75 and day_time < 150 or rain_today or adventure.chapters.fog_active()
 	if not is_instance_valid(postal_worker): return
 	if postal_delivered and postal_step == 0: return
 	if day_time < 8: return
@@ -3368,11 +3371,12 @@ func update_water_view(delta: float):
 	update_daylight()
 
 func update_sidewalk_walkers(delta: float):
+	var fogged := adventure.chapters.fog_active()
 	for i in range(walkers.size()):
 		var person := walkers[i]
 		var evening := 87.0+float(i%8)*.65
 		var direction: float = person.get_meta("walk_dir",1.0)
-		if day_time>=evening:
+		if day_time>=evening or (fogged and i%5!=0):
 			if not person.visible: continue
 			if person.get_meta("crossing",false) and walk_crossing(person,delta,i): continue
 			if not person.has_meta("night_exit"):
@@ -5097,7 +5101,13 @@ func refresh_season():
 	rain_streak.size = Vector3(.065,.065,.065) if season==3 else Vector3(.025,.35,.025)
 	rain_material.albedo_color = Color("#f4f8ff") if season==3 else Color("#a5c7dc")
 
+func update_story_fog():
+	var environment := day_environment.environment
+	environment.fog_enabled = adventure.chapters.fog_active() and not inside_mode and not escape_pod.inside 		and not at_home_mode and active_business<0 and not jailed and not wall_map_open
+	if environment.fog_enabled: environment.fog_density = .0055
+
 func update_daylight(at_time: float = -1.0):
+	update_story_fog()
 	var time := day_time if at_time<0.0 else at_time
 	var hour := fposmod(6.0+time/150.0*24.0,24.0)
 	var daylight := smoothstep(6.0,8.0,hour)*(1.0-smoothstep(21.0,23.5,hour))
