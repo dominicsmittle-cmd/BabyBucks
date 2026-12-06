@@ -275,7 +275,7 @@ func begin_outing(citizen: Resident) -> bool:
 			trip = Trips.plan_to(citizen.home_route,Trips.Destination.MARKET,citizen.plaza_slot,meeting)
 			if Trips.first_leg_clear(world,trip):
 				trip.plaza_meeting = true
-				trip.stay_seconds = 32.0
+				trip.stay_seconds = world.plaza_market_story.meeting_stay(citizen.plaza_slot,world.day,world.day_time)
 				citizen.last_outing_phase = phase
 				citizen.outing = trip
 				return true
@@ -333,7 +333,7 @@ func choose_visit(citizen: Resident) -> Trips.Outing:
 		var id := relationship_id(citizen.id,neighbor.id)
 		var affinity: int = relationships.get(id,0)
 		var bond := bonds.status(id,world.day)
-		if bond==Bonds.Status.RIVAL or affinity<0: continue
+		if bond==Bonds.Status.RIVAL or affinity<0 or world.plaza_market_story.giving_space(citizen.plaza_slot,neighbor.plaza_slot,world.day): continue
 		var meeting: Dictionary = reunions.get(id,{})
 		var score := float(affinity)*12.0-from.distance_to(host)
 		if bond==Bonds.Status.FRIEND: score += 32.0
@@ -346,7 +346,8 @@ func choose_visit(citizen: Resident) -> Trips.Outing:
 func update_outing(citizen: Resident, delta: float, head_home: bool) -> bool:
 	if not citizen.outing: return false
 	var outing := citizen.outing
-	if head_home or (outing.destination==Trips.Destination.MERCHANT and not world.plaza_merchant.is_open()):
+	var meeting_closed: bool = outing.plaza_meeting and not world.plaza_market_story.meeting_site(citizen.plaza_slot,world.day,world.day_time).is_finite()
+	if head_home or meeting_closed or (outing.destination==Trips.Destination.MERCHANT and not world.plaza_merchant.is_open()):
 		Trips.turn_back(outing)
 	if not head_home and paused(citizen,delta): return true
 	var actor := citizen.actor
@@ -450,7 +451,9 @@ func settle_unclaimed_favor(day: int, time: float):
 	var avoid := disagreement and (bonds.status(pair,day)==Bonds.Status.RIVAL \
 		or (int(relationships.get(pair,0))<0 and sender.personality in [Personality.RESERVED,Personality.ANXIOUS,Personality.SHORT_TEMPERED]))
 	if not avoid:
-		if disagreement: bonds.record_repair(pair,settled_day)
+		if disagreement:
+			bonds.record_repair(pair,settled_day)
+			world.plaza_market_story.record_reconciliation(sender.plaza_slot,recipient.plaza_slot)
 		if relationships.has(pair) or relationships.size()<MAX_RELATIONSHIPS:
 			relationships[pair] = mini(int(relationships.get(pair,0))+1,3)
 			if sender.household==recipient.household: household_rapport[sender.household] = relationships[pair]
@@ -518,8 +521,11 @@ func can_meet(citizen: Resident) -> bool:
 
 func consider_company(first: Resident, day: int) -> bool:
 	if not can_meet(first): return false
-	if first.purpose not in [Need.ERRAND,Need.COMPANY,Need.REST]: return false
-	var second := choose_company(first,day)
+	var second := setup_partner(first,day)
+	var competing := second!=null
+	if not second:
+		if first.purpose not in [Need.ERRAND,Need.COMPANY,Need.REST]: return false
+		second = choose_company(first,day)
 	if not second: return false
 	var pair := first.household==second.household
 	var relation_id := relationship_id(first.id,second.id)
@@ -531,8 +537,11 @@ func consider_company(first: Resident, day: int) -> bool:
 	var stressed := first.stress>=3 or second.stress>=3 \
 		or first.personality in [Personality.SHORT_TEMPERED,Personality.ANXIOUS] or second.personality==Personality.SHORT_TEMPERED
 	var clash := stressed and second.personality in [Personality.SHORT_TEMPERED,Personality.INDEPENDENT]
-	var argument: bool = not making_up and (relation==Bonds.Status.RIVAL or (stressed and
+	var competing_for_space := competing and affinity<=0 and relation!=Bonds.Status.FRIEND
+	var argument: bool = not making_up and (competing_for_space or relation==Bonds.Status.RIVAL or (stressed and
 		(event<=1 or (affinity<0 and event<=2) or (first.stress>=3 and event==3) or (clash and event<5))))
+	if argument and not pair:
+		world.plaza_market_story.record_argument(first.plaza_slot,second.plaza_slot,day,world.day_time)
 	affect(first,-2 if argument else 1)
 	affect(second,-2 if argument else 1)
 	bonds.record_encounter(relation_id,day,-2 if argument else (2 if making_up or affinity>=1 else 1))
@@ -563,6 +572,17 @@ func consider_company(first: Resident, day: int) -> bool:
 		open_favor(first,second,kind,day)
 	return true
 
+func setup_partner(citizen: Resident, day: int) -> Resident:
+	if citizen.plaza_slot<0 or not Trips.at_destination(citizen.outing) or not citizen.outing.plaza_meeting: return null
+	var market = world.plaza_market_story
+	if not market.dispute_slots.is_empty(): return null
+	var slot: int = market.setup_partner(citizen.plaza_slot,day,world.day_time)
+	if slot<0: return null
+	var other: Resident = market.plaza_neighbors()[slot]
+	if not Trips.at_destination(other.outing) or not other.outing.plaza_meeting or not can_meet(other): return null
+	if citizen.actor.position.distance_squared_to(other.actor.position)>SOCIAL_RANGE*SOCIAL_RANGE: return null
+	return other if world.police_has_sight(citizen.actor.position,other.actor.position) else null
+
 func choose_company(first: Resident, day: int) -> Resident:
 	var next: Resident
 	var best := -INF
@@ -577,6 +597,7 @@ func choose_company(first: Resident, day: int) -> Resident:
 		var bond := bonds.status(id,day)
 		var making_up: bool = int(reunion.get("day",0))==day and not reunion.get("met",false)
 		if not making_up and (candidate.purpose==Need.SHELTER \
+			or world.plaza_market_story.giving_space(first.plaza_slot,candidate.plaza_slot,day) \
 			or (bond==Bonds.Status.RIVAL and first.personality in [Personality.RESERVED,Personality.ANXIOUS,Personality.EASYGOING])):
 			continue
 		if bond==Bonds.Status.FRIEND: score += 14.0
@@ -590,6 +611,13 @@ func choose_company(first: Resident, day: int) -> Resident:
 
 func relationship_id(first: String, second: String) -> String:
 	return first+"|"+second if first<second else second+"|"+first
+
+func repair_neighborhood_bond(first: Resident, second: Resident, day: int, goodwill_gained: int = 2):
+	var pair := relationship_id(first.id,second.id)
+	bonds.record_repair(pair,day)
+	if relationships.has(pair) or relationships.size()<MAX_RELATIONSHIPS:
+		relationships[pair] = mini(int(relationships.get(pair,0))+goodwill_gained,3)
+		if first.household==second.household: household_rapport[first.household] = relationships[pair]
 
 func contact(id: String) -> Dictionary:
 	return contacts.get(id,{"trust":0,"memory":Memory.NONE,"last":0,"heard":0,"heard_day":0,"suspicion":0})
@@ -1017,10 +1045,9 @@ func choose_favor(expected: int, friendly: bool):
 					remember(citizen,Memory.REBUFFED,-1)
 					affect(citizen,-2)
 			var pair := relationship_id(sender.id,recipient.id)
-			if agreed and not practical: bonds.record_repair(pair,world.day)
-			if agreed and not practical and (relationships.has(pair) or relationships.size()<MAX_RELATIONSHIPS):
-				relationships[pair] = clampi(int(relationships.get(pair,0))+2,-3,3)
-				if sender.household==recipient.household: household_rapport[sender.household] = relationships[pair]
+			if agreed and not practical:
+				repair_neighborhood_bond(sender,recipient,world.day)
+				if not checking_in: world.plaza_market_story.record_reconciliation(sender.plaza_slot,recipient.plaza_slot)
 			if agreed and not checking_in and not practical and (reunions.has(pair) or reunions.size()<MAX_REUNIONS):
 				reunions[pair] = {"day":world.day+1,"met":false}
 			var word_spreads := false

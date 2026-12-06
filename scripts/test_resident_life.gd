@@ -56,6 +56,7 @@ func run():
 	check_practical_favors(life)
 	check_gestures()
 	check_plaza_market(life)
+	check_plaza_dispute_followup(life)
 	if failures==0: print("Resident routines, decisions, relationships, autonomous favors, plaza market story, saves and gestures passed.")
 	quit(0 if failures==0 else 1)
 
@@ -676,3 +677,102 @@ func check_plaza_market(life: Life):
 	town._process(.016)
 	check(not market.extra_stall.visible and market.vendors[1].visible and market.pavilion_label.text=="MINA & OREN"
 		and market.vendors[0].position.distance_to(market.vendors[1].position)<2.0,"The cooperative market did not put both vendors under one awning")
+
+func check_plaza_dispute_followup(life: Life):
+	var market: MarketStory = town.plaza_market_story
+	town.reset_civilian_routes()
+	town.day = 3
+	town.rain_today = false
+	life.restore({})
+	market.restore({})
+	var neighbors := market.plaza_neighbors()
+	var first: Life.Resident = neighbors[1]
+	var second: Life.Resident = neighbors[5]
+	var first_personality := first.personality
+	var second_personality := second.personality
+	first.personality = Life.Personality.SHORT_TEMPERED
+	second.personality = Life.Personality.INDEPENDENT
+	town.day_time = 12.0*posmod(-first.household-second.household*2-town.day,7)+.5
+	town.teleport_player(Vector3(43,0,-12))
+	for citizen in [first,second]:
+		citizen.actor.show()
+		citizen.purpose = Life.Need.COMPANY
+	first.actor.position = MarketStory.MEDIATION_AT[0]
+	second.actor.position = MarketStory.MEDIATION_AT[1]
+	var pair := life.relationship_id(first.id,second.id)
+	life.relationships[pair] = -2
+	# A different household already asked the player for help today.
+	life.last_favor_day = town.day
+	check(life.consider_company(first,town.day) and first.pose==Motion.Pose.ARGUE,
+		"The live resident simulation did not start a dispute while the player was elsewhere")
+	if not check(market.dispute_slots==[1,5],"The market did not remember the live argument"): return
+	first.personality = first_personality
+	second.personality = second_personality
+	for citizen in [first,second]:
+		citizen.hold_until = 0.0
+		citizen.resume_after = 0.0
+	check(life.choose_company(first,town.day)==null,"Two upset residents immediately stopped to chat again")
+	while town.day<market.market_day: town.apply_day_advance()
+	town.day_time = MarketStory.DISPUTE_START+1.0
+	town._process(.016)
+	check(market.opinion(1,town.day).contains(life.display_name(second)),"A resident forgot the name of the person they argued with")
+	var before_meeting: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(before_meeting),"A live dispute could not be saved before the meeting")
+	var corrupt := before_meeting.duplicate(true)
+	corrupt.plaza_market_story.dispute.slots = [1,1]
+	check(not town.valid_saved_progress(corrupt),"A dispute accepted the same resident as both participants")
+
+	var friend: Life.Resident = neighbors[3]
+	for citizen in [first,second]:
+		life.relationships[life.relationship_id(friend.id,citizen.id)] = 3
+	town.apply_day_advance()
+	town.day_time = MarketStory.MEETING_START+1.0
+	town.rain_today = false
+	market.advance(town.day,town.day_time)
+	check(market.mediator==friend.plaza_slot,"A mutual friend did not volunteer to mediate")
+	for citizen in [first,second,friend]:
+		citizen.actor.position = citizen.home_route[int(citizen.home_route.size()/2)]
+		citizen.actor.show()
+		citizen.outing = null
+		citizen.purpose = Life.Need.COMPANY
+		citizen.phase = Day.Phase.MORNING
+		if not check(life.begin_outing(citizen) and citizen.outing.plaza_meeting,"A resident could not navigate to the mediation"): continue
+		for step in range(300):
+			town.clock += .1
+			life.update_outing(citizen,.1,false)
+			if Trips.at_destination(citizen.outing): break
+		check(Trips.at_destination(citizen.outing),"A resident failed to arrive at the mediation")
+	check(market.meeting_pose(friend.plaza_slot,town.day)==Motion.Pose.TALK,"The mediator did not appear to lead the conversation")
+	town.day_time = MarketStory.MEDIATION_TIME+.1
+	market.advance(town.day,town.day_time)
+	check(market.dispute_result==MarketStory.Dispute.RECONCILED and life.relationships[pair]>-3
+		and not market.giving_space(1,5,town.day),"The conversation did not improve the relationship")
+	var reconciled: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(reconciled),"The mediated outcome did not validate before the vote")
+	town.apply_save_menu_choice(reconciled)
+	town.apply_day_advance()
+	check(market.plan==MarketStory.Plan.SHARED and market.opinion(1,town.day).contains("same counter"),
+		"Making up did not carry into the next market plan")
+	while town.day<market.market_day+7: town.apply_day_advance()
+	town.day_time = 42.0
+	town._process(.016)
+	check(not market.extra_stall.visible and market.vendors[0].position.distance_to(market.vendors[1].position)<2.0,
+		"The reconciled group did not share the pavilion on market day")
+
+	town.apply_save_menu_choice(before_meeting)
+	check(market.dispute_slots==[1,5] and market.dispute_result==MarketStory.Dispute.OPEN,
+		"Reloading an older point in the dispute kept the later mediation")
+	town.apply_day_advance()
+	town.apply_day_advance()
+	check(market.dispute_result==MarketStory.Dispute.UNRESOLVED and market.plan==MarketStory.Plan.SEPARATE,
+		"An unresolved feud did not change the layout after sleeping through the meeting")
+	while town.day<market.market_day+7: town.apply_day_advance()
+	town.day_time = 42.0
+	town._process(.016)
+	check(market.extra_stall.visible and market.meeting_site(1,town.day,town.day_time).distance_to(
+		market.meeting_site(5,town.day,town.day_time))>15.0,"The neighbors did not take their shopping to separate stalls")
+	check(market.opinion(5,town.day).contains("giving"),"A resident no longer remembered why the market split")
+	town.apply_day_advance()
+	market.record_argument(2,6,town.day,40.0)
+	check(market.dispute_slots==[2,6] and market.plan==MarketStory.Plan.PENDING and market.market_day==18,
+		"A later live argument could not start a new market story")

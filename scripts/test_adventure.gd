@@ -1534,6 +1534,7 @@ func check_town_legacy():
 	restore_game(baseline)
 	var first_day: int = town.day
 	town.day = 12
+	town.plaza_market_story.restore({}) # This fixture jumps backwards from the late-game story tests.
 	legacy.refresh_world()
 	check(Calendar.season(1)==0 and Calendar.season(29)==1 and Calendar.season(57)==2 and Calendar.season(85)==3 and Calendar.year(113)==2,
 		"The calendar failed to step through all four seasons or wrap to a new year")
