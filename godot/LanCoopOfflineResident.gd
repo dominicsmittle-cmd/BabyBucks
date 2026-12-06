@@ -2,6 +2,7 @@ extends RefCounted
 ## Player 2's presence in the host's town when their live avatar is away.
 
 const Lots := preload("res://LanCoopLots.gd")
+const HomeLot := preload("res://HomeLot.gd")
 const Motion := preload("res://ResidentMotion.gd")
 const PlayerArt := preload("res://PlayerCharacter.gd")
 const Trips := preload("res://ResidentTrips.gd")
@@ -14,6 +15,7 @@ var dress: Callable
 var actor: Node3D
 var fallback: PlayerArt
 var porch: Vector3
+var gate: Vector3
 var stroll: Vector3
 var has_tent := false
 var walk_until := 0.0
@@ -29,6 +31,7 @@ func move_in(look: PackedByteArray, bounds: Rect2, lot: int, tent: bool):
 	clear()
 	has_tent = tent
 	var site: Vector3 = Lots.SITES[lot]
+	gate = Vector3(bounds.get_center().x,0,HomeLot.yard_bounds(site).end.y)
 	porch = world.clear_item_position(Vector3(bounds.get_center().x,0,bounds.end.y+1.0))
 	if not porch.is_finite(): return
 	stroll = porch
@@ -78,9 +81,15 @@ func advance(delta: float):
 	var out_for_a_stroll: bool = now>=32.0 and now<66.0 and not world.rain_today
 	var target := stroll if out_for_a_stroll else porch
 	if walking_together: target = player
+	var stop_at := 1.65 if walking_together else .14
+	if has_tent and (actor.position.z<gate.z)!=(target.z<gate.z):
+		var side := signf(target.z-gate.z)
+		var waypoint := gate-Vector3(0,0,side*.75)
+		if absf(actor.position.x-gate.x)<.25: waypoint = gate+Vector3(0,0,side*.75)
+		target = waypoint
+		stop_at = .04
 	var gap := target-actor.position
 	gap.y = 0.0
-	var stop_at := 1.65 if walking_together else .14
 	var pace := 3.5 if walking_together else 1.9
 	var before := actor.position
 	var step := maxf(0.0,gap.length()-stop_at)

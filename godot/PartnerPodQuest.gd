@@ -88,7 +88,8 @@ func advance_visit(delta: float) -> bool:
 	var porch: Vector3 = buddy.porch
 	var cross_x := 117.0 if lot==0 else -117.0
 	var outing := Trips.Outing.new()
-	outing.route = PackedVector3Array([buddy.actor.position,porch,Vector3(cross_x,0,porch.z),
+	var outside: Vector3 = buddy.gate+Vector3(0,0,.9) if buddy.has_tent else porch
+	outing.route = PackedVector3Array([buddy.actor.position,porch,outside,Vector3(cross_x,0,outside.z),
 		Vector3(cross_x,0,1.8),Vector3(to.x,0,1.8),to])
 	if not Trips.first_leg_clear(world,outing): return false
 	outing.stay_seconds = INF

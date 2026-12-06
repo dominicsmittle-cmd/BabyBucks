@@ -1,11 +1,11 @@
 extends RefCounted
 
 # The two blocks between the outer bridges and the loop roads, south of
-# Main Street. Keep a narrow clearing for the tent, crater and path.
+# Main Street. Reserve access to each crash site before a tent is claimed.
 const SITES := [Vector3(126,0,22),Vector3(-126,0,22)]
 const NAMES := ["East lot • Riverside bench","West lot • Cemetery side"]
 const Pod := preload("res://EscapePod.gd")
-const Catalog := preload("res://HouseCatalog.gd")
+const HomeLot := preload("res://HomeLot.gd")
 
 var world: Node3D
 var home: Vector3
@@ -14,6 +14,7 @@ var tent_position: Vector3
 var other: Node3D
 var other_bounds := Rect2()
 var other_state := {}
+var other_fences: Array[Rect2] = []
 var other_lot := -1
 
 func setup(game: Node3D):
@@ -28,7 +29,14 @@ static func reserves_tree(at: Vector3, radius: float) -> bool:
 			return true
 	return false
 
+static func yard_at(at: Vector3) -> Vector3:
+	var point := Vector2(at.x,at.z)
+	for site: Vector3 in [Pod.HOLE]+SITES:
+		if HomeLot.yard_bounds(site).has_point(point): return site
+	return Vector3.INF
+
 func move_home(index: int):
+	world.set_yard_cleared(world.escape_pod.hole(),false)
 	var shift: Vector3 = SITES[index]-Pod.HOLE if index in range(SITES.size()) else Vector3.ZERO
 	world.alien_home = home+shift
 	world.tent.position = tent_position+shift
@@ -37,8 +45,9 @@ func move_home(index: int):
 	world.escape_pod.move_surface(shift)
 
 func property(progress: Dictionary) -> Dictionary:
-	return {"tent":progress.get("starter_home",false),"fixtures":progress.get("lot_fixtures",0),
-		"installed":progress.get("house_installed",{}).duplicate(),"canvas":progress.get("canvas_index",0)}
+	return {"tent":progress.get("starter_home",true),"fixtures":progress.get("lot_fixtures",0),
+		"installed":progress.get("house_installed",{}).duplicate(),"canvas":progress.get("canvas_index",0),
+		"lantern_on":progress.get("town_activities",{}).get("lantern_on",true)}
 
 func show_other(index: int, state: Dictionary):
 	if other_lot == index and other_state == state: return
@@ -66,19 +75,15 @@ func show_other(index: int, state: Dictionary):
 		if state.canvas!=0: fabric.albedo_color = world.interior_palette[state.canvas]
 		meshes[canvas_index].material_override = fabric
 	other_bounds = Rect2(footprint.position+Vector2(shift.x,shift.z),footprint.size).grow(.23)
-	var front := footprint.end.y-Pod.HOLE.z
-	world.room_piece(other,Vector3(0,.041,front+2.7),Vector3(1.32,.08,5.4),Color("#c4b498"))
-	if state.fixtures&1 and not state.installed.has(9):
-		for i in range(7):
-			world.room_piece(other,Vector3(0,.105,front+1.3+i*.65),Vector3(1.46,.13,.48),Color("#aa9d85"))
-	if state.fixtures&2:
-		var at := Vector3(-1.24,0,front+1.05)
-		world.room_piece(other,at+Vector3(0,.76,0),Vector3(.13,1.52,.13),Color("#675346"))
-		world.ball(at+Vector3(0,1.54,0),Vector3(.35,.41,.35),Color("#ffdb78"),other)
-	for id in state.installed.values():
-		if not Catalog.is_indoor(id):
-			Catalog.make(world,other,id,front)
-	name_lot(index,front)
+	var yard := Node3D.new()
+	other.add_child(yard)
+	var center := footprint.get_center()
+	yard.position = Vector3(center.x,0,center.y)-Pod.HOLE
+	var front := footprint.end.y-center.y
+	world.set_yard_cleared(other.position,true)
+	HomeLot.build_exterior(world,yard,other.position,front,state.fixtures,state.installed,
+		state.get("lantern_on",true),other_fences)
+	name_lot(index,footprint.end.y-Pod.HOLE.z)
 
 func name_lot(index: int, front: float):
 	var sign := Label3D.new()
@@ -90,9 +95,11 @@ func name_lot(index: int, front: float):
 
 func hide_other():
 	if is_instance_valid(other):
+		if other_state.tent: world.set_yard_cleared(other.position,false)
 		other.hide()
 		other.queue_free()
 	other = null
 	other_lot = -1
 	other_state.clear()
 	other_bounds = Rect2()
+	other_fences.clear()

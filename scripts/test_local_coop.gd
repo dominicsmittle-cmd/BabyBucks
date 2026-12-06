@@ -8,6 +8,7 @@ const Activities := preload("res://TownActivities.gd")
 const Appearance := preload("res://AppearanceMenu.gd")
 const Economy := preload("res://TownEconomy.gd")
 const Pod := preload("res://EscapePod.gd")
+const Lot := preload("res://HomeLot.gd")
 const PodQuest := preload("res://PartnerPodQuest.gd")
 const Trips := preload("res://ResidentTrips.gd")
 const HOST_SAVE := "user://local_coop_test_host.cfg"
@@ -53,6 +54,35 @@ func choose(game: Node3D, label: String):
 			button.pressed.emit()
 			return
 	check(false,"Missing choice: "+label)
+
+func check_yard(game: Node3D, site: Vector3, footprint: Rect2, fences: Array[Rect2]):
+	check(fences.size()==5 and game.cleared_yards.has(site),"The claimed lot did not get its cleared, fenced yard")
+	var gate := Vector3(footprint.get_center().x,0,Lot.yard_bounds(site).end.y)
+	for offset in [-2.5,2.5]:
+		var rail := gate+Vector3(offset,0,0)
+		check(game.world_blocked(rail,rail+Vector3(0,0,1.0)),"The player can walk through the fence")
+	var entrance := gate+Vector3(0,0,.8)
+	var doorway := Vector3(gate.x,0,footprint.end.y+.4)
+	var reached: Vector3 = game.solid_walk(entrance,doorway-entrance)
+	check(reached.distance_to(doorway)<.1,"The front gate did not lead to the tent entrance")
+
+func place_yard_test_trees(game: Node3D, site: Vector3) -> Array[Vector3]:
+	var trees: Array[Vector3] = [site+Vector3(4.6,0,3.6),site+Vector3(7.6,0,3.6)]
+	var heights: Array[float] = [.24,.24]
+	game.build_tree_grove(trees,heights)
+	for tree in trees:
+		check(game.world_blocked(tree,Vector3.INF) and not game.cover_is_clear(tree,.10),"A test tree did not start with cover and collision")
+	return trees
+
+func check_clearing(game: Node3D, trees: Array[Vector3]):
+	var yard: Vector3 = Coop.Lots.yard_at(trees[0])
+	for tree_batch: Dictionary in game.yard_trees.get(yard,[]):
+		for node: Node3D in tree_batch.nodes:
+			check(not node.visible,"A tree still renders inside a claimed yard")
+	check(not game.world_blocked(trees[0],Vector3.INF) and game.cover_is_clear(trees[0],.10),
+		"The cleared tree still has collision or blocks ground items")
+	check(game.world_blocked(trees[1],Vector3.INF) and not game.cover_is_clear(trees[1],.10),
+		"Claiming a tent removed a tree outside the property")
 
 func check_partner_pod_quest(host: Node3D, guest: Node3D):
 	var quest: PodQuest = host.pod_link
@@ -305,9 +335,18 @@ func run():
 	await cycle(host,guest,20)
 	check(host_lan.remote.position.distance_to(guest.alien.position)<.1,"The guest did not stop on the host's screen")
 
+	var east: Vector3 = Coop.Lots.SITES[0]
+	var guest_trees := place_yard_test_trees(guest,east)
+	var host_trees := place_yard_test_trees(host,east)
+	check(guest.lot.fences.is_empty() and host_lan.lots.other_fences.is_empty(),"The unclaimed crash lot had a fence")
+	check_yard(host,Pod.HOLE,host.lot.footprint(),host.lot.fences)
+	var guest_scale: Vector3 = guest.alien.scale
 	guest.enter_business_room(GameScript.ShopLife.Venue.HOUSE_CO)
 	guest.open_business_catalog()
 	check(guest.claim_starter_home(),"Player 2 could not claim their tent at House Co")
+	check_yard(guest,east,guest.lot.footprint(),guest.lot.fences)
+	check_clearing(guest,guest_trees)
+	check(guest.alien.scale==guest_scale and guest.appearance_preset==1,"Claiming a property changed Player 2’s skin or scale")
 	check(not guest.buy_house_product(0),"Player 2 bought a house upgrade on Player 1's balance")
 	var area: int = guest.resident_life.Reputation.area_at(guest.alien.position)
 	var host_before_recycling: Dictionary = host.resident_life.neighborhood_reputation.snapshot()
@@ -321,6 +360,12 @@ func run():
 	check(not guest.resident_life.credit_recycling(),"Player 2 could earn recycling reputation twice on the same day")
 	check(guest.buy_house_product(0),"Player 2 could not purchase a tent upgrade")
 	check(guest.cash_cents()<starting_money and not host.house_owned.has(0),"A tent upgrade affected the other player")
+	check(guest.buy_house_product(30),"Player 2 could not install a porch upgrade")
+	guest.collected_litter = [0,0,3,2]
+	guest.lot.add_path()
+	guest.lot.add_lamp()
+	guest.town_activities.state.lantern_on = false
+	check(guest.lot.fixtures==(Lot.PATH|Lot.LANTERN) and guest.lot.porch_light!=null,"Player 2 could not upgrade the path and lantern")
 	guest.close_shop_computer()
 	guest.leave_business_room()
 	guest.teleport_player(guest.alien_home)
@@ -343,6 +388,12 @@ func run():
 	check(guest.cash_cents()==before+200 and host.cash_cents()==3900,"Quest cash was missing, duplicated or shared")
 	check(guest.fishing_bait==8 and host.fishing_bait==3,"Items crossed profiles")
 	check(host_lan.lots.other_state.tent,"The host did not see Player 2’s tent")
+	check_yard(host,east,host_lan.lots.other_bounds,host_lan.lots.other_fences)
+	check_clearing(host,host_trees)
+	var remote_yard: Node3D = host_lan.lots.other
+	var guest_lights := remote_yard.find_children("*","OmniLight3D",true,false)
+	check(guest_lights.size()==1 and not guest_lights[0].visible and host_lan.lots.other_state.installed.get(6)==30,
+		"The host did not see Player 2’s outdoor upgrades and lantern setting")
 	check(host.world_blocked(Coop.Lots.SITES[0],Vector3.INF),"The partner tent does not block walking")
 
 	host.town_activities.state.shift = Activities.Shift.TAB
@@ -424,7 +475,10 @@ func run():
 		quit(1)
 		return
 	check(host_disk.progress.coop_player_two.character.fishing_bait==8,"The host save did not contain Player 2’s items")
+	# Old saves record the tent and upgrades with no separate yard marker.
 	host.apply_save_menu_choice(host_disk.progress)
+	check_yard(host,east,host_lan.lots.other_bounds,host_lan.lots.other_fences)
+	check_clearing(host,host_trees)
 	check(host.coop_player_two.lot==0 and host.coop_player_two.landed,"Reloading lost the original crash lot")
 	check(is_instance_valid(host_lan.offline_resident.actor),"Loading the host's save didn't bring the offline friend back")
 	check(host_lan.host_room("127.0.0.1"),"Host could not reopen the saved room")
@@ -433,6 +487,11 @@ func run():
 	check(guest_lan.playing() and guest.escape_pod.crash_time<0.0 and guest.starter_home,"Resuming replayed the crash or reset Player 2")
 	check(not is_instance_valid(host_lan.offline_resident.actor),"Rejoining left an offline copy of Player 2")
 	check(guest.cash_cents()==guest_cash and guest.fishing_bait==8 and guest.house_owned.has(0),"Guest progress did not survive reloading the host save")
+	check_yard(guest,east,guest.lot.footprint(),guest.lot.fences)
+	check_clearing(guest,guest_trees)
+	check(guest.house_installed.get(6)==30 and guest.lot.fixtures==(Lot.PATH|Lot.LANTERN)
+		and not guest.lot.porch_light.visible and guest.appearance_preset==4,
+		"Player 2 lost outdoor upgrades, the lantern setting or their appearance after rejoining")
 	check(guest.resident_life.neighborhood_score(area)==1 and guest.resident_life.last_recycle_day==played_day,
 		"Player 2 recycling reputation or its daily limit was lost on rejoining")
 	check(guest.town_activities.state.borrow==Activities.Borrow.DONE,"Shared quest progress was lost on reload")
@@ -449,6 +508,8 @@ func run():
 
 	host.apply_save_menu_choice(host.save_defaults)
 	check(not is_instance_valid(host_lan.offline_resident.actor),"An offline friend followed the host into an unrelated save")
+	check(host_lan.lots.other_fences.is_empty() and host.world_blocked(host_trees[0],Vector3.INF),
+		"The old guest yard or its clearing leaked into a different save")
 	host.escape_pod.reset()
 	host.alien.show()
 	host_lan.lot_picker.select(1)
@@ -463,6 +524,12 @@ func run():
 	guest.escape_pod.use_door()
 	check(not guest.world_blocked(guest.alien.position,Vector3.INF),"The west-lot exit intersects an obstacle")
 	guest.house_co_owner.close_greeting()
+	guest.enter_business_room(GameScript.ShopLife.Venue.HOUSE_CO)
+	guest.open_business_catalog()
+	check(guest.claim_starter_home(),"Player 2 could not claim the west starter lot")
+	check_yard(guest,Coop.Lots.SITES[1],guest.lot.footprint(),guest.lot.fences)
+	guest.close_shop_computer()
+	guest.leave_business_room()
 	var antenna: int = host.adventure.Part.ANTENNA
 	var relay_test: Dictionary = host.adventure.LEAD_EVENTS[antenna]
 	while host.day<relay_test.day: host.apply_day_advance()
@@ -510,5 +577,5 @@ func run():
 	DirAccess.remove_absolute(HOST_SAVE)
 	DirAccess.remove_absolute(GUEST_SAVE)
 	if failures==0:
-		print("PASS: LAN discovery, shared quests, offline visits, Captain Quack's quest, pod travel, normal recall, and rejoining.")
+		print("PASS: LAN discovery, starter yards, property upgrades, save reloads, shared quests, offline visits, pod travel, and rejoining.")
 	quit(0 if failures==0 else 1)

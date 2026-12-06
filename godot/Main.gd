@@ -594,7 +594,8 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 	holder.position = pos - Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z) * factor
 	if tree:
 		var radius := maxf(bounds.size.x,bounds.size.z)*factor*.5
-		register_cover(site,radius,maxf(.22,radius*.26))
+		var cover := register_cover(site,radius,maxf(.22,radius*.26))
+		track_yard_tree(LanCoop.Lots.yard_at(site),[holder],[cover])
 	return true
 
 func build_backyards():
@@ -1778,41 +1779,60 @@ func play_wild_animation(a: Node3D, clip: String):
 func build_tree_grove(candidates: Array[Vector3], heights: Array[float], pine: bool = false):
 	var positions: Array[Vector3] = []
 	var sizes: Array[float] = []
+	var yards := {}
 	for i in range(candidates.size()):
 		var at := candidates[i]
 		var h := heights[i]
 		var radius := h*(1.34 if pine else 1.25)
 		if not cover_is_clear(at,radius): continue
-		register_cover(at,radius,radius*.91 if pine else h*.23)
-		positions.append(at)
-		sizes.append(h)
+		var cover := register_cover(at,radius,radius*.91 if pine else h*.23)
+		var yard := LanCoop.Lots.yard_at(at)
+		if yard.is_finite():
+			if not yards.has(yard): yards[yard] = {"positions":[],"sizes":[],"covers":[]}
+			yards[yard].positions.append(at)
+			yards[yard].sizes.append(h)
+			yards[yard].covers.append(cover)
+		else:
+			positions.append(at)
+			sizes.append(h)
 	var trunk := CylinderMesh.new()
 	trunk.top_radius = .11
 	trunk.bottom_radius = .22
 	trunk.height = 1.7
 	trunk.radial_segments = 5
-	forest_batch(trunk,positions,sizes,Vector3.ONE,.85,false)
+	var canopy: Mesh
+	var crown_scale := Vector3(2.5,3.0,2.5)
+	var crown_height := 2.25
 	if pine:
-		var canopy := character_art.profile("conifer",[
+		canopy = character_art.profile("conifer",[
 			Vector4(-1.25,.12,.12,0),Vector4(-.91,.90,.86,0),Vector4(-.72,1.14,1.05,0),
 			Vector4(-.20,.64,.63,0),Vector4(-.07,.82,.82,0),Vector4(.48,.38,.40,0),
 			Vector4(.55,.54,.52,0),Vector4(1.13,.15,.14,0),Vector4(1.49,.015,.015,0)])
-		forest_batch(canopy,positions,sizes,Vector3(1.13,1.34,1.13),2.0,true)
+		crown_scale = Vector3(1.13,1.34,1.13)
+		crown_height = 2.0
 	else:
 		var crown := SphereMesh.new()
 		crown.radial_segments = 7
 		crown.rings = 4
-		forest_batch(crown,positions,sizes,Vector3(2.5,3.0,2.5),2.25,true)
+		canopy = crown
+	forest_batch(trunk,positions,sizes,Vector3.ONE,.85,false)
+	forest_batch(canopy,positions,sizes,crown_scale,crown_height,true)
+	for yard: Vector3 in yards:
+		var trees: Dictionary = yards[yard]
+		var trunks := forest_batch(trunk,trees.positions,trees.sizes,Vector3.ONE,.85,false)
+		var crowns := forest_batch(canopy,trees.positions,trees.sizes,crown_scale,crown_height,true)
+		track_yard_tree(yard,[trunks,crowns],trees.covers)
 
-func forest_batch(mesh: Mesh, positions: Array[Vector3], sizes: Array[float], dimensions: Vector3, height: float, foliage: bool):
-	if positions.is_empty(): return
+func forest_batch(mesh: Mesh, positions: Array, sizes: Array, dimensions: Vector3, height: float,
+		foliage: bool) -> MultiMeshInstance3D:
+	if positions.is_empty(): return null
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = mesh
 	mm.instance_count = positions.size()
 	for i in range(positions.size()):
-		var h := sizes[i]
+		var h: float = sizes[i]
 		var scale_vec := dimensions*h
 		var offset := Vector3(0,height*h,0)
 		mm.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(scale_vec),positions[i]+offset))
@@ -1825,6 +1845,7 @@ func forest_batch(mesh: Mesh, positions: Array[Vector3], sizes: Array[float], di
 	batch.material_override = mat
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(batch)
+	return batch
 
 func improve_business_access():
 	# Driveway aprons stop at the inner asphalt edge, not the traffic lane.
@@ -6219,17 +6240,45 @@ const SOLID_CELL_SIZE := 8.0
 var cover_cells: Dictionary = {}
 var world_solids: Array[Rect2] = []
 
-func register_cover(at: Vector3, crown: float, collision: float):
-	var point := Vector2(at.x,at.z)
-	var area := Rect2(point-Vector2.ONE*crown,Vector2.ONE*crown*2.0).grow(.26)
-	var start := solid_cell(area.position)
-	var finish := solid_cell(area.end)
+# Only trees rooted inside a yard are toggled. Keep their collision and item
+# clearance in sync with the visible trunks and canopies on both clients.
+var yard_trees := {}
+var cleared_yards := {}
+
+func track_yard_tree(yard: Vector3, nodes: Array, covers: Array):
+	if not yard.is_finite(): return
+	if not yard_trees.has(yard): yard_trees[yard] = []
+	yard_trees[yard].append({"nodes":nodes,"covers":covers})
+
+func set_yard_cleared(yard: Vector3, cleared: bool):
+	if cleared == cleared_yards.has(yard): return
+	if cleared:
+		cleared_yards[yard] = true
+	else:
+		cleared_yards.erase(yard)
+	for trees: Dictionary in yard_trees.get(yard,[]):
+		for node: Node3D in trees.nodes: node.visible = not cleared
+		for cover: Vector4 in trees.covers: set_cover_registered(cover,not cleared)
+
+func register_cover(at: Vector3, crown: float, collision: float) -> Vector4:
 	var cover := Vector4(at.x,at.z,crown,collision)
+	set_cover_registered(cover,true)
+	return cover
+
+func set_cover_registered(cover: Vector4, registered: bool):
+	var point := Vector2(cover.x,cover.y)
+	var extent := Vector2.ONE*(cover.z+.26)
+	var start := solid_cell(point-extent)
+	var finish := solid_cell(point+extent)
 	for x in range(start.x,finish.x+1):
 		for z in range(start.y,finish.y+1):
 			var cell := Vector2i(x,z)
-			if not cover_cells.has(cell): cover_cells[cell] = []
-			cover_cells[cell].append(cover)
+			if registered:
+				if not cover_cells.has(cell): cover_cells[cell] = []
+				cover_cells[cell].append(cover)
+			elif cover_cells.has(cell):
+				cover_cells[cell].erase(cover)
+				if cover_cells[cell].is_empty(): cover_cells.erase(cell)
 
 func cover_is_clear(at: Vector3, radius: float) -> bool:
 	var point := Vector2(at.x,at.z)
@@ -6326,6 +6375,9 @@ func world_blocked(p: Vector3, previous: Vector3) -> bool:
 	if weekly_market.blocks_step(point,old): return true
 	if plaza_market_story.extra_counter_open() and WeeklyMarket.enters_counter(PlazaMarketStory.WEST_STALL,point,old): return true
 	if is_instance_valid(escape_pod.crater) and escape_pod.blocks_surface(point,old): return true
+	if (is_instance_valid(lot) and HomeLot.crosses_fence(lot.fences,point,old)) \
+		or HomeLot.crosses_fence(lan_coop.lots.other_fences,point,old):
+		return true
 	var partner_lot: Rect2 = lan_coop.lots.other_bounds
 	if partner_lot.has_point(point) and not partner_lot.has_point(old): return true
 	if starter_home and is_instance_valid(lot):

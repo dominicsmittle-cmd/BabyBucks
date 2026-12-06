@@ -407,7 +407,8 @@ func captures_guest_profile() -> Dictionary:
 
 func send_host(initial: bool = false, ack: int = 0, award: Dictionary = {}, final: bool = false, saved: bool = false):
 	var host_home := {"starter_home":world.starter_home,"lot_fixtures":world.lot.fixtures,
-		"house_installed":world.house_installed,"canvas_index":world.canvas_index}
+		"house_installed":world.house_installed,"canvas_index":world.canvas_index,
+		"town_activities":{"lantern_on":world.town_activities.state.lantern_on}}
 	var partner: Dictionary = world.coop_player_two.character
 	lots.show_other(lot_index,lots.property(partner))
 	var data := {"day":world.day,"time":world.day_time,"rain":world.rain_today,"quests":Progress.capture(world),
@@ -548,7 +549,8 @@ func apply_reward(award: Dictionary):
 		world.lot.rebuild()
 
 func valid_property(home: Variant) -> bool:
-	if not home is Dictionary or not home.get("tent") is bool or not home.get("fixtures") is int or not home.get("canvas") is int:
+	if not home is Dictionary or not home.get("tent") is bool or not home.get("fixtures") is int or not home.get("canvas") is int \
+		or not home.get("lantern_on",true) is bool:
 		return false
 	var installed: Variant = home.get("installed")
 	return home.fixtures in range(4) and home.canvas in range(world.interior_palette.size()) and installed is Dictionary \
