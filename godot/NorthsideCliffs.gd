@@ -54,8 +54,8 @@ static func frame_terrain(world: Node3D):
 			for j in [0,1,2,0,2,3]:
 				var site: Vector3 = corners[j]
 				var rock := smoothstep(183.0,195.0,-site.z)*.64
-				var green := Color("#668c59").lerp(Color("#617e57"),.55+.30*sin(site.x*.23+site.z*.17)+.14*cos(site.x*.51-site.z*.23))
-				surface.set_color(green.lerp(Color("#626a67"),rock))
+				var green := Color("#729049").lerp(Color("#657a48"),.55+.30*sin(site.x*.23+site.z*.17)+.14*cos(site.x*.51-site.z*.23))
+				surface.set_color(green.darkened(.22).lerp(Color("#626a67"),rock))
 				var dx := (height(site+Vector3.RIGHT)-height(site+Vector3.LEFT))*.5
 				var dz := (height(site+Vector3.BACK)-height(Vector3(site.x,0,maxf(DROP_LINE,site.z-1.0))))*.5
 				surface.set_normal(Vector3(-dx,1,-dz).normalized())
@@ -84,6 +84,59 @@ static func build_face(world: Node3D):
 	face.material_override.vertex_color_use_as_albedo = true
 	face.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 
+static func build_northern_shelf(world: Node3D):
+	var shelf := SurfaceTool.new()
+	shelf.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for x in range(-85,85,5):
+		for point in [Vector2(x,0),Vector2(x+5,0),Vector2(x+5,1),Vector2(x,0),Vector2(x+5,1),Vector2(x,1)]:
+			var coast_x: float = point.x
+			var coast_z := -232.0+5.0*cos(coast_x*.062)
+			var y := -7.8+4.0*smoothstep(34.0,83.0,absf(coast_x))
+			shelf.set_color(Color("#6d7e56").lerp(Color("#919e68"),.5+.33*sin(coast_x*.79)))
+			shelf.add_vertex(Vector3(coast_x,y,lerpf(DROP_LINE+3.0,coast_z,point.y)))
+	shelf.generate_normals()
+	var coast: MeshInstance3D = world.mesh_at(shelf.commit(),Vector3.ZERO,Color.WHITE)
+	coast.material_override.vertex_color_use_as_albedo = true
+	coast.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+	coast.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+static func build_ridge_spires(world: Node3D):
+	var facets := SurfaceTool.new()
+	facets.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var masses := [
+		[Vector3(-53,0,-181),Vector3(15,23,12)], [Vector3(-38,0,-182),Vector3(12,29,11)],
+		[Vector3(-49,0,-163),Vector3(12,17,10)], [Vector3(-35,0,-166),Vector3(8,19,11)],
+		[Vector3(43,0,-169),Vector3(10,21,11)], [Vector3(53,0,-177),Vector3(10,23,15)],
+		[Vector3(57,0,-163),Vector3(10,14,11)], [Vector3(-55,0,-149),Vector3(8,11,9)],
+		[Vector3(-25,0,-191),Vector3(12,24,8)], [Vector3(-13,0,-195),Vector3(8,20,9)],
+		[Vector3(31,0,-190),Vector3(10,18,8)], [Vector3(54,0,-194),Vector3(13,27,11)],
+	]
+	for i in range(masses.size()):
+		var center: Vector3 = masses[i][0]
+		var size: Vector3 = masses[i][1]
+		var base := PackedVector3Array()
+		var shoulder := PackedVector3Array()
+		for j in range(8):
+			var angle := float(j)*TAU/8.0+float(i)*.49
+			var uneven := .81+.21*sin(i*11.5+j*4.2)
+			var foot := center+Vector3(cos(angle)*size.x*uneven,0,sin(angle)*size.z*uneven)
+			base.append(on_ground(foot)-Vector3.UP*.2)
+			shoulder.append(on_ground(center)+Vector3(cos(angle)*size.x*.48,size.y*(.55+.18*cos(j*2.7)),sin(angle)*size.z*.51))
+		var top := on_ground(center)+Vector3(size.x*.17,size.y,-size.z*.13)
+		for j in range(8):
+			var k := (j+1)%8
+			var lit := .28+.51*absf(cos(j*1.5+i*.75))
+			facets.set_color(Color("#515850").lerp(Color("#8e8c7b"),lit))
+			for point in [base[j],base[k],shoulder[k],base[j],shoulder[k],shoulder[j],shoulder[j],shoulder[k],top]:
+				facets.add_vertex(point)
+		var footprint := Vector2(size.x,size.z)*.71
+		world.register_world_solid(Rect2(Vector2(center.x,center.z)-footprint*.5,footprint),true)
+	facets.generate_normals()
+	var ridge: MeshInstance3D = world.mesh_at(facets.commit(),Vector3.ZERO,Color.WHITE)
+	ridge.material_override.vertex_color_use_as_albedo = true
+	ridge.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ridge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 static func trail_curve(trail: Array) -> Curve3D:
 	var route := Curve3D.new()
 	route.bake_interval = .38
@@ -99,8 +152,10 @@ static func trace_trail(world: Node3D, trail: Array, width: float, tint: Color):
 	world.town_strip(trail_curve(trail).get_baked_points(),width,.18,tint,height)
 
 static func build(world: Node3D):
+	build_northern_shelf(world)
 	frame_terrain(world)
 	build_face(world)
+	build_ridge_spires(world)
 	trace_trail(world,STOP_WALK,1.12,Color("#b39b77"))
 	trace_trail(world,BUS_TRAIL,1.02,Color("#b39b77"))
 	trace_trail(world,TRAIL,1.84,Color("#b39b77"))

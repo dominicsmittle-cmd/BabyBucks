@@ -19,7 +19,9 @@ void fragment() {
 		float x = world_xz.x;
 		float west = 1.0-smoothstep(-172.0,-142.0,x);
 		float east = smoothstep(149.0,197.0,x);
-		float bed = -27.0+sin(x*0.065)*2.0-west*(72.0+sin(x*0.044)*11.0)-east*(38.0+sin(x*0.037)*5.0);
+		float bend = 7.5*(smoothstep(-140.0,-115.0,x)-smoothstep(-96.0,-64.0,x));
+		bend -= 6.2*(smoothstep(65.0,91.0,x)-smoothstep(117.0,142.0,x));
+		float bed = -27.0+sin(x*0.065)*2.0+bend-west*(72.0+sin(x*0.044)*11.0)-east*(38.0+sin(x*0.037)*5.0);
 		float width = 3.4;
 		if (channel == 1) {
 			bed = mix(bed,39.0+sin((x-191.0)*0.042)*9.0+smoothstep(240.0,304.0,x)*24.0,smoothstep(166.0,185.0,x));

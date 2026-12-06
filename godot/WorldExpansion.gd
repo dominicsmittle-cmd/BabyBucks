@@ -43,7 +43,9 @@ static func relocate_reference(at: Vector3) -> Vector3:
 static func river_z(x: float) -> float:
 	var west := 1.0-smoothstep(-172.0,-142.0,x)
 	var east := smoothstep(149.0,197.0,x)
-	return -27.0+sin(x*.065)*2.0-west*(72.0+sin(x*.044)*11.0)-east*(38.0+sin(x*.037)*5.0)
+	var meander := 7.5*(smoothstep(-140.0,-115.0,x)-smoothstep(-96.0,-64.0,x))
+	meander -= 6.2*(smoothstep(65.0,91.0,x)-smoothstep(117.0,142.0,x))
+	return -27.0+sin(x*.065)*2.0+meander-west*(72.0+sin(x*.044)*11.0)-east*(38.0+sin(x*.037)*5.0)
 
 const MAIN_RIVER := 0
 const EAST_RIVER := 1

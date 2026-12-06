@@ -90,7 +90,29 @@ func build(world: Node3D):
 		else:
 			var size := rng.randf_range(.28,1.3)
 			piece(at+Vector3.UP*.13,Vector3(size,.24,size*.68),MOSS if i%3==0 else STONE, rng.randf()*TAU)
+	build_amphitheatre()
 	flush_batches()
+
+func build_amphitheatre():
+	var center := Vector3(-136,0,192)
+	# Broken rings surround the old rooms. The three openings align with the exploration paths.
+	for ring in range(3):
+		var radius := Vector2(26.0+ring*3.1,14.0+ring*2.35)
+		for i in range(48):
+			var angle := TAU*float(i)/48.0
+			if i in [0,1,2,11,12,13,14,22,23,24,25,32,33,34,39,40,41,42]: continue
+			var at := center+Vector3(cos(angle)*radius.x,0,sin(angle)*radius.y)
+			if height(at)>.10 or game.world_blocked(at,Vector3.INF): continue
+			if at.distance_to(ENTRANCE)<5.5 or at.distance_to(EXCAVATION)<5.5 or at.distance_to(DRAIN)<5.5: continue
+			var tangent := Vector3(-sin(angle)*radius.x,0,cos(angle)*radius.y)
+			var yaw := atan2(-tangent.z,tangent.x)
+			var thickness := .23+ring*.13
+			piece(at+Vector3.UP*(thickness*.25),Vector3(tangent.length()*TAU/48.0+.11,thickness,1.75),
+				STONE.lightened(.18 if (i+ring)%3==0 else .08),yaw)
+			if ring!=2 or i%3!=0: continue
+			var column_height := 1.6+.9*absf(sin(i*1.8))
+			piece(at+Vector3.UP*(column_height*.5),Vector3(.83,column_height,.82),STONE,yaw)
+			block(at,Vector2(.83,.82))
 
 func hatch(at: Vector3, tint: Color):
 	piece(at+Vector3.UP*.08,Vector3(2.35,.16,2.02),STONE.darkened(.25))

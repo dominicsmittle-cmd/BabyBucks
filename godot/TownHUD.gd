@@ -45,3 +45,7 @@ func make_label(parent: Control, font_size: int, tint: Color) -> Label:
 func show_day(day: int, phase: String, fraction: float, season: String):
 	day_heading.text = "DAY %d  •  %s  •  %s" % [day,season.to_upper(),phase.to_upper()]
 	meter.set_time(fraction)
+
+func set_map_view(compact: bool):
+	scale = Vector2.ONE*(.63 if compact else 1.0)
+	position = Vector2(9,9) if compact else Vector2(14,14)

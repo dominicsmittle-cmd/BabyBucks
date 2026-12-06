@@ -34,7 +34,7 @@ const STONE := Color("#93897c")
 const IRON := Color("#414c49")
 const EARTH := Color("#bb986d")
 const NAMES := ["Historic Old Town","Overgrown Ruins","Cemetery","Quarry"]
-const MAP_POSITIONS := [(Vector3(-216,8,-76)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-110,8,-153)+WorldExpansion.RUINS_SHIFT),Vector3(-213,8,40),Vector3(-77,8,132)]
+const MAP_POSITIONS := [(Vector3(-216,8,-76)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-114,8,-171)+WorldExpansion.RUINS_SHIFT),Vector3(-213,8,40),Vector3(-77,8,132)]
 
 var streets: Dictionary = {}
 var old_town := OldTownArt.new()
@@ -283,7 +283,8 @@ func quarry(world: Node3D):
 	var bowl: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
 	var ground := ShaderMaterial.new()
 	ground.shader = QuarryGround
-	ground.set_shader_parameter("meadow",world.landscape.terrain_texture())
+	world.landscape.quarry_material = ground
+	world.landscape.apply_ground_palette(ground,0)
 	bowl.material_override = ground
 	var ramp := spiral_route()
 	world.town_strip(ramp,2.04,.062,Color("#ad875f"),quarry_height)

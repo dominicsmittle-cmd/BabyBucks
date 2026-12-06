@@ -348,11 +348,11 @@ func _ready():
 	for n in get_children().slice(canopy_start):
 		n.reparent(stand)
 	var highway_surface := PackedVector3Array()
-	for x in range(-ceili(TRAFFIC_EDGE)-1,ceili(TRAFFIC_EDGE)+2):
+	for x in range(-int(GROUND_HALF_WIDTH),int(GROUND_HALF_WIDTH)+1):
 		highway_surface.append(Vector3(x,0,highway_z(float(x))))
 	town_strip(highway_surface,2.2,.045,Color("#515462"))
 	var lane_marks := PackedVector3Array()
-	for i in range(-floori(TRAFFIC_EDGE/1.8),floori(TRAFFIC_EDGE/1.8)+1):
+	for i in range(-floori(GROUND_HALF_WIDTH/1.8),floori(GROUND_HALF_WIDTH/1.8)+1):
 		var at := Vector3(i*1.8,.06,highway_z(i*1.8))
 		if absf(absf(at.x)-108.0)>3.0 and absf(absf(at.x)-145.0)>3.0 and absf(absf(at.x)-OuterAreas.FOREST_CROSSING)>1.30:
 			lane_marks.append(at)
@@ -846,7 +846,7 @@ func pan_camera(relative: Vector2):
 	view_camera.position = camera_focus + map_offset()
 
 func map_offset() -> Vector3:
-	return Vector3(20,455,325) if wall_map_open else Vector3(36,90,132)
+	return Vector3(31,399,492) if wall_map_open else Vector3(36,90,132)
 
 func _input(event: InputEvent):
 	if world_cutscenes.active() or area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
@@ -1390,6 +1390,21 @@ func build_channel_bridge(center: Vector3, timber: bool, width: float, along_x :
 		for offset in [-5.0,0.0,5.0]:
 			box(rail+(Vector3(offset,.12,0) if along_x else Vector3(0,.12,offset)),Vector3(.31,.9,.32),Color("#886951") if timber else Color("#d0bb99"))
 
+func build_arch_trim(center: Vector3, along_x: bool = false):
+	var arch := PackedVector3Array()
+	var trim := PackedVector3Array()
+	for side in [-1.0,1.0]:
+		for i in range(13):
+			var across := (i-6)*.87
+			var height := .45+.91*sin(float(i)*PI/12.0)
+			var position := Vector3(across,height,3.03) if along_x else Vector3(3.03,height,across)
+			if along_x: position.z *= side
+			else: position.x *= side
+			arch.append(center+position)
+			trim.append(center+position+Vector3.UP*.31)
+	repeated_road_boxes(arch,Vector3(.92,.48,.48) if along_x else Vector3(.48,.48,.92),Color("#a88260"))
+	repeated_road_boxes(trim,Vector3(.93,.16,.53) if along_x else Vector3(.53,.16,.93),Color("#dfc296"))
+
 func build_river_outlet(channel: int, side: float):
 	var x := GROUND_HALF_WIDTH*side
 	var z := WorldExpansion.channel_center(channel,x)
@@ -1408,6 +1423,9 @@ func build_neighborhood_part_one():
 	build_river(WorldExpansion.EAST_RIVER)
 	build_river(WorldExpansion.WEST_BROOK)
 	build_channel_bridge(WorldExpansion.CIVIC_RIVER_CROSSING,false,2.24,true)
+	build_arch_trim(WorldExpansion.CIVIC_RIVER_CROSSING,true)
+	for x in [-53.0,60.0]:
+		build_arch_trim(Vector3(x,0,river_z(x)))
 	build_channel_bridge(Vector3(259,0,WorldExpansion.channel_center(WorldExpansion.EAST_RIVER,259)),false,2.32)
 	build_channel_bridge(Vector3(-260,0,WorldExpansion.channel_center(WorldExpansion.WEST_BROOK,-260)),false,2.32)
 	build_river_outlet(WorldExpansion.WEST_BROOK,-1.0)
@@ -1812,7 +1830,7 @@ func wildlife_clear_between(from: Vector3, to: Vector3) -> bool:
 		previous = next
 	return true
 
-func build_tree_grove(candidates: Array[Vector3], heights: Array[float], pine: bool = false):
+func build_tree_grove(candidates: Array[Vector3], heights: Array[float], pine: bool = false, canopy_scale := 1.0):
 	var positions: Array[Vector3] = []
 	var sizes: Array[float] = []
 	var yards := {}
@@ -1852,7 +1870,7 @@ func build_tree_grove(candidates: Array[Vector3], heights: Array[float], pine: b
 		crown.rings = 4
 		canopy = crown
 	forest_batch(trunk,positions,sizes,Vector3.ONE,.85,false)
-	forest_batch(canopy,positions,sizes,crown_scale,crown_height,true)
+	forest_batch(canopy,positions,sizes,crown_scale*canopy_scale,crown_height*sqrt(canopy_scale),true)
 	for yard: Vector3 in yards:
 		var trees: Dictionary = yards[yard]
 		var trunks := forest_batch(trunk,trees.positions,trees.sizes,Vector3.ONE,.85,false)
@@ -1872,7 +1890,7 @@ func forest_batch(mesh: Mesh, positions: Array, sizes: Array, dimensions: Vector
 		var scale_vec := dimensions*h
 		var offset := Vector3(0,height*h,0)
 		mm.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(scale_vec),positions[i]+offset))
-		mm.set_instance_color(i,Color("#77945b").lerp(Color("#3e6350"),wild_rng.randf()) if foliage else Color("#876343"))
+		mm.set_instance_color(i,Color("#72944f").lerp(Color("#355a3c"),wild_rng.randf()) if foliage else Color("#876343"))
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 1.0
@@ -3008,6 +3026,7 @@ func setup_alien():
 	gear.position += Vector2(-66,16)
 	gear.size = Vector2(48,48)
 	gear.text = "⚙"
+	world_map_gear = gear
 	settings_panel = PanelContainer.new()
 	root.add_child(settings_panel)
 	settings_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -6506,12 +6525,15 @@ func expansion_roads() -> Array:
 	]
 
 func highway_z(x: float) -> float:
-	return 4.7-7.9*smoothstep(189.0,203.0,x)+7.9*smoothstep(235.0,253.0,x)
+	var east := -7.9*smoothstep(189.0,203.0,x)+7.9*smoothstep(235.0,253.0,x)
+	var west_meadow := 7.6*(smoothstep(-203.0,-190.0,x)-smoothstep(-171.0,-151.0,x))
+	var civic_approach := 5.7*(smoothstep(66.0,77.0,x)-smoothstep(91.0,105.0,x))
+	return 4.7+east+west_meadow+civic_approach
 
 func highway_curve() -> Curve3D:
 	var curve := Curve3D.new()
 	curve.add_point(Vector3(-ROAD_END,0,4.7))
-	for x in range(186,255,2):
+	for x in range(-276,277,2):
 		curve.add_point(Vector3(x,0,highway_z(float(x))))
 	curve.add_point(Vector3(ROAD_END,0,4.7))
 	return curve
@@ -7077,6 +7099,7 @@ func attach_worn_hat():
 var wall_map_open := false
 var wall_map_route := false
 var wall_map_close: Button
+var world_map_gear: Button
 var wall_map_environment: Environment
 var previous_map_environment: Environment
 var wall_map_max_zoom := 560.0
@@ -7093,8 +7116,9 @@ func setup_wall_map(root: Control):
 	wall_map_close = Button.new()
 	root.add_child(wall_map_close)
 	wall_map_close.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	wall_map_close.position += Vector2(-230,-110)
-	wall_map_close.size = Vector2(206,70)
+	wall_map_close.position += Vector2(-126,-54)
+	wall_map_close.size = Vector2(114,41)
+	wall_map_close.add_theme_font_size_override("font_size",15)
 	wall_map_close.text = "Close map"
 	wall_map_close.pressed.connect(close_wall_map)
 	wall_map_close.hide()
@@ -7122,10 +7146,12 @@ func open_wall_map(navigation: bool = false):
 	previous_map_environment = view_camera.environment
 	wall_map_environment = day_environment.environment.duplicate()
 	wall_map_environment.background_mode = Environment.BG_COLOR
-	wall_map_environment.background_color = Color("#a1dfe7")
+	wall_map_environment.background_color = Color("#9bdce7")
 	wall_map_environment.fog_enabled = false
 	wall_map_environment.adjustment_enabled = true
-	wall_map_environment.adjustment_saturation = 1.16
+	wall_map_environment.adjustment_saturation = 1.14
+	wall_map_environment.ambient_light_color = Color("#e9efe5")
+	wall_map_environment.ambient_light_energy = .39
 	wall_map_environment.adjustment_contrast = 1.06
 	view_camera.environment = wall_map_environment
 	fit_town_map()
@@ -7133,21 +7159,37 @@ func open_wall_map(navigation: bool = false):
 	westwood.reset_controls()
 	southside.hide_action()
 	alien_status.text = "Town map • Drag or pinch"
+	town_hud.set_map_view(true)
+	set_map_buttons(true)
 	wall_map_close.show()
 
+func set_map_buttons(compact: bool):
+	if compact:
+		recall_button.set_begin(Vector2(-204,9))
+		recall_button.set_end(Vector2(-47,45))
+		recall_button.add_theme_font_size_override("font_size",14)
+		world_map_gear.set_begin(Vector2(-42,9))
+		world_map_gear.set_end(Vector2(-9,42))
+		return
+	recall_button.set_begin(Vector2(-284,16))
+	recall_button.set_end(Vector2(-76,64))
+	recall_button.add_theme_font_size_override("font_size",17)
+	world_map_gear.set_begin(Vector2(-66,16))
+	world_map_gear.set_end(Vector2(-18,64))
+
 func fit_town_map():
-	camera_focus = Vector3.ZERO
-	view_camera.position = map_offset()
+	camera_focus = Vector3(0,0,-15)
+	view_camera.position = camera_focus+map_offset()
 	view_camera.look_at(camera_focus)
 	view_camera.size = 168.0
 	var corners := PackedVector2Array()
-	for x in [-GROUND_HALF_WIDTH-19.0,GROUND_HALF_WIDTH+19.0]:
-		for z in [-GROUND_HALF_DEPTH-13.0,GROUND_HALF_DEPTH+13.0]:
+	for x in [-GROUND_HALF_WIDTH-13.0,GROUND_HALF_WIDTH+13.0]:
+		for z in [-GROUND_HALF_DEPTH-8.0,GROUND_HALF_DEPTH+8.0]:
 			corners.append(view_camera.unproject_position(Vector3(x,0,z)))
 	var bounds := Rect2(corners[0],Vector2.ZERO)
 	for corner in corners: bounds = bounds.expand(corner)
 	var screen := get_viewport().get_visible_rect().size
-	var scale_to_fit := maxf(bounds.size.x/(screen.x*.89),bounds.size.y/(screen.y*.85))
+	var scale_to_fit := maxf(bounds.size.x/(screen.x*.98),bounds.size.y/(screen.y*.90))
 	view_camera.size *= maxf(1.0,scale_to_fit)
 	wall_map_max_zoom = maxf(view_camera.size*1.15,440.0)
 
@@ -7158,6 +7200,8 @@ func close_wall_map():
 	technology.chart.close()
 	fingers.clear()
 	outer_areas.hide_map_names()
+	town_hud.set_map_view(false)
+	set_map_buttons(false)
 	view_camera.environment = previous_map_environment
 	wall_map_close.hide()
 	stick_base.show()

@@ -68,6 +68,17 @@ func run():
 		check(town.water.river_channel(under_bridge) and not town.water.river_entry(under_bridge),"A bridge crossing triggers the current")
 		check(town.water.river_entry(beyond_bridge),"A new river channel has no current hazard")
 
+	var lake: Vector4 = town.OuterAreas.LAKE
+	var island: Vector4 = town.OuterAreas.MAPLE_ISLET
+	var causeway: Rect2 = town.OuterAreas.MAPLE_CAUSEWAY
+	check(lake.z>=42.0,"Maple Lake lost its expanded shoreline")
+	check(town.OuterAreas.maple_depth(Vector3(lake.x,0,lake.y))>3.0,"Deep water no longer starts a lake recovery")
+	check(town.OuterAreas.maple_depth(Vector3(island.x,0,island.y))==0.0,"The Maple Lake gazebo registered as deep water")
+	for step in range(ceili(causeway.size.x)-1):
+		var crossing := Vector3(causeway.position.x+step+.1,0,causeway.get_center().y)
+		check(not town.water.river_entry(crossing) and town.OuterAreas.maple_depth(crossing)==0.0,
+			"The Maple Lake boardwalk registered as water")
+
 	var fixture: Dictionary = town.capture_progress()
 	var previous: Dictionary = fixture.duplicate(true)
 	previous.land_layout = 8
@@ -96,7 +107,9 @@ func run():
 		if not panel.visible: continue
 		overview += 1
 		check(playable_screen.encloses(panel.get_global_rect()),"A district label is clipped in the overview")
+		check(panel.get_global_rect().size.x<playable_screen.size.x*.16,"A district label hides too much of the map")
 	check(overview==9,"The overview should show the nine district labels from the reference")
+	check(town.town_hud.get_global_rect().size.x<playable_screen.size.x*.20,"The clock panel hides too much of the map")
 	check(labels[3].position.x<labels[10].position.x and labels[3].position.y<labels[10].position.y,
 		"Pinewatch does not render to the upper left")
 	check(labels[6].position.x>labels[10].position.x,"Historic Old Town does not render to the right")
@@ -108,6 +121,7 @@ func run():
 	check(labels[10].position!=label_at,"The Town Center label did not follow map panning")
 	town.close_wall_map()
 	check(labels.all(func(panel): return not panel.visible),"Map labels stayed visible outside the map")
+	check(town.town_hud.scale==Vector2.ONE,"The clock panel did not return to gameplay size")
 	print("World expansion: %d failures" % failures)
 	town.free()
 	quit(0 if failures==0 else 1)
