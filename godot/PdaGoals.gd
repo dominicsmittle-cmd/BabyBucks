@@ -37,6 +37,9 @@ func current_objective() -> int:
 	return NONE
 
 func quest_count() -> int:
+	return pod_link_quest()+1
+
+func pod_link_quest() -> int:
 	return NEW_PART_START+world.adventure.PARTS.size()-FIRST_TOWN_CASE
 
 func part_quest(part: int) -> int:
@@ -44,7 +47,7 @@ func part_quest(part: int) -> int:
 
 func ship_part(id: int) -> int:
 	if id in range(FIRST_TOWN_CASE): return id
-	if id>=NEW_PART_START and id<quest_count(): return id-NEW_PART_START+FIRST_TOWN_CASE
+	if id>=NEW_PART_START and id<pod_link_quest(): return id-NEW_PART_START+FIRST_TOWN_CASE
 	return -1
 
 func discover(id: int, follow_when_idle: bool = false) -> bool:
@@ -66,6 +69,7 @@ func active_quests() -> Array[int]:
 
 func known(id: int) -> bool:
 	if id not in range(quest_count()): return false
+	if id==pod_link_quest(): return world.pod_link.known()
 	var story = world.adventure
 	var part := ship_part(id)
 	if part>=0:
@@ -88,6 +92,7 @@ func known(id: int) -> bool:
 	return bool(discovered&(1<<id)) or story.casebook.state(id-TOWN_START+FIRST_TOWN_CASE).evidence!=0
 
 func quest_name(id: int) -> String:
+	if id==pod_link_quest(): return world.pod_link.TITLE
 	var part := ship_part(id)
 	if part>=0: return world.adventure.PARTS[part]
 	if id==NEIGHBOR_FAVOR: return world.resident_life.favor_title()
@@ -102,6 +107,7 @@ func quest_name(id: int) -> String:
 	return Cases.CASES[id-TOWN_START+FIRST_TOWN_CASE].title
 
 func archive_location(id: int) -> Vector3:
+	if id==pod_link_quest(): return world.escape_pod.hole()
 	var story = world.adventure
 	var part := ship_part(id)
 	if part>=FIRST_TOWN_CASE: return story.recovery_map_target(part)
@@ -118,6 +124,7 @@ func archive_location(id: int) -> Vector3:
 	return story.sites[story.casebook.station_index(index,0)].global_position
 
 func finished(next: int) -> bool:
+	if next==pod_link_quest(): return world.pod_link.linked()
 	var part := ship_part(next)
 	if part>=0: return bool(world.adventure.installed&world.adventure.bit(part))
 	if next==NEIGHBOR_FAVOR: return not world.resident_life.active_favor()
@@ -138,6 +145,7 @@ func case_objective(case_index: int) -> int:
 func objective_details(next: int) -> Dictionary:
 	var story = world.adventure
 	if not known(next): return {"label":"Explore town for leads."}
+	if next==pod_link_quest(): return world.pod_link.details()
 	var index := ship_part(next)
 	if index>=0:
 		var part: String = story.PARTS[index]
@@ -188,7 +196,9 @@ func station_details(site: int) -> Dictionary:
 
 func show_details(next: int):
 	var part := ship_part(next)
-	if part>=0:
+	if next==pod_link_quest():
+		world.pod_link.show_log()
+	elif part>=0:
 		world.adventure.show_lead(part)
 	elif next>=LEGEND_START:
 		world.town_legacy.show_legend(next-LEGEND_START,false)

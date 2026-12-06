@@ -7,6 +7,8 @@ const Day := preload("res://ResidentDay.gd")
 const Trips := preload("res://ResidentTrips.gd")
 const Motion := preload("res://ResidentMotion.gd")
 const MarketStory := preload("res://PlazaMarketStory.gd")
+const Merchant := preload("res://PlazaMerchant.gd")
+const StreetScenes := preload("res://TownStreetScenes.gd")
 
 var failures := 0
 var town: Node3D
@@ -44,6 +46,7 @@ func run():
 	var old_save: Dictionary = town.capture_progress()
 	old_save.erase("resident_life")
 	old_save.erase("plaza_market_story")
+	old_save.erase("street_scenes")
 	check(town.valid_saved_progress(old_save),"A previous build's save needs to load")
 	await check_greetings(life)
 	check_schedules(life)
@@ -57,7 +60,8 @@ func run():
 	check_gestures()
 	check_plaza_market(life)
 	check_plaza_dispute_followup(life)
-	if failures==0: print("Resident routines, decisions, relationships, autonomous favors, plaza market story, saves and gestures passed.")
+	check_street_scenes()
+	if failures==0: print("Resident life, reputation, gestures, plaza disputes, street scenes and save checks passed.")
 	quit(0 if failures==0 else 1)
 
 func resident_prompt(life: Life):
@@ -136,6 +140,15 @@ func check_greetings(life: Life):
 	town.technology.close_panel()
 	check(life.reputation()==0 and life.contact(neighbor.id).trust==1 and not life.credit_recycling(),
 		"Pending reputation, familiarity or the daily limit did not survive reload")
+	var far_side := neighbor.actor.position+Vector3(4.2,0,0)
+	town.teleport_player(far_side)
+	life.look_for_greeting(town.day)
+	resident_prompt(life)
+	check(life.invited==neighbor and life.invitation.visible and not life.can_talk(neighbor),
+		"A friend didn’t wave on approach, or the talk prompt reached too far")
+	town.teleport_player(neighbor.actor.position+Vector3(0,0,.8))
+	resident_prompt(life)
+	check(life.can_talk(neighbor),"Closing the gap didn’t make the friend’s invitation actionable")
 	town.day += 1
 	life.new_day(town.day)
 	check(life.neighborhood_score(Reputation.PLAZA)==2 and life.neighborhood_score(Reputation.STARTER)==1
@@ -397,6 +410,11 @@ func check_social_play(life: Life):
 	# At this time and day the two nearby residents disagree without a quest trigger.
 	town.day = 3
 	check(life.consider_company(from,town.day),"Nearby residents did not interact")
+	life.update_overheard()
+	check(life.overheard.visible and life.overheard.position.x==from.actor.position.x,"No first speaker in the ambient argument")
+	town.clock += Life.SOCIAL_DURATION*.55
+	life.update_overheard()
+	check(life.overheard.visible and life.overheard.position.x==to.actor.position.x,"The second speaker did not answer")
 	check(third.pose==Motion.Pose.LISTEN,"The curious neighbor did not join the conversation")
 	check(life.contact(third.id).heard==Life.Memory.HELPED,"A nearby listener did not pick up gossip")
 	if not check(not life.favor.is_empty(),"The disagreement did not create a favor"): return
@@ -776,3 +794,59 @@ func check_plaza_dispute_followup(life: Life):
 	market.record_argument(2,6,town.day,40.0)
 	check(market.dispute_slots==[2,6] and market.plan==MarketStory.Plan.PENDING and market.market_day==18,
 		"A later live argument could not start a new market story")
+
+func check_street_scenes():
+	var scenes: StreetScenes = town.street_scenes
+	var regular_save: Dictionary = town.capture_progress()
+	scenes.restore({})
+	town.day = 2
+	town.day_time = 43.0
+	town.teleport_player(Vector3(43,0,-12))
+	var tom: Node3D = town.shop_owners[0]
+	tom.show()
+	tom.position = StreetScenes.FLIGHT[0]
+	scenes.tick(.016)
+	if check(scenes.runner.visible and scenes.last_chase_day==2,"The shop chase did not start offscreen on its scheduled day"):
+		var recovered := false
+		for frame in range(140):
+			town.clock += .1
+			scenes.tick(.1)
+			town.update_shop_owners(.1)
+			if scenes.returning and town.clock<scenes.recovery_ends:
+				recovered = recovered or scenes.carton.visible and tom.get_meta("resident_pose")==Motion.Pose.REPAIR
+		check(recovered,"Tom did not recover the dropped carton")
+		check(not scenes.runner.visible and not scenes.carton.visible and scenes.tom_step<0,
+			"The chase did not clear its actors and return Tom to his routine")
+		scenes.tick(.016)
+		check(not scenes.runner.visible,"The chase repeated on the same visit")
+	var merchant: Merchant = town.plaza_merchant
+	town.day_time = Merchant.OPEN-Merchant.SETUP_TIME*.5
+	merchant.update(.016)
+	check(merchant.stand.visible and not merchant.is_open() and merchant.awning.scale.z<1.0
+		and merchant.merchant.get_meta("resident_pose")==Motion.Pose.WORK,"Rowe did not set up before opening")
+	town.day_time = Merchant.OPEN
+	merchant.update(.016)
+	check(merchant.is_open() and merchant.sign.visible and is_equal_approx(merchant.awning.scale.z,1.0),"Rowe did not open the unpacked cart")
+	town.day_time = Merchant.CLOSE+Merchant.SETUP_TIME+Merchant.TRAVEL
+	merchant.update(.016)
+	check(not merchant.stand.visible and not merchant.is_open(),"The merchant stayed after packing up")
+	town.day = 3
+	town.day_time = 36.0
+	scenes.tick(.016)
+	if check(is_instance_valid(scenes.van) and town.traffic.has(scenes.van) and scenes.last_van_day==3,
+		"The unmarked van did not join civilian traffic on its scheduled day"):
+		var vehicle := scenes.van
+		var before := vehicle.position
+		town.advance_traffic(vehicle,.5)
+		check(vehicle.position.x<before.x and is_equal_approx(vehicle.position.z,3.6),"The van failed to follow its highway lane")
+		vehicle.position.x = -town.TRAFFIC_EDGE+.2
+		town.advance_traffic(vehicle,.5)
+		check(not town.traffic.has(vehicle) and vehicle.is_queued_for_deletion(),"The passing van did not leave town")
+	var save: Dictionary = town.capture_progress()
+	regular_save.street_scenes = save.street_scenes
+	check(town.valid_saved_progress(regular_save),"The first Living World save did not validate")
+	regular_save.street_scenes = {"van":regular_save.day+1}
+	check(not town.valid_saved_progress(regular_save),"A street scene from a future day survived validation")
+	scenes.restore(save.street_scenes)
+	scenes.tick(.016)
+	check(scenes.last_chase_day==2 and scenes.last_van_day==3 and not is_instance_valid(scenes.van),"Restoring replayed a completed street scene")

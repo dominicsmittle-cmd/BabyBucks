@@ -115,13 +115,14 @@ static func advance(world: Node3D, actor: Node3D, outing: Outing, clock: float, 
 		return false
 	var step := offset.limit_length(pace*delta)
 	var next: Vector3 = world.solid_walk(from,step)
-	var moved := next.distance_to(from)>.0005
+	var distance := next.distance_to(from)
+	var moved := distance>.0005
 	actor.position = next
 	if moved:
 		actor.rotation.y = lerp_angle(actor.rotation.y,atan2(offset.x,offset.z),minf(1.0,delta*8.0))
 	outing.blocked_time = 0.0 if moved else outing.blocked_time+delta
 	if outing.blocked_time>=1.6 and outing.direction>0: turn_back(outing)
-	world.animate_walking_pose(actor,sin(clock*8.5)*.53 if moved else 0.0)
+	world.animate_npc_stride(actor,distance,delta)
 	return false
 
 static func at_destination(outing: Outing) -> bool:

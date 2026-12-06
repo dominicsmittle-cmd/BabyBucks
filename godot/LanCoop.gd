@@ -5,9 +5,11 @@ const Progress := preload("res://LanCoopProgress.gd")
 const Lots := preload("res://LanCoopLots.gd")
 const Menu := preload("res://MenuCard.gd")
 const Appearance := preload("res://AppearanceMenu.gd")
+const Economy := preload("res://TownEconomy.gd")
 const PlayerArt := preload("res://PlayerCharacter.gd")
 const GobkitCast := preload("res://GobkitCast.gd")
 const Plaza := preload("res://CommunityPlaza.gd")
+const OfflineResident := preload("res://LanCoopOfflineResident.gd")
 const WORLD_INTERVAL := .25
 const CHECKPOINT_INTERVAL := 8.0
 const SEND_INTERVAL := 1.0/20.0
@@ -17,6 +19,8 @@ const TELEPORT_DISTANCE_SQUARED := 16.0
 
 var session := Session.new()
 var lots := Lots.new()
+var offline_resident := OfflineResident.new()
+var shared_pod_link := false
 var world: Node3D
 var root: Control
 var menu: Menu
@@ -67,6 +71,7 @@ func setup(game: Node3D, hud: Control):
 	world = game
 	root = hud
 	lots.setup(game)
+	offline_resident.setup(game,dress_avatar)
 	game_button = Button.new()
 	root.add_child(game_button)
 	game_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -227,7 +232,7 @@ func tick(delta: float):
 	if session.state != Session.State.PLAYING and playing():
 		if session.hosting: world.save_progress(true)
 		end_play()
-		world.show_notice(session.notice)
+		world.show_notice("Player 2 is back at their lot." if is_instance_valid(offline_resident.actor) and session.hosting else session.notice)
 		if host_closing or quit_after_leaving: finish_leave()
 	if playing():
 		update_remote(delta)
@@ -309,6 +314,8 @@ func begin_host():
 	send_host(true)
 
 func begin_play():
+	offline_resident.clear()
+	shared_pod_link = false
 	menu.hide()
 	world.stop_player_input()
 	game_button.show()
@@ -338,6 +345,7 @@ func end_play():
 	remote.hide()
 	remote.queue_free()
 	remote = null
+	shared_pod_link = false
 	remote_art = null
 	remote_character = null
 	remote_look.clear()
@@ -353,8 +361,26 @@ func end_play():
 		if solo_in_crash: world.escape_pod.start_crash()
 		solo_in_crash = false
 		solo_progress.clear()
+	else:
+		sync_offline_resident()
 	game_button.visible = session.hosting
 	leaving = false
+
+func sync_offline_resident():
+	var partner: Dictionary = world.coop_player_two
+	if playing() or not partner.get("landed",false):
+		offline_resident.clear()
+		return
+	var profile: Dictionary = partner.character
+	var base: Array = profile.get("disguise_indices",world.save_defaults.disguise_indices)
+	var colors := base+[profile.get("eye_color_index",0),profile.get("shoe_color_index",0)]
+	Economy.colors_for_outfit(colors,profile.get("town_economy",{}).get("outfit",-1))
+	var hat: int = profile.get("hat_equipped",-1)
+	if hat not in range(world.hat_names.size()) or not profile.get("hat_owned",[]).has(hat): hat = -1
+	var look := PackedByteArray([profile.get("appearance_preset",0)])
+	look.append_array(PackedByteArray(colors))
+	look.append(hat+1)
+	offline_resident.move_in(look,lots.other_bounds,partner.lot,profile.get("starter_home",true))
 
 func hide_solo_plaza_residents():
 	var plaza_sidewalks := Plaza.AREA.grow(2.0)
@@ -386,6 +412,7 @@ func send_host(initial: bool = false, ack: int = 0, award: Dictionary = {}, fina
 	lots.show_other(lot_index,lots.property(partner))
 	var data := {"day":world.day,"time":world.day_time,"rain":world.rain_today,"quests":Progress.capture(world),
 		"plaza_market_story":world.plaza_market_story.snapshot(),
+		"pod_link":world.pod_link.linked(),
 		"home":lots.property(host_home),"ack":ack,"award":award,"final":final,"saved":saved,
 		"dog_leader":dog_leader,"dog_at":world.town_activities.dog.position}
 	if initial:
@@ -479,6 +506,7 @@ func receive_host(data: Dictionary):
 		world.day = day-1
 		world.apply_day_advance()
 	world.day_time = time
+	shared_pod_link = data.get("pod_link",false)==true
 	world.rain_today = rain
 	world.plaza_market_story.restore(plaza_market)
 	world.refresh_day_hud()
@@ -568,8 +596,10 @@ func update_remote(delta: float):
 	var look := pose.slice(18,25)
 	if remote_look != look:
 		for child in remote.get_children():
-			child.hide()
+			remote.remove_child(child)
 			child.queue_free()
+		remote.remove_meta("gobkit_character")
+		remote.remove_meta("gobkit_model")
 		remote_character = null
 		remote_art = null
 		if not dress_remote(look): return
@@ -597,29 +627,36 @@ func update_remote(delta: float):
 		remote_art.animate(delta,remote_stride,moving)
 
 func dress_remote(look: PackedByteArray) -> bool:
+	var model := dress_avatar(remote,look,"Player 2" if session.hosting else "Player 1")
+	if model.is_empty(): return false
+	remote_character = model.rig
+	remote_art = model.art
+	if remote_character: remote_character.set_process(false)
+	return true
+
+func dress_avatar(actor: Node3D, look: PackedByteArray, caption: String) -> Dictionary:
 	var preset := look[0]
 	var hat := look[6]-1
 	if preset >= Appearance.PRESETS.size() or hat >= world.hat_names.size():
-		return false
+		return {}
 	var colors: Array[Color] = []
 	for i in range(Appearance.COLORS.size()):
 		if look[1+i] >= Appearance.COLORS[i].size():
-			return false
+			return {}
 		colors.append(Appearance.COLORS[i][look[1+i]])
-	var character: GobkitCast.Character = world.gobkit_cast.dress(remote,"player",preset)
+	var character: GobkitCast.Character = world.gobkit_cast.dress(actor,"player",preset)
+	var art: PlayerArt
 	var hat_mount: Node3D
 	if character:
-		remote_character = character
-		remote_character.set_process(false)
 		character.set_wardrobe(colors)
 		hat_mount = character.hat_mount
 	else:
-		remote_art = PlayerArt.new()
-		var design := remote_art.build(remote,world.character_art)
+		art = PlayerArt.new()
+		var design := art.build(actor,world.character_art)
 		for i in range(colors.size()):
 			for part: MeshInstance3D in design.parts[i]:
 				part.material_override.albedo_color = colors[i]
-		hat_mount = remote_art.head
+		hat_mount = art.head
 	if hat >= 0:
 		var hat_node := Node3D.new()
 		hat_mount.add_child(hat_node)
@@ -627,7 +664,7 @@ func dress_remote(look: PackedByteArray) -> bool:
 			hat_node.position = Vector3(-.006,.257,-.018)
 		world.make_hat(hat_node,hat)
 	var nameplate := Label3D.new()
-	nameplate.text = "Player 2" if session.hosting else "Player 1"
+	nameplate.text = caption
 	nameplate.position.y = 2.18
 	nameplate.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	nameplate.font_size = 32
@@ -635,5 +672,5 @@ func dress_remote(look: PackedByteArray) -> bool:
 	nameplate.modulate = Color("#fff1d1")
 	nameplate.outline_modulate = Color("#382a22")
 	nameplate.outline_size = 8
-	remote.add_child(nameplate)
-	return true
+	actor.add_child(nameplate)
+	return {"rig":character,"art":art}
