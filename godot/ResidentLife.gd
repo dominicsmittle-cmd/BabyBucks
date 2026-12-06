@@ -26,6 +26,8 @@ const NEWS_HOPS := 2
 const MAX_REPUTATION := Reputation.MAX_SCORE
 const WAVE_COOLDOWN := 3.0
 const INVITATION_WINDOW := 8.0
+const GREETING_RANGE := 5.2
+const OVERHEAR_RANGE := 7.0
 const REPUTATION_NEEDED := [0,4,2,5,3,0,5,3,2,3,2]
 const GOALS := [Goal.BELONGING,Goal.PEACE,Goal.NOVELTY,Goal.PEACE,Goal.LIVELIHOOD,Goal.PEACE,
 	Goal.PEACE,Goal.LIVELIHOOD,Goal.LIVELIHOOD,Goal.LIVELIHOOD,Goal.NOVELTY]
@@ -105,6 +107,10 @@ var invited: Resident
 var invitation_ends := 0.0
 var next_call := 0.0
 var invitation: Label3D
+var overheard: Label3D
+var overheard_pair: Array[Resident] = []
+var overheard_lines := PackedStringArray()
+var overheard_until := 0.0
 
 func register(actor: Node3D, house: int, member: int, route: PackedVector3Array):
 	var citizen := Resident.new()
@@ -141,6 +147,8 @@ func setup(game: Node3D):
 	invitation = world.town_activities.label_at(world,Vector3.ZERO,"",36)
 	invitation.modulate = Color("#fff1bf")
 	invitation.hide()
+	overheard = world.town_activities.label_at(world,Vector3.ZERO,"",31)
+	overheard.hide()
 
 func display_name(citizen: Resident) -> String:
 	return citizen.actor.get_meta("resident_name","Neighbor")
@@ -167,18 +175,33 @@ func update_choices(day: int, time: float, raining: bool, delta: float):
 		citizen.stress = clampi(-rapport-citizen.mood+int(raining)+int(citizen.hunger>=.76),0,5)
 		citizen.purpose = choose_need(citizen,day,time,raining)
 	if time<12.0 or time>=79.0: return
+	look_for_greeting(day)
 	# Inspect a few residents on each pass, rather than comparing every pair every frame.
 	for i in range(mini(8,residents.size())):
 		var citizen := residents[social_cursor]
 		social_cursor = (social_cursor+1)%residents.size()
 		var near_player := citizen.actor.position.distance_squared_to(world.alien.position)<=32.0*32.0
 		if not near_player and posmod(int(time*3.0)+citizen.household,6)!=0: continue
-		if near_player and greet_player(citizen,day): continue
 		if consider_company(citizen,day): break
+
+func look_for_greeting(day: int):
+	if invited or world.clock<next_call or not world.town_activities.town_ready() or not world.technology.outdoor_safe(): return
+	var best := -INF
+	var nearest: Resident
+	for citizen in residents:
+		var distance := citizen.actor.position.distance_squared_to(world.alien.position)
+		if distance>GREETING_RANGE*GREETING_RANGE or citizen.greeted_day==day or not can_meet(citizen): continue
+		var trust := int(contact(citizen.id).trust)
+		var score := trust*(GREETING_RANGE*GREETING_RANGE+1.0)-distance
+		if score<=best or (trust<1 and neighborhood_score(citizen.neighborhood)<2): continue
+		if favor_contact(citizen) or not open_to_chat(citizen) or not reachable(citizen,GREETING_RANGE): continue
+		nearest = citizen
+		best = score
+	if nearest: greet_player(nearest,day)
 
 func greet_player(citizen: Resident, day: int) -> bool:
 	if invited or world.clock<next_call or citizen.greeted_day==day: return false
-	if not reachable(citizen,4.5) or not can_meet(citizen) or not open_to_chat(citizen): return false
+	if not reachable(citizen,GREETING_RANGE) or not can_meet(citizen) or not open_to_chat(citizen): return false
 	if neighborhood_score(citizen.neighborhood)<2 and int(contact(citizen.id).trust)<1: return false
 	if favor_contact(citizen): return false
 	citizen.greeted_day = day
@@ -561,7 +584,49 @@ func consider_company(first: Resident, day: int) -> bool:
 	if (argument or checking_in) and favor.is_empty() and last_favor_day<day:
 		var kind := FavorKind.CHECK_IN if checking_in else (FavorKind.NOISE if event%2==0 else FavorKind.CLEAR_PATH)
 		open_favor(first,second,kind,day)
+	if argument:
+		var subject := event%2
+		stage_overheard(first,second,
+			["Could you keep it down?","It’s the middle of the day!"] if subject==0
+			else ["The path is blocked again.","I was just about to clear it!"])
+	elif making_up or checking_in or relation==Bonds.Status.FRIEND:
+		stage_overheard(first,second,["How have you been?","Better now that we’ve talked."] if making_up
+			else ["Good to see you out.","I’ll see you around."])
 	return true
+
+func stage_overheard(first: Resident, second: Resident, lines: PackedStringArray):
+	var here: Vector3 = world.alien.position
+	var distance := minf(first.actor.position.distance_squared_to(here),second.actor.position.distance_squared_to(here))
+	if distance>15.0*15.0: return
+	if not overheard_pair.is_empty() and world.clock<overheard_until:
+		var current := minf(overheard_pair[0].actor.position.distance_squared_to(here),overheard_pair[1].actor.position.distance_squared_to(here))
+		if current<=OVERHEAR_RANGE*OVERHEAR_RANGE or current<=distance: return
+	overheard_pair = [first,second]
+	overheard_lines = lines
+	overheard_until = world.clock+SOCIAL_DURATION
+
+func update_overheard():
+	overheard.hide()
+	if overheard_pair.is_empty(): return
+	if world.clock>=overheard_until:
+		overheard_pair.clear()
+		return
+	if not world.town_activities.town_ready() or not world.technology.outdoor_safe(): return
+	var beat := int(overheard_until-world.clock<SOCIAL_DURATION*.5)
+	var speaker := overheard_pair[beat]
+	if not reachable(speaker,OVERHEAR_RANGE): return
+	if speaker.face!=overheard_pair[1-beat].actor or world.clock>=speaker.hold_until: return
+	overheard.text = overheard_lines[beat]
+	overheard.position = speaker.actor.position+Vector3(0,2.65,0)
+	overheard.show()
+
+func react_to_chase(runner: Node3D):
+	for citizen in residents:
+		if citizen.actor.position.distance_squared_to(runner.position)>6.0*6.0: continue
+		if not can_meet(citizen) or not world.police_has_sight(citizen.actor.position,runner.position): continue
+		affect(citizen,-1)
+		hold(citizen,2.4,Motion.Pose.STARTLED,runner)
+		break
 
 func choose_company(first: Resident, day: int) -> Resident:
 	var next: Resident
@@ -664,6 +729,8 @@ func new_day(day: int):
 		if day-int(resolutions[id].day)>RESOLUTION_AGE: resolutions.erase(id)
 	neighborhood_reputation.advance(day)
 	invited = null
+	overheard_pair.clear()
+	overheard.hide()
 	invitation_ends = 0.0
 	next_call = 0.0
 	for citizen in residents:
@@ -787,7 +854,9 @@ func offer_dialogue():
 	invitation.hide()
 	var outdoors: bool = world.town_activities.town_ready() and world.technology.outdoor_safe()
 	requests.sync(favor,not favor.is_empty() and favor.stage==Favor.SEARCH,outdoors)
-	if invited and (world.clock>=invitation_ends or not reachable(invited,4.8)): invited = null
+	if invited and (world.clock>=invitation_ends or not reachable(invited,GREETING_RANGE+.35)):
+		if invited.face==world.alien and invited.pose==Motion.Pose.WAVE: invited.hold_until = world.clock
+		invited = null
 	if world.town_activities.prompt_offered or not outdoors or world.adventure.action.visible: return
 	if not favor.is_empty() and favor.stage==Favor.SEARCH:
 		var item := requests.nearby_item(favor,world.alien.position)
@@ -795,6 +864,7 @@ func offer_dialogue():
 			world.town_activities.offer("Pick up "+requests.marker_name(favor).to_lower(),collect_request_item.bind(item))
 			return
 	call_over_for_favor()
+	if invited and not reachable(invited): show_invitation(invited)
 	var selected: Resident
 	var best := INF
 	for citizen in residents:
@@ -810,14 +880,18 @@ func offer_dialogue():
 	if not selected: return
 	var name := display_name(selected)
 	if can_talk(selected):
-		invitation.position = selected.actor.position+Vector3(0,2.65,0)
-		invitation.text = "Over here!" if favor_contact(selected) else "Has a moment"
-		if not favor_contact(selected) and int(contact(selected.id).trust)>=1:
-			invitation.text = "Good to see you!"
-		invitation.show()
+		show_invitation(selected)
 		world.town_activities.offer("Talk to "+name,talk.bind(selected),"talk/"+selected.id)
 	elif selected.wave_after<=world.clock:
 		world.town_activities.offer("Wave to "+name,wave_to.bind(selected),"wave/"+selected.id)
+
+func show_invitation(citizen: Resident):
+	if overheard.visible: return
+	invitation.position = citizen.actor.position+Vector3(0,2.65,0)
+	invitation.text = "Over here!" if favor_contact(citizen) else "Has a moment"
+	if not favor_contact(citizen) and int(contact(citizen.id).trust)>=1:
+		invitation.text = "Good to see you!"
+	invitation.show()
 
 func collect_request_item(index: int):
 	if favor.is_empty() or favor.stage!=Favor.SEARCH or not world.town_activities.town_ready() 		or not world.technology.outdoor_safe() or index!=requests.nearby_item(favor,world.alien.position): return
@@ -840,6 +914,7 @@ func call_over_for_favor():
 	var key := str(favor.day)+"/"+str(favor.from)
 	if key==favor_cue: return
 	var sender: Resident = by_id[favor.from]
+	if world.clock<overheard_until and overheard_pair.has(sender): return
 	var actor := sender.actor
 	if not actor.visible or actor.position.distance_squared_to(world.alien.position)>7.4*7.4: return
 	if not world.police_has_sight(actor.position,world.alien.position): return

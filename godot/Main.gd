@@ -4,6 +4,7 @@ var walkers: Array[Node3D] = []
 const ResidentLife := preload("res://ResidentLife.gd")
 const ResidentMotion := preload("res://ResidentMotion.gd")
 var resident_life := ResidentLife.new()
+var street_scenes := preload("res://TownStreetScenes.gd").new()
 var traffic: Array[Node3D] = []
 var side_route := Curve3D.new()
 var clock := 0.0
@@ -471,6 +472,7 @@ func _ready():
 			ball(Vector3(0,.86,-.28),Vector3(.48,.58,.28),hat_color,person)
 	setup_alien()
 	resident_life.setup(self)
+	street_scenes.setup(self)
 	plaza_market_story.setup(self)
 	soundscape = Soundscape.new()
 	add_child(soundscape)
@@ -484,6 +486,8 @@ func _ready():
 func _process(delta):
 	lan_coop.tick(delta)
 	town_activities.begin_prompt_frame()
+	street_scenes.hide_cues()
+	resident_life.overheard.hide()
 	if lan_coop.controls_game():
 		town_activities.hide_prompt()
 		town_activities.hide_outdoor_actors()
@@ -514,7 +518,9 @@ func _process(delta):
 	plaza_market_story.update_view()
 	town_activities.tick(delta)
 	soundscape.offer_tower()
+	resident_life.update_overheard()
 	resident_life.offer_dialogue()
+	street_scenes.update_cues()
 	town_activities.finish_prompt_frame()
 	odd_jobs.animate(delta)
 	yard_sales.update_sign()
@@ -659,10 +665,22 @@ func seed_frontage_traffic():
 		var dir := 1.0 if i%2==0 else -1.0
 		spawn_civilian_car(dir,[-87.0,72.0,-42.0,143.0][i],i,i%3)
 
-func spawn_civilian_car(dir: float, x: float, model: int, purpose: int) -> Node3D:
+func spawn_civilian_car(dir: float, x: float, model: int, purpose: int, unmarked: bool = false) -> Node3D:
 	var car := Node3D.new()
 	add_child(car)
-	if not imported_prop(TRAFFIC_MODELS[model],Vector3.ZERO,3.1,car):
+	if unmarked:
+		var paint := Color("#2e343b")
+		room_piece(car,Vector3(0,.62,0),Vector3(1.52,.90,3.1),paint)
+		room_piece(car,Vector3(0,1.14,-.15),Vector3(1.45,.66,2.65),paint)
+		room_piece(car,Vector3(0,1.22,1.18),Vector3(1.26,.37,.045),Color("#54666d"))
+		room_piece(car,Vector3(.73,1.19,.70),Vector3(.055,.33,.84),Color("#394951"))
+		room_piece(car,Vector3(-.73,1.19,.70),Vector3(.055,.33,.84),Color("#394951"))
+		for side in [-1.0,1.0]:
+			room_piece(car,Vector3(side*.54,.63,1.56),Vector3(.27,.16,.06),Color("#eee2bd"))
+			room_piece(car,Vector3(side*.59,.70,-1.56),Vector3(.17,.25,.06),Color("#943a3e"))
+			for axle in [-1.0,1.0]:
+				ball(Vector3(side*.75,.23,axle),Vector3(.26,.54,.54),Color("#1d2125"),car)
+	elif not imported_prop(TRAFFIC_MODELS[model],Vector3.ZERO,3.1,car):
 		room_piece(car,Vector3(0,.46,0),Vector3(1.40,.65,2.88),Color("#a57351"))
 		room_piece(car,Vector3(0,.91,-.12),Vector3(1.11,.44,1.32),Color("#81999a"))
 	car.position = Vector3(x,.18,5.8 if dir>0 else 3.6)
@@ -683,16 +701,20 @@ func update_civilian_traffic(delta: float):
 	if traffic_spawn_timer>0 or traffic.size()>=9: return
 	var dir := 1.0 if randf()<.5 else -1.0
 	var x := -dir*TRAFFIC_PORTAL
-	for car in traffic:
-		if absf(car.position.x-x)<13 and float(car.get_meta("dir"))==dir:
-			traffic_spawn_timer = 2.0
-			return
+	if not traffic_entry_clear(dir,x):
+		traffic_spawn_timer = 2.0
+		return
 	var purpose := 0
 	var roll := randf()
 	if roll>.58: purpose = 1
 	if roll>.84: purpose = 2
 	spawn_civilian_car(dir,x,randi_range(0,TRAFFIC_MODELS.size()-1),purpose)
 	traffic_spawn_timer = randf_range(9.0,16.0)
+
+func traffic_entry_clear(direction: float, x: float) -> bool:
+	for car in traffic:
+		if absf(car.position.x-x)<13.0 and float(car.get_meta("dir"))==direction: return false
+	return true
 
 func build_town_exits():
 	for side in [-1.0,1.0]:
@@ -1535,6 +1557,7 @@ func update_local_residents(delta: float):
 		if citizen and resident_life.paused(citizen,delta): continue
 		var wait: float = p.get_meta("wait")
 		if wait > 0:
+			animate_walking_pose(p,0.0)
 			p.set_meta("wait",wait-delta)
 			continue
 		var j: int = p.get_meta("waypoint")
@@ -1551,18 +1574,15 @@ func update_local_residents(delta: float):
 		target = pedestrian_target(p.position,target)
 		var movement := target-p.position
 		if movement.length() < .08:
+			animate_walking_pose(p,0.0)
 			if p.position.distance_to(route[j])>.15: continue
 			p.set_meta("waypoint",(j+1)%route.size())
 			p.set_meta("wait",1.5+float(i%5)*.5 if j==0 else .6)
 			if citizen: resident_life.pause_at(citizen,route,j)
 			continue
-		p.rotation.y = lerp_angle(p.rotation.y,atan2(movement.x,movement.z),minf(delta*7.0,1.0))
 		var pace := resident_life.pace(citizen) if citizen else 2.2
 		if float(p.get_meta("flee_until",0.0))>clock: pace = 4.0
-		p.position = p.position.move_toward(target,delta*pace)
-		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
-		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
-		sync_cozy_arms(p)
+		walk_npc(p,target,delta,pace,.075)
 
 func update_resident_return(person: Node3D, route: PackedVector3Array, delta: float, pace: float = 3.5):
 	if not person.visible: return
@@ -1983,7 +2003,7 @@ func update_shop_owners(delta: float):
 		if not is_instance_valid(p): continue
 		shop_labels[i].text = ["Tom","Larry"][i]
 		if i==0 and not shop_owned[i]:
-			update_tom(p,delta)
+			if not street_scenes.move_tom(p,delta): update_tom(p,delta)
 			continue
 		var target: Vector3 = shop_home[i]
 		if shop_owned[i]:
@@ -3209,6 +3229,7 @@ func update_alien(delta: float):
 		plaza_market_story.advance(day,day_time)
 	update_wild_edges(delta)
 	update_civilian_traffic(delta)
+	street_scenes.tick(delta)
 	update_sanitation(delta)
 	update_office(delta)
 	update_local_residents(delta)
@@ -3256,9 +3277,10 @@ func update_alien(delta: float):
 			return
 		alien.position.y = ground_height(alien.position)
 		alien.rotation.y = lerp_angle(alien.rotation.y,atan2(direction_3d.x,direction_3d.z),minf(delta*14,1))
-		var cadence := 5.2 if water.wet() else (7.5 if sneaking else (15.0 if alien_running else 9.0))
-		alien_stride += delta*cadence*motion.length()
-		animate_walking_pose(alien,sin(alien_stride)*.65)
+		var distance := Vector2(alien.position.x-previous_player_position.x,alien.position.z-previous_player_position.z).length()
+		alien_stride += distance*(2.7 if alien_running else 3.25)
+		var effort := minf(1.0,distance/maxf(.001,delta*speed))
+		animate_walking_pose(alien,sin(alien_stride)*.65*effort)
 	else:
 		animate_walking_pose(alien,0.0)
 	recovery_time = maxf(0,recovery_time-delta)
@@ -3327,7 +3349,7 @@ func update_alien(delta: float):
 	update_daylight()
 	update_community()
 	weekly_market.update()
-	plaza_merchant.update()
+	plaza_merchant.update(delta)
 	update_fishing(delta)
 	check_business_door(delta,direction_3d)
 
@@ -4101,20 +4123,24 @@ func update_emergency(delta: float):
 			traffic_impact.begin(car.position,randf()<.5)
 			break
 
-func walk_npc(person: Node3D, target: Vector3, delta: float, pace: float = 2.8) -> bool:
+func walk_npc(person: Node3D, target: Vector3, delta: float, pace: float = 2.8, arrival: float = .12) -> bool:
 	var motion := target - person.position
-	if motion.length() <= .12:
-		person.get_node("LeftLeg").rotation.x = 0
-		person.get_node("RightLeg").rotation.x = 0
-		sync_cozy_arms(person)
+	if motion.length_squared()<=arrival*arrival:
+		animate_walking_pose(person,0.0)
 		return true
-	person.position = person.position.move_toward(target, delta * pace)
-	person.rotation.y = atan2(motion.x, motion.z)
-	var stride := sin(clock * 4.0 * pace) * .55
-	person.get_node("LeftLeg").rotation.x = stride
-	person.get_node("RightLeg").rotation.x = -stride
-	sync_cozy_arms(person)
+	var before := person.position
+	person.position = before.move_toward(target,delta*pace)
+	person.rotation.y = lerp_angle(person.rotation.y,atan2(motion.x,motion.z),minf(1.0,delta*9.0))
+	animate_npc_stride(person,before.distance_to(person.position),delta)
 	return false
+
+func animate_npc_stride(person: Node3D, distance: float, delta: float):
+	var speed := distance/maxf(.001,delta)
+	var run := smoothstep(3.1,5.2,speed)
+	var phase := fposmod(float(person.get_meta("foot_phase",0.0))+distance*lerpf(3.8,2.9,run),TAU)
+	person.set_meta("foot_phase",phase)
+	var swing := sin(phase)*lerpf(.52,.76,run)*smoothstep(.09,2.2,speed)
+	animate_walking_pose(person,swing)
 
 var mafia_chasing := false
 var mafia_loiter := 0.0
@@ -5206,6 +5232,8 @@ func apply_day_advance():
 	day += 1
 	plaza_market_story.advance(day,day_time)
 	resident_life.new_day(day)
+	street_scenes.reset_chase()
+	plaza_merchant.update()
 	town_legacy.next_day()
 	yard_sales.refresh()
 	odd_jobs.stop_horns()
@@ -6985,7 +7013,7 @@ const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fish
 
 func capture_progress() -> Dictionary:
 	var progress := {"shop_life":shop_life.snapshot(),"lot_fixtures":lot.fixtures,
-		"resident_life":resident_life.snapshot(),
+		"resident_life":resident_life.snapshot(),"street_scenes":street_scenes.snapshot(),
 		"plaza_market_story":plaza_market_story.snapshot(),
 		"town_activities":town_activities.snapshot(),"town_legacy":town_legacy.snapshot(),
 		"odd_jobs":odd_jobs.snapshot(),"yard_sales":yard_sales.snapshot(),
@@ -7066,6 +7094,7 @@ func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not town_activities.valid_snapshot(progress.get("town_activities",{}),progress.day): return false
 	if not resident_life.valid_snapshot(progress.get("resident_life",{}),progress.day): return false
+	if not street_scenes.valid_snapshot(progress.get("street_scenes",{}),progress.day): return false
 	if not plaza_market_story.valid_snapshot(progress.get("plaza_market_story",{}),progress.day): return false
 	if not town_legacy.valid_snapshot(progress.get("town_legacy",{}),progress.day): return false
 	if not odd_jobs.valid_snapshot(progress.get("odd_jobs",{}),progress.day,progress.get("wet_boots",0)): return false
@@ -7337,6 +7366,7 @@ func restore_progress(progress: Dictionary):
 	shop_life.restore(progress.get("shop_life",{}))
 	town_activities.restore(progress.get("town_activities",{}))
 	resident_life.restore(progress.get("resident_life",{}))
+	street_scenes.restore(progress.get("street_scenes",{}))
 	plaza_market_story.restore(progress.get("plaza_market_story",{}))
 	town_legacy.restore(progress.get("town_legacy",{}))
 	odd_jobs.restore(progress.get("odd_jobs",{}))
