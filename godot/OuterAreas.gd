@@ -178,7 +178,7 @@ static func build_land(world: Node3D, half_width: float, half_depth: float):
 	var terrain: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
 	var material := terrain.material_override as StandardMaterial3D
 	world.landscape.land_material = material
-	material.albedo_texture = world.landscape.terrain_texture(half_width,half_depth)
+	material.albedo_texture = world.landscape.terrain_texture()
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -230,6 +230,7 @@ func build(world: Node3D):
 		access_roads.append(curve)
 		world.town_strip(curve.get_baked_points(),3.35,.084,Color("#c3b49e"))
 		world.town_strip(curve.get_baked_points(),2.45,.17,Color("#515462"))
+	await world.startup_step(55,"Building Westwood")
 	Westwood.build_estate(world)
 	market_road = preload("res://WestwoodMarket.gd").build(world,access_roads[0])
 	world.town_strip(PackedVector3Array([Westwood.FRONT_GATE+Vector3(0,0,4),Westwood.FRONT_GATE]),2.35,.182,Color("#515462"))
@@ -243,11 +244,16 @@ func build(world: Node3D):
 	park_road.add_point(Vector3(74,0,75))
 	world.town_strip(park_road.get_baked_points(),2.08,.095,Color("#b5ada0"))
 	world.town_strip(park_road.get_baked_points(),1.90,.16,Color("#515462"))
+	await world.startup_step(57,"Building Eastbank")
 	build_forgotten_town(world)
+	await world.startup_step(58,"Building Maple Lake")
 	build_maple_lake(world)
+	await world.startup_step(59,"Building Pinewatch Forest")
 	build_forest(world)
 	NorthsideCliffs.build(world)
+	await world.startup_step(60,"Building the quarry and Old Town")
 	expansion.build(world,access_roads[0],market_road,access_roads[2])
+	await world.startup_step(61,"Preparing the outskirts")
 	build_outskirts(world)
 	var positions := [Vector3(-131,10,-112)+Westwood.OFFSET,Vector3(177,7,-148),Vector3(35,7,112),Vector3(162,7,145),NorthsideCliffs.LOOKOUT+Vector3(0,16,0),Vector3(30,8,132)+Southside.OFFSET]
 	positions.append_array(WestDistricts.MAP_POSITIONS)

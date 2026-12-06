@@ -1,5 +1,11 @@
 extends Node3D
 
+signal startup_progress(percent: int, stage: String)
+signal startup_finished
+
+const STARTUP_FRAME_BUDGET_MS := 28
+var startup_frame_started := 0
+
 var walkers: Array[Node3D] = []
 const ResidentLife := preload("res://ResidentLife.gd")
 const ResidentMotion := preload("res://ResidentMotion.gd")
@@ -174,15 +180,18 @@ func mesh_at(mesh: Mesh, p: Vector3, tint: Color, parent: Node3D = self) -> Mesh
 	if parent.has_meta("no_character_shadow") or (parent.get_parent() is Node3D and parent.get_parent().has_meta("no_character_shadow")):
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = tint
-	mat.roughness = 1.0
-	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
-	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	if mesh is BoxMesh and mesh.size.x > 100 and mesh.size.z > 100:
-		mat.albedo_texture = surface_texture(tint)
-		mat.uv1_scale = Vector3(24,24,24)
-	node.material_override = district_art.surface("asphalt",tint) if tint==DistrictArt.ASPHALT else mat
+	if tint == DistrictArt.ASPHALT:
+		node.material_override = district_art.surface("asphalt",tint)
+	else:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = tint
+		mat.roughness = 1.0
+		mat.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
+		mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		if mesh is BoxMesh and mesh.size.x > 100 and mesh.size.z > 100:
+			mat.albedo_texture = surface_texture(tint)
+			mat.uv1_scale = Vector3(24,24,24)
+		node.material_override = mat
 	parent.add_child(node)
 	node.position = p
 	return node
@@ -190,12 +199,12 @@ func mesh_at(mesh: Mesh, p: Vector3, tint: Color, parent: Node3D = self) -> Mesh
 var box_meshes: Dictionary = {}
 var ball_mesh := SphereMesh.new()
 
-func box(p: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
+func box(p: Vector3, dimensions: Vector3, tint: Color, parent: Node3D = self) -> MeshInstance3D:
 	if not box_meshes.has(dimensions):
 		var mesh := BoxMesh.new()
 		mesh.size = dimensions
 		box_meshes[dimensions] = mesh
-	return mesh_at(box_meshes[dimensions],p,tint)
+	return mesh_at(box_meshes[dimensions],p,tint,parent)
 
 func ball(p: Vector3, dimensions: Vector3, tint: Color, parent: Node3D = self) -> MeshInstance3D:
 	var n := mesh_at(ball_mesh,p,tint,parent)
@@ -209,6 +218,7 @@ func group_since(parent: Node3D, start: int):
 		n.reparent(parent)
 
 func _ready():
+	startup_frame_started = Time.get_ticks_msec()
 	ball_mesh.radial_segments = 12
 	ball_mesh.rings = 6
 	var env := WorldEnvironment.new()
@@ -242,6 +252,7 @@ func _ready():
 	camera.current = true
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	OuterAreas.build_land(self,GROUND_HALF_WIDTH,GROUND_HALF_DEPTH)
+	await startup_step(14,"Building the neighborhood")
 	var paving := PackedVector3Array()
 	for i in range(-162,163): paving.append(Vector3(i*1.2,0,1.55))
 	repeated_road_boxes(paving,Vector3(1.17,.22,1.6),Color("#b5ada0"))
@@ -307,6 +318,7 @@ func _ready():
 	add_child(rain_mesh)
 	rain_mesh.hide()
 
+	await startup_step(21,"Preparing the starter property")
 	var facade_start := get_child_count()
 	box(Vector3(-2,1,-3.25),Vector3(.85,2,.12),Color("#77513b"))
 	for x in [-3.65,-.35]:
@@ -410,35 +422,46 @@ func _ready():
 		box(Vector3(hx,1.5,3.0),Vector3(.09,3,.09),Color("#48545b"))
 		box(Vector3(hx,3,3.35),Vector3(.28,.16,.8),Color("#48545b"))
 		box(Vector3(hx,2.89,3.6),Vector3(.24,.08,.35),Color("#ffe4a1"))
+	await startup_step(26,"Building the neighborhood")
 	district_art.storefronts(self)
 	district_art.starter_yard(self)
 	build_loop_road()
 	build_backyards()
 	blueprint_details()
+	await startup_step(30,"Preparing roads and traffic")
 	seed_frontage_traffic()
 	build_town_exits()
 	neighborhood_details()
 	street_polish()
 	garden_finish()
+	await startup_step(34,"Opening the town center")
 	build_office()
 	final_neighborhood()
 	build_neighborhood_part_one()
 	improve_business_access()
+	await startup_step(38,"Planting the outskirts")
 	build_wild_edges()
+	await startup_step(42,"Getting residents ready")
 	build_living_town()
 	build_main_crosswalks()
 	build_shop_owners()
 	build_laundry_crew()
 	build_new_destinations()
 	build_riverside_district()
+	await startup_step(46,"Connecting the outer roads")
 	build_outer_loop()
+	await startup_step(50,"Building the outer districts")
 	build_outer_districts()
-	outer_areas.build(self)
+	await startup_step(54,"Building the forest and lake")
+	await outer_areas.build(self)
+	await startup_step(62,"Joining the town paths")
 	landscape.stitch_town(self)
+	await startup_step(66,"Preparing buses and patrols")
 	build_road_network()
 	build_bus_routes()
 	patrols.setup(self,bus_graph)
 	setup_ambulance()
+	await startup_step(71,"Opening community services")
 	build_sanitation()
 	build_residential_details()
 	build_community_update()
@@ -471,8 +494,11 @@ func _ready():
 				ball(Vector3(0,1.58,-.34),Vector3(.55,.075,.55),hat_color,person)
 		if i%3==0:
 			ball(Vector3(0,.86,-.28),Vector3(.48,.58,.28),hat_color,person)
-	setup_alien()
+	await startup_step(76,"Setting up your character")
+	await setup_alien()
+	await startup_step(92,"Bringing the town to life")
 	setup_ambient_wildlife()
+	await startup_step(95,"Setting up residents and audio")
 	resident_life.setup(self)
 	street_scenes.setup(self)
 	pod_link.setup(self)
@@ -481,10 +507,20 @@ func _ready():
 	add_child(soundscape)
 	soundscape.setup(self)
 	options_menu.set_audio_credits(soundscape.catalog)
+	await startup_step(98,"Checking your save")
 	save_defaults = capture_progress()
 	if not load_progress(): escape_pod.start_crash()
 	spawn_litter()
 	save_ready = true
+	startup_finished.emit()
+
+func startup_step(percent: int, stage: String):
+	# Direct scene users can still initialize the world synchronously.
+	if not startup_progress.has_connections(): return
+	startup_progress.emit(percent,stage)
+	if Time.get_ticks_msec()-startup_frame_started >= STARTUP_FRAME_BUDGET_MS:
+		await get_tree().process_frame
+		startup_frame_started = Time.get_ticks_msec()
 
 func _process(delta):
 	lan_coop.tick(delta)
@@ -543,6 +579,7 @@ func _process(delta):
 		player_art.animate(delta,alien_stride,moving)
 
 var prop_scenes: Dictionary = {}
+var prop_bounds: Dictionary = {}
 var vegetation_materials: Dictionary = {}
 
 func prop_scene(path: String) -> PackedScene:
@@ -568,26 +605,22 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 	var holder := Node3D.new()
 	parent.add_child(holder)
 	holder.add_child(model)
-	var bounds := AABB()
-	var found := false
-	for child in model.find_children("*","MeshInstance3D",true,false):
-		var mesh_node := child as MeshInstance3D
-		if asset.begins_with("tree") or asset == "plant-bush":
-			for surface in range(mesh_node.mesh.get_surface_count()):
-				var original := mesh_node.mesh.surface_get_material(surface) as StandardMaterial3D
-				if original != null:
-					var key := original.get_instance_id()
-					if not vegetation_materials.has(key):
-						var mat := original.duplicate() as StandardMaterial3D
-						mat.albedo_color = Color("#795238") if original.albedo_color.r > original.albedo_color.g * 1.1 else Color("#688954")
-						vegetation_materials[key] = mat
-					mesh_node.set_surface_override_material(surface,vegetation_materials[key])
-		var local_transform := holder.global_transform.affine_inverse() * mesh_node.global_transform
-		var mesh_bounds: AABB = local_transform * mesh_node.get_aabb()
-		bounds = bounds.merge(mesh_bounds) if found else mesh_bounds
-		found = true
+	var recolor := tree or asset == "plant-bush"
+	var measure := not prop_bounds.has(path)
+	var bounds: AABB = prop_bounds.get(path,AABB())
+	if measure or recolor:
+		var meshes := model.find_children("*","MeshInstance3D",true,false)
+		var to_holder := holder.global_transform.affine_inverse() if measure else Transform3D.IDENTITY
+		for part in meshes:
+			var mesh_node := part as MeshInstance3D
+			if recolor:
+				tint_vegetation(mesh_node)
+			if measure:
+				var mesh_bounds := (to_holder * mesh_node.global_transform) * mesh_node.get_aabb()
+				bounds = mesh_bounds if mesh_node == meshes[0] else bounds.merge(mesh_bounds)
+		prop_bounds[path] = bounds
 	var span := maxf(bounds.size.x,maxf(bounds.size.y,bounds.size.z))
-	if not found or span < .001:
+	if span < .001:
 		holder.queue_free()
 		return false
 	var factor := extent / span
@@ -598,6 +631,17 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 		var cover := register_cover(site,radius,maxf(.22,radius*.26))
 		track_yard_tree(LanCoop.Lots.yard_at(site),[holder],[cover])
 	return true
+
+func tint_vegetation(mesh_node: MeshInstance3D):
+	for surface in range(mesh_node.mesh.get_surface_count()):
+		var original := mesh_node.mesh.surface_get_material(surface) as StandardMaterial3D
+		if original == null: continue
+		var key := original.get_instance_id()
+		if not vegetation_materials.has(key):
+			var mat := original.duplicate() as StandardMaterial3D
+			mat.albedo_color = Color("#795238") if original.albedo_color.r > original.albedo_color.g * 1.1 else Color("#688954")
+			vegetation_materials[key] = mat
+		mesh_node.set_surface_override_material(surface,vegetation_materials[key])
 
 func build_backyards():
 	# Enclose the actual rear gardens, rather than fencing in front of furniture.
@@ -2963,11 +3007,14 @@ func setup_alien():
 	setup_home_mode(root)
 	setup_hat_cart(root)
 	setup_fishing_controls(root)
+	await startup_step(79,"Preparing your home")
 	setup_interior(root)
 	setup_police(root)
 	shop_life.world = self
+	await startup_step(82,"Opening shops and services")
 	setup_business_rooms()
 	shop_life.setup(self,root)
+	await startup_step(86,"Preparing the districts")
 	forest.setup(self)
 	bog_town.setup(self)
 	maple_park.setup(self)
@@ -2986,6 +3033,7 @@ func setup_alien():
 	technology.setup(self,root)
 	adventure.setup(self,root)
 	escape_pod.setup(self,root)
+	await startup_step(89,"Preparing town quests")
 	area51.setup(self,root)
 	neith.setup(self,root)
 	disguise.setup(self,root)
@@ -4678,9 +4726,7 @@ func open_appearance_menu():
 	appearance_menu.open(gobkit_cast,appearance_preset,appearance_colors())
 
 func room_piece(parent: Node3D,pos: Vector3,dimensions: Vector3,tint: Color) -> MeshInstance3D:
-	var shape := BoxMesh.new()
-	shape.size = dimensions
-	return mesh_at(shape,pos,tint,parent)
+	return box(pos,dimensions,tint,parent)
 
 func setup_business_rooms():
 	mall_room = Node3D.new()
@@ -4706,21 +4752,17 @@ func setup_business_rooms():
 			business_rooms.append(room)
 			continue
 		add_child(room)
-		if i==QUARRY_MINE:
-			room.position = Vector3(150,0,294)
-			quarry_mine.build(self,room)
-			room.hide()
-			business_rooms.append(room)
-			continue
-		if i==RUINS_VAULT:
-			room.position = Vector3(177,0,294)
-			adventure.ruins.build_vault(self,room)
-			room.hide()
-			business_rooms.append(room)
-			continue
-		if i==AREA_51:
-			room.position = Vector3(246,0,294)
-			Area51.build_room(self,room)
+		if i in [QUARRY_MINE,RUINS_VAULT,AREA_51]:
+			match i:
+				QUARRY_MINE:
+					room.position = Vector3(150,0,294)
+					quarry_mine.room = room
+				RUINS_VAULT:
+					room.position = Vector3(177,0,294)
+					adventure.ruins.world = self
+					adventure.ruins.room = room
+				AREA_51:
+					room.position = Vector3(246,0,294)
 			room.hide()
 			business_rooms.append(room)
 			continue
@@ -4822,9 +4864,20 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 			enter_business_room(i)
 			return
 
+func prepare_business_room(index: int):
+	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51]: return
+	var room := business_rooms[index]
+	if room.has_meta("interior_built"): return
+	match index:
+		QUARRY_MINE: quarry_mine.build(self,room)
+		RUINS_VAULT: adventure.ruins.build_vault(self,room)
+		AREA_51: area51.build_interior(room)
+	room.set_meta("interior_built",true)
+
 func enter_business_room(index: int, via_hatch: bool = false):
 	escape_pod.hide_actions()
 	if active_business>=0: leave_business_room()
+	prepare_business_room(index)
 	cancel_bus_trip()
 	end_police_contact(5.0)
 	close_fishing()

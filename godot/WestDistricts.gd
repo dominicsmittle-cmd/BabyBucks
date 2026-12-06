@@ -394,7 +394,7 @@ func quarry(world: Node3D):
 	var bowl: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
 	var ground := ShaderMaterial.new()
 	ground.shader = QuarryGround
-	ground.set_shader_parameter("meadow",world.landscape.terrain_texture(world.GROUND_HALF_WIDTH,world.GROUND_HALF_DEPTH))
+	ground.set_shader_parameter("meadow",world.landscape.terrain_texture())
 	bowl.material_override = ground
 	var ramp := spiral_route()
 	world.town_strip(ramp,2.04,.062,Color("#ad875f"),quarry_height)

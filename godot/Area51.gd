@@ -65,7 +65,9 @@ func setup(game: Node3D, root: Control):
 	compound.setup(world)
 	build_fog_report()
 	cutscene.setup(world,root)
-	var room: Node3D = world.business_rooms[world.AREA_51]
+
+func build_interior(room: Node3D):
+	build_room(world,room)
 	wing.setup(world,room)
 	guard = task_force.make_actor(room,GUARD_POST,Color("#2d3543"),3,5,"agent")
 	technician = task_force.make_actor(room,Vector3(3.76,0,-1.55),Color("#829ca2"),7,8,"worker")
@@ -425,7 +427,7 @@ func reset():
 	hatch_discovered = false
 	fog_known = false
 	emergence = 0.0
-	enter_room()
+	if is_instance_valid(guard): enter_room()
 	hatch_button.hide()
 	world.technology.robot.containment = ""
 
@@ -465,7 +467,7 @@ func clear_custody():
 	detained = false
 	captured_day = 0
 	intake_done = false
-	wing.reset()
+	if is_instance_valid(guard): wing.reset()
 
 func custody_snapshot() -> Dictionary:
 	return {"day":captured_day,"intake":intake_done,"vent":wing.yard_step==Wing.YARD_STATIONS.size(),

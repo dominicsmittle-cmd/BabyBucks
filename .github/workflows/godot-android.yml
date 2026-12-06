@@ -1,7 +1,7 @@
 name: Baby Bucks 3D Android APK
 on:
   push:
-    branches: [godot-3.0, living-neighborhood, feature/local-coop, feature/living-personalities, feature/dynamic-audio, integration/combined-town-preview]
+    branches: [godot-3.0, living-neighborhood, feature/local-coop, feature/living-personalities, feature/dynamic-audio, feature/faster-game-loading, integration/combined-town-preview]
   pull_request:
     branches: [living-neighborhood]
   workflow_dispatch:
@@ -81,12 +81,12 @@ jobs:
           godot --headless --path godot --editor --import > /tmp/baby-import.log 2>&1 || { cat /tmp/baby-import.log; exit 1; }
           cat /tmp/baby-import.log
           if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/baby-import.log; then exit 1; fi
-          godot --headless --path godot --quit-after 120 > /tmp/baby-launch.log 2>&1 || { cat /tmp/baby-launch.log; exit 1; }
+          godot --headless --path godot --max-fps 60 --quit-after 300 > /tmp/baby-launch.log 2>&1 || { cat /tmp/baby-launch.log; exit 1; }
           cat /tmp/baby-launch.log
           if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/baby-launch.log; then exit 1; fi
-          for suite in gobkit_motion survival adventure local_coop resident_life audio wildlife; do
+          for suite in startup gobkit_motion survival adventure local_coop resident_life audio wildlife; do
             log="/tmp/baby-$suite.log"
-            timeout 120s godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_$suite.gd" > "$log" 2>&1 || { cat "$log"; exit 1; }
+            XDG_DATA_HOME="$(mktemp -d)" timeout 120s godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_$suite.gd" > "$log" 2>&1 || { cat "$log"; exit 1; }
             cat "$log"
             if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' "$log"; then exit 1; fi
           done
