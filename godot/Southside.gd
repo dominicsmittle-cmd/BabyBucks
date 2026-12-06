@@ -109,8 +109,8 @@ static func service_lane() -> Curve3D:
 static func build(world: Node3D) -> Curve3D:
 	var route := Curve3D.new()
 	route.add_point(ENTER,Vector3.ZERO,Vector3(0,0,11))
-	route.add_point(Vector3(-162,0,86),Vector3(0,0,-12),Vector3(0,0,12))
-	route.add_point((Vector3(-142,0,95)+WorldExpansion.SOUTHSIDE_SHIFT),Vector3(0,0,-5),Vector3(0,0,5))
+	route.add_point(Vector3(-178,0,72),Vector3(12,0,-5),Vector3(-12,0,5))
+	route.add_point((Vector3(-142,0,95)+WorldExpansion.SOUTHSIDE_SHIFT),Vector3(4,0,-7),Vector3(-2,0,5))
 	route.add_point(Vector3(-150+WorldExpansion.SOUTHSIDE_SHIFT.x,0,BAY.z),Vector3(8,0,0),Vector3(-4,0,0))
 	route.add_point(Vector3(-183+WorldExpansion.SOUTHSIDE_SHIFT.x,0,BAY.z))
 	Art.street(world,route)
@@ -177,9 +177,9 @@ static func build(world: Node3D) -> Curve3D:
 		world.box(market+Vector3(.55,1.14,.02),Vector3(.61,.30,.51),Color("#b29677"))
 	for pos in [Vector3(30,0,131)+OFFSET,Vector3(28,0,150)+OFFSET,Vector3(53,0,147)+OFFSET,Vector3(56,0,165)+OFFSET]:
 		world.community_lamp(pos)
-	for post in [Vector3(-156,0,70),Vector3(-145,0,82)]:
+	for post in [Vector3(-170,0,74),Vector3(-186,0,88)]:
 		world.box(post+Vector3(0,.85,0),Vector3(.14,1.7,.14),Color("#6c6a5c"))
-	world.destination_sign("SOUTHSIDE • FOUNDRY ROAD",Vector3(-156,1.88,70),35)
+	world.destination_sign("SOUTHSIDE • FOUNDRY ROAD",Vector3(-170,1.88,74),35)
 	world.destination_sign("NIGHT SWAP",SWAP_STALL+Vector3(0,2.82,-3.8),45)
 	return route
 

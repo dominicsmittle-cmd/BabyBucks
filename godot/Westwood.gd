@@ -1,7 +1,9 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 const PREVIOUS_OFFSET := Vector3(-35,0,-47)
-const OFFSET := Vector3(-63,0,-61)
+const OFFSET := Vector3(-63,0,-61)+WorldExpansion.WESTWOOD_SHIFT
 const OLD_PROPERTY := Rect2(-184,-131,91,45)
 const PROPERTY := Rect2(OLD_PROPERTY.position+Vector2(OFFSET.x,OFFSET.z),OLD_PROPERTY.size)
 const PREVIOUS_PROPERTY := Rect2(OLD_PROPERTY.position+Vector2(PREVIOUS_OFFSET.x,PREVIOUS_OFFSET.z),OLD_PROPERTY.size)

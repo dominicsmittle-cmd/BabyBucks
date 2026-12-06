@@ -63,9 +63,10 @@ func check_layout():
 	for at in [Hall.DOOR+Vector3(0,0,.63),Art.BULLETIN,Art.GRAVE,OldTown.NIGHT_CONTACT,OldTown.MILL_CONTACT,OldTown.FESTIVAL_CONTACT]:
 		check(clear(at),"Blocked district stop: "+str(at))
 	var pier_x := Art.FERRY_PIER.get_center().x
-	for z in [-35.0,-34.0,-33.0,-32.0,-31.0,-30.2]:
+	for i in range(6):
+		var z := Art.FERRY_PIER.position.y+.38+float(i)
 		check(clear(Vector3(pier_x,0,z)),"Ferry pier walk is blocked or enters the river")
-	check(town.water.river_entry(Vector3(pier_x+2.3,0,-30.3)),"Ferry pier disables the river outside its deck")
+	check(town.water.river_entry(Vector3(pier_x+2.3,0,town.WorldExpansion.channel_center(town.WorldExpansion.EAST_RIVER,pier_x+2.3))),"Ferry pier disables the river outside its deck")
 	for item in [Cases.CASES[1].evidence[0],Cases.CASES[4].evidence[1],Cases.CASES[8].evidence[0],Cases.CASES[8].terminal]:
 		check(clear(item.at),"An original field clue became unreachable: "+item.name)
 	var named := 0

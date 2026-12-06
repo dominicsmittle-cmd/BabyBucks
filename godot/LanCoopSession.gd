@@ -4,7 +4,7 @@ enum State { IDLE, HOSTING, JOINING, PLAYING }
 
 const PORT := 27866
 const DISCOVERY_PORT := 27867
-const VERSION := 7
+const VERSION := 8
 const HELLO := 1
 const WELCOME := 2
 const WRONG_CODE := 3

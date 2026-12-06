@@ -41,10 +41,10 @@ func check_map_and_habitats():
 	check(counts.get("bear",0)==10 and counts.get("snake",0)>=3 and counts.get("lion",0)>=2,"Predator habitats are missing animals")
 	for species in ["deer","fox","rabbit","duck"]:
 		check(counts.get(species,0)>0,"Passive habitat is missing "+species)
-	var entry := Vector3(179,0,159.5)
-	var interior := Vector3(179,0,150.0)
+	var entry: Vector3 = Areas.BEAR_CAVE+Vector3(0,0,5.5)
+	var interior: Vector3 = Areas.BEAR_CAVE-Vector3(0,0,4)
 	check(town.wildlife_clear_between(entry,interior),"The cave entrance is blocked")
-	check(not town.wildlife_clear_between(interior,Vector3(167,0,150)),"The cave wall does not block movement")
+	check(not town.wildlife_clear_between(interior,interior-Vector3(12,0,0)),"The cave wall does not block movement")
 	town.teleport_player(interior)
 	town.update_wildlife(STEP,interior)
 	check(not town.outer_areas.cave_roof.visible,"The camera cannot see into the cave")

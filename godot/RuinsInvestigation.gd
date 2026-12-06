@@ -1,16 +1,18 @@
 extends RefCounted
 
-const FRONT := Vector3(-81.8,0,-157.9)
-const CISTERN := Vector3(-103.0,0,-157.0)
-const HATCH := Vector3(-79.5,0,-150.7)
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
+const FRONT := (Vector3(-81.8,0,-157.9)+WorldExpansion.RUINS_SHIFT)
+const CISTERN := (Vector3(-103.0,0,-157.0)+WorldExpansion.RUINS_SHIFT)
+const HATCH := (Vector3(-79.5,0,-150.7)+WorldExpansion.RUINS_SHIFT)
 const COMPUTER := Vector3(0,0,-2.45)
 const EXIT_LINE := 3.45
 const LADDER_EXIT := Vector3(3.38,0,-2.30)
 const DUSK := 93.75
 const DAY_PATH := 1
 const NIGHT_PATH := 2
-const TRACK := [Vector3(-99.5,0,-154.8),Vector3(-94.5,0,-152.5),Vector3(-89.1,0,-149.8),
-	Vector3(-84.3,0,-149.0),Vector3(-81.2,0,-150.3)]
+const TRACK := [(Vector3(-99.5,0,-154.8)+WorldExpansion.RUINS_SHIFT),(Vector3(-94.5,0,-152.5)+WorldExpansion.RUINS_SHIFT),(Vector3(-89.1,0,-149.8)+WorldExpansion.RUINS_SHIFT),
+	(Vector3(-84.3,0,-149.0)+WorldExpansion.RUINS_SHIFT),(Vector3(-81.2,0,-150.3)+WorldExpansion.RUINS_SHIFT)]
 const RECORDING := "Pilot Seven. I left your flight computer where the water used to run. When you clear the clouds, follow my signal. I knew you would come."
 const STONE := Color("#6d736e")
 const BRASS := Color("#b58c56")

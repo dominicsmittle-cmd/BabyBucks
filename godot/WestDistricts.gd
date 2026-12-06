@@ -10,7 +10,8 @@ const CEMETERY := Rect2(-246,18,66,50)
 const QUARRY := Rect2(-114,93,73,76)
 const QUARRY_CENTER := Vector2(-77,131)
 const QUARRY_RADIUS := Vector2(32,34)
-const OLD_BRIDGE_X := -197.0+WorldExpansion.OLD_TOWN_SHIFT.x
+const OLD_TOWN_JUNCTION := 187.0
+const HERITAGE_BRIDGE_X := 291.0
 const GRAVE_GATE := Vector3(-213,0,18.0)
 const CEMETERY_SIDE_GATE := Vector3(-180,0,58)
 const KEEPER_POST := Vector3(-235.5,0,22.5)
@@ -20,22 +21,20 @@ const MINE_DOOR := Vector3(-72.5,-9.6,131.8)
 const MINE_EXIT := MINE_DOOR+Vector3(0,0,2.1)
 const SERVICE_HATCH := Vector3(-43.6,0,113.6)
 const HISTORY_DESK := (Vector3(-227,0,-56.6)+WorldExpansion.OLD_TOWN_SHIFT)
-const RUIN_COURTS := [Vector3(-131,0,-150),Vector3(-120,0,-173),Vector3(-82,0,-157)]
+const RUIN_COURTS := [(Vector3(-131,0,-150)+WorldExpansion.RUINS_SHIFT),(Vector3(-120,0,-173)+WorldExpansion.RUINS_SHIFT),(Vector3(-82,0,-157)+WorldExpansion.RUINS_SHIFT)]
 const QUARRY_APPROACH := [
 	Vector3(-77,0,87.36), Vector3(-80.9,0,87.36), Vector3(-81.1,0,90.5),
 	Vector3(-80.9,0,92.6), QUARRY_GATE,
 ]
-const RUINS_TRAIL := [
-	Vector3(-80,0,-103.7), Vector3(-79.0,0,-117.5), Vector3(-97,0,-120.7), Vector3(-115.9,0,-126),
-	Vector3(-116,0,-139.8),
-]
+const RUINS_TRAIL := [Vector3(-175,0,163),Vector3(-180,0,174),Vector3(-176,0,197),
+	Vector3(-174,0,216),Vector3(-162,0,225),RuinsSurface.RECOVERY]
 const QUARRY_SAMPLE_STEPS := [32,76,126]
 const QuarryGround := preload("res://QuarryGround.gdshader")
 const STONE := Color("#93897c")
 const IRON := Color("#414c49")
 const EARTH := Color("#bb986d")
 const NAMES := ["Historic Old Town","Overgrown Ruins","Cemetery","Quarry"]
-const MAP_POSITIONS := [(Vector3(-216,8,-76)+WorldExpansion.OLD_TOWN_SHIFT),Vector3(-110,8,-153),Vector3(-213,8,40),Vector3(-77,8,132)]
+const MAP_POSITIONS := [(Vector3(-216,8,-76)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-110,8,-153)+WorldExpansion.RUINS_SHIFT),Vector3(-213,8,40),Vector3(-77,8,132)]
 
 var streets: Dictionary = {}
 var old_town := OldTownArt.new()
@@ -60,18 +59,18 @@ static func craft_street(anchors: Array) -> Curve3D:
 		curve.add_point(anchors[i],-tangent,tangent)
 	return curve
 
-func build(world: Node3D, westwood: Curve3D, market: Curve3D, southside: Curve3D):
-	var old_junction := westwood.get_closest_point(Vector3(-138,0,-80))
-	streets.old_town = craft_street([Vector3(OLD_BRIDGE_X,0,4.7),Vector3(OLD_BRIDGE_X,0,-47),Vector3(OLD_BRIDGE_X,0,-68),
-		(Vector3(-189,0,-79)+WorldExpansion.OLD_TOWN_SHIFT),(Vector3(-155,0,-79)+WorldExpansion.OLD_TOWN_SHIFT),Vector3(-177,0,-77),Vector3(-157,0,-72),old_junction])
-	var ruin_junction := westwood.get_closest_point(Vector3(-162,0,-116))
-	streets.ruins = craft_street([ruin_junction,Vector3(-145,0,-126),Vector3(-128,0,-134),Vector3(-80,0,-134)])
-	var market_end := market.get_point_position(market.point_count-1)
-	streets.market_link = craft_street([market_end,Vector3(-76,0,-99),Vector3(-72,0,-106),Vector3(-74,0,-120),Vector3(-80,0,-134)])
-	var hill_junction: Vector3 = streets.market_link.get_closest_point(Vector3(-72,0,-109))
-	streets.hill_link = craft_street([hill_junction,Vector3(-64,0,-99),Vector3(-61,0,-89),Vector3(-49.6,0,-84)])
-	var quarry_junction := southside.get_closest_point(Vector3(-162,0,95))
-	streets.quarry = craft_street([quarry_junction,Vector3(-139,0,95),Vector3(-110,0,85),Vector3(-92,0,85),
+func build(world: Node3D, eastbank: Curve3D, park: Curve3D, southside: Curve3D):
+	var east_junction := eastbank.get_point_position(eastbank.point_count-1)
+	streets.old_town = craft_street([Vector3(OLD_TOWN_JUNCTION,0,4.7),Vector3(191,0,-3.5),
+		Vector3(205,0,-7),Vector3(241,0,-7),Vector3(274,0,-7),Vector3(288,0,-17),
+		Vector3(HERITAGE_BRIDGE_X,0,-54),Vector3(HERITAGE_BRIDGE_X,0,-84),Vector3(270,0,-88),east_junction])
+	var ruin_junction := southside.get_closest_point(Vector3(-187,0,104))
+	streets.ruins = craft_street([ruin_junction,Vector3(-178,0,119),Vector3(-178,0,150),Vector3(-175,0,163),Vector3(-150,0,172)])
+	streets.market_link = craft_street([park.get_point_position(0),Vector3(20,0,80),Vector3(12,0,110),
+		Vector3(4,0,148),Vector3(-25,0,175),Vector3(-70,0,181),Vector3(-97,0,173),
+		Vector3(-123,0,163),Vector3(-150,0,172)])
+	var quarry_junction := southside.get_closest_point(Vector3(-167,0,68))
+	streets.quarry = craft_street([quarry_junction,Vector3(-139,0,87),Vector3(-110,0,85),Vector3(-92,0,85),
 		Vector3(-58,0,85),Vector3(-49,0,89),Vector3(-46,0,96),Vector3(-46,0,105)])
 	for street: Curve3D in streets.values():
 		world.town_strip(street.get_baked_points(),3.0,.086,Color("#aa9d85"))
@@ -89,9 +88,9 @@ func build(world: Node3D, westwood: Curve3D, market: Curve3D, southside: Curve3D
 				stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		world.repeated_road_boxes(marks,Vector3(1.02,.016,.08),Color("#e2d1a5"),true)
 	# A single deck bridges the full channel without breaking up the road surface.
-	var channel: float = world.river_z(OLD_BRIDGE_X)
+	var channel: float = world.river_z(HERITAGE_BRIDGE_X)
 	for side in [-1.0,1.0]:
-		var x: float = OLD_BRIDGE_X+side*2.73
+		var x: float = HERITAGE_BRIDGE_X+side*2.73
 		world.box(Vector3(x,.34,channel),Vector3(.38,.43,10.4),STONE)
 		world.box(Vector3(x,.80,channel),Vector3(.16,.17,10.4),IRON)
 		for step in range(-4,5,2):
@@ -105,8 +104,8 @@ func ruins(world: Node3D):
 	# Keep the mall-side approach and all existing quest landmarks.
 	var approach := craft_street(RUINS_TRAIL)
 	world.landscape.walk(world,approach.get_baked_points(),.72,.092)
-	world.destination_sign("RUINS TRAIL ↑",Vector3(-80.05,1.48,-103.2),34)
-	world.destination_sign("OVERGROWN RUINS",Vector3(-115,1.55,-140),42)
+	world.destination_sign("RUINS TRAIL ↑",Vector3(-178,1.48,161),34)
+	world.destination_sign("OVERGROWN RUINS",(Vector3(-115,1.55,-140)+WorldExpansion.RUINS_SHIFT),42)
 	RuinsSurface.new().build(world)
 	for i in range(RUIN_COURTS.size()):
 		var at: Vector3 = RUIN_COURTS[i]

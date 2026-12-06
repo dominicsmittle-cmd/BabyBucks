@@ -33,6 +33,7 @@ const RECOVERY_MESSAGES := [
 ]
 
 var world: Node3D
+var current_channel := WorldExpansion.MAIN_RIVER
 var phase := Phase.DRY
 var cause := Cause.CURRENT
 var phase_time := 0.0
@@ -132,24 +133,34 @@ func walk_speed(base: float) -> float:
 	if phase==Phase.LAKE_SHALLOWS: return 1.60
 	return base
 
+func channel_at(p: Vector3, margin: float = 0.0) -> int:
+	for channel in range(WorldExpansion.CHANNEL_STARTS.size()):
+		if p.x<WorldExpansion.CHANNEL_STARTS[channel] or p.x>WorldExpansion.CHANNEL_ENDS[channel]: continue
+		if absf(p.z-WorldExpansion.channel_center(channel,p.x))<WorldExpansion.CHANNEL_WIDTHS[channel]+margin:
+			return channel
+	return -1
+
 func river_channel(p: Vector3) -> bool:
-	return absf(p.z-world.river_z(p.x))<RIVER_WIDTH
+	return channel_at(p)>=0
 
 func river_entry(p: Vector3) -> bool:
-	return river_channel(p) and not world.bridge_lane(p,3.1) and not world.on_fishing_dock(p) \
+	var channel := channel_at(p)
+	return channel>=0 and not world.bridge_lane(p,3.1,channel) and not world.on_fishing_dock(p) \
 		and not preload("res://OldTownArt.gd").FERRY_PIER.has_point(Vector2(p.x,p.z))
 
-func dry_river_bank(p: Vector3, side: float) -> Vector3:
-	var exit := Vector3(p.x,0,world.river_z(p.x)+side*(RIVER_WIDTH+.33))
+func dry_river_bank(p: Vector3, side: float, channel: int = WorldExpansion.MAIN_RIVER) -> Vector3:
+	var width: float = WorldExpansion.CHANNEL_WIDTHS[channel]+.33
+	var exit := Vector3(p.x,0,WorldExpansion.channel_center(channel,p.x)+side*width)
 	for offset in [0.0,1.0,-1.0,2.3,-2.3,4.5,-4.5]:
 		var x := clampf(p.x+offset,-world.MAP_HALF_WIDTH,world.MAP_HALF_WIDTH)
-		var bank: Vector3 = Vector3(x,0,world.river_z(x)+side*(RIVER_WIDTH+.33))
+		var bank := Vector3(x,0,WorldExpansion.channel_center(channel,x)+side*width)
 		if not world.world_blocked(bank,p): return bank
 	return exit
 
 func river_save_position(p: Vector3) -> Vector3:
-	var side := -1.0 if p.z<world.river_z(p.x) else 1.0
-	return dry_river_bank(p,side)
+	var channel: int = current_channel if in_current() else maxi(0,channel_at(p))
+	var side := -1.0 if p.z<WorldExpansion.channel_center(channel,p.x) else 1.0
+	return dry_river_bank(p,side,channel)
 
 func stage(next: Phase, text: String):
 	phase = next
@@ -178,6 +189,7 @@ func update_footing(delta: float, walking: bool) -> bool:
 	var player: Node3D = world.alien
 	var p := player.position
 	if river_entry(p):
+		current_channel = channel_at(p)
 		stage(Phase.RIVER_SLIP,"You slipped into the river!")
 		swim_left = SWIM_TIME
 		splash_at(p,1.20)
@@ -213,11 +225,11 @@ func step_current(delta: float, direction: Vector3):
 	var player: Node3D = world.alien
 	var p := player.position
 	phase_time += delta
-	var offset: float = p.z-world.river_z(p.x)
+	var offset: float = p.z-WorldExpansion.channel_center(current_channel,p.x)
 	var forward := CURRENT_SPEED+direction.x*.64
 	var x := clampf(p.x+forward*delta,-world.MAP_HALF_WIDTH,world.MAP_HALF_WIDTH)
 	var sideways := direction.z*PADDLE_SPEED-offset*.14
-	var z: float = world.river_z(x)+offset+sideways*delta
+	var z: float = WorldExpansion.channel_center(current_channel,x)+offset+sideways*delta
 	var steer := absf(direction.z)
 	if phase==Phase.RIVER_SLIP:
 		var fall := smoothstep(0.0,.48,phase_time)
@@ -240,9 +252,9 @@ func step_current(delta: float, direction: Vector3):
 		pose_legs(stroke*.27,-stroke*.27)
 		stamina.value = swim_left
 		if splash_time>=.43: splash_at(player.position,.71+steer*.16)
-	var new_offset: float = z-world.river_z(x)
-	if absf(new_offset)>=RIVER_WIDTH+.10:
-		var bank := dry_river_bank(player.position,signf(new_offset))
+	var new_offset: float = z-WorldExpansion.channel_center(current_channel,x)
+	if absf(new_offset)>=WorldExpansion.CHANNEL_WIDTHS[current_channel]+.10 or x>=WorldExpansion.CHANNEL_ENDS[current_channel]:
+		var bank := dry_river_bank(player.position,1.0 if new_offset>=0 else -1.0,current_channel)
 		player.position = bank
 		player.rotation.x = 0.0
 		player.rotation.z = 0.0
@@ -301,7 +313,7 @@ func step_recovery(delta: float):
 			attacker.animate_grab(t)
 		Cause.CURRENT:
 			var x: float = minf(sink_origin.x+phase_time*CURRENT_SPEED,world.MAP_HALF_WIDTH)
-			var z: float = sink_origin.z-world.river_z(sink_origin.x)+world.river_z(x)
+			var z: float = sink_origin.z-WorldExpansion.channel_center(current_channel,sink_origin.x)+WorldExpansion.channel_center(current_channel,x)
 			player.position = Vector3(x,sink_origin.y-1.55*under,z)
 			player.rotation.x = .72+under*.76
 			player.rotation.z = .18*sin(t*TAU)+under*.32

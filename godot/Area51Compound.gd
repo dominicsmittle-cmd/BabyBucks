@@ -1,12 +1,14 @@
 extends RefCounted
 
-const GROUNDS := Rect2(-246,164,26,22)
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
+const GROUNDS := Rect2(-246+WorldExpansion.COMPOUND_SHIFT.x,164+WorldExpansion.COMPOUND_SHIFT.z,26,22)
 const PIPE_RESERVE := Rect2(124,-144,9,8)
-const GATE := Vector3(-220,0,176)
-const POSTS := [Vector3(-217.72,0,173.15),Vector3(-217.72,0,178.85)]
-const WORK_ORDER := Vector3(-242,0,162.4)
-const HATCH := Vector3(-247.62,0,178.68)
-const LADDER_EXIT := Vector3(-247.68,0,177.53)
+const GATE := (Vector3(-220,0,176)+WorldExpansion.COMPOUND_SHIFT)
+const POSTS := [(Vector3(-217.72,0,173.15)+WorldExpansion.COMPOUND_SHIFT),(Vector3(-217.72,0,178.85)+WorldExpansion.COMPOUND_SHIFT)]
+const WORK_ORDER := (Vector3(-242,0,162.4)+WorldExpansion.COMPOUND_SHIFT)
+const HATCH := (Vector3(-247.62,0,178.68)+WorldExpansion.COMPOUND_SHIFT)
+const LADDER_EXIT := (Vector3(-247.68,0,177.53)+WorldExpansion.COMPOUND_SHIFT)
 const PIPE_MOUTH := Vector3(128.1,.18,-140.15)
 const VENT_EXIT := Vector3(128.1,0,-137.89)
 const FENCE := Color("#58636b")
@@ -57,7 +59,7 @@ func build_grounds():
 	var center := GROUNDS.get_center()
 	var base: MeshInstance3D = world.box(Vector3(center.x,.033,center.y),Vector3(GROUNDS.size.x,.11,GROUNDS.size.y),Color("#838b7c"))
 	base.material_override = world.district_art.surface("concrete",Color("#838b7c"))
-	world.town_strip(PackedVector3Array([Vector3(-210,0,169),Vector3(-213.8,0,172),Vector3(-215.5,0,176),GATE]),1.88,.109,Color("#8d887f"))
+	world.town_strip(PackedVector3Array([(Vector3(-210,0,169)+WorldExpansion.COMPOUND_SHIFT),(Vector3(-213.8,0,172)+WorldExpansion.COMPOUND_SHIFT),(Vector3(-215.5,0,176)+WorldExpansion.COMPOUND_SHIFT),GATE]),1.88,.109,Color("#8d887f"))
 	var a := GROUNDS.position
 	var b := GROUNDS.end
 	fence(a,Vector2(b.x,a.y))
@@ -69,26 +71,26 @@ func build_grounds():
 	for z in [GATE.z-2.65,GATE.z+2.65]:
 		world.box(Vector3(b.x,1.41,z),Vector3(.35,2.85,.36),METAL)
 		world.box(Vector3(b.x,2.90,z),Vector3(.38,.17,.38),Color("#e7b77d"))
-	structure(Vector3(-234,1.72,176.2),Vector3(16,3.42,12.4),Color("#7d8584"))
-	var roof: MeshInstance3D = world.box(Vector3(-234,3.53,176.2),Vector3(16.62,.34,13.04),Color("#394951"))
+	structure((Vector3(-234,1.72,176.2)+WorldExpansion.COMPOUND_SHIFT),Vector3(16,3.42,12.4),Color("#7d8584"))
+	var roof: MeshInstance3D = world.box((Vector3(-234,3.53,176.2)+WorldExpansion.COMPOUND_SHIFT),Vector3(16.62,.34,13.04),Color("#394951"))
 	roof.material_override = world.district_art.surface("roof",Color("#394951"))
-	world.box(Vector3(-225.91,1.60,176.1),Vector3(.19,2.77,4.68),METAL)
+	world.box((Vector3(-225.91,1.60,176.1)+WorldExpansion.COMPOUND_SHIFT),Vector3(.19,2.77,4.68),METAL)
 	for z in [171.8,180.7]:
-		world.box(Vector3(-225.87,1.97,z),Vector3(.20,1.10,2.92),Color("#354b58"))
+		world.box((Vector3(-225.87,1.97,z)+WorldExpansion.COMPOUND_SHIFT),Vector3(.20,1.10,2.92),Color("#354b58"))
 	for x in [-238.7,-232.7]:
-		world.box(Vector3(x,3.94,175.6),Vector3(2.35,.61,1.46),Color("#556267"))
-		world.box(Vector3(x,4.27,175.6),Vector3(2.55,.18,1.63),Color("#7a888b"))
-		structure(Vector3(x,.61,166.3),Vector3(2.7,1.22,1.41),Color("#696e6a"))
-	structure(Vector3(-222.84,1.21,168.55),Vector3(2.73,2.42,2.78),Color("#717b76"))
-	world.box(Vector3(-222.84,2.51,168.55),Vector3(3.02,.24,3.02),METAL)
-	world.box(Vector3(-221.40,1.67,168.55),Vector3(.10,.70,1.81),Color("#354b58"))
+		world.box((Vector3(x,3.94,175.6)+WorldExpansion.COMPOUND_SHIFT),Vector3(2.35,.61,1.46),Color("#556267"))
+		world.box((Vector3(x,4.27,175.6)+WorldExpansion.COMPOUND_SHIFT),Vector3(2.55,.18,1.63),Color("#7a888b"))
+		structure((Vector3(x,.61,166.3)+WorldExpansion.COMPOUND_SHIFT),Vector3(2.7,1.22,1.41),Color("#696e6a"))
+	structure((Vector3(-222.84,1.21,168.55)+WorldExpansion.COMPOUND_SHIFT),Vector3(2.73,2.42,2.78),Color("#717b76"))
+	world.box((Vector3(-222.84,2.51,168.55)+WorldExpansion.COMPOUND_SHIFT),Vector3(3.02,.24,3.02),METAL)
+	world.box((Vector3(-221.40,1.67,168.55)+WorldExpansion.COMPOUND_SHIFT),Vector3(.10,.70,1.81),Color("#354b58"))
 	world.destination_sign("RESTRICTED ACCESS",GATE+Vector3(.13,2.66,0),34)
 	world.box(WORK_ORDER+Vector3(0,.42,.46),Vector3(.57,.84,.45),Color("#72766f"))
 	world.box(WORK_ORDER+Vector3(0,.76,.213),Vector3(.34,.22,.03),Color("#d2cba6"))
 	world.box(HATCH+Vector3(0,.045,0),Vector3(1.07,.065,.82),Color("#636c63"))
 	for z in [-.26,-.12,.02,.16,.30]:
 		world.box(HATCH+Vector3(0,.077,z),Vector3(.87,.016,.035),Color("#737a6f"))
-	for at in [Vector3(-249.1,0,179.55),Vector3(-248.45,0,181.1),Vector3(-249.6,0,177.6)]:
+	for at in [(Vector3(-249.1,0,179.55)+WorldExpansion.COMPOUND_SHIFT),(Vector3(-248.45,0,181.1)+WorldExpansion.COMPOUND_SHIFT),(Vector3(-249.6,0,177.6)+WorldExpansion.COMPOUND_SHIFT)]:
 		world.ball(at+Vector3.UP*.56,Vector3(1.47,1.05,1.38),Color("#637454"))
 
 func build_pipe():

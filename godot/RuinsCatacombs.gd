@@ -1,5 +1,7 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 const Surface := preload("res://RuinsSurface.gd")
 const Chapters := preload("res://StoryChapters.gd")
 const Wildlife := preload("res://RuinsWildlife.gd")
@@ -57,9 +59,9 @@ const COURT_CACHE := 32
 const PERSONAL_CACHE_MASK := 63
 const VAULT_SHARDS := 30
 const SCOUT_PATH := [
-	Vector3(-150,0,-172),Vector3(-142,0,-171),Vector3(-138,0,-169),
-	Vector3(-132,0,-172),Vector3(-129,0,-165),Vector3(-135,0,-165),
-	Vector3(-141,0,-163),Vector3(-150,0,-163),
+	(Vector3(-150,0,-172)+WorldExpansion.RUINS_SHIFT),(Vector3(-142,0,-171)+WorldExpansion.RUINS_SHIFT),(Vector3(-138,0,-169)+WorldExpansion.RUINS_SHIFT),
+	(Vector3(-132,0,-172)+WorldExpansion.RUINS_SHIFT),(Vector3(-129,0,-165)+WorldExpansion.RUINS_SHIFT),(Vector3(-135,0,-165)+WorldExpansion.RUINS_SHIFT),
+	(Vector3(-141,0,-163)+WorldExpansion.RUINS_SHIFT),(Vector3(-150,0,-163)+WorldExpansion.RUINS_SHIFT),
 ]
 
 var world: Node3D
@@ -420,9 +422,9 @@ func update_surface(delta: float, ready: bool):
 		if at.distance_squared_to(PORTALS[i])<REACH*REACH and (i!=1 or portal_ready(1)):
 			surface_action = i
 			return
-	if at.distance_squared_to(Vector3(-111,Surface.TERRACE_HEIGHT,-189))<REACH*REACH:
+	if at.distance_squared_to(((Vector3(-111,Surface.TERRACE_HEIGHT,-189)+WorldExpansion.RUINS_SHIFT)+WorldExpansion.RUINS_SHIFT))<REACH*REACH:
 		surface_action = 3
-	elif at.distance_squared_to(Vector3(-151,0,-148))<REACH*REACH:
+	elif at.distance_squared_to((Vector3(-151,0,-148)+WorldExpansion.RUINS_SHIFT))<REACH*REACH:
 		surface_action = 4
 
 func surface_label() -> String:

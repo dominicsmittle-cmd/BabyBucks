@@ -1,13 +1,15 @@
 extends RefCounted
 
-const AREA := Rect2(-155,-194,89,56)
-const ENTRANCE := Vector3(-143,0,-181)
-const DRAIN := Vector3(-71,0,-159)
-const EXCAVATION := Vector3(-74,0,-185)
-const RECOVERY := Vector3(-116,0,-138)
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
+const AREA := Rect2(-155+WorldExpansion.RUINS_SHIFT.x,-194+WorldExpansion.RUINS_SHIFT.z,89,56)
+const ENTRANCE := (Vector3(-143,0,-181)+WorldExpansion.RUINS_SHIFT)
+const DRAIN := (Vector3(-71,0,-159)+WorldExpansion.RUINS_SHIFT)
+const EXCAVATION := (Vector3(-74,0,-185)+WorldExpansion.RUINS_SHIFT)
+const RECOVERY := (Vector3(-116,0,-138)+WorldExpansion.RUINS_SHIFT)
 const STONE := Color("#7a7867")
 const MOSS := Color("#4a5838")
-const TERRACE := Rect2(-119,-192,14,15)
+const TERRACE := Rect2(-119+WorldExpansion.RUINS_SHIFT.x,-192+WorldExpansion.RUINS_SHIFT.z,14,15)
 const TERRACE_HEIGHT := 2.6
 
 var game: Node3D
@@ -16,52 +18,52 @@ var batches := {}
 
 static func height(at: Vector3) -> float:
 	if not TERRACE.has_point(Vector2(at.x,at.z)): return 0.0
-	return TERRACE_HEIGHT*clampf((-at.z-177.0)/7.0,0.0,1.0)
+	return TERRACE_HEIGHT*clampf((-at.z+WorldExpansion.RUINS_SHIFT.z-177.0)/7.0,0.0,1.0)
 
 func build(world: Node3D):
 	game = world
 	rng.seed = 934761
-	arch(Vector3(-116,0,-142),3.0,3.8)
-	arch(Vector3(-143,0,-177),3.7,5.0)
-	arch(Vector3(-72,0,-177),2.3,2.8)
+	arch((Vector3(-116,0,-142)+WorldExpansion.RUINS_SHIFT),3.0,3.8)
+	arch((Vector3(-143,0,-177)+WorldExpansion.RUINS_SHIFT),3.7,5.0)
+	arch((Vector3(-72,0,-177)+WorldExpansion.RUINS_SHIFT),2.3,2.8)
 	# Stepped sanctuary with an open nave and a collapsed east aisle.
-	wall(Vector3(-152,0,-189),Vector3(-152,0,-176),4.5)
-	wall(Vector3(-152,0,-190),Vector3(-135,0,-190),5.8)
-	wall(Vector3(-135,0,-187),Vector3(-135,0,-181),3.7)
-	wall(Vector3(-152,0,-176),Vector3(-147,0,-176),2.5)
-	wall(Vector3(-139,0,-176),Vector3(-134,0,-176),2.0)
+	wall((Vector3(-152,0,-189)+WorldExpansion.RUINS_SHIFT),(Vector3(-152,0,-176)+WorldExpansion.RUINS_SHIFT),4.5)
+	wall((Vector3(-152,0,-190)+WorldExpansion.RUINS_SHIFT),(Vector3(-135,0,-190)+WorldExpansion.RUINS_SHIFT),5.8)
+	wall((Vector3(-135,0,-187)+WorldExpansion.RUINS_SHIFT),(Vector3(-135,0,-181)+WorldExpansion.RUINS_SHIFT),3.7)
+	wall((Vector3(-152,0,-176)+WorldExpansion.RUINS_SHIFT),(Vector3(-147,0,-176)+WorldExpansion.RUINS_SHIFT),2.5)
+	wall((Vector3(-139,0,-176)+WorldExpansion.RUINS_SHIFT),(Vector3(-134,0,-176)+WorldExpansion.RUINS_SHIFT),2.0)
 	for x in [-149.0,-138.0]:
 		for z in [-179.4,-184.5,-188.0]:
-			column(Vector3(x,0,z),rng.randf_range(2.5,6.0))
+			column((Vector3(x,0,z)+WorldExpansion.RUINS_SHIFT),rng.randf_range(2.5,6.0))
 	for z in range(-189,-178,2):
-		piece(Vector3(-143,.03,z),Vector3(5.8,.12,1.72),STONE.darkened(.19))
+		piece((Vector3(-143,.03,z)+WorldExpansion.RUINS_SHIFT),Vector3(5.8,.12,1.72),STONE.darkened(.19))
 
 	# Fallen aqueduct, pockets of rubble and crumbled rooms off both main routes.
-	wall(Vector3(-151,0,-166),Vector3(-143,0,-166),3.4)
-	wall(Vector3(-146,0,-154),Vector3(-146,0,-144),2.6)
-	wall(Vector3(-145,0,-144),Vector3(-136,0,-144),2.2)
-	wall(Vector3(-139,0,-161),Vector3(-132,0,-161),3.5)
-	wall(Vector3(-126,0,-186),Vector3(-123,0,-176),3.2)
-	wall(Vector3(-124,0,-182),Vector3(-119,0,-182),2.7)
-	wall(Vector3(-103,0,-190),Vector3(-89,0,-190),4.2)
-	wall(Vector3(-99,0,-181),Vector3(-99,0,-169),4.6)
-	wall(Vector3(-89,0,-187),Vector3(-89,0,-178),3.2)
-	wall(Vector3(-86,0,-174),Vector3(-77,0,-174),3.1)
-	wall(Vector3(-70,0,-153),Vector3(-70,0,-144),3.7)
-	wall(Vector3(-97,0,-142),Vector3(-88,0,-142),3.5)
-	arch(Vector3(-97,0,-175),2.2,2.9)
-	arch(Vector3(-87,0,-185),2.2,3.4)
+	wall((Vector3(-151,0,-166)+WorldExpansion.RUINS_SHIFT),(Vector3(-143,0,-166)+WorldExpansion.RUINS_SHIFT),3.4)
+	wall((Vector3(-146,0,-154)+WorldExpansion.RUINS_SHIFT),(Vector3(-146,0,-144)+WorldExpansion.RUINS_SHIFT),2.6)
+	wall((Vector3(-145,0,-144)+WorldExpansion.RUINS_SHIFT),(Vector3(-136,0,-144)+WorldExpansion.RUINS_SHIFT),2.2)
+	wall((Vector3(-139,0,-161)+WorldExpansion.RUINS_SHIFT),(Vector3(-132,0,-161)+WorldExpansion.RUINS_SHIFT),3.5)
+	wall((Vector3(-126,0,-186)+WorldExpansion.RUINS_SHIFT),(Vector3(-123,0,-176)+WorldExpansion.RUINS_SHIFT),3.2)
+	wall((Vector3(-124,0,-182)+WorldExpansion.RUINS_SHIFT),(Vector3(-119,0,-182)+WorldExpansion.RUINS_SHIFT),2.7)
+	wall((Vector3(-103,0,-190)+WorldExpansion.RUINS_SHIFT),(Vector3(-89,0,-190)+WorldExpansion.RUINS_SHIFT),4.2)
+	wall((Vector3(-99,0,-181)+WorldExpansion.RUINS_SHIFT),(Vector3(-99,0,-169)+WorldExpansion.RUINS_SHIFT),4.6)
+	wall((Vector3(-89,0,-187)+WorldExpansion.RUINS_SHIFT),(Vector3(-89,0,-178)+WorldExpansion.RUINS_SHIFT),3.2)
+	wall((Vector3(-86,0,-174)+WorldExpansion.RUINS_SHIFT),(Vector3(-77,0,-174)+WorldExpansion.RUINS_SHIFT),3.1)
+	wall((Vector3(-70,0,-153)+WorldExpansion.RUINS_SHIFT),(Vector3(-70,0,-144)+WorldExpansion.RUINS_SHIFT),3.7)
+	wall((Vector3(-97,0,-142)+WorldExpansion.RUINS_SHIFT),(Vector3(-88,0,-142)+WorldExpansion.RUINS_SHIFT),3.5)
+	arch((Vector3(-97,0,-175)+WorldExpansion.RUINS_SHIFT),2.2,2.9)
+	arch((Vector3(-87,0,-185)+WorldExpansion.RUINS_SHIFT),2.2,3.4)
 	for x in range(-117,-105,3):
-		column(Vector3(x,TERRACE_HEIGHT,-190.8),rng.randf_range(1.7,4.4))
+		column((Vector3(x,TERRACE_HEIGHT,-190.8)+WorldExpansion.RUINS_SHIFT),rng.randf_range(1.7,4.4))
 	for step in range(14):
 		var z := -177.25-step*.5
-		var y := height(Vector3(-112,0,z))
-		piece(Vector3(-112,y*.5-.04,z),Vector3(14,y+.09,.51),STONE)
-	piece(Vector3(-112,1.28,-189),Vector3(14,2.64,6),STONE)
+		var y := height((Vector3(-112,0,z)+WorldExpansion.RUINS_SHIFT))
+		piece((Vector3(-112,y*.5-.04,z)+WorldExpansion.RUINS_SHIFT),Vector3(14,y+.09,.51),STONE)
+	piece((Vector3(-112,1.28,-189)+WorldExpansion.RUINS_SHIFT),Vector3(14,2.64,6),STONE)
 	for x in [-118.45,-105.55]:
-		piece(Vector3(x,2.93,-188),Vector3(.86,.65,7.8),STONE.darkened(.19))
-		block(Vector3(x,0,-188),Vector2(.86,7.8))
-	game.destination_sign("FALLEN LOOKOUT",Vector3(-111,3.3,-190),34)
+		piece((Vector3(x,2.93,-188)+WorldExpansion.RUINS_SHIFT),Vector3(.86,.65,7.8),STONE.darkened(.19))
+		block((Vector3(x,0,-188)+WorldExpansion.RUINS_SHIFT),Vector2(.86,7.8))
+	game.destination_sign("FALLEN LOOKOUT",(Vector3(-111,3.3,-190)+WorldExpansion.RUINS_SHIFT),34)
 	hatch(ENTRANCE,Color("#b2aa6d"))
 	hatch(DRAIN,Color("#648884"))
 	hatch(EXCAVATION,Color("#c5885d"))
@@ -73,17 +75,17 @@ func build(world: Node3D):
 	piece(EXCAVATION+Vector3(0,1.07,1.7),Vector3(5.6,.24,.13),Color("#ad7950"))
 	game.destination_sign("GRAYWATER SURVEY",EXCAVATION+Vector3(0,1.55,1.84),26)
 	for route in [
-		[Vector3(-116,0,-138),Vector3(-124,0,-144),Vector3(-134,0,-150),Vector3(-142,0,-157),Vector3(-142,0,-178)],
-		[Vector3(-144,0,-177),Vector3(-131,0,-172),Vector3(-120,0,-172),Vector3(-112,0,-176)],
-		[Vector3(-116,0,-144),Vector3(-110,0,-152),Vector3(-103,0,-159),Vector3(-91,0,-161),Vector3(-82,0,-159)],
-		[Vector3(-82,0,-158),Vector3(-73,0,-166),Vector3(-73,0,-181),EXCAVATION],
+		[(Vector3(-116,0,-138)+WorldExpansion.RUINS_SHIFT),(Vector3(-124,0,-144)+WorldExpansion.RUINS_SHIFT),(Vector3(-134,0,-150)+WorldExpansion.RUINS_SHIFT),(Vector3(-142,0,-157)+WorldExpansion.RUINS_SHIFT),(Vector3(-142,0,-178)+WorldExpansion.RUINS_SHIFT)],
+		[(Vector3(-144,0,-177)+WorldExpansion.RUINS_SHIFT),(Vector3(-131,0,-172)+WorldExpansion.RUINS_SHIFT),(Vector3(-120,0,-172)+WorldExpansion.RUINS_SHIFT),(Vector3(-112,0,-176)+WorldExpansion.RUINS_SHIFT)],
+		[(Vector3(-116,0,-144)+WorldExpansion.RUINS_SHIFT),(Vector3(-110,0,-152)+WorldExpansion.RUINS_SHIFT),(Vector3(-103,0,-159)+WorldExpansion.RUINS_SHIFT),(Vector3(-91,0,-161)+WorldExpansion.RUINS_SHIFT),(Vector3(-82,0,-159)+WorldExpansion.RUINS_SHIFT)],
+		[(Vector3(-82,0,-158)+WorldExpansion.RUINS_SHIFT),(Vector3(-73,0,-166)+WorldExpansion.RUINS_SHIFT),(Vector3(-73,0,-181)+WorldExpansion.RUINS_SHIFT),EXCAVATION],
 	]:
 		breadcrumbs(route)
 	for i in range(110):
-		var at := Vector3(rng.randf_range(-153.9,-67.3),0,rng.randf_range(-192.7,-139.2))
+		var at := Vector3(rng.randf_range(-153.9,-67.3),0,rng.randf_range(-192.7,-139.2))+WorldExpansion.RUINS_SHIFT
 		if height(at)>.01: continue
 		var center := Vector2(at.x,at.z)
-		if not game.world_blocked(at,Vector3.INF) and i%4==0 and not Rect2(-147,-188,9,17).has_point(center):
+		if not game.world_blocked(at,Vector3.INF) and i%4==0 and not Rect2(-147+WorldExpansion.RUINS_SHIFT.x,-188+WorldExpansion.RUINS_SHIFT.z,9,17).has_point(center):
 			game.imported_prop("tree-oak-dark",at,rng.randf_range(3.6,6.8),game)
 		else:
 			var size := rng.randf_range(.28,1.3)

@@ -1,15 +1,17 @@
 extends RefCounted
 
+const WorldExpansion := preload("res://WorldExpansion.gd")
+
 enum State { HIDING, WATCHING, FLEEING, CHASING, CINEMATIC }
 enum Shot { PASSAGE, LEDGE, ATTACK }
-const ENCOUNTER_BOUNDS := Rect2(-153,-185,35,36)
+const ENCOUNTER_BOUNDS := Rect2(-153+WorldExpansion.RUINS_SHIFT.x,-185+WorldExpansion.RUINS_SHIFT.z,35,36)
 const PERCHES := [
-	Vector3(-148,0,-172.4),Vector3(-138,0,-181),Vector3(-148,0,-157),
-	Vector3(-142,0,-166),Vector3(-131,0,-166),Vector3(-129,0,-177),
+	(Vector3(-148,0,-172.4)+WorldExpansion.RUINS_SHIFT),(Vector3(-138,0,-181)+WorldExpansion.RUINS_SHIFT),(Vector3(-148,0,-157)+WorldExpansion.RUINS_SHIFT),
+	(Vector3(-142,0,-166)+WorldExpansion.RUINS_SHIFT),(Vector3(-131,0,-166)+WorldExpansion.RUINS_SHIFT),(Vector3(-129,0,-177)+WorldExpansion.RUINS_SHIFT),
 ]
-const SNAKE_PATH := [Vector3(-139,0,-154),Vector3(-138,0,-151),Vector3(-141,0,-148),Vector3(-142,0,-151)]
-const BIRD_PERCH := Vector3(-121,1.75,-177.8)
-const PICKUP := Vector3(-116,0,-132)
+const SNAKE_PATH := [(Vector3(-139,0,-154)+WorldExpansion.RUINS_SHIFT),(Vector3(-138,0,-151)+WorldExpansion.RUINS_SHIFT),(Vector3(-141,0,-148)+WorldExpansion.RUINS_SHIFT),(Vector3(-142,0,-151)+WorldExpansion.RUINS_SHIFT)]
+const BIRD_PERCH := (Vector3(-121,1.75,-177.8)+WorldExpansion.RUINS_SHIFT)
+const PICKUP := ((Vector3(-116,0,-132)+WorldExpansion.RUINS_SHIFT)+WorldExpansion.RUINS_SHIFT)
 const STALKER := Color("#353f36")
 const EYES := Color("#e4c678")
 

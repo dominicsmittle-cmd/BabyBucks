@@ -45,12 +45,12 @@ const CASES := [
 		"evidence":[
 			{"name":"Survey index","where":"Historic Old Town · History Hall front wall","at":(Vector3(-225.4,0,-58.32)+WorldExpansion.OLD_TOWN_SHIFT),
 				"text":"The original survey was stamped with a reed. Later public copies used a tower. Only the original can configure the hidden cradle."},
-			{"name":"Ridge sighting stone","where":"Overgrown Ruins · West of the Sunken Garden","at":Vector3(-135.1,0,-171.1),
+			{"name":"Ridge sighting stone","where":"Overgrown Ruins · West of the Sunken Garden","at":(Vector3(-135.1,0,-171.1)+WorldExpansion.RUINS_SHIFT),
 				"text":"A channel and a well line up with the two survey slots. The channel was cut first. The well was added to correct drift in the far slot."},
-			{"name":"Floodglass marker","where":"Overgrown Ruins · South of the watchtower","at":Vector3(-90.3,0,-146.9),
+			{"name":"Floodglass marker","where":"Overgrown Ruins · South of the watchtower","at":(Vector3(-90.3,0,-146.9)+WorldExpansion.RUINS_SHIFT),
 				"text":"A calibration pane is green on one side and amber on the other. The amber face points downstream, away from the well."},
 		],
-		"terminal":{"name":"Survey calibration table","where":"Overgrown Ruins · Between the two courtyards","at":Vector3(-115.6,0,-157.75),
+		"terminal":{"name":"Survey calibration table","where":"Overgrown Ruins · Between the two courtyards","at":(Vector3(-115.6,0,-157.75)+WorldExpansion.RUINS_SHIFT),
 			"text":"The table controls the cradle remotely. Select the original notch, align the channels, and match the colored glass."},
 		"tasks":[
 			{"prompt":"Which stamp and slot order belong to the original survey?","choices":["Tower, channel then well","Reed, well then channel","Reed, channel then well"],"answer":2},
@@ -110,12 +110,12 @@ const CASES := [
 	{
 		"id":"last_picture","title":"The Last Picture","reward":"Pinewatch photo print",
 		"evidence":[
-			{"name":"Camera trap sleeve","where":"Pinewatch · Along the ranger trail","at":Vector3(133.6,0,78.3),
+			{"name":"Camera trap sleeve","where":"Pinewatch · Along the ranger trail","at":(Vector3(133.6,0,78.3)+WorldExpansion.PINEWATCH_SHIFT),
 				"text":"The last frame shows a crooked pine and two pale stones. The sleeve says it was taken at the station facing the rising sun."},
-			{"name":"Trail photo guide","where":"Pinewatch · South of the first bend","at":Vector3(115,0,93),
+			{"name":"Trail photo guide","where":"Pinewatch · South of the first bend","at":(Vector3(115,0,93)+WorldExpansion.PINEWATCH_SHIFT),
 				"text":"The East Glade has two pale stones and a bent pine. The old lookout has a lone fir. The creek has no trees on that bank."},
 		],
-		"terminal":{"name":"Ranger’s photo tray","where":"Pinewatch · Ranger desk clearing","at":Vector3(145.0,0,72.6),
+		"terminal":{"name":"Ranger’s photo tray","where":"Pinewatch · Ranger desk clearing","at":(Vector3(145.0,0,72.6)+WorldExpansion.PINEWATCH_SHIFT),
 			"text":"The ranger can recreate the exposure if you identify its location."},
 		"tasks":[{"choices":["Print the East Glade frame","Print the lookout frame","Print the creek frame"],"answer":0}],
 		"result":"The last shot shows a ranger teaching a child to point a camera at the morning light. The ranger makes you a copy.",

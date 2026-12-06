@@ -25,13 +25,12 @@ func set_season(season: int):
 	last_season = season
 	land_material.albedo_texture = terrain_texture(season)
 
-func paint_water(mesh: MeshInstance3D, shape: Vector4, marsh: bool = false, river: bool = false):
+func paint_water(mesh: MeshInstance3D, shape: Vector4, marsh: bool = false, channel: int = -1):
 	var material := ShaderMaterial.new()
 	material.shader = Water
 	material.set_shader_parameter("center",Vector2(shape.x,shape.y))
 	material.set_shader_parameter("radius",Vector2(shape.z,shape.w))
-	material.set_shader_parameter("river",river)
-	if river: material.set_shader_parameter("west_reach_shift",WorldExpansion.OLD_TOWN_SHIFT.x)
+	material.set_shader_parameter("channel",channel)
 	material.set_shader_parameter("shallows",Color("#769388") if marsh else Color("#87b0a2"))
 	material.set_shader_parameter("deep",Color("#466465") if marsh else Color("#367182"))
 	mesh.material_override = material
@@ -74,10 +73,10 @@ func stitch_town(world: Node3D):
 		roadside_walk(world,world.outer_areas.access_roads[i],4.5 if i==0 or i==2 else -4.5)
 	for bank in [-1.0,1.0]:
 		var path := PackedVector3Array()
-		for x in range(floori(world.BRIDGES[0])-34,247):
+		for x in range(-286,291):
 			path.append(bank_trail_point(world,x,bank))
 		walk(world,path,BANK_TRAIL_HALF_WIDTH,.069)
-		for bridge in world.BRIDGES.slice(0,5):
+		for bridge in world.BRIDGES:
 			var landing := bank_trail_point(world,bridge,bank)
 			var stripes := PackedVector3Array()
 			for i in range(7):

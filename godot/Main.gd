@@ -80,7 +80,7 @@ const WestDistricts := preload("res://WestDistricts.gd")
 const OldTownArt := preload("res://OldTownArt.gd")
 const HistoricOldTown := preload("res://HistoricOldTown.gd")
 var old_town := HistoricOldTown.new()
-const BRIDGES := [WestDistricts.OLD_BRIDGE_X,-145.0,-53.0,60.0,145.0,OuterAreas.EAST_FOOTBRIDGE]
+const BRIDGES := [-145.0,-53.0,60.0,145.0,WestDistricts.HERITAGE_BRIDGE_X]
 var office_door_user: Node3D
 var day := 1
 var day_time := 0.0
@@ -347,11 +347,13 @@ func _ready():
 	box(Vector3(.65,1.65,0),Vector3(.4,.45,.4),Color("#f7e6a0"))
 	for n in get_children().slice(canopy_start):
 		n.reparent(stand)
-	var main_asphalt := box(Vector3(0,-.03,4.7),Vector3((TRAFFIC_EDGE+1)*2,.15,4.4),Color("#515462"))
-	main_asphalt.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var highway_surface := PackedVector3Array()
+	for x in range(-ceili(TRAFFIC_EDGE)-1,ceili(TRAFFIC_EDGE)+2):
+		highway_surface.append(Vector3(x,0,highway_z(float(x))))
+	town_strip(highway_surface,2.2,.045,Color("#515462"))
 	var lane_marks := PackedVector3Array()
 	for i in range(-floori(TRAFFIC_EDGE/1.8),floori(TRAFFIC_EDGE/1.8)+1):
-		var at := Vector3(i*1.8,.06,4.7)
+		var at := Vector3(i*1.8,.06,highway_z(i*1.8))
 		if absf(absf(at.x)-108.0)>3.0 and absf(absf(at.x)-145.0)>3.0 and absf(absf(at.x)-OuterAreas.FOREST_CROSSING)>1.30:
 			lane_marks.append(at)
 	repeated_road_boxes(lane_marks,Vector3(.9,.025,.08),Color("#f4df9a"),true)
@@ -601,7 +603,7 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 	var tree := asset.begins_with("tree")
 	var site := parent.to_global(pos) if tree else pos
 	if tree and (park_road_clearance(site) or LanCoop.Lots.reserves_tree(site,extent*.5)): return false
-	if tree and OuterAreas.EAST_FOREST.grow(7.0).has_point(Vector2(site.x,site.z)) and not cover_is_clear(site,extent*.4):
+	if tree and OuterAreas.PINEWATCH.grow(7.0).has_point(Vector2(site.x,site.z)) and not cover_is_clear(site,extent*.4):
 		return false
 	var path := "res://visuals/" + asset + ".glb"
 	if asset.begins_with("city/"):
@@ -785,13 +787,14 @@ func build_town_exits():
 		for lane in [-1.0,1.0]:
 			var line := box(Vector3(side*255,.061,4.7+lane*2.02),Vector3(47,.014,.055),Color("#d4c9a0"))
 			line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		for index in range(6):
+		for index in range(6 if side<0 else 0):
 			var x: float = side*(234.0+index*6.4)
+			if absf(x+260.0)<8.0: continue
 			box(Vector3(x,.47,8.65),Vector3(.15,.92,.15),Color("#9e896a"))
 			box(Vector3(x+side*2.65,.62,8.65),Vector3(5.45,.13,.15),Color("#bfb098"))
 			imported_prop("tree-oak-dark",Vector3(x,0,11.3+sin(index*1.56)*1.4),4.8+float(index%2),self)
 			imported_prop("tree-oak",Vector3(x+side*1.1,0,-.3-cos(index*.75)*1.5),4.9,self)
-		destination_sign("WEST ROAD" if side<0 else "EAST ROAD",Vector3(side*247,1.35,7.65),34)
+		destination_sign("WEST ROAD" if side<0 else "EAST ROAD",Vector3(-247 if side<0 else 293,1.35,7.65),34)
 
 func neighborhood_details():
 	for x in [-24.0,24.0]:
@@ -944,19 +947,22 @@ func advance_traffic(car: Node3D, delta: float):
 	var length := side_route.get_baked_length()
 	if mode == 0:
 		car.rotation.y = dir*PI/2
-		car.position.z = lane
+		car.position.z = highway_z(car.position.x)+lane-4.7
 		var previous := car.position.x
 		for other in traffic:
 			if other == car or float(other.get_meta("dir")) != dir: continue
 			var other_mode: int = other.get_meta("route_mode",0)
 			if other_mode != 0 and other_mode != 1 and not other.get_meta("merging",false): continue
 			var ahead := (other.position.x-car.position.x)*dir
-			if ahead > 0 and ahead < 5.5 and absf(other.position.z-lane)<2.0:
+			if ahead > 0 and ahead < 5.5 and absf(other.position.z-(highway_z(other.position.x)+lane-4.7))<2.0:
 				return
 		if yield_to_crosswalk(car.position,dir): return
 		if yield_to_side_route(car,dir,lane) or yield_to_bus(car.position,Vector2(dir,0)): return
 		if patrols.blocks_main_traffic(car.position,dir): return
 		car.position.x += dir*delta*6.0
+		car.position.z = highway_z(car.position.x)+lane-4.7
+		var road_slope := highway_z(car.position.x+.5)-highway_z(car.position.x-.5)
+		car.rotation.y = atan2(dir,dir*road_slope)
 		if car.get_meta("tuner",false):
 			var cooldown: float = car.get_meta("drift_wait",45.0)-delta
 			var remaining: float = car.get_meta("drift_left",0.0)
@@ -1366,13 +1372,46 @@ func town_strip(points: PackedVector3Array, width: float, height: float, tint: C
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return m
 
+func build_river(channel: int) -> PackedVector3Array:
+	var points := PackedVector3Array()
+	for x in range(int(WorldExpansion.CHANNEL_STARTS[channel]),int(WorldExpansion.CHANNEL_ENDS[channel])+1):
+		points.append(Vector3(x,0,WorldExpansion.channel_center(channel,x)))
+	var width: float = WorldExpansion.CHANNEL_WIDTHS[channel]
+	town_strip(points,width+.89,.025,Color("#929269"))
+	var surface := town_strip(points,width,.047,Color("#5899b1"))
+	landscape.paint_water(surface,Vector4.ZERO,false,channel)
+	return points
+
+func build_channel_bridge(center: Vector3, timber: bool, width: float, along_x := false):
+	box(center+Vector3(0,.13,0),Vector3(13.5,.18,width*2.0) if along_x else Vector3(width*2.0,.18,12.5),Color("#997552") if timber else Color("#515462"))
+	for side in [-1.0,1.0]:
+		var rail := center+(Vector3(0,.44,side*(width+.1)) if along_x else Vector3(side*(width+.1),.44,0))
+		box(rail,Vector3(12.7,.59,.2) if along_x else Vector3(.2,.59,11.7),Color("#745845") if timber else Color("#bca789"))
+		for offset in [-5.0,0.0,5.0]:
+			box(rail+(Vector3(offset,.12,0) if along_x else Vector3(0,.12,offset)),Vector3(.31,.9,.32),Color("#886951") if timber else Color("#d0bb99"))
+
+func build_river_outlet(channel: int, side: float):
+	var x := GROUND_HALF_WIDTH*side
+	var z := WorldExpansion.channel_center(channel,x)
+	var width: float = WorldExpansion.CHANNEL_WIDTHS[channel]
+	var face := box(Vector3(x+side*.15,-2.25,z),Vector3(.31,4.65,width*2.0),Color("#62bdd5"))
+	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in range(6):
+		var streak := box(Vector3(x+side*.32,-2.3,z+(float(i)-2.5)*width*.31),
+			Vector3(.06,3.55+.41*sin(float(i)*2.4),.14),Color("#a2e3e6"))
+		streak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var foam := ball(Vector3(x+side*.95,-4.54,z),Vector3(2.5,.52,width*2.3),Color("#c3eeee"))
+	foam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 func build_neighborhood_part_one():
-	var river := PackedVector3Array()
-	for x in range(-int(GROUND_HALF_WIDTH),int(GROUND_HALF_WIDTH)+1):
-		river.append(Vector3(x,0,river_z(x)))
-	town_strip(river,4.38,.024,Color("#929269"))
-	var river_surface := town_strip(river,3.4,.042,Color("#5899b1"))
-	landscape.paint_water(river_surface,Vector4(0,-27,1,1),false,true)
+	var river := build_river(WorldExpansion.MAIN_RIVER)
+	build_river(WorldExpansion.EAST_RIVER)
+	build_river(WorldExpansion.WEST_BROOK)
+	build_channel_bridge(WorldExpansion.CIVIC_RIVER_CROSSING,false,2.24,true)
+	build_channel_bridge(Vector3(259,0,WorldExpansion.channel_center(WorldExpansion.EAST_RIVER,259)),false,2.32)
+	build_channel_bridge(Vector3(-260,0,WorldExpansion.channel_center(WorldExpansion.WEST_BROOK,-260)),false,2.32)
+	build_river_outlet(WorldExpansion.WEST_BROOK,-1.0)
+	build_river_outlet(WorldExpansion.EAST_RIVER,1.0)
 	for i in range(0,181,6):
 		var p := river[i+int(GROUND_HALF_WIDTH)-90]
 		if absf(p.x-60)<5 or absf(p.x+53)<5: continue
@@ -1716,13 +1755,13 @@ func setup_ambient_wildlife():
 	for i in range(4):
 		var x := -70.0+i*46.0
 		spawn_wildlife("duck",Vector3(x,0,river_z(x)),8.5,31+i)
-	spawn_wildlife("deer",Vector3(111,0,132),13.0,92)
-	spawn_wildlife("deer",Vector3(140,0,144),12.0,93)
+	spawn_wildlife("deer",(Vector3(111,0,132)+WorldExpansion.PINEWATCH_SHIFT),13.0,92)
+	spawn_wildlife("deer",(Vector3(140,0,144)+WorldExpansion.PINEWATCH_SHIFT),12.0,93)
 	spawn_wildlife("deer",WorldExpansion.WEST_MEADOW,14.0,94)
-	spawn_wildlife("fox",Vector3(191,0,109),13.5,76)
+	spawn_wildlife("fox",(Vector3(191,0,109)+WorldExpansion.PINEWATCH_SHIFT),13.5,76)
 	spawn_wildlife("fox",WorldExpansion.PARK_MEADOW,11.0,77)
-	spawn_wildlife("rabbit",Vector3(70,0,126),8.0,431)
-	spawn_wildlife("rabbit",Vector3(-30,0,123),8.0,432)
+	spawn_wildlife("rabbit",Vector3(70,0,126)+WorldExpansion.MAPLE_SHIFT,8.0,431)
+	spawn_wildlife("rabbit",Vector3(-30,0,123)+WorldExpansion.MAPLE_SHIFT,8.0,432)
 	spawn_wildlife("rabbit",WorldExpansion.EAST_MEADOW,9.0,433)
 
 func spawn_wildlife(kind: String, home: Vector3, territory: float, seed_value: int, route: Array = []):
@@ -3511,16 +3550,16 @@ const BUS_STOPS := [
 	{"name":"Hospital","shelter":Vector3(-29,0,-55),"bay":Vector3(-29,0,-53.42),"road_z":-50.0},
 	{"name":"Flea Market","shelter":Vector3(-81,0,9.28),"bay":Vector3(-81,0,7.64),"road_z":4.7},
 	{"name":"Community Center","shelter":Vector3(3,0,57.97),"bay":Vector3(3,0,56.42),"road_z":53.0},
-	{"name":"Westwood Estates","shelter":Vector3(-206,0,-138.11),"bay":Vector3(-206,0,-139.60),"road_z":-143.0,"branch":BusBranch.WESTWOOD},
+	{"name":"Westwood Estates","shelter":Vector3(-206,0,-19.11),"bay":Vector3(-206,0,-20.60),"road_z":-24.0,"branch":BusBranch.WESTWOOD},
 	{"name":"Eastbank Junction","shelter":Vector3(124,0,.27),"bay":Vector3(124,0,1.76),"road_z":4.7},
-	{"name":"Maple Lake","shelter":Vector3(61,0,79.48),"bay":Vector3(61,0,77.9),"road_z":75.0,"branch":BusBranch.MAPLE_LAKE},
-	{"name":"Pinewatch Forest","shelter":Vector3(158,0,72.64),"bay":Vector3(158,0,71.14),"road_z":68.0,"branch":BusBranch.PINEWATCH},
+	{"name":"Maple Lake","shelter":Vector3(93,0,79.48),"bay":Vector3(93,0,77.9),"road_z":75.0,"branch":BusBranch.MAPLE_LAKE},
+	{"name":"Pinewatch Forest","shelter":OuterAreas.FOREST_SHELTER,"bay":(Vector3(158,0,71.14)+WorldExpansion.PINEWATCH_SHIFT),"road_z":-217.0,"branch":BusBranch.PINEWATCH},
 	{"name":"Northside Cliffs","shelter":NorthsideCliffs.BUS_PLATFORM,"bay":Vector3(-30,0,-91.14),"road_z":-88.0,"branch":BusBranch.CLIFFS,"color":Color("#846752")},
 	{"name":"Forgotten Town","shelter":(Vector3(158,0,-89.96)+WorldExpansion.EASTBANK_SHIFT),"bay":(Vector3(158,0,-88.42)+WorldExpansion.EASTBANK_SHIFT),"road_z":-85.0,"branch":BusBranch.FORGOTTEN_TOWN},
 	{"name":"Southside","shelter":(Vector3(-164,0,101.04)+WorldExpansion.SOUTHSIDE_SHIFT),"bay":(Vector3(-164,0,102.58)+WorldExpansion.SOUTHSIDE_SHIFT),"road_z":Southside.BAY.z,"branch":BusBranch.SOUTHSIDE},
 	{"name":"Westwood Mall","shelter":Vector3(-108,0,-94.30),"bay":Vector3(-108,0,-96.0),"road_z":-99.0,"branch":BusBranch.MARKET,"color":Color("#886749")},
 	{"name":"Bait & Tackle","shelter":Vector3(-73.6,0,-38.05),"bay":Vector3(-73.6,0,-36.48),"road_z":-33.4,"branch":BusBranch.TACKLE},
-	{"name":"Historic Old Town","shelter":(Vector3(-174,0,-74.34)+WorldExpansion.OLD_TOWN_SHIFT),"bay":(Vector3(-174,0,-75.84)+WorldExpansion.OLD_TOWN_SHIFT),"road_z":-79.0,"branch":BusBranch.OLD_TOWN,"color":Color("#976951")},
+	{"name":"Historic Old Town","shelter":(Vector3(-174,0,-74.34)+WorldExpansion.OLD_TOWN_SHIFT),"bay":(Vector3(-174,0,-75.84)+WorldExpansion.OLD_TOWN_SHIFT),"road_z":-79.0+WorldExpansion.OLD_TOWN_SHIFT.z,"branch":BusBranch.OLD_TOWN,"color":Color("#976951")},
 	{"name":"Cemetery","shelter":Vector3(-213,0,9.30),"bay":Vector3(-213,0,7.65),"road_z":4.7,"color":Color("#647568")},
 	{"name":"Quarry Gate","shelter":Vector3(-77,0,89.78),"bay":Vector3(-77,0,88.13),"road_z":85.0,"branch":BusBranch.QUARRY,"color":Color("#8f754f")},
 ]
@@ -6316,7 +6355,7 @@ func clear_item_position(at: Vector3) -> Vector3:
 
 func item_ground_is_clear(at: Vector3) -> bool:
 	if absf(at.x)>MAP_HALF_WIDTH or absf(at.z)>MAP_HALF_DEPTH: return false
-	if at.distance_to(escape_pod.hole())<2.0 or OuterAreas.in_district_water(at) or absf(at.z-river_z(at.x))<3.5: return false
+	if at.distance_to(escape_pod.hole())<2.0 or OuterAreas.in_district_water(at) or water.river_channel(at): return false
 	if world_blocked(at,Vector3.INF): return false
 	var point := Vector2(at.x,at.z)
 	for cover: Vector4 in cover_cells.get(solid_cell(point),[]):
@@ -6460,18 +6499,26 @@ func prepare_civic_spurs():
 func expansion_roads() -> Array:
 	var roads: Dictionary = outer_areas.expansion.streets
 	return [
-		[roads.old_town,WestDistricts.OLD_BRIDGE_X,outer_areas.access_roads[0]],
-		[roads.ruins,outer_areas.access_roads[0],roads.market_link],
-		[roads.market_link,outer_areas.market_road,roads.ruins],
-		[roads.hill_link,roads.market_link,civic_spur_roads[0]],
+		[roads.old_town,WestDistricts.OLD_TOWN_JUNCTION,outer_areas.access_roads[1]],
+		[roads.ruins,outer_areas.access_roads[2],roads.market_link],
+		[roads.market_link,outer_areas.park_road,roads.ruins],
 		[roads.quarry,outer_areas.access_roads[2],null],
 	]
 
+func highway_z(x: float) -> float:
+	return 4.7-7.9*smoothstep(189.0,203.0,x)+7.9*smoothstep(235.0,253.0,x)
+
+func highway_curve() -> Curve3D:
+	var curve := Curve3D.new()
+	curve.add_point(Vector3(-ROAD_END,0,4.7))
+	for x in range(186,255,2):
+		curve.add_point(Vector3(x,0,highway_z(float(x))))
+	curve.add_point(Vector3(ROAD_END,0,4.7))
+	return curve
+
 func build_road_network():
 	prepare_civic_spurs()
-	var main := Curve3D.new()
-	main.add_point(Vector3(-ROAD_END,0,4.7))
-	main.add_point(Vector3(ROAD_END,0,4.7))
+	var main := highway_curve()
 	var main_nodes := add_road(main)
 	var outer_nodes := add_road(bike_route)
 	road_graph.connect_points(outer_nodes[0],outer_nodes[-1])
@@ -6504,7 +6551,7 @@ func build_road_network():
 		connect_roads(main_nodes,spine,Vector3(x,0,4.7))
 		connect_roads(main_nodes,link,join)
 		connect_roads(spine,link,Vector3(x,0,52))
-		for k in [i,i+2]:
+		for k in ([0,2,3] if i==0 else [1]):
 			var access := outer_areas.access_roads[k]
 			var nodes := add_road(access)
 			connect_roads(spine,nodes,access.get_point_position(0))
@@ -6513,10 +6560,12 @@ func build_road_network():
 	var country := outer_areas.countryside_road
 	var country_nodes := add_road(country)
 	connect_roads(main_nodes,country_nodes,country.get_point_position(0))
-	connect_roads(road_nodes[outer_areas.access_roads[3]],country_nodes,country.get_point_position(country.point_count-1))
+
 
 	var park := outer_areas.park_road
 	var park_nodes := add_road(park)
+	road_nodes[park] = park_nodes
+	connect_roads(park_nodes,country_nodes,country.get_point_position(country.point_count-1))
 	for endpoint in [0,park.point_count-1]:
 		connect_roads(outer_nodes,park_nodes,park.get_point_position(endpoint))
 
@@ -6528,9 +6577,15 @@ func build_road_network():
 	connect_roads(road_nodes[district],east,district_loop[1].get_point_position(0))
 	connect_roads(west,east,Southside.DELIVERY_BAY)
 
+	var bypass := outer_areas.western_bypass
+	var bypass_nodes := add_road(bypass)
+	connect_roads(main_nodes,bypass_nodes,Vector3(-260,0,4.7))
+	connect_roads(road_nodes[outer_areas.access_roads[0]],bypass_nodes,bypass.get_point_position(0))
+	connect_roads(west,bypass_nodes,bypass.get_point_position(bypass.point_count-1))
+
 	var market := outer_areas.market_road
 	var market_nodes := add_road(market)
-	connect_roads(road_nodes[outer_areas.access_roads[0]],market_nodes,market.get_point_position(0))
+	connect_roads(road_nodes[outer_areas.access_roads[3]],market_nodes,market.get_point_position(0))
 	road_nodes[market] = market_nodes
 	for spur: Curve3D in civic_spur_roads:
 		var nodes := add_road(spur)
@@ -6548,9 +6603,7 @@ func build_road_network():
 
 
 func build_bus_routes():
-	var main := Curve3D.new()
-	main.add_point(Vector3(-ROAD_END,0,4.7))
-	main.add_point(Vector3(ROAD_END,0,4.7))
+	var main := highway_curve()
 	var highway := bus_lane_pair(main,1.10)
 	var circuit := bus_lane_pair(bike_route,1.20,true)
 	bus_circuit = circuit[0]
@@ -6577,11 +6630,11 @@ func build_bus_routes():
 		join_bus_lanes(highway,link_lanes,link.get_point_position(0))
 		join_bus_lanes(spine_lanes,link_lanes,junction)
 		add_bus_turnaround(spine,spine_lanes,1)
-		for i in [side,side+2]:
+		for i in ([0,2,3] if side==0 else [1]):
 			var access := outer_areas.access_roads[i]
 			var lane := bus_lane_pair(access,1.05)
 			join_bus_lanes(spine_lanes,lane,access.get_point_position(0))
-			if i>=2: join_bus_lanes(link_lanes,lane,access.get_point_position(0))
+			if i==2: join_bus_lanes(link_lanes,lane,access.get_point_position(0))
 			add_bus_turnaround(access,lane,1)
 			branches[i] = lane
 			road_lanes[access] = lane
@@ -6591,10 +6644,11 @@ func build_bus_routes():
 	for endpoint in [0,park.point_count-1]:
 		join_bus_lanes(circuit,park_lanes,park.get_point_position(endpoint))
 	branches[BusBranch.MAPLE_LAKE] = park_lanes
+	road_lanes[park] = park_lanes
 
 	var market := outer_areas.market_road
 	var market_lanes := bus_lane_pair(market,.90)
-	join_bus_lanes(branches[BusBranch.WESTWOOD],market_lanes,market.get_point_position(0))
+	join_bus_lanes(branches[BusBranch.PINEWATCH],market_lanes,market.get_point_position(0))
 	branches[BusBranch.MARKET] = market_lanes
 	road_lanes[market] = market_lanes
 	for i in range(civic_spur_roads.size()):
@@ -6615,7 +6669,7 @@ func build_bus_routes():
 			add_bus_turnaround(road,road_lanes[road],1)
 		else:
 			join_bus_lanes(road_lanes[road],road_lanes[link[2]],road.get_point_position(road.point_count-1))
-	add_bus_intersection_turns(highway,WestDistricts.OLD_BRIDGE_X)
+	add_bus_intersection_turns(highway,WestDistricts.OLD_TOWN_JUNCTION)
 	branches[BusBranch.OLD_TOWN] = road_lanes[outer_areas.expansion.streets.old_town]
 	branches[BusBranch.QUARRY] = road_lanes[outer_areas.expansion.streets.quarry]
 	for offset in [-1.0,-.5,0.0,.5,1.0]:
@@ -6825,39 +6879,55 @@ func park_road_clearance(p: Vector3) -> bool:
 		or AuctionDistrict.clears_vegetation(outer_areas.park_road,p,1.25)
 
 func river_z(x: float) -> float:
-	# Keep the ferry landing against the riverbank in the western reach.
-	var reach := x-WorldExpansion.OLD_TOWN_SHIFT.x*(1.0-smoothstep(-268.0,-243.0,x))
-	return -27.0+sin(reach*.065)*2.0
+	return WorldExpansion.river_z(x)
 
 func bridge_distance(x: float) -> float:
 	var distance := INF
 	for bridge in BRIDGES: distance = minf(distance,absf(x-bridge))
 	return distance
 
-func bridge_lane(p: Vector3, width: float) -> bool:
+func bridge_lane(p: Vector3, width: float, channel: int = WorldExpansion.MAIN_RIVER) -> bool:
+	match channel:
+		WorldExpansion.EAST_RIVER:
+			var civic := p-WorldExpansion.CIVIC_RIVER_CROSSING
+			return absf(p.x-259.0)<minf(width,2.38) or (absf(civic.x)<6.75 and absf(civic.z)<minf(width,2.29))
+		WorldExpansion.WEST_BROOK: return absf(p.x+260.0)<minf(width,2.38)
 	return bridge_distance(p.x)<width
 
 func bridge_edge_blocked(previous: Vector3, next: Vector3) -> bool:
-	return previous.z>-33 and previous.z<-21 and bridge_lane(previous,3.1) and not bridge_lane(next,2.65) and bridge_distance(next.x)>bridge_distance(previous.x)+.001
+	var channel := water.channel_at(previous,1.4)
+	if channel>=0 and not water.river_channel(next): return false
+	return channel>=0 and bridge_lane(previous,3.1,channel) and not bridge_lane(next,2.65,channel)
 
 func pedestrian_target(p: Vector3, target: Vector3) -> Vector3:
-	var north := target.z < -32
-	var south := target.z > -22
-	if (north and p.z>-32.65) or (south and p.z<-21.35):
-		var chosen: float = BRIDGES[0]
-		var best := INF
-		for bridge in BRIDGES:
-			var score := absf(p.x-bridge)+absf(target.x-bridge)
-			if p.z>-33 and p.z<-21 and bridge_lane(p,3.1):
-				score = absf(p.x-bridge)
-			if score<best:
-				best = score
-				chosen = bridge
-		if north:
-			if p.z>=-21.55 and absf(p.x-chosen)>.12: return Vector3(chosen,0,-20)
-			return Vector3(chosen,0,-33)
-		if p.z<=-32.65 and absf(p.x-chosen)>.12: return Vector3(chosen,0,-34)
-		return Vector3(chosen,0,-21)
+	if target.distance_squared_to(p)<2.0: return target
+	for channel in range(WorldExpansion.CHANNEL_STARTS.size()):
+		var start_z := WorldExpansion.channel_center(channel,p.x)
+		var end_z := WorldExpansion.channel_center(channel,target.x)
+		var north := target.z<end_z-3.7
+		var south := target.z>end_z+3.7
+		if not ((north and p.z>start_z-3.7) or (south and p.z<start_z+3.7)): continue
+		if maxf(p.x,target.x)<WorldExpansion.CHANNEL_STARTS[channel] or minf(p.x,target.x)>WorldExpansion.CHANNEL_ENDS[channel]: continue
+		var crossing: float
+		if channel==WorldExpansion.MAIN_RIVER:
+			crossing = BRIDGES[0]
+			var best := INF
+			for bridge: float in BRIDGES:
+				var score := absf(p.x-bridge)+absf(target.x-bridge)
+				if score<best:
+					best = score
+					crossing = bridge
+		else:
+			crossing = 259.0 if channel==WorldExpansion.EAST_RIVER else -260.0
+			# Walking around the inland end of a short tributary can be faster.
+			var tip: float = WorldExpansion.CHANNEL_STARTS[channel]-7.0 if channel==WorldExpansion.EAST_RIVER else WorldExpansion.CHANNEL_ENDS[channel]+7.0
+			if absf(p.x-tip)+absf(target.x-tip)+12.0<absf(p.x-crossing)+absf(target.x-crossing):
+				crossing = tip
+		var center := WorldExpansion.channel_center(channel,crossing)
+		var side := 1.0 if north else -1.0
+		if (p.z-start_z)*side>=4.2 and absf(p.x-crossing)>.4:
+			return Vector3(crossing,0,center+side*5.1)
+		return Vector3(crossing,0,center-side*5.1)
 	return target
 
 var hat_cart: Node3D
@@ -7548,12 +7618,14 @@ func restore_progress(progress: Dictionary):
 		hat_cart.hide()
 	var position: Vector3 = values.position
 	var land_layout := int(progress.get("land_layout",0))
-	if land_layout<LAND_LAYOUT and position.distance_to(NeithMarket.LEGACY_HATCH)<2.6:
+	if land_layout<9 and position.distance_to(NeithMarket.LEGACY_HATCH)<2.6:
 		position = NeithMarket.LEGACY_HATCH+Vector3(3,0,10.9)
 	if land_layout==0: position = OuterAreas.relocate_old_position(position)
 	elif land_layout==1: position = OuterAreas.relocate_previous_layout(position)
-	if land_layout<LAND_LAYOUT:
+	if land_layout<9:
 		position = WorldExpansion.relocate(position,land_layout>=2)
+	if land_layout<LAND_LAYOUT:
+		position = WorldExpansion.relocate_reference(position)
 	if land_layout<3 and Westwood.PREVIOUS_PROPERTY.has_point(Vector2(position.x,position.z)):
 		position = Westwood.FRONT_GATE+Vector3(0,0,6)
 	if position.z<=NorthsideCliffs.DROP_LINE and absf(position.x)<55.0:
@@ -7573,7 +7645,7 @@ func restore_progress(progress: Dictionary):
 	var expansion_area := WestDistricts.area_index(position)
 	if expansion_area>=0 and land_layout<4:
 		if world_blocked(position,Vector3.INF) or WestDistricts.in_quarry_cut(position):
-			position = [(Vector3(-197,0,-60)+WorldExpansion.OLD_TOWN_SHIFT),Vector3(-116,0,-140),WestDistricts.GRAVE_GATE,WestDistricts.QUARRY_GATE][expansion_area]
+			position = [(Vector3(-197,0,-60)+WorldExpansion.OLD_TOWN_SHIFT),RuinsSurface.RECOVERY,WestDistricts.GRAVE_GATE,WestDistricts.QUARRY_GATE][expansion_area]
 	if CommunityPlaza.AREA.has_point(Vector2(position.x,position.z)) and world_blocked(position,Vector3.INF):
 		var clear_plaza := clear_item_position(position)
 		position = clear_plaza if clear_plaza.is_finite() else Vector3(4,0,67.8)
@@ -7586,7 +7658,7 @@ func restore_progress(progress: Dictionary):
 			position = WestDistricts.QUARRY_GATE
 		elif expansion_area in [0,1]:
 			var clear_district := clear_item_position(position)
-			position = clear_district if clear_district.is_finite() else [WestDistricts.HISTORY_DESK,Vector3(-116,0,-138)][expansion_area]
+			position = clear_district if clear_district.is_finite() else [WestDistricts.HISTORY_DESK,RuinsSurface.RECOVERY][expansion_area]
 	if land_layout<6 and expansion_area==2 and world_blocked(position,Vector3.INF):
 		var clear_graves := clear_item_position(position)
 		position = clear_graves if clear_graves.is_finite() else WestDistricts.GRAVE_GATE-Vector3(0,0,2)
@@ -7600,7 +7672,7 @@ func restore_progress(progress: Dictionary):
 				break
 	if Southside.AREA.has_point(Vector2(position.x,position.z)) and world_blocked(position,Vector3.INF):
 		position = southside.nav.get_point_position(southside.nav.get_closest_point(position))
-	if land_layout<8 and expansion_area==0 and world_blocked(position,Vector3.INF):
+	if land_layout<LAND_LAYOUT and expansion_area==0 and world_blocked(position,Vector3.INF):
 		var clear_old_town := clear_item_position(position)
 		position = clear_old_town if clear_old_town.is_finite() else WestDistricts.HISTORY_DESK
 	if expansion_area==1:

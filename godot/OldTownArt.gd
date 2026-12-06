@@ -2,7 +2,7 @@ extends RefCounted
 
 const WorldExpansion := preload("res://WorldExpansion.gd")
 
-const AREA := Rect2(WorldExpansion.OLD_TOWN_ORIGINAL.position+Vector2(WorldExpansion.OLD_TOWN_SHIFT.x,0),WorldExpansion.OLD_TOWN_ORIGINAL.size)
+const AREA := Rect2(WorldExpansion.OLD_TOWN_ORIGINAL.position+Vector2(WorldExpansion.OLD_TOWN_SHIFT.x,WorldExpansion.OLD_TOWN_SHIFT.z),WorldExpansion.OLD_TOWN_ORIGINAL.size)
 const HALL := (Vector3(-227,0,-63)+WorldExpansion.OLD_TOWN_SHIFT)
 const SQUARE := (Vector3(-220,0,-53)+WorldExpansion.OLD_TOWN_SHIFT)
 const ANTIQUES := (Vector3(-238,0,-86)+WorldExpansion.OLD_TOWN_SHIFT)
@@ -13,7 +13,7 @@ const TOWER := (Vector3(-209,0,-70)+WorldExpansion.OLD_TOWN_SHIFT)
 const CHAPEL := (Vector3(-242,0,-64)+WorldExpansion.OLD_TOWN_SHIFT)
 const MILL := (Vector3(-237,0,-40)+WorldExpansion.OLD_TOWN_SHIFT)
 const MILL_WALK := (Vector3(-237,0,-35)+WorldExpansion.OLD_TOWN_SHIFT)
-const FERRY_PIER := Rect2(-235.82+WorldExpansion.OLD_TOWN_SHIFT.x,-35.4,2.16,6.34)
+const FERRY_PIER := Rect2(-235.82+WorldExpansion.OLD_TOWN_SHIFT.x,-35.4+WorldExpansion.OLD_TOWN_SHIFT.z,2.16,6.34)
 const GRAVE := (Vector3(-244,0,-49)+WorldExpansion.OLD_TOWN_SHIFT)
 const STAGE := (Vector3(-231,0,-48)+WorldExpansion.OLD_TOWN_SHIFT)
 const BULLETIN := (Vector3(-203,0,-61)+WorldExpansion.OLD_TOWN_SHIFT)

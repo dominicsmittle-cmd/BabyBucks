@@ -45,9 +45,9 @@ func run():
 	legacy.position = Vector3(-152,0,-183)
 	town.restore_progress(legacy)
 	check(not town.world_blocked(town.alien.position,Vector3.INF),"A prior save loaded inside a new ruin wall.")
-	var ramp: Vector3 = Vector3(-112,0,-176.9)
+	var ramp: Vector3 = Vector3(Surface.TERRACE.get_center().x,0,Surface.TERRACE.end.y+.1)
 	ramp = town.solid_walk(ramp,Vector3(0,0,-10))
-	check(ramp.z<-186.0 and is_equal_approx(town.ground_height(ramp),Surface.TERRACE_HEIGHT),"Tower stairs did not reach the overlook.")
+	check(ramp.z<Surface.TERRACE.end.y-9.0 and is_equal_approx(town.ground_height(ramp),Surface.TERRACE_HEIGHT),"Tower stairs did not reach the overlook.")
 
 	town.day_time = 60.0
 	town.rain_today = false

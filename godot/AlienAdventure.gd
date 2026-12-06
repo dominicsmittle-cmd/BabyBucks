@@ -77,14 +77,14 @@ const SITE_POINTS := [
 	District.RUIN_COURTS[0]+Vector3(-.8,0,.5),District.RUIN_COURTS[1]+Vector3(-.9,0,.4),
 	RuinsInvestigation.FRONT,
 	Cliffs.LOOKOUT+Vector3(2.3,0,4.1),SignalInvestigations.RELAY,(Vector3(212.85,0,-142.8)+WorldExpansion.EASTBANK_SHIFT),
-	Areas.FOREST_DESK+Vector3(-2.1,0,1.7),Vector3(121.3,0,88.8),Vector3(108.7,0,104.2),
+	Areas.FOREST_DESK+Vector3(-2.1,0,1.7),(Vector3(121.3,0,88.8)+WorldExpansion.PINEWATCH_SHIFT),(Vector3(108.7,0,104.2)+WorldExpansion.PINEWATCH_SHIFT),
 	District.GRAVE_GATE+Vector3(1.4,0,-3.0),District.GRAVE_GATE+Vector3(-1.7,0,4.9),
 	District.GRAVE_GATE+Vector3(3.6,0,5.9),
 	District.QUARRY_GATE+Vector3(1.9,0,-2.15),District.SERVICE_HATCH,Mine.SERVICE_TERMINAL,
 	RuinsInvestigation.CISTERN,RuinsInvestigation.HATCH,RuinsInvestigation.COMPUTER,
 	SignalInvestigations.LANDING,SignalInvestigations.TAGS[0],SignalInvestigations.TAGS[1],SignalInvestigations.DOCK,SignalInvestigations.VALLEY,SignalInvestigations.WINCH,
-	Areas.PARK_DESK+Vector3(-3.8,0,2.1),Vector3(44.8,0,84.5),Vector3(31.0,0,84.8),
-	Areas.FOREST_DESK+Vector3(-6.2,0,1.7),Vector3(129.7,0,78.8),Vector3(118.6,0,89.8),
+	Areas.PARK_DESK+Vector3(-3.8,0,2.1),(Vector3(44.8,0,84.5)+WorldExpansion.MAPLE_SHIFT),(Vector3(31.0,0,84.8)+WorldExpansion.MAPLE_SHIFT),
+	Areas.FOREST_DESK+Vector3(-6.2,0,1.7),(Vector3(129.7,0,78.8)+WorldExpansion.PINEWATCH_SHIFT),(Vector3(118.6,0,89.8)+WorldExpansion.PINEWATCH_SHIFT),
 ]
 const ORIGINAL_PART_MASK := (1<<FieldCases.SHIP_CASES)-1
 const PART_MASK := (1<<(Part.COUPLER+1))-1
