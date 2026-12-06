@@ -51,7 +51,7 @@ func ship_part(id: int) -> int:
 	return -1
 
 func discover(id: int, follow_when_idle: bool = false) -> bool:
-	if id not in range(quest_count()): return false
+	if id==0 or id not in range(quest_count()): return false
 	var tracking: bool = is_active_quest(objective) or (objective==NONE and world.adventure.casebook.waypoint_target.is_finite())
 	discovered |= 1<<id
 	if not follow_when_idle or tracking or not is_active_quest(id): return false
@@ -68,7 +68,7 @@ func active_quests() -> Array[int]:
 	return ids
 
 func known(id: int) -> bool:
-	if id not in range(quest_count()): return false
+	if id==0 or id not in range(quest_count()): return false
 	if id==pod_link_quest(): return world.pod_link.known()
 	var story = world.adventure
 	var part := ship_part(id)
@@ -273,8 +273,9 @@ func valid_snapshot(data: Variant) -> bool:
 
 func restore(data: Dictionary, legacy_legend_ids: bool = false):
 	objective = data.get("objective",NONE)
+	if objective==0: objective = NONE
 	tracked_target = Vector3.INF
-	discovered = data.get("discovered",0)
+	discovered = int(data.get("discovered",0))&~1
 	if legacy_legend_ids:
 		# The standalone seasons build assigned the first legend the resident favor ID.
 		if objective>=NEIGHBOR_FAVOR: objective += 1

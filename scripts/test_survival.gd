@@ -255,27 +255,15 @@ func check_legacy_progress():
 		"Current lockbox supplies did not all transfer to the bag")
 
 func check_district_upgrade():
-	var ramp := Districts.spiral_route()
-	var anchors := Array(ramp)
-	anchors.append_array([Vector3(-75,0,135.2),Vector3(Districts.MINE_EXIT.x,0,Districts.MINE_EXIT.z)])
+	var anchors := Districts.UNDERCROFT_WALK
 	for side in [-.65,0.0,.65]:
 		for reverse in [false,true]:
-			check_walk("Quarry ramp edge and mine approach",Districts.craft_street(anchors),side,reverse)
+			check_walk("Amphitheatre footpath and courtyard approach",Districts.craft_street(anchors),side,reverse)
 
 	town.door_delay = 0.0
 	town.teleport_player(Districts.MINE_DOOR+Vector3(0,0,.36))
 	town.check_business_door(0.1,Vector3.FORWARD)
-	check(town.active_business==town.QUARRY_MINE and town.view_camera.environment==town.quarry_mine.environment,"Walking through the mine entrance did not load the mine")
-	var mine: RefCounted = town.quarry_mine
-	town.teleport_player(mine.room.position+mine.VEINS[0]+Vector3(1,0,0))
-	var cash: int = town.cash_cents()
-	town.object_action(0)
-	town.object_action(0)
-	check(town.cash_cents()==cash and not town.object_buttons[0].visible,"The cave still exposes a mining reward")
-	var checkpoint: Dictionary = town.capture_progress()
-	check(town.valid_saved_progress(checkpoint) and checkpoint.position==Districts.MINE_EXIT,"Mine save does not restore at the quarry exit")
-	town.object_action(2)
-	check(town.active_business==-1 and town.alien.position==Districts.MINE_EXIT and town.sunlight.visible,"Leaving the mine did not restore the outdoors")
+	check(town.active_business==-1,"The retired mine entrance still opens a room")
 	var mall := preload("res://WestwoodMarket.gd")
 	check_walk("Mall entrance",Districts.craft_street([Vector3(-115,0,-101.5),mall.EXIT_AT,mall.DOOR]),0.0,false)
 	town.door_delay = 0.0

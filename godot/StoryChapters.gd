@@ -42,7 +42,7 @@ func has_town_support() -> bool:
 
 func can_settle() -> bool:
 	return current()==Chapter.ARRIVAL and world.starter_home and (
-		world.first_day.progress==world.FirstDay.ALL_BOXES or world.adventure.recovered!=0 or has_town_support())
+		world.first_day.progress==world.FirstDay.ALL_BOXES or bool(world.adventure.recovered&world.adventure.EVENT_MASK) or has_town_support())
 
 func can_start_graywater() -> bool:
 	var story = world.adventure
@@ -60,7 +60,7 @@ func show():
 	var words := ""
 	match chapter:
 		Chapter.ARRIVAL:
-			words = "Set up your tent with Ellis. Help at House Co, get to know a neighbor, or follow the quarry lead."
+			words = "Set up your tent with Ellis. Help at House Co, get to know a neighbor, or explore the town."
 			if can_settle(): words = "Your shelter is ready. Start exploring the town’s leads whenever you’re ready."
 		Chapter.HUMAN:
 			words = "Get to know a neighbor or earn a good name in a district. Follow the ridge relay lead to recover the antenna."

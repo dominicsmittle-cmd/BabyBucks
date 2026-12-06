@@ -375,7 +375,7 @@ func chapter() -> int:
 	if story.orbit_complete or story.ending!=story.Ending.NONE: return 5
 	if world.area51.hatch_discovered or world.day>=36: return 4
 	if world.area51.fog_known or world.day>=21: return 3
-	if story.recovered!=0 or world.day>=8: return 2
+	if bool(story.recovered&story.EVENT_MASK) or world.day>=8: return 2
 	return 1
 
 func rank() -> String:

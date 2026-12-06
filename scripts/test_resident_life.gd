@@ -425,11 +425,12 @@ func check_social_play(life: Life):
 	life.offer_dialogue()
 	check(town.town_activities.button.visible,"No touch prompt appeared for the nearby resident")
 	var goals = town.technology.goals
-	goals.discover(0)
-	goals.track_quest(0)
+	var ship_quest: int = goals.part_quest(town.adventure.Part.ANTENNA)
+	goals.discover(ship_quest)
+	goals.track_quest(ship_quest)
 	town.town_activities.button.pressed.emit()
 	choose("I’ll ask")
-	check(goals.objective==0,"Accepting the favor replaced the player's pinned ship quest")
+	check(goals.objective==ship_quest,"Accepting the favor replaced the player's pinned ship quest")
 	check(goals.NEIGHBOR_FAVOR in goals.active_quests() and goals.objective_details(goals.NEIGHBOR_FAVOR).label=="Talk to "+life.display_name(to),
 		"The accepted favor was missing from the robot's quest routes")
 	check(life.favor.stage==Life.Favor.DELIVER,"Accepting the favor did not reach the delivery step")

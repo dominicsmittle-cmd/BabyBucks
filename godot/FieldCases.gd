@@ -51,6 +51,12 @@ func add_station(case_index: int, clue_index: int, info: Dictionary):
 	at.y = world.ground_height(at)
 	marker.position = at
 	stations.append(Vector2i(case_index,clue_index))
+	if case_index==Encounters.MARA:
+		if clue_index==0: encounters.decorate_start(marker,case_index)
+		if clue_index==-1: lamps.append(null)
+		marker.hide()
+		world.adventure.add_marker(marker,"",0)
+		return
 	var terminal := clue_index==-1
 	var tint := Color("#54766a") if case_index<SHIP_CASES else Color("#8d6d5a")
 	if terminal:
@@ -187,11 +193,12 @@ func station_index(case_index: int, clue_index: int) -> int:
 
 func station_unlocked(site: int) -> bool:
 	var pair := stations[site-first_site]
+	if pair.x==Encounters.MARA: return false
 	if pair.x==graywater_case: return world.area51.fog_known
 	return encounters.accepted(pair.x)
 
 func next_station(case_index: int) -> int:
-	if done(case_index): return -1
+	if case_index==Encounters.MARA or done(case_index): return -1
 	var evidence: int = state(case_index).evidence
 	for clue in range(CASES[case_index].evidence.size()):
 		if (evidence&(1<<clue))==0:
@@ -215,6 +222,7 @@ func write_state(case_index: int, next: Dictionary):
 	sync_station(case_index)
 
 func sync_station(case_index: int):
+	if case_index==Encounters.MARA: return
 	var tint := Color("#87d3a5") if done(case_index) else BRASS
 	lamps[case_index].albedo_color = tint
 	lamps[case_index].emission = tint
@@ -486,6 +494,7 @@ func valid_snapshot(data: Variant) -> bool:
 func restore(data: Dictionary):
 	clear_waypoint()
 	records = data.duplicate(true)
+	records.erase(CASES[Encounters.MARA].id)
 	encounters.reset()
 	for c in range(CASES.size()):
 		sync_station(c)

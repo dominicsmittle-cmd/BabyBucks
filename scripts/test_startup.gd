@@ -37,7 +37,7 @@ func run():
 		return
 	world.set_process(false)
 	check(world.escape_pod.crash_time>=0.0,"A fresh launch did not start the crash intro")
-	for index: int in [world.QUARRY_MINE,world.RUINS_VAULT,world.AREA_51]:
+	for index: int in [world.RUINS_VAULT,world.AREA_51]:
 		var room: Node3D = world.business_rooms[index]
 		check(not room.has_meta("interior_built"),"An unused room was built during startup")
 		world.enter_business_room(index)

@@ -101,7 +101,7 @@ func run():
 	check_event_cutscenes()
 	check_encounter_availability()
 	check_field_cases()
-	check_quarry_routes()
+	check_retired_quarry()
 	check_ruins_routes()
 	check_signals_routes()
 	check_pda()
@@ -123,7 +123,7 @@ func run():
 
 func check_sites():
 	for i in range(story.sites.size()):
-		if story.underground_site(i): continue
+		if story.underground_site(i) or story.retired_site(i) or i in range(story.casebook.first_site,story.casebook.first_site+4): continue
 		var site := story.sites[i]
 		var at := Vector3(site.global_position.x,town.ground_height(site.global_position),site.global_position.z)
 		check(not town.world_blocked(at,Vector3.INF) and not town.OuterAreas.in_district_water(at),
@@ -492,23 +492,23 @@ func check_quest_tracking():
 	var goals = ui.goals
 	var robot = ui.robot
 	var cases = story.casebook
-	start_field_case(Part.REGULATOR)
+	start_field_case(Part.ANTENNA)
 	close_panel()
-	var quarry_route: Vector3 = cases.waypoint_target
-	check(quarry_route.is_finite() and goals.current_objective()==Part.REGULATOR,"The first quest did not get a waypoint")
-	story.show_lead(Part.REGULATOR)
+	var relay_route: Vector3 = cases.waypoint_target
+	check(relay_route.is_finite() and goals.current_objective()==Part.ANTENNA,"The first quest did not get a waypoint")
+	story.show_lead(Part.ANTENNA)
 	choose("Other routes")
 	choose("Map area")
 	town.close_wall_map()
-	check(cases.waypoint_target==quarry_route,"Viewing the quarry area erased the tracked route")
+	check(cases.waypoint_target==relay_route,"Viewing the cliffs area erased the tracked route")
 	start_field_case(Encounters.POSTAL)
 	close_panel()
-	check(goals.current_objective()==Part.REGULATOR and cases.waypoint_target==quarry_route,
+	check(goals.current_objective()==Part.ANTENNA and cases.waypoint_target==relay_route,
 		"Accepting a second quest replaced the tracked route")
 	cases.clear_waypoint()
 	start_field_case(Encounters.SURVEY)
 	close_panel()
-	check(goals.current_objective()==Part.REGULATOR,"A missing waypoint let a new quest replace the tracked quest")
+	check(goals.current_objective()==Part.ANTENNA,"A missing waypoint let a new quest replace the tracked quest")
 	ui.field_button.pressed.emit()
 	await process_frame
 	await process_frame
@@ -516,7 +516,7 @@ func check_quest_tracking():
 		"The robot did not offer waypoint recovery and quest selection")
 	check(robot.card.get_global_rect().size.x<=353.0,"The quest controls widened into the notifications")
 	robot.waypoint_button.pressed.emit()
-	check(cases.waypoint_target==quarry_route and not town.wall_map_open and not town.escape_pod.inside,
+	check(cases.waypoint_target==relay_route and not town.wall_map_open and not town.escape_pod.inside,
 		"The player could not recover their waypoint in the field")
 	robot.quests_button.pressed.emit()
 	check(ui.panel.heading.text=="Quest routes","The robot did not offer active quests")
@@ -691,7 +691,7 @@ func check_story_chapters():
 	var chapters := story.chapters
 	var support = town.resident_life
 	var env: Environment = town.day_environment.environment
-	check(scenes.available(Encounters.MARA) and chapters.current()==Chapters.Chapter.ARRIVAL, "The first quarry lead or arrival chapter is missing")
+	check(not scenes.available(Encounters.MARA) and chapters.current()==Chapters.Chapter.ARRIVAL, "The quarry lead is retired and the arrival chapter is active")
 	town.day = 90
 	town.apply_day_advance()
 	check(chapters.current()==Chapters.Chapter.ARRIVAL and not env.fog_enabled, "Time alone advanced the story")
@@ -803,7 +803,7 @@ func check_story_chapters():
 	check(town.valid_saved_progress(old),"Earlier saves with part progress became invalid")
 	restore_game(old)
 	check(story.lead_available(Part.COMPUTER) and story.lead_available(Part.RADIATOR)
-		and story.installed==1<<Part.ANTENNA,"An existing lead, clue, or installation was lost")
+		and story.installed==(Adventure.FACTORY_PARTS|1<<Part.ANTENNA),"An existing lead, clue, or installation was lost")
 	restore_game(fresh)
 	check(shared.valid(town,chapter_quests,finished.day),"The new chapter flags failed co-op validation")
 	shared.apply(town,chapter_quests)
@@ -918,9 +918,10 @@ func check_field_cases():
 	var legacy := fresh.duplicate(true)
 	legacy.adventure.erase("cases")
 	legacy.adventure.recovered = story.bit(Part.ANTENNA)
+	legacy.adventure.installed = 0
 	check(town.valid_saved_progress(legacy),"Build 206 save lost compatibility")
 	restore_game(legacy)
-	check(story.recovered==story.bit(Part.ANTENNA) and not story.casebook.done(Part.ANTENNA),"Previously recovered part was relocked")
+	check(story.recovered==(Adventure.FACTORY_PARTS|story.bit(Part.ANTENNA)) and not story.casebook.done(Part.ANTENNA),"Previously recovered part was relocked")
 	restore_game(fresh)
 	story.event_scenes.seen |= story.bit(Part.ANTENNA)
 	inspect(Site.CLIFF_RELAY)
@@ -936,50 +937,6 @@ func check_field_cases():
 	check(town.wall_map_open and town.camera_focus==story.sites[story.casebook.station_index(Part.ANTENNA,1)].global_position,
 		"The new investigation map target was incorrect")
 	town.close_wall_map()
-	var quarry: Dictionary = Cases.CASES[Part.REGULATOR]
-	var chart := story.casebook.station_index(Part.REGULATOR,1)
-	var foundry: Vector3 = story.sites[chart].global_position
-	var verge := Vector3(foundry.x,0,103.9+town.WorldExpansion.SOUTHSIDE_SHIFT.z)
-	var approached: Vector3 = town.solid_walk(verge,foundry-verge)
-	check(approached.distance_to(foundry)<.2,"Foundry chart is blocked from the Warehouse Road verge")
-	start_field_case(Part.REGULATOR)
-	choose("Quest details")
-	check(town.technology.description.text.contains("Warehouse Road"),"The next clue has no street directions")
-	choose("Show next step on map")
-	check(town.wall_map_open and town.camera_focus==foundry and story.casebook.waypoint.visible,
-		"The PDA did not visibly pin the pressure test chart on the town map")
-	town.close_wall_map()
-	town.teleport_player(verge)
-	story.casebook.refresh_waypoint()
-	check(town.technology.robot.route_text.visible and town.technology.robot.route.contains("Pressure test chart"),
-		"The chart waypoint disappeared on closing the map")
-	town.teleport_player(approached)
-	story.tick()
-	check(story.closest_site()==chart and story.action.visible,"The chart was not interactable after walking in")
-	story.action.pressed.emit()
-	check(story.casebook.waypoint_site==story.casebook.next_station(Part.REGULATOR) and town.technology.description.text.contains("two bars"),
-		"Inspecting the foundry chart did not record the clue and advance the robot’s route")
-	close_panel()
-	inspect(story.casebook.station_index(Part.REGULATOR,-1))
-	story.casebook.answer(Part.REGULATOR,0,1)
-	check(not story.casebook.done(Part.REGULATOR),"The clamp console accepted a guessed solution before the field work")
-	close_panel()
-	for clue in [2,1]:
-		inspect(story.casebook.station_index(Part.REGULATOR,clue))
-		close_panel()
-	inspect(story.casebook.station_index(Part.REGULATOR,-1))
-	choose(quarry.tasks[0].choices[1])
-	var partial: Dictionary = town.capture_progress()
-	check(town.valid_saved_progress(partial),"Partial field calibration could not be saved")
-	restore_game(partial)
-	inspect(story.casebook.station_index(Part.REGULATOR,-1))
-	check(town.technology.title.text=="Calibration 2/2","The field calibration did not resume on load")
-	choose(quarry.tasks[1].choices[1])
-	check(story.casebook.state(Part.REGULATOR).step==0,"An incorrect calibration released the lock")
-	choose(quarry.tasks[0].choices[1])
-	choose(quarry.tasks[1].choices[0])
-	check(story.casebook.done(Part.REGULATOR),"The clamp case failed after correcting the calibration")
-	close_panel()
 	var cash: int = town.cash_cents()
 	story.show_side_stories()
 	choose("Town quests")
@@ -997,7 +954,7 @@ func check_field_cases():
 	story.tick()
 	check(not story.action.visible and not story.labels[bypass].visible,"Graywater was visible before its discovery")
 	for c in range(Cases.SHIP_CASES,story.casebook.graywater_case): finish_field_case(c)
-	check(story.casebook.keepsakes().size()==6 and town.cash_cents()==cash and story.recovered==0,
+	check(story.casebook.keepsakes().size()==6 and town.cash_cents()==cash and story.recovered==Adventure.FACTORY_PARTS,
 		"Town quests changed the ship progression or paid cash instead of keepsakes")
 	var finished: Dictionary = town.capture_progress()
 	check(town.valid_saved_progress(finished),"Field case completions failed save validation")
@@ -1006,124 +963,20 @@ func check_field_cases():
 		"Loading lost the town keepsakes or their endings")
 	restore_game(fresh)
 
-func check_quarry_routes():
+func check_retired_quarry():
 	var fresh: Dictionary = town.capture_progress()
-	check_night_service_route()
+	var legacy: Dictionary = fresh.duplicate(true)
+	legacy.adventure.recovered = 0
+	legacy.adventure.installed = 0
+	legacy.adventure.cases = {"quarry_pressure":{"evidence":1,"step":0,"choice":-1}}
+	legacy.pda_goals = {"objective":0,"discovered":1,"encounters":true}
+	check(town.valid_saved_progress(legacy),"An old quarry quest save should still load")
+	restore_game(legacy)
+	check(story.installed&Adventure.FACTORY_PARTS!=0,"Retiring the quest stranded the regulator")
+	check(not story.casebook.encounters.available(Encounters.MARA)
+		and not town.technology.goals.known(0) and town.technology.goals.objective==-1 and not story.site_context(Site.MINE_HATCH),
+		"The retired quarry quest is still playable")
 	restore_game(fresh)
-	check_day_maintenance_route()
-	restore_game(fresh)
-	check_quarry_decoy()
-	restore_game(fresh)
-
-func check_night_service_route():
-	finish_field_case(Part.REGULATOR)
-	var quarry := story.quarry
-	inspect(Site.MINE_HATCH)
-	check(town.technology.title.text=="Opens at 9 PM","The daytime service hatch showed the wrong hours")
-	check(town.technology.actions.get_child_count()==1,"The night route opened during the day")
-	close_panel()
-	inspect(Site.MINE_SCHEDULE)
-	choose("Wait here until 9 PM")
-	check(quarry.after_hours() and quarry.mine_gate.visible,"The wait did not close the main portal")
-	close_panel()
-	approach_main_mine()
-	check(town.active_business<0,"The main mine entrance did not close at night")
-	var portal: Vector3 = town.WestDistricts.MINE_DOOR
-	check(not town.can_step_on_land(portal+Vector3(0,0,-.14),portal+Vector3(0,0,-.40)),"The closed gate did not block walking")
-	var landing := quarry.hatch_exit()
-	var start := Vector3(-44,0,105.6)
-	var arrival: Vector3 = town.solid_walk(start,landing-start)
-	check(arrival.distance_to(landing)<.4,"The east spur is blocked on foot")
-	inspect(Site.MINE_HATCH)
-	choose("Climb down the service ladder")
-	check(town.active_business==town.QUARRY_MINE and not quarry.mara.visible,"The night route did not reach the quiet mine")
-	check(town.capture_progress().position.is_equal_approx(landing),"Saving in the service route used the wrong exit")
-	story.tick()
-	check(story.closest_site()==Site.MINE_BYPASS,"The service ladder did not land at the bypass")
-	story.action.pressed.emit()
-	choose("Bypass feed")
-	check(not story.regulator_ready(),"The feed opened before the vent")
-	choose("Vent pressure")
-	choose("Bypass feed")
-	close_panel()
-	inspect(Site.MINE_CORE)
-	recover_with_scene("Slide out fuel regulator")
-	close_panel()
-	check((story.recovered&story.bit(Part.REGULATOR))!=0 and story.installed==0 and story.attention==0 and not story.saw(Site.MINE_FEED) and not story.saw(Site.MINE_COOLANT),
-		"The service route used the maintenance valves or raised suspicion")
-	inspect(Site.MINE_BYPASS)
-	choose("Climb out the service ladder")
-	check(town.active_business<0 and town.alien.position.is_equal_approx(landing),"The service ladder did not return to the east rim")
-
-func check_day_maintenance_route():
-	finish_field_case(Part.REGULATOR)
-	var quarry := story.quarry
-	check(quarry.mara.get_meta("gobkit_model","")==quarry.outside_mara.get_meta("gobkit_model",""),"Mara changed outfits between the mine and its entrance")
-	approach_main_mine()
-	check(town.active_business==town.QUARRY_MINE,"The daytime main entrance was blocked")
-	inspect(Site.MINE_BYPASS)
-	check(town.technology.actions.get_child_count()==1,"The bypass worked before closing")
-	close_panel()
-	quarry.mara.position = Vector3(-5.0,0,-6.1)
-	quarry.mara.rotation.y = 0.0
-	inspect(Site.MINE_FEED)
-	choose("Shut off feed")
-	close_panel()
-	check(quarry.report==Quarry.Report.CLEAR,"Mara saw tools behind her")
-	inspect(Site.MINE_COOLANT)
-	choose("Open vent")
-	close_panel()
-	quarry.mara.position = Vector3(2.5,0,-14.8)
-	quarry.mara.rotation.y = -PI/2.0
-	inspect(Site.MINE_CORE)
-	recover_with_scene("Slide out fuel regulator")
-	check(quarry.report==Quarry.Report.SEARCHING and story.attention==1,"The visible regulator recovery did not start Mara’s search")
-	check(town.technology.description.text.contains("repair console") and not town.technology.description.text.contains("lockbox"),
-		"The regulator recovery still directed players to the retired lockbox")
-	quarry.tick(Quarry.SEARCH_SECONDS+1.0)
-	check(quarry.report==Quarry.Report.SEARCHING,"The witness timer ran while the dialogue was open")
-	close_panel()
-	var searching: Dictionary = town.capture_progress()
-	check(town.valid_saved_progress(searching),"The active search could not be saved")
-	restore_game(searching)
-	check(quarry.report==Quarry.Report.SEARCHING and quarry.last_station==Site.MINE_CORE,"Loading lost the witness or last seen station")
-	quarry.tick(Quarry.SEARCH_SECONDS+1.0)
-	quarry.tick(0.0)
-	check(quarry.report==Quarry.Report.FILED and story.attention==2 and quarry.outside_mara.visible,"Mara failed to report the sighting or watch the entrance")
-	enter_workstation()
-	choose("Fuel regulator · Ready")
-	choose("Install fuel regulator")
-	check(story.installed==story.bit(Part.REGULATOR) and quarry.report==Quarry.Report.STOWED and story.attention==0,
-		"The repair console failed to fit and shield the regulator")
-	leave_workstation()
-	var stowed := searching.duplicate(true)
-	stowed.adventure.quarry.report = Quarry.Report.STOWED
-	stowed.adventure.quarry.search_left = 0.0
-	stowed.adventure.quarry.attention = 0
-	stowed.adventure.quarry.stowed = true
-	check(town.valid_saved_progress(stowed),"Legacy regulator storage could not be loaded")
-	restore_game(stowed)
-	enter_workstation()
-	choose("Fuel regulator · Ready")
-	choose("Install fuel regulator")
-	check(story.installed==story.bit(Part.REGULATOR),"The regulator from a retired lockbox could not be installed")
-	leave_workstation()
-
-func check_quarry_decoy():
-	var quarry := story.quarry
-	approach_main_mine()
-	quarry.mara.position = Vector3(-4.05,0,-6.3)
-	quarry.mara.rotation.y = PI
-	inspect(Site.MINE_FEED)
-	choose("Shut off feed")
-	close_panel()
-	check(quarry.report==Quarry.Report.SEARCHING,"The foreperson did not see the day controls used")
-	inspect(Site.MINE_BYPASS)
-	choose("Send decoy signal")
-	check(quarry.report==Quarry.Report.DIVERTED and story.attention==0,"The signal failed to divert Mara or remove the incident’s attention")
-	close_panel()
-	for i in range(180): quarry.tick(.1)
-	check(quarry.mara.position.distance_to(town.QuarryMine.SERVICE_SPAWN)<1.4,"Mara did not reach the shaft after the decoy")
 
 func check_ruins_routes():
 	var fresh: Dictionary = town.capture_progress()
@@ -1201,15 +1054,15 @@ func check_pda():
 	town.close_wall_map()
 	town.escape_pod.close()
 
-	var chart_station: int = cases.station_index(Part.REGULATOR,0)
+	var chart_station: int = cases.station_index(Part.ANTENNA,0)
 	var target: Vector3 = story.sites[chart_station].global_position
-	start_field_case(Part.REGULATOR)
+	start_field_case(Part.ANTENNA)
 	close_panel()
-	var next: int = cases.next_station(Part.REGULATOR)
+	var next: int = cases.next_station(Part.ANTENNA)
 	var next_target: Vector3 = story.sites[next].global_position
 	open_pod_chart()
 	var entries: Array[Dictionary] = chart.quest_entries()
-	if check(entries.size()==1 and entries[0].id==Part.REGULATOR and entries[0].at==next_target,"The chart did not reveal just the quest you started"):
+	if check(entries.size()==1 and entries[0].id==Part.ANTENNA and entries[0].at==next_target,"The chart did not reveal just the quest you started"):
 		var pin: Button = chart.entry_buttons[0]
 		var start := pin.position
 		town.pan_camera(Vector2(16,8))
@@ -1225,7 +1078,7 @@ func check_pda():
 	var clues: Array[Dictionary] = chart.clue_entries()
 	if check(clues.size()==1 and clues[0].at==target,"The table did not store just the clue you read"):
 		chart.entry_buttons[0].pressed.emit()
-		check(chart.detail.text.contains("LOWER RETURN"),"The recorded chart clue lost its text")
+		check(chart.detail.text.contains(Cases.CASES[Part.ANTENNA].evidence[0].text),"The recorded chart clue lost its text")
 	town.close_wall_map()
 	town.escape_pod.close()
 
@@ -1254,7 +1107,7 @@ func check_pda():
 	town.teleport_player(town.alien_home+Vector3(5,0,0))
 	ui.field_button.pressed.emit()
 	check(robot.card.visible and not ui.panel.visible and town.stick_base.visible
-		and robot.objective.text.contains("pressure test chart"),"The robot did not show one hint with movement still enabled")
+		and robot.objective.text.contains("wind ribbon log"),"The robot did not show one hint with movement still enabled")
 	robot.waypoint_button.pressed.emit()
 	check(robot.map_button.visible,"The robot did not offer the map once the waypoint was restored")
 	robot.map_button.pressed.emit()
@@ -1298,7 +1151,7 @@ func check_optional_stories():
 	close_panel()
 	town._process(.016)
 	check(not story.casebook.waypoint_target.is_finite(),"Completing the ranger’s quest left a stale waypoint")
-	check(story.ranger_done and story.recovered==0,"The forest story changed ship progression")
+	check(story.ranger_done and story.recovered==Adventure.FACTORY_PARTS,"The forest story changed ship progression")
 	inspect(Site.GRAVE_RECORDER)
 	check(town.technology.actions.get_child(0).disabled,"The recorder accepted a decision before clues were found")
 	close_panel()
@@ -1311,7 +1164,7 @@ func check_optional_stories():
 	choose("Keep the recording private")
 	close_panel()
 	check(story.ferry_ending==2 and town.town_economy.outfits&story.bit(Adventure.FERRY_OUTFIT)!=0,"The alternate ending did not award its outfit")
-	check(town.cash_cents()==cash and story.recovered==0,"Side stories changed cash or supplied ship parts")
+	check(town.cash_cents()==cash and story.recovered==Adventure.FACTORY_PARTS,"Side stories changed cash or supplied ship parts")
 
 func check_signals_routes():
 	var fresh: Dictionary = town.capture_progress()
@@ -1338,7 +1191,7 @@ func check_signals_routes():
 	check(story.signals.dock_found(),"The walkable knock route did not uncover the maintenance dock")
 	inspect(Site.BOG_MAINTENANCE)
 	recover_with_scene("Open the service compartment")
-	check(story.recovered==story.bit(Part.RADIATOR) and not story.saw(Site.BOG_FIRST_TAG),"The maintenance route depended on cargo tags")
+	check(story.recovered==(Adventure.FACTORY_PARTS|story.bit(Part.RADIATOR)) and not story.saw(Site.BOG_FIRST_TAG),"The maintenance route depended on cargo tags")
 	check(town.technology.description.text.contains("before your crash"),"Radiator recovery omitted the repair stamp")
 	close_panel()
 	restore_game(fresh)
@@ -1355,7 +1208,7 @@ func check_signals_routes():
 	close_panel()
 	inspect(Site.CLIFF_WINCH)
 	recover_with_scene("Tune relay and reel in antenna")
-	check(story.both_cliff_readings() and story.recovered==story.bit(Part.ANTENNA),"The two-overlook route could not recover the antenna from the winch")
+	check(story.both_cliff_readings() and story.recovered==(Adventure.FACTORY_PARTS|story.bit(Part.ANTENNA)),"The two-overlook route could not recover the antenna from the winch")
 	close_panel()
 	restore_game(fresh)
 
@@ -1368,7 +1221,7 @@ func walk_to(target: Vector3):
 	town.teleport_player(reached)
 
 func check_ship_in_any_order():
-	for part in [Part.ANTENNA,Part.RADIATOR,Part.REGULATOR,Part.COMPUTER]: finish_field_case(part)
+	for part in [Part.ANTENNA,Part.RADIATOR,Part.COMPUTER]: finish_field_case(part)
 	# Take the exposed relay first and complete the other leads out of display order.
 	var bystander: Node3D = town.local_residents[0]
 	var original: Vector3 = bystander.position
@@ -1378,12 +1231,12 @@ func check_ship_in_any_order():
 	inspect(Site.CLIFF_RELAY)
 	check(town.technology.description.text.contains("nearby"),"A witness was not shown before recovery")
 	choose("Test high band")
-	check(story.recovered==0,"The wrong band recovered an antenna")
+	check(story.recovered==Adventure.FACTORY_PARTS,"The wrong band recovered an antenna")
 	check(town.technology.description.text.contains("● ● ●"),"The direct relay did not show the audible pulse count")
 	choose("Choose a different band")
 	choose("Test middle band")
 	recover_with_scene("Lock signal and detach antenna")
-	check(story.recovered==story.bit(Part.ANTENNA) and story.attention==1,"A first lead or witness did not register")
+	check(story.recovered==(Adventure.FACTORY_PARTS|story.bit(Part.ANTENNA)) and story.attention==1,"A first lead or witness did not register")
 	close_panel()
 	bystander.position = original
 
@@ -1403,24 +1256,10 @@ func check_ship_in_any_order():
 	choose("Radiator · Ready")
 	choose("Install radiator")
 	choose("Craft signal shroud · 2 scrap metal")
-	check(town.collected_litter[3]==1 and story.shroud and story.installed==story.bit(Part.RADIATOR),
+	check(town.collected_litter[3]==1 and story.shroud and story.installed==(Adventure.FACTORY_PARTS|story.bit(Part.RADIATOR)),
 		"Workbench crafting or partial installation failed")
 	leave_workstation()
 
-	town.enter_business_room(town.QUARRY_MINE)
-	inspect(Site.MINE_COOLANT)
-	choose("Open vent")
-	close_panel()
-	inspect(Site.MINE_CORE)
-	check(story.recovered&story.bit(Part.REGULATOR)==0,"The regulator was removed before both valves were set")
-	close_panel()
-	inspect(Site.MINE_FEED)
-	choose("Shut off feed")
-	close_panel()
-	inspect(Site.MINE_CORE)
-	recover_with_scene("Slide out fuel regulator")
-	close_panel()
-	town.leave_business_room()
 	inspect(Site.RUINS_GARDEN)
 	close_panel()
 	inspect(Site.RUINS_PUMP)
@@ -1484,8 +1323,6 @@ func check_orbit():
 	choose("Install flight computer")
 	choose("High-gain antenna · Ready")
 	choose("Install high-gain antenna")
-	choose("Fuel regulator · Ready")
-	choose("Install fuel regulator")
 	check(story.installed==Adventure.ORIGINAL_PART_MASK and not story.flight_ready(),"The original four systems launched a new flight")
 	choose("Power coupler · Ready")
 	choose("Install power coupler")

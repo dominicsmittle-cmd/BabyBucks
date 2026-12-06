@@ -24,15 +24,15 @@ const CASES := [
 	{
 		"id":"quarry_pressure","title":"The Last Shift",
 		"evidence":[
-			{"name":"Shift incident report","where":"Quarry service shed · West of the trailhead","at":Vector3(-95,0,87.7),
+			{"name":"Shift incident report","where":"Amphitheatre service shed · West of the trailhead","at":Vector3(-95,0,87.7),
 				"text":"The upper line carried air after the cave-in. Pressure stayed trapped in the lower line. Mara circled LOWER RETURN on the incident sheet."},
 			{"name":"Pressure test chart","where":"Southside · Old Foundry Yard","at":Southside.FOUNDRY_CHART,
 				"directions":"Follow Warehouse Road into Southside. Look for the two old brick furnaces on the north side of the road, opposite the warehouse yard. The chart is on the board facing the street.",
 				"text":"The brass clamp opens at two bars. At one bar the gasket binds. At three bars the service latch stays shut."},
-			{"name":"Drain inspection stamp","where":"Quarry east rim · Maple Lake approach","at":Vector3(-49,0,105.4),
+			{"name":"Drain inspection stamp","where":"Amphitheatre east path · Maple Lake approach","at":Vector3(-49,0,105.4),
 				"text":"The return drain was fitted with a ceramic elbow. The repair note says the elbow must stay wet until the pressure settles."},
 		],
-		"terminal":{"name":"Clamp test stand","where":"Quarry trailhead · Outside the mine","at":Vector3(-84.5,0,94),
+		"terminal":{"name":"Clamp test stand","where":"Amphitheatre trailhead · Undercroft approach","at":Vector3(-84.5,0,94),
 			"text":"A service line runs into the mine. Set up the clamp release here, then use either mine entrance."},
 		"tasks":[
 			{"prompt":"Which line should the test stand drain?","choices":["Upper line","Lower return","Both lines"],"answer":1},
@@ -141,7 +141,7 @@ const CASES := [
 			{"name":"Caretaker’s sketch","where":"Maple Lake · South shore trail","at":Vector3(22.3,0,138.1),
 				"text":"The original bench was made from maple. A bench with a spare seat still stands by the southeast path, facing the lake."},
 		],
-		"terminal":{"name":"The vacant bench","where":"Maple Lake · Southeast shore","at":Vector3(135.8,0,152.5),
+		"terminal":{"name":"The vacant bench","where":"Maple Lake · Southeast shore","at":Vector3(157,0,162),
 			"text":"There is space for an inscription or a simple sign asking people to leave one seat free."},
 		"tasks":[{"choices":["Add the caretaker’s story","Keep the seat free and unmarked"]}],
 		"endings":["You leave a small inscription for new travelers. There is still room to sit down.","You keep its story between you and the lake. The extra seat stays open."],

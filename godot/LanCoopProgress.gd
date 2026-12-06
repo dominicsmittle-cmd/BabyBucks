@@ -31,7 +31,7 @@ static func capture(world: Node3D) -> Dictionary:
 	for i in range(Legacy.LEGENDS.size()):
 		legends.append([world.town_legacy.state.legend_steps[i],world.town_legacy.state.legend_due[i]])
 	quests.merge({"ferry":story.ferry,"cases":story.cases,"ruins":story.ruins,
-		"signals":story.signals,"bypass":story.quarry.bypass,"discovered":goals.discovered,
+		"signals":story.signals,"discovered":goals.discovered,
 		"sewer":goals.sewer_log_read,"connected":network.connected,"assignment":select(network,NETWORK_FIELDS),
 		"hatch":world.area51.hatch_discovered,"fog":world.area51.fog_known,
 		"witness":world.bog_town.witness_snapshot(),"legends":legends,
@@ -63,9 +63,6 @@ static func apply(world: Node3D, quests: Dictionary):
 		story.ruins.catacombs.flags = quests.ruins.get("catacombs",0)
 	if current.signals != quests.signals:
 		story.signals.restore(quests.signals)
-	if current.bypass != quests.bypass:
-		story.quarry.bypass = quests.bypass
-		story.quarry.update_shift()
 	story.sync_parts()
 	var goals = world.technology.goals
 	goals.discovered = quests.discovered
@@ -142,7 +139,6 @@ static func valid(world: Node3D, quests: Variant, day: int) -> bool:
 		if not quests.has(key) or typeof(quests[key]) != typeof(current[key]): return false
 	if not world.southside.valid_story(quests.southside,quests.southside_choice): return false
 	var story := select(quests,STORY_FLAGS + ["ferry","cases","ruins","signals"])
-	story.quarry = {"bypass":quests.bypass}
 	if not world.adventure.valid_snapshot(story) or not world.old_town.valid_flags(quests.old_town): return false
 	if quests.legends.size() != Legacy.LEGENDS.size(): return false
 	var legends := {"legend_steps":[],"legend_due":[]}

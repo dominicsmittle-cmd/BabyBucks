@@ -65,6 +65,7 @@ func setup(game: Node3D):
 
 func decorate_start(anchor: Node3D, index: int):
 	anchors.append(anchor)
+	if index==MARA: return
 	var kind: String = STARTS[index].kind
 	match kind:
 		"person","runner":
@@ -162,6 +163,7 @@ func accepted(index: int) -> bool:
 	return goals.known(goals.case_objective(index))
 
 func available(index: int) -> bool:
+	if index==MARA: return false
 	if index<=FOG: return world.adventure.lead_available(index)
 	match index:
 		BELL:

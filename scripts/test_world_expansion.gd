@@ -20,8 +20,8 @@ func run():
 	town.set_process(false)
 	town.escape_pod.reset()
 	town.escape_pod.inside = false
-	var growth := float(town.MAP_HALF_WIDTH*town.MAP_HALF_DEPTH)/(255.0*195.0)-1.0
-	check(growth>=.35 and growth<=.40,"Playable area is outside the requested expansion")
+	var growth := float(town.MAP_HALF_WIDTH*town.MAP_HALF_DEPTH)/(299.0*229.0)-1.0
+	check(growth>=.12 and growth<=.15,"Playable area is outside the requested expansion")
 	for index in [4,6,7,8,9,10,13]:
 		var stop: Dictionary = town.BUS_STOPS[index]
 		var dock: int = town.bus_docks[index]
@@ -52,7 +52,7 @@ func run():
 		check(town.item_ground_is_clear(point),"Wildlife starts on an obstruction at "+str(point))
 
 	var anchors: Array[Vector3] = town.outer_areas.map_label_positions
-	var center := anchors[10]
+	var center := anchors[9]
 	check(anchors[0].x<center.x-120,"Westwood is west of the civic district")
 	check(anchors[1].x>center.x+100 and anchors[1].z<center.z-100,"Eastbank is in the northeast")
 	check(anchors[2].x>center.x+40 and anchors[2].z>center.z+75,"Maple Lake is in the southeast")
@@ -95,7 +95,7 @@ func run():
 	var lake: Vector4 = town.OuterAreas.LAKE
 	var island: Vector4 = town.OuterAreas.MAPLE_ISLET
 	var causeway: Rect2 = town.OuterAreas.MAPLE_CAUSEWAY
-	check(lake.z>=42.0,"Maple Lake lost its expanded shoreline")
+	check(lake.z>=60.0,"Maple Lake lost its expanded shoreline")
 	check(town.OuterAreas.maple_depth(Vector3(lake.x,0,lake.y))>3.0,"Deep water no longer starts a lake recovery")
 	check(town.OuterAreas.maple_depth(Vector3(island.x,0,island.y))==0.0,"The Maple Lake gazebo registered as deep water")
 	for step in range(ceili(causeway.size.x)-1):
@@ -103,7 +103,7 @@ func run():
 		check(not town.water.river_entry(crossing) and town.OuterAreas.maple_depth(crossing)==0.0,
 			"The Maple Lake boardwalk registered as water")
 
-	check(lake.w>=33.0,"Maple Lake should extend farther into the southern park")
+	check(lake.w>=37.0,"Maple Lake should extend farther into the southern park")
 	for angle in [0.0,.76,1.84,3.0,4.17,5.46]:
 		check(town.OuterAreas.maple_depth(town.OuterAreas.maple_shore(angle,-1.2))>0.1,
 			"The shape of the shoreline and swim area disagree")
@@ -130,6 +130,12 @@ func run():
 	town.restore_progress(on_old_shore)
 	check(town.alien.position.is_equal_approx(town.OuterAreas.PARK_DESK),
 		"Loading on the flooded former shoreline should recover to the park desk")
+	var below_old_quarry: Dictionary = fixture.duplicate(true)
+	below_old_quarry.position = Vector3(-80, -9.5, 127)
+	town.reset_for_load()
+	town.restore_progress(below_old_quarry)
+	check(town.alien.position.is_equal_approx(Vector3(-80,0,127)),
+		"A save inside the former quarry should load at ground level")
 	var previous: Dictionary = fixture.duplicate(true)
 	previous.land_layout = 8
 	for migration in [
@@ -160,15 +166,15 @@ func run():
 		check(panel.get_global_rect().size.x<playable_screen.size.x*.16,"A district label hides too much of the map")
 	check(overview==9,"The overview should show the nine district labels from the reference")
 	check(town.town_hud.get_global_rect().size.x<playable_screen.size.x*.20,"The clock panel hides too much of the map")
-	check(labels[3].position.x<labels[10].position.x and labels[3].position.y<labels[10].position.y,
+	check(labels[3].position.x<labels[9].position.x and labels[3].position.y<labels[9].position.y,
 		"Pinewatch does not render to the upper left")
-	check(labels[6].position.x>labels[10].position.x,"Historic Old Town does not render to the right")
-	check(labels[7].position.x<labels[10].position.x and labels[7].position.y>labels[10].position.y,
+	check(labels[6].position.x>labels[9].position.x,"Historic Old Town does not render to the right")
+	check(labels[7].position.x<labels[9].position.x and labels[7].position.y>labels[9].position.y,
 		"The ruins do not render to the lower left")
-	var label_at := labels[10].position
+	var label_at := labels[9].position
 	town.pan_camera(Vector2(25,10))
 	town.outer_areas.update_map_names(town.view_camera)
-	check(labels[10].position!=label_at,"The Town Center label did not follow map panning")
+	check(labels[9].position!=label_at,"The Town Center label did not follow map panning")
 	town.close_wall_map()
 	check(labels.all(func(panel): return not panel.visible),"Map labels stayed visible outside the map")
 	check(town.town_hud.scale==Vector2.ONE,"The clock panel did not return to gameplay size")

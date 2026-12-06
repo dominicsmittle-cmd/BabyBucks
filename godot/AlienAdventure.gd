@@ -37,9 +37,9 @@ enum Site {
 }
 
 const PARTS := ["Fuel regulator","Flight computer","High-gain antenna","Radiator","Inertial stabilizer","Power coupler"]
-const REGIONS := ["Quarry","Overgrown Ruins","Northside Cliffs","Eastbank Forgotten Town","Maple Lake","Pinewatch Forest"]
+const REGIONS := ["Ruins Amphitheatre","Overgrown Ruins","Northside Cliffs","Eastbank Forgotten Town","Maple Lake","Pinewatch Forest"]
 const HINTS := [
-	"Read the shift board at the Quarry trailhead. Follow the spiral ramp to the main entrance by day, or take the east service ladder after 9 PM.",
+	"Read the shift board at the amphitheatre trailhead. Follow the path through the arches to the undercroft by day, or take the east service ladder after 9 PM.",
 	"Find the carvings at the Old Pump Court and Sunken Garden, or scan for footprints at the old cistern after dark. Both paths lead beneath the watchtower.",
 	"Take receiver readings at Valley View and the summit lookout to use the sheltered winch, or head straight to the exposed east-ridge relay and tune it yourself.",
 	"Start at the abandoned ferry landing. Follow cargo tags on the east boardwalk, or listen for a repeating knock and follow it to a maintenance dock.",
@@ -67,7 +67,7 @@ const SITE_LABELS := [
 	"Fuel feed valve","Coolant vent","Sealed regulator","Pump inscription","Garden inscription",
 	"Watchtower vault","Survey post","Relay cabinet","Salvage rack","Ranger logbook",
 	"Pinewatch marker","Forest relay","Cemetery ledger","Ferry crew memorial","Old ferry recorder",
-	"Quarry shift board","Service hatch","Service controls",
+	"Ruins shift board","Service hatch","Service controls",
 	"Old cistern","Cistern hatch","Flight computer cradle",
 	"Abandoned ferry landing","Cargo tag 27","Cargo tag 31","Hidden maintenance dock","Valley View receiver post","Sheltered antenna winch",
 	"Lake salvage log","Salvage winch tag","Recovered crate","Ranger’s search log","Pinewatch search beacon","Survey cache",
@@ -88,7 +88,8 @@ const SITE_POINTS := [
 ]
 const ORIGINAL_PART_MASK := (1<<FieldCases.SHIP_CASES)-1
 const PART_MASK := (1<<(Part.COUPLER+1))-1
-const EVENT_MASK := PART_MASK & ~(1<<Part.REGULATOR)
+const FACTORY_PARTS := 1<<Part.REGULATOR
+const EVENT_MASK := PART_MASK & ~FACTORY_PARTS
 const EVENTS_PER_PAGE := 3
 const READ_MASK := (1<<Site.MINE_FEED)|(1<<Site.MINE_COOLANT)|(1<<Site.RUINS_PUMP)|(1<<Site.RUINS_GARDEN) \
 	|(1<<Site.CLIFF_SURVEY)|(1<<Site.RANGER_STATION)|(1<<Site.RANGER_POST)|(1<<Site.GRAVE_LEDGER)|(1<<Site.GRAVE_STONE) \
@@ -102,8 +103,8 @@ const REACH := 2.05
 var world: Node3D
 var sites: Array[Node3D] = []
 var labels: Array[Label3D] = []
-var recovered := 0
-var installed := 0
+var recovered := FACTORY_PARTS
+var installed := FACTORY_PARTS
 var clues := 0
 var attention := 0
 var orbit_complete := false
@@ -131,7 +132,6 @@ func setup(game: Node3D, root: Control):
 		build_site(i)
 	casebook.setup(world)
 	event_scenes.setup(world)
-	quarry.setup(world)
 	ruins.setup()
 	action = Button.new()
 	root.add_child(action)
@@ -154,6 +154,11 @@ func setup(game: Node3D, root: Control):
 func build_site(index: int):
 	var marker := Node3D.new()
 	marker.name = SITE_LABELS[index].replace(" ","")
+	if retired_site(index):
+		world.add_child(marker)
+		marker.hide()
+		add_marker(marker,"",0)
+		return
 	var underground := underground_site(index)
 	var at: Vector3 = SITE_POINTS[index]
 	if index==Site.RUINS_COMPUTER:
@@ -327,6 +332,9 @@ func sync_parts():
 		material.emission = tint
 		material.emission_energy_multiplier = .55
 
+static func retired_site(index: int) -> bool:
+	return index in [Site.MINE_FEED,Site.MINE_COOLANT,Site.MINE_CORE,Site.MINE_SCHEDULE,Site.MINE_HATCH,Site.MINE_BYPASS]
+
 func underground_site(index: int) -> bool:
 	return index<=Site.MINE_CORE or index in [Site.MINE_BYPASS,Site.RUINS_COMPUTER]
 
@@ -340,6 +348,7 @@ func lead_event_happened(part: int) -> bool:
 	return true
 
 func lead_available(part: int) -> bool:
+	if part==Part.REGULATOR: return false
 	# Existing saves keep any lead they already found, explored, or saw announced.
 	return lead_event_happened(part) or bool(event_scenes.seen&bit(part)) or bool(recovered&bit(part)) 		or world.technology.goals.known(world.technology.goals.part_quest(part)) or has_ship_clue(part) \
 		or (part==Part.COMPUTER and (ruins.scan_step>=0 or ruins.routes!=0))
@@ -362,6 +371,7 @@ func later_lead_at(index: int) -> int:
 	return -1
 
 func site_context(index: int) -> bool:
+	if retired_site(index): return false
 	var part := later_lead_at(index)
 	if part>=0 and not lead_available(part): return false
 	if FIELD_ROUTES.has(part):
@@ -458,10 +468,10 @@ func show_site(index: int):
 	var notes = world.technology
 	match index:
 		Site.MINE_FEED:
-			notes.open_panel("Fuel feed valve","Quarry mine","The regulator draws pressure from the old feed line."+mine_warning())
+			notes.open_panel("Fuel feed valve","Ruins undercroft","The regulator draws pressure from the old feed line."+mine_warning())
 			notes.add_choice("Shut off feed" if not saw(index) else "Feed isolated",set_valve.bind(index),saw(index))
 		Site.MINE_COOLANT:
-			notes.open_panel("Coolant vent","Quarry mine","The pressure gauge shares a line with the coolant jacket."+mine_warning())
+			notes.open_panel("Coolant vent","Ruins undercroft","The pressure gauge shares a line with the coolant jacket."+mine_warning())
 			notes.add_choice("Open vent" if not saw(index) else "Coolant vented",set_valve.bind(index),saw(index))
 		Site.MINE_CORE:
 			show_part(index,Part.REGULATOR,"Two valves isolate the housing. The service bypass can also depressurize it after closing.")
@@ -769,8 +779,8 @@ func mine_warning() -> String:
 
 func show_shift_board():
 	var notes = world.technology
-	notes.open_panel("Quarry shift board","Main entrance • 6 AM to 9 PM",
-		"Day shift: isolate the fuel feed on the left and vent the coolant on the right. The regulator is at the back. After closing, the service ladder opens on the east rim.")
+	notes.open_panel("Ruins shift board","Main entrance • 6 AM to 9 PM",
+		"Day shift: isolate the fuel feed on the left and vent the coolant on the right. The regulator is at the back. After closing, the service ladder opens on the east side of the ruins.")
 	if not quarry.after_hours(): notes.add_choice("Wait here until 9 PM",wait_at_quarry)
 	notes.add_choice("Show service hatch on map",focus_map.bind(sites[Site.MINE_HATCH].global_position))
 	notes.add_choice("Close",notes.close_panel)
@@ -783,7 +793,7 @@ func wait_at_quarry():
 func show_service_hatch():
 	var notes = world.technology
 	var available := quarry.after_hours()
-	notes.open_panel("Quarry service hatch","Ladder open" if available else "Opens at 9 PM",
+	notes.open_panel("Ruins service hatch","Ladder open" if available else "Opens at 9 PM",
 		"A tag on the hatch reads: VENT before FEED. The service ladder leads to the bypass controls at the back of the mine.")
 	if available: notes.add_choice("Climb down the service ladder",enter_service_hatch)
 	notes.add_choice("Close",notes.close_panel)
@@ -798,7 +808,7 @@ func show_service_controls(message: String = ""):
 		"The bypass powers on at 9 PM. The test signal works during either shift."
 	if quarry.bypass==2: words = "The bypass has depressurized the regulator housing."
 	if not message.is_empty(): words = message
-	notes.open_panel("Quarry service controls","Service ladder",words)
+	notes.open_panel("Ruins service controls","Service ladder",words)
 	if available and quarry.bypass<2:
 		notes.add_choice("Vent pressure",use_bypass.bind(true),quarry.bypass==1)
 		notes.add_choice("Bypass feed",use_bypass.bind(false))
@@ -875,7 +885,7 @@ func recover_part(index: int, part: int):
 		return
 	var outcome := "Bring it to the pod workstation to install it."
 	if part==Part.REGULATOR and quarry.use_tools(index):
-		outcome += " Mara saw you. Check the quarry witness log, or fit the regulator at the pod repair console to mask its signal."
+		outcome += " Mara saw you. Check the undercroft witness log, or fit the regulator at the pod repair console to mask its signal."
 	elif witnessed():
 		attention = mini(MAX_ATTENTION,attention+1)
 		world.area51.record_sighting(world.alien.position,2)
@@ -913,14 +923,13 @@ func read_ferry_recording():
 
 func next_day():
 	attention = maxi(0,attention-1)
-	quarry.next_day()
 
 func show_investigation():
 	var ui = world.technology
 	var found: Array[int] = []
 	for part in range(PARTS.size()):
 		if ui.goals.known(ui.goals.part_quest(part)): found.append(part)
-	var words := "Check the Community Plaza notice board for town events and new leads." if found.size()<PARTS.size() else ""
+	var words := "Check the Community Plaza notice board for town events and new leads." if found.size()<PARTS.size()-1 else ""
 	ui.open_panel("Ship parts","%d of %d installed" % [seen_count(installed),PARTS.size()],words)
 	for index in range(0,found.size(),2):
 		var row = ui.add_row()
@@ -968,12 +977,12 @@ func show_part_extras(part: int):
 	if part==Part.COMPUTER and recovered&bit(part):
 		ui.add_choice("Flight computer recording",show_flight_recording.bind(true),false,footer)
 	if part==Part.REGULATOR:
-		ui.add_choice("Quarry witness log",show_quarry_report,false,footer)
+		ui.add_choice("Undercroft witness log",show_quarry_report,false,footer)
 	ui.add_choice("Back",show_lead.bind(part),false,footer)
 
 func show_quarry_report():
 	var notes = world.technology
-	notes.open_panel("Quarry witness log","Mara Vale • Quarry foreperson",quarry.status())
+	notes.open_panel("Undercroft witness log","Mara Vale • Ruins caretaker",quarry.status())
 	notes.add_choice("Back to fuel regulator",show_lead.bind(Part.REGULATOR))
 
 func show_on_map(part: int):
@@ -997,8 +1006,8 @@ func recovery_step(part: int) -> Dictionary:
 	match part:
 		Part.REGULATOR:
 			if quarry.after_hours():
-				return {"label":"Find the quarry’s east ladder","bring":"The main gate is closed at night.","at":sites[Site.MINE_HATCH].global_position}
-			return {"label":"Go to the quarry entrance","bring":"The regulator is inside the mine.","at":District.QUARRY_GATE}
+				return {"label":"Find the east ladder at the ruins","bring":"The main gate is closed at night.","at":sites[Site.MINE_HATCH].global_position}
+			return {"label":"Go to the ruins undercroft","bring":"The regulator is inside the mine.","at":District.QUARRY_GATE}
 		Part.COMPUTER:
 			if not saw(Site.RUINS_PUMP):
 				return {"label":"Read the pump carving","bring":"Old Pump Court","at":sites[Site.RUINS_PUMP].global_position}
@@ -1222,7 +1231,7 @@ func return_to_pod():
 
 func snapshot() -> Dictionary:
 	return {"recovered":recovered,"installed":installed,"clues":clues,"attention":attention,
-		"orbit":orbit_complete,"ending":ending,"ranger":ranger_done,"ferry":ferry_ending,"shroud":shroud,"quarry":quarry.snapshot(),"ruins":ruins.snapshot(),
+		"orbit":orbit_complete,"ending":ending,"ranger":ranger_done,"ferry":ferry_ending,"shroud":shroud,"ruins":ruins.snapshot(),
 		"signals":signals.snapshot(),"cases":casebook.snapshot(),"event_scenes":event_scenes.seen,"chapter_flags":chapters.flags}
 
 func valid_snapshot(data: Variant) -> bool:
@@ -1260,17 +1269,17 @@ func valid_snapshot(data: Variant) -> bool:
 		and casebook.valid_snapshot(data.get("cases",{}))
 
 func restore(data: Dictionary):
-	recovered = data.get("recovered",0)
-	installed = data.get("installed",0)
+	recovered = int(data.get("recovered",0))|FACTORY_PARTS
+	installed = int(data.get("installed",0))|FACTORY_PARTS
 	clues = data.get("clues",0)
-	attention = data.get("attention",0)
+	var quarry_record: Dictionary = data.get("quarry",{})
+	attention = maxi(0,int(data.get("attention",0))-int(quarry_record.get("attention",0)))
 	orbit_complete = data.get("orbit",false)
 	ending = data.get("ending",Ending.NONE)
 	ranger_done = data.get("ranger",false)
 	ferry_ending = data.get("ferry",0)
 	ferry_lamp.visible = ferry_ending==1
 	shroud = data.get("shroud",false)
-	quarry.restore(data.get("quarry",{}))
 	ruins.restore(data.get("ruins",{}))
 	signals.restore(data.get("signals",{}))
 	casebook.restore(data.get("cases",{}))

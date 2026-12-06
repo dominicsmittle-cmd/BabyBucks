@@ -7,6 +7,8 @@ const ENTRANCE := (Vector3(-143,0,-181)+WorldExpansion.RUINS_SHIFT)
 const DRAIN := (Vector3(-71,0,-159)+WorldExpansion.RUINS_SHIFT)
 const EXCAVATION := (Vector3(-74,0,-185)+WorldExpansion.RUINS_SHIFT)
 const RECOVERY := (Vector3(-116,0,-138)+WorldExpansion.RUINS_SHIFT)
+const AMPHITHEATRE_CENTER := Vector3(-79,0,130)
+const ARCADE_STONE := Color("#a69b78")
 const STONE := Color("#7a7867")
 const MOSS := Color("#4a5838")
 const TERRACE := Rect2(-119+WorldExpansion.RUINS_SHIFT.x,-192+WorldExpansion.RUINS_SHIFT.z,14,15)
@@ -91,6 +93,7 @@ func build(world: Node3D):
 			var size := rng.randf_range(.28,1.3)
 			piece(at+Vector3.UP*.13,Vector3(size,.24,size*.68),MOSS if i%3==0 else STONE, rng.randf()*TAU)
 	build_amphitheatre()
+	build_north_amphitheatre()
 	flush_batches()
 
 func build_amphitheatre():
@@ -128,6 +131,62 @@ func build_amphitheatre():
 			for stone in range(3):
 				var rubble := at+Vector3(sin(stone*3.15+i)*2.2,.19,cos(stone*2.1+i)*1.95)
 				piece(rubble,Vector3(1.08,.37,.78),STONE.lightened(.17),angle+stone*.4)
+
+func build_north_amphitheatre():
+	var center := AMPHITHEATRE_CENTER
+	var pale := ARCADE_STONE.lightened(.13)
+	var deep := ARCADE_STONE.darkened(.30)
+	var grass := MOSS.lightened(.12)
+	for i in range(28):
+		var a := TAU*float(i)/28.0
+		var at := center+Vector3(cos(a)*30.0,0,sin(a)*26.0)
+		var tangent := Vector3(-sin(a)*30.0,0,cos(a)*26.0).normalized()
+		var yaw := atan2(-tangent.z,tangent.x)
+		var inward := (center-at).normalized()
+		# Gates interrupt the arc at the lookout walk, the undercroft and the east approach.
+		if i in [0,1,6,7,8,13,14,20,21,22,26,27]: continue
+		var columns := [at-tangent*2.68,at+tangent*2.68]
+		var spring := 4.25+.72*float(i%3)
+		for pier: Vector3 in columns:
+			block(pier,Vector2(1.45,1.45))
+			for row in range(6):
+				piece(pier+Vector3.UP*(row+.50)*spring/6.0,Vector3(1.42,spring/6.0-.025,1.44),pale if row%3==0 else ARCADE_STONE,yaw)
+			piece(pier+Vector3.UP*.23,Vector3(1.82,.46,1.78),deep,yaw)
+			piece(pier+Vector3.UP*(spring+.13),Vector3(1.57,.25,1.62),pale,yaw)
+			if i%2==0:
+				for row in range(3):
+					piece(pier-inward*.75+Vector3.UP*(.55+row*.69),Vector3(.54,.83,.24),grass,yaw+row*.2)
+		if i%4!=2:
+			for stone in range(9):
+				var angle := PI*(float(stone)+.5)/9.0
+				var top := at+tangent*(cos(angle)*2.66)+Vector3.UP*(spring+sin(angle)*2.54)
+				piece(top,Vector3(.88,.94,1.44),pale if stone==4 else ARCADE_STONE,yaw,angle-PI*.5)
+		if i in [11,12,15,16,17,18,19]:
+			for row in range(7):
+				var wall_height := row*.95+.46
+				var wall_at := at+Vector3.UP*wall_height-inward*1.61
+				var variation := .40 if row%2==0 else 0.0
+				for side in [-1,1]:
+					piece(wall_at+tangent*(side*(1.53+variation*.3)),Vector3(3.05-variation,.92,1.25),
+						deep if (row+i)%3==0 else ARCADE_STONE,yaw)
+			block(at-inward*1.61,Vector2(2.0,2.0))
+		if i in [3,4,10,16,17,18,24,25]:
+			for tier in range(3):
+				var seat := at+inward*(2.1+tier*1.3)
+				piece(seat+Vector3.UP*(1.40-tier*.43)*.5,Vector3(5.6,1.40-tier*.43,1.40),deep if tier==0 else ARCADE_STONE,yaw)
+		for rubble in range(4):
+			var debris := at-inward*(.9+rubble*.45)+tangent*sin(i*2.1+rubble)*1.8
+			piece(debris+Vector3.UP*.21,Vector3(1.08,.42,.78),grass if rubble==2 else deep,yaw+rubble*.62)
+	# A collapsed stage forms a low focal point in the courtyard.
+	for row in range(3):
+		piece(Vector3(-72.5,.12+row*.12,131.5-row*.68),Vector3(8.6-row*.9,.24+row*.24,1.05),ARCADE_STONE)
+	for i in range(7):
+		var at := Vector3(-76.8+i*1.37,.23,-.21+130.2+sin(i*1.81)*.63)
+		piece(at,Vector3(1.06,.45,1.04),deep,.35*i)
+	for site in [Vector3(-110,0,115),Vector3(-105,0,147),Vector3(-101,0,158),Vector3(-62,0,152),Vector3(-54,0,143)]:
+		var sizes: Array[float] = [1.48,1.73]
+		var trees: Array[Vector3] = [site,site+Vector3(1.65,0,2.33)]
+		game.build_tree_grove(trees,sizes,false,.92)
 
 func hatch(at: Vector3, tint: Color):
 	piece(at+Vector3.UP*.08,Vector3(2.35,.16,2.02),STONE.darkened(.25))

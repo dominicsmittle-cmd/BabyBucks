@@ -75,7 +75,7 @@ func build(game: Node3D, interior: Node3D):
 			crystal.material_override.emission_energy_multiplier = .34
 	for at in [Vector3(-6.94,2.1,2.4),Vector3(6.94,2.1,-3.8),Vector3(-6.94,2.1,-10.6),Vector3(6.94,2.1,-15.5)]:
 		lantern(at)
-	world.fishing_shop_sign(room,"QUARRY MINE",Vector3(3.8,2.35,-1.74))
+	world.fishing_shop_sign(room,"RUINS UNDERCROFT",Vector3(3.8,2.35,-1.74))
 	world.fishing_shop_sign(room,"EXIT",Vector3(0,1.25,4.55))
 	world.fishing_shop_sign(room,"DEEP SEAM",Vector3(0,2.26,-16.74))
 

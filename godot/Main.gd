@@ -1801,7 +1801,7 @@ func setup_ambient_wildlife():
 	spawn_wildlife("deer",WorldExpansion.WEST_MEADOW,14.0,94)
 	spawn_wildlife("fox",(Vector3(191,0,109)+WorldExpansion.PINEWATCH_SHIFT),13.5,76)
 	spawn_wildlife("fox",WorldExpansion.PARK_MEADOW,11.0,77)
-	spawn_wildlife("rabbit",Vector3(150,0,141),8.0,431)
+	spawn_wildlife("rabbit",Vector3(163,0,146),8.0,431)
 	spawn_wildlife("rabbit",Vector3(-30,0,123)+WorldExpansion.MAPLE_SHIFT,8.0,432)
 	spawn_wildlife("rabbit",WorldExpansion.EAST_MEADOW,9.0,433)
 
@@ -3262,7 +3262,6 @@ func update_alien(delta: float):
 	if cemetery.player_locked():
 		cemetery.step_player(delta)
 		return
-	adventure.quarry.tick(delta)
 	if house_co_owner.panel.visible: return
 	adventure.tick(delta)
 	if world_cutscenes.active(): return
@@ -3602,7 +3601,7 @@ const BUS_STOPS := [
 	{"name":"Bait & Tackle","shelter":Vector3(-73.6,0,-38.05),"bay":Vector3(-73.6,0,-36.48),"road_z":-33.4,"branch":BusBranch.TACKLE},
 	{"name":"Historic Old Town","shelter":(Vector3(-174,0,-74.34)+WorldExpansion.OLD_TOWN_SHIFT),"bay":(Vector3(-174,0,-75.84)+WorldExpansion.OLD_TOWN_SHIFT),"road_z":-79.0+WorldExpansion.OLD_TOWN_SHIFT.z,"branch":BusBranch.OLD_TOWN,"color":Color("#976951")},
 	{"name":"Cemetery","shelter":Vector3(-213,0,9.30),"bay":Vector3(-213,0,7.65),"road_z":4.7,"color":Color("#647568")},
-	{"name":"Quarry Gate","shelter":Vector3(-77,0,89.78),"bay":Vector3(-77,0,88.13),"road_z":85.0,"branch":BusBranch.QUARRY,"color":Color("#8f754f")},
+	{"name":"Amphitheatre Ruins","shelter":Vector3(-77,0,89.78),"bay":Vector3(-77,0,88.13),"road_z":85.0,"branch":BusBranch.QUARRY,"color":Color("#8f754f")},
 ]
 # Neighborhood and Westwood Mall are available during the starter-tent introduction.
 const STARTER_BUS_STOPS := (1<<0)|(1<<11)
@@ -4632,8 +4631,7 @@ func update_police_contact(delta: float, player_step: Vector3):
 	var speed := 4.4 if chasing_police else 2.85
 	var previous := active_officer.position
 	active_officer.position = solid_walk(previous,step.limit_length(delta*speed))
-	if WestDistricts.in_quarry_cut(previous) or WestDistricts.in_quarry_cut(active_officer.position):
-		active_officer.position.y = ground_height(active_officer.position)
+	active_officer.position.y = ground_height(active_officer.position)
 	if step.length_squared()>.02: active_officer.rotation.y = atan2(step.x,step.z)
 	var moved := active_officer.position.distance_to(previous)>.001
 	blocked_officer_time = 0.0 if moved else blocked_officer_time+delta
@@ -4766,12 +4764,12 @@ var mall_room: Node3D
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
 	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
-	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall","Auction House"] + Southside.EXTRA_NAMES + HistoricOldTown.Rooms.NAMES + ["Ruins Catacombs"]
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Ruins Undercroft","Watchtower Vault","Area 51","Neith Undermarket","History Hall","Auction House"] + Southside.EXTRA_NAMES + HistoricOldTown.Rooms.NAMES + ["Ruins Catacombs"]
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),CommunityPlaza.DOOR,Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
 	Vector3(76,0,19.98),Vector3(48,0,32.44),Vector3(-76,0,18.32),Vector3(-68,0,-59.5),
-	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR,AuctionHouse.FRONT] + Southside.EXTRA_DOORS + OldTownArt.DOORS + [HistoryHall.DOOR] + [RuinsSurface.ENTRANCE]
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,Vector3.INF,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR,AuctionHouse.FRONT] + Southside.EXTRA_DOORS + OldTownArt.DOORS + [HistoryHall.DOOR] + [RuinsSurface.ENTRANCE]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -4991,13 +4989,9 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 		direction = view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y
 	if direction.z>=-.12: return
 	for i in range(business_doors.size()):
-		if i in [ShopLife.Venue.RETIRED_BANK,RUINS_VAULT,AREA_51,NEITH_MARKET,OLD_TOWN_CELLAR,RUINS_CATACOMBS]: continue
+		if i in [ShopLife.Venue.RETIRED_BANK,QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET,OLD_TOWN_CELLAR,RUINS_CATACOMBS]: continue
 		if i in WestwoodMarket.DEPARTMENTS and i!=ShopLife.Venue.HOUSE_CO: continue
 		if near_business_door(i):
-			if i==QUARRY_MINE and adventure.quarry.after_hours():
-				adventure.quarry.notice("Mine closed • Take the east service ladder")
-				door_delay = 1.0
-				return
 			if Southside.venue_site(i)>=0 and not southside.visit_allowed(i):
 				door_delay = .9
 				return
@@ -5015,6 +5009,7 @@ func prepare_business_room(index: int):
 	room.set_meta("interior_built",true)
 
 func enter_business_room(index: int, via_hatch: bool = false):
+	if index==QUARRY_MINE: return
 	escape_pod.hide_actions()
 	if active_business>=0: leave_business_room()
 	prepare_business_room(index)
@@ -5183,7 +5178,7 @@ func update_business_room(delta: float):
 		apply_home_actions(["Stack box  %d/%d" % [first_day.boxes_stacked()+1,FirstDay.BOX_SPOTS.size()]
 			if first_day.nearby_box()>=0 else "","",""])
 	elif in_mine:
-		alien_status.text = "Quarry Mine • After closing" if adventure.quarry.after_hours() else "Quarry Mine • Day shift"
+		alien_status.text = "Ruins Undercroft • After closing" if adventure.quarry.after_hours() else "Ruins Undercroft • Day shift"
 		quarry_mine.update_controls()
 	elif active_business==RUINS_VAULT:
 		alien_status.text = "Watchtower vault"
@@ -6509,16 +6504,12 @@ func solid_walk(p: Vector3, step: Vector3, allow_water: bool = false) -> Vector3
 
 func can_step_on_land(from: Vector3, to: Vector3, allow_water: bool = false) -> bool:
 	if world_blocked(to,from) or bridge_edge_blocked(from,to) or westwood.gate_blocks(from,to): return false
-	if is_instance_valid(adventure.quarry.mine_gate) and adventure.quarry.gate_blocks(from,to): return false
 	if not NorthsideCliffs.walkable(from,to): return false
-	if WestDistricts.in_quarry_cut(from) or WestDistricts.in_quarry_cut(to):
-		if absf(ground_height(from)-ground_height(to))>Vector2(to.x-from.x,to.z-from.z).length()*.94: return false
 	var terrace_rise := absf(RuinsSurface.height(to)-RuinsSurface.height(from))
 	if terrace_rise>Vector2(to.x-from.x,to.z-from.z).length()*.65: return false
 	return allow_water or not OuterAreas.in_district_water(to) or OuterAreas.in_district_water(from)
 
 func ground_height(at: Vector3) -> float:
-	if WestDistricts.in_quarry_cut(at): return WestDistricts.quarry_height(at)
 	return maxf(RuinsSurface.height(at),NorthsideCliffs.height(at))
 
 var road_graph := AStar3D.new()
@@ -6549,14 +6540,16 @@ func expansion_roads() -> Array:
 func highway_z(x: float) -> float:
 	var east := -7.9*smoothstep(189.0,203.0,x)+7.9*smoothstep(235.0,253.0,x)
 	var west_meadow := 7.6*(smoothstep(-203.0,-190.0,x)-smoothstep(-171.0,-151.0,x))
+	var estate_bend := -9.5*(smoothstep(-247.0,-233.0,x)-smoothstep(-224.0,-205.0,x))
+	var civic_bend := 6.1*(smoothstep(111.0,122.0,x)-smoothstep(128.0,143.0,x))
 	var civic_approach := 5.7*(smoothstep(66.0,77.0,x)-smoothstep(91.0,105.0,x))
 	var old_town_turn := -21.7*smoothstep(265.0,288.0,x)
-	return 4.7+east+west_meadow+civic_approach+old_town_turn
+	return 4.7+east+west_meadow+estate_bend+civic_approach+civic_bend+old_town_turn
 
 func highway_curve() -> Curve3D:
 	var curve := Curve3D.new()
 	curve.add_point(Vector3(-ROAD_END,0,4.7))
-	for x in range(-276,277,2):
+	for x in range(-int(ROAD_END)+2,int(ROAD_END),2):
 		curve.add_point(Vector3(x,0,highway_z(float(x))))
 	curve.add_point(Vector3(ROAD_END,0,highway_z(ROAD_END)))
 	return curve
@@ -7722,7 +7715,7 @@ func restore_progress(progress: Dictionary):
 		position = NorthsideCliffs.on_ground(position)
 	var expansion_area := WestDistricts.area_index(position)
 	if expansion_area>=0 and land_layout<4:
-		if world_blocked(position,Vector3.INF) or WestDistricts.in_quarry_cut(position):
+		if world_blocked(position,Vector3.INF):
 			position = [(Vector3(-197,0,-60)+WorldExpansion.OLD_TOWN_SHIFT),RuinsSurface.RECOVERY,WestDistricts.GRAVE_GATE,WestDistricts.QUARRY_GATE][expansion_area]
 	if CommunityPlaza.AREA.has_point(Vector2(position.x,position.z)) and world_blocked(position,Vector3.INF):
 		var clear_plaza := clear_item_position(position)
@@ -7753,12 +7746,11 @@ func restore_progress(progress: Dictionary):
 	if land_layout<LAND_LAYOUT and expansion_area==0 and world_blocked(position,Vector3.INF):
 		var clear_old_town := clear_item_position(position)
 		position = clear_old_town if clear_old_town.is_finite() else WestDistricts.HISTORY_DESK
-	if expansion_area==1:
+	if expansion_area in [1,3]:
 		if world_blocked(position,Vector3.INF):
 			var clearing := clear_item_position(position)
-			position = clearing if clearing.is_finite() else RuinsSurface.RECOVERY
+			position = clearing if clearing.is_finite() else (RuinsSurface.RECOVERY if expansion_area==1 else WestDistricts.MINE_EXIT)
 		position.y = ground_height(position)
-	if WestDistricts.in_quarry_cut(position): position.y = ground_height(position)
 	if OuterAreas.is_forest(position) and world_blocked(position,Vector3.INF):
 		var clearing := clear_item_position(position)
 		position = clearing if clearing.is_finite() else OuterAreas.FOREST_RECOVERY

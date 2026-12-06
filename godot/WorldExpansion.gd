@@ -1,7 +1,7 @@
 extends RefCounted
 
-const HALF_WIDTH := 299.0
-const HALF_DEPTH := 229.0
+const HALF_WIDTH := 316.0
+const HALF_DEPTH := 246.0
 const LAYOUT := 10
 const OLD_TOWN_SHIFT := Vector3(438,0,72)
 const SOUTHSIDE_SHIFT := Vector3(-47,0,10)
@@ -51,11 +51,11 @@ const MAIN_RIVER := 0
 const EAST_RIVER := 1
 const WEST_BROOK := 2
 const WEST_FORK := 3
-const CHANNEL_STARTS := [-304.0,166.0,-304.0,-103.0]
+const CHANNEL_STARTS := [-HALF_WIDTH-5.0,166.0,-HALF_WIDTH-5.0,-103.0]
 const WEST_FORK_ROAD := 4.7
 const WEST_FORK_FOOTPATH := -56.0
 const CIVIC_RIVER_CROSSING := Vector3(178,0,4.7)
-const CHANNEL_ENDS := [304.0,304.0,-185.0,80.0]
+const CHANNEL_ENDS := [HALF_WIDTH+5.0,HALF_WIDTH+5.0,-185.0,80.0]
 const CHANNEL_WIDTHS := [3.4,3.1,2.6,2.75]
 
 static func channel_center(channel: int, x: float) -> float:

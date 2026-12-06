@@ -12,7 +12,6 @@ const LAND_TEXTURES := ["spring", "summer", "autumn", "winter"]
 var water_surfaces: Array[ShaderMaterial] = []
 var last_light := 1.0
 var land_material: ShaderMaterial
-var quarry_material: ShaderMaterial
 var ridge_material: ShaderMaterial
 var season_textures: Dictionary = {}
 var last_season := -1
@@ -38,7 +37,6 @@ func set_season(season: int):
 	if season == last_season: return
 	last_season = season
 	apply_ground_palette(land_material,season)
-	if quarry_material: apply_ground_palette(quarry_material,season)
 	if ridge_material: apply_ground_palette(ridge_material,season)
 
 func apply_ground_palette(material: ShaderMaterial, season: int):

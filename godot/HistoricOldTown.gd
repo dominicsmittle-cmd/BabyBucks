@@ -71,10 +71,10 @@ func build_hall_fixtures(game: Node3D, room: Node3D):
 func chapter() -> int:
 	var story = world.adventure
 	if story.flight_ready() or story.orbit_complete: return Chapter.DECISION
-	if world.area51.hatch_discovered or world.area51.fog_known or story.seen_count(story.recovered)>=3: return Chapter.CONSPIRACY
+	if world.area51.hatch_discovered or world.area51.fog_known or story.seen_count(story.recovered&story.EVENT_MASK)>=3: return Chapter.CONSPIRACY
 	if story.chapters.current()>=story.Chapters.Chapter.MYSTERY or story.lead_available(story.Part.COMPUTER):
 		return Chapter.SOMETHING_WRONG
-	if has(LEGEND) or world.day>=3 or story.recovered!=0: return Chapter.BECOMING_HUMAN
+	if has(LEGEND) or world.day>=3 or bool(story.recovered&story.EVENT_MASK): return Chapter.BECOMING_HUMAN
 	return Chapter.ARRIVAL
 
 func has(flag: int) -> bool:

@@ -11,8 +11,8 @@ const Pod := preload("res://EscapePod.gd")
 const TRAIL_COLOR := Color("#aa9675")
 const FOREST_CROSSING := 225.0
 const PARK_BENCHES := [(Vector3(-24,0,134)+WorldExpansion.MAPLE_SHIFT),(Vector3(24,0,166)+WorldExpansion.MAPLE_SHIFT),Vector3(133,0,152)]
-const PARK_PICNICS := [(Vector3(83,0,93)+WorldExpansion.MAPLE_SHIFT),(Vector3(85,0,122)+WorldExpansion.MAPLE_SHIFT),(Vector3(-15.5,0,105)+WorldExpansion.MAPLE_SHIFT),Vector3(98,0,164)]
-const PARK_SWINGS := (Vector3(86,0,105)+WorldExpansion.MAPLE_SHIFT)
+const PARK_PICNICS := [Vector3(135,0,89),Vector3(162,0,137),(Vector3(-15.5,0,105)+WorldExpansion.MAPLE_SHIFT),Vector3(98,0,174)]
+const PARK_SWINGS := Vector3(151,0,96)
 const GLADE_BENCHES := [(Vector3(147.5,0,176.6)+WorldExpansion.PINEWATCH_SHIFT),(Vector3(158.5,0,177.3)+WorldExpansion.PINEWATCH_SHIFT)]
 const FOREST_SHELTER := Vector3(-192,0,-212.36)
 const FOREST_DESK := (Vector3(141,0,68.5)+WorldExpansion.PINEWATCH_SHIFT)
@@ -74,15 +74,15 @@ const BOG_TACKLE_DOOR := (Vector3(215,0,-89.6)+WorldExpansion.EASTBANK_SHIFT)
 const BOG_BELL := (Vector3(168,0,-113)+WorldExpansion.EASTBANK_SHIFT)
 const PARK_OFFSET := Vector3(180,0,0)
 const OLD_PARK_AREA := Rect2(-224,77,140,109)
-const PARK_AREA := Rect2(OLD_PARK_AREA.position+Vector2(PARK_OFFSET.x+WorldExpansion.MAPLE_SHIFT.x,0),OLD_PARK_AREA.size)
-const LAKE := Vector4(88,120,51,34)
+const PARK_AREA := Rect2(4,77,175,123)
+const LAKE := Vector4(95,125,62,38)
 const LAKE_SEGMENTS := 112
-const MAPLE_ISLET := Vector4(109,117,10.1,7.4)
-const MAPLE_CAUSEWAY := Rect2(117.5,115.7,29,2.6)
+const MAPLE_ISLET := Vector4(119,117,10.1,7.4)
+const MAPLE_CAUSEWAY := Rect2(127.5,115.7,40.5,2.6)
 const LAKE_DOCKS := [(Vector3(24,0,96)+WorldExpansion.MAPLE_SHIFT),(Vector3(48,0,98)+WorldExpansion.MAPLE_SHIFT)]
 const PARK_DESK := (Vector3(68,0,81.8)+WorldExpansion.MAPLE_SHIFT)
-const PARK_LITTER := [Vector3(113,0,85),Vector3(148,0,111),Vector3(85,0,158),Vector3(35,0,123)]
-const PARK_PHOTOS := [(Vector3(-19,0,133)+WorldExpansion.MAPLE_SHIFT),(Vector3(25,0,161)+WorldExpansion.MAPLE_SHIFT),Vector3(142,0,143)]
+const PARK_LITTER := [Vector3(113,0,85),Vector3(163,0,111),Vector3(85,0,174),Vector3(35,0,123)]
+const PARK_PHOTOS := [(Vector3(-19,0,133)+WorldExpansion.MAPLE_SHIFT),Vector3(73,0,174),Vector3(149,0,153)]
 static func is_maple_pier(p: Vector3) -> bool:
 	if ellipse_contains(p,MAPLE_ISLET) or MAPLE_CAUSEWAY.has_point(Vector2(p.x,p.z)): return true
 	for tip in LAKE_DOCKS:
@@ -97,14 +97,14 @@ static func in_district_water(p: Vector3) -> bool:
 	return in_bog_water(p)
 
 static func maple_radius(angle: float) -> float:
-	return .98 + .075*cos(angle*3.0+.48) + .045*sin(angle*5.0-.6) + .026*cos(angle*8.0+1.1)
+	return .98 + .09*cos(angle*3.0+.48) + .068*sin(angle*5.0-.6) + .034*cos(angle*8.0+1.1)
 
 static func maple_shore(angle: float, padding: float = 0.0) -> Vector3:
 	var radius := maple_radius(angle)
 	return Vector3(LAKE.x+cos(angle)*(LAKE.z*radius+padding),0,LAKE.y+sin(angle)*(LAKE.w*radius+padding))
 
 static func maple_depth(p: Vector3) -> float:
-	if absf(p.x-LAKE.x)>LAKE.z*1.14 or absf(p.z-LAKE.y)>LAKE.w*1.14: return 0.0
+	if absf(p.x-LAKE.x)>LAKE.z*1.18 or absf(p.z-LAKE.y)>LAKE.w*1.18: return 0.0
 	if is_maple_pier(p): return 0.0
 	var delta := Vector2((p.x-LAKE.x)/LAKE.z,(p.z-LAKE.y)/LAKE.w)
 	return maxf(0.0,(maple_radius(delta.angle())-delta.length())*LAKE.w)
@@ -194,8 +194,8 @@ static func build_land(world: Node3D, half_width: float, half_depth: float):
 		var next := (i+1)%rim.size()
 		var a := ground_rim_at(rim[i])
 		var b := ground_rim_at(rim[next])
-		land_triangle(surface,[a,rim[i],rim[next]],half_width,half_depth)
-		land_triangle(surface,[a,rim[next],b],half_width,half_depth)
+		land_face(surface,[a,rim[i],rim[next]],half_width,half_depth)
+		land_face(surface,[a,rim[next],b],half_width,half_depth)
 		land_face(surface,[rim[i],slopes[i],slopes[next],rim[i],slopes[next],rim[next]],half_width,half_depth)
 	var terrain: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
 	terrain.material_override = world.landscape.build_ground_material()
@@ -235,30 +235,6 @@ static func land_face(surface: SurfaceTool, points: Array, half_width: float, ha
 		surface.set_uv(Vector2(point.x/(2.0*half_width)+.5,point.z/(2.0*half_depth)+.5))
 		surface.add_vertex(point)
 
-static func land_triangle(surface: SurfaceTool, points: Array, half_width: float, half_depth: float):
-	var outline := PackedVector2Array()
-	for point: Vector3 in points: outline.append(Vector2(point.x,point.z))
-	var rect := Rect2(outline[0],Vector2.ZERO).expand(outline[1]).expand(outline[2])
-	var pit := WestDistricts.QUARRY
-	if not rect.intersects(pit):
-		land_face(surface,points,half_width,half_depth)
-		return
-	# Four disjoint regions retain the original ground around the new terrain patch.
-	var partitions := [
-		Rect2(-half_width,-half_depth,half_width+pit.position.x,2.0*half_depth),
-		Rect2(pit.end.x,-half_depth,half_width-pit.end.x,2.0*half_depth),
-		Rect2(pit.position.x,-half_depth,pit.size.x,half_depth+pit.position.y),
-		Rect2(pit.position.x,pit.end.y,pit.size.x,half_depth-pit.end.y),
-	]
-	for region: Rect2 in partitions:
-		if not rect.intersects(region): continue
-		var clip := PackedVector2Array([region.position,Vector2(region.end.x,region.position.y),region.end,Vector2(region.position.x,region.end.y)])
-		for fragment in Geometry2D.intersect_polygons(outline,clip):
-			var vertices := Geometry2D.triangulate_polygon(fragment)
-			for index in vertices:
-				var point: Vector2 = fragment[index]
-				land_face(surface,[Vector3(point.x,-.05,point.y)],half_width,half_depth)
-
 func build(world: Node3D):
 	var routes := [
 		[Vector3(-145,0,4.7),Vector3(-145,0,-13),Vector3(-151,0,-21),Vector3(-167,0,-24),Westwood.FRONT_GATE+Vector3(0,0,4),Vector3(-215,0,-24),Vector3(-239,0,-24)],
@@ -281,7 +257,7 @@ func build(world: Node3D):
 	var southside_roads := Southside.neighborhood_streets(access_roads[2])
 	var foundry_turn := southside_roads[0].get_closest_point(Vector3(-286,0,119))
 	western_bypass = WestDistricts.craft_street([estate_end,Vector3(-253,0,-24),Vector3(-260,0,-14),
-		Vector3(-260,0,56),Vector3(-260,0,96),Vector3(-267,0,106),Vector3(-280,0,112),foundry_turn])
+		Vector3(-266,0,25),Vector3(-263,0,51),Vector3(-260,0,65),Vector3(-260,0,86),Vector3(-264,0,96),Vector3(-267,0,106),Vector3(-280,0,112),foundry_turn])
 	world.town_strip(western_bypass.get_baked_points(),3.05,.083,Color("#c0ae8a"))
 	world.town_strip(western_bypass.get_baked_points(),2.25,.17,Color("#515462"))
 	await world.startup_step(55,"Building Westwood")
@@ -293,15 +269,16 @@ func build(world: Node3D):
 	await world.startup_step(57,"Building Eastbank")
 	build_forgotten_town(world)
 	countryside_road = WestDistricts.craft_street([Vector3(259,0,4.7),Vector3(259,0,66),
-		Vector3(240,0,93),Vector3(189,0,102),Vector3(155,0,128),Vector3(137,0,157),Vector3(95,0,180),
-		Vector3(47,0,171),Vector3(29,0,150),Vector3(29,0,116),Vector3(30,0,75),Vector3(36.8,0,75)])
+		Vector3(254,0,84),Vector3(238,0,97),Vector3(206,0,101),Vector3(184,0,115),Vector3(176,0,139),
+		Vector3(159,0,171),Vector3(135,0,186),Vector3(105,0,191),Vector3(68,0,186),
+		Vector3(46,0,169),Vector3(31,0,151),Vector3(26,0,130),Vector3(29,0,110),Vector3(30,0,75),Vector3(36.8,0,75)])
 	await world.startup_step(58,"Building Maple Lake")
 	build_maple_lake(world)
 	await world.startup_step(59,"Building Pinewatch Forest")
 
 	build_forest(world)
 	NorthsideCliffs.build(world)
-	await world.startup_step(60,"Building the quarry and Old Town")
+	await world.startup_step(60,"Building the amphitheatre and Old Town")
 	expansion.build(world,access_roads[1],park_road,access_roads[2])
 	await world.startup_step(61,"Preparing the outskirts")
 	build_outskirts(world)
@@ -313,9 +290,9 @@ func build_map_labels(root: Control):
 	positions.append_array(WestDistricts.MAP_POSITIONS)
 	positions.append_array([Vector3(12,7,16),Vector3(-111,7,-104),AuctionDistrict.FRONT+Vector3(0,5,0)])
 	var titles := ["Westwood","Eastbank\nForgotten Town","Maple Lake","Pinewatch Forest","Northside Cliffs",
-		"Southside\nShady District","Historic\nOld Town","Ruins","Cemetery","Quarry","Town Center","Westwood Mall","Auction House"]
+		"Southside\nShady District","Historic\nOld Town","Ruins","Cemetery","Town Center","Westwood Mall","Auction House"]
 	var subtitles := ["Ultra-Rich District","Boglands","Park District","Wildlands","Cliff Trail","Underworld",
-		"Heritage District","Overgrown Site","","","Civic District","",""]
+		"Heritage District","Overgrown Site","","Civic District","",""]
 	var parchment_image := Image.new()
 	parchment_image.load_svg_from_string("""<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48">
 	<defs><linearGradient id="paper" x2="0" y2="1"><stop stop-color="#fff0c7"/><stop offset="1" stop-color="#e8ca90"/></linearGradient></defs>
@@ -366,7 +343,7 @@ func update_map_names(camera: Camera3D):
 	for i in range(map_labels.size()):
 		var panel := map_labels[i]
 		var point := camera.unproject_position(map_label_positions[i])
-		var detail := i in [8,9,11,12]
+		var detail := i in [8,10,11]
 		panel.visible = (not detail or not is_overview) and Rect2(Vector2.ZERO,viewport_size).grow(48).has_point(point)
 		if panel.visible:
 			panel.scale = Vector2.ONE*label_scale
@@ -403,7 +380,9 @@ func build_countryside(world: Node3D):
 		Vector3(-271,0,-105),Vector3(-264,0,25),Vector3(-221,0,23),Vector3(-181,0,73),
 		Vector3(-137,0,112),Vector3(-44,0,138),Vector3(-165,0,128),Vector3(15,0,148),
 		Vector3(258,0,-169),Vector3(268,0,-193),Vector3(261,0,-25),Vector3(268,0,38),
-		Vector3(195,0,65),Vector3(175,0,111),Vector3(225,0,198),Vector3(141,0,204)]
+		Vector3(195,0,65),Vector3(175,0,111),Vector3(225,0,198),Vector3(141,0,204),Vector3(-228,0,226),Vector3(-136,0,226),
+		Vector3(-54,0,224),Vector3(53,0,226),Vector3(104,0,220),Vector3(169,0,223),
+		Vector3(255,0,220),Vector3(298,0,145),Vector3(-302,0,-46),Vector3(285,0,-224)]
 	for center in groves:
 		var sites: Array[Vector3] = []
 		var sizes: Array[float] = []
@@ -699,9 +678,9 @@ func build_maple_lake(world: Node3D):
 	for i in range(LAKE_SEGMENTS+1):
 		footpath.append(maple_shore(i*TAU/LAKE_SEGMENTS,3.55))
 	world.town_strip(footpath,1.08,.103,TRAIL_COLOR)
-	var back_loop := smooth_walk([Vector3(34,0,95),Vector3(34,0,119),PARK_PHOTOS[0],
-		Vector3(39,0,149),PARK_PHOTOS[1],Vector3(104,0,163),PARK_PHOTOS[2],
-		Vector3(144,0,147),Vector3(149,0,119),Vector3(142,0,95),PARK_DESK])
+	var back_loop := smooth_walk([Vector3(34,0,95),Vector3(30,0,116),PARK_PHOTOS[0],
+		Vector3(39,0,151),PARK_PHOTOS[1],Vector3(100,0,175),Vector3(121,0,165),PARK_PHOTOS[2],
+		Vector3(160,0,142),Vector3(168,0,119),Vector3(148,0,94),PARK_DESK])
 	world.town_strip(back_loop,1.22,.084,TRAIL_COLOR)
 	build_maple_camp(world)
 	var town_walk := smooth_walk([Vector3(82,0,77.5),Vector3(91,0,81),Vector3(104,0,81),PARK_DESK])
@@ -709,7 +688,7 @@ func build_maple_lake(world: Node3D):
 	world.landscape.walk(world,stop_walk,.97,.111)
 	world.town_strip(town_walk,1.42,.087,TRAIL_COLOR)
 	path_join(world,PARK_DESK,1.44,.103)
-	world.destination_sign("← MAPLE LAKE",Vector3(155,1.38,128),38)
+	world.destination_sign("← MAPLE LAKE",Vector3(171,1.38,128),38)
 	for i in range(PARK_BENCHES.size()):
 		var seat: Vector3 = PARK_BENCHES[i]
 		trail_bench(world,seat)
@@ -757,7 +736,7 @@ func build_maple_lake(world: Node3D):
 	for i in range(18):
 		var angle := i*TAU/18.0
 		var point := maple_shore(angle,6.3)
-		if point.distance_to(Vector3(135.8,0,152.5))<3.0: continue
+		if point.distance_to(Vector3(157,0,162))<3.0: continue
 		if point.z>85.0 and not (point.x>67+WorldExpansion.MAPLE_SHIFT.x and point.z>92 and point.z<123):
 			trees.append(point)
 			heights.append(1.68+sin(i)*.28)
@@ -784,7 +763,8 @@ func build_maple_lake(world: Node3D):
 	world.build_tree_grove(trees,heights)
 
 	for site in [Vector3(43,0,92),maple_shore(2.78,5.1),maple_shore(2.05,4.7),
-			maple_shore(1.04,4.9),maple_shore(.35,4.1),Vector3(132,0,91),Vector3(104,0,114)]:
+			maple_shore(1.04,4.9),maple_shore(.35,4.1),Vector3(132,0,91),Vector3(114,.33,114),
+			Vector3(45,0,145),Vector3(78,0,174),Vector3(119,0,163),Vector3(164,0,125)]:
 		var trunk := world.box(site+Vector3.UP*1.02,Vector3(.27,2.04,.29),Color("#7b5d42")) as MeshInstance3D
 		trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for limb in range(4):
@@ -832,7 +812,7 @@ func build_maple_islet(world: Node3D):
 	var deck := Vector3(MAPLE_CAUSEWAY.get_center().x,.20,MAPLE_CAUSEWAY.get_center().y)
 	world.box(deck,Vector3(MAPLE_CAUSEWAY.size.x,.20,MAPLE_CAUSEWAY.size.y),Color("#c39d6b"))
 	var slats := PackedVector3Array()
-	for i in range(39): slats.append(deck+Vector3(-13.7+i*.72,.11,0))
+	for i in range(int(MAPLE_CAUSEWAY.size.x/.72)): slats.append(deck+Vector3(-MAPLE_CAUSEWAY.size.x*.5+.40+i*.72,.11,0))
 	world.repeated_road_boxes(slats,Vector3(.05,.023,MAPLE_CAUSEWAY.size.y),Color("#8f6948"))
 	for x in [-2.25,2.25]:
 		for z in [-1.75,1.75]:

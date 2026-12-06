@@ -20,7 +20,7 @@ void fragment() {
 	float rim = length(shore_position);
 	if (maple) {
 		float angle = atan(shore_position.y, shore_position.x);
-		rim /= .98 + .075*cos(angle*3.0+.48) + .045*sin(angle*5.0-.6) + .026*cos(angle*8.0+1.1);
+		rim /= .98 + .09*cos(angle*3.0+.48) + .068*sin(angle*5.0-.6) + .034*cos(angle*8.0+1.1);
 	}
 	if (channel >= 0) {
 		rim = abs(UV.y * 2.0 - 1.0);
@@ -30,12 +30,17 @@ void fragment() {
 	float shore = smoothstep(0.52,0.99,rim+sin(world_xz.x*.45+world_xz.y*.61)*0.07);
 	vec3 water = mix(deep.rgb,shallows.rgb,shore);
 	if (maple) {
-		water = mix(water, vec3(.33,.69,.64), smoothstep(.91,1.0,rim)*.30);
+		float cove = smoothstep(.73,1.0,rim + .024 * sin(world_xz.x*.17+world_xz.y*.28));
+		water = mix(deep.rgb,shallows.rgb,cove*.68);
+		float breeze = sin(world_xz.x*.75 + world_xz.y*1.18 + sin(world_xz.x*.28)*2.1 - TIME*.5);
+		glints = smoothstep(.93,.996,breeze)*smoothstep(.50,.95,sin(world_xz.y*.48-world_xz.x*.33));
+		water += vec3(.018,.036,.042)*sin(world_xz.x*.11+world_xz.y*.18+sin(world_xz.y*.14));
 	}
 	if (marsh) {
 		float algae = sin(world_xz.x*.19 + sin(world_xz.y*.21)*1.6)*cos(world_xz.y*.29);
 		water = mix(deep.rgb,shallows.rgb,smoothstep(-.85,.8,algae)*.58);
 	}
 	float foam = smoothstep(.92,.97,rim+sin(world_xz.x*.76+world_xz.y*.88+TIME*.52)*.026);
+	if (maple) { foam *= smoothstep(.10,.67,sin(world_xz.x*.25-world_xz.y*.28+TIME*.33))*.55; }
 	ALBEDO = water*mix(0.68,1.0,day_light) + vec3(.52,.77,.74)*(glints*.12+foam*.06)*day_light;
 }
