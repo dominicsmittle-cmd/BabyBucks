@@ -84,6 +84,17 @@ func build_store():
 		label(page_content,"House Co will set up both at your lot for free.",17,MUTED)
 		action(page_content,"Claim starter package").pressed.connect(claim_starter_package)
 		return
+	if world.active_business==world.ShopLife.Venue.HOUSE_CO:
+		if world.first_day.available():
+			action(page_content,"Help Ellis stack three boxes  ·  $4.00",38).pressed.connect(world.first_day.begin)
+		elif world.first_day.active():
+			label(page_content,"Ellis’s boxes  %d/3  ·  $4.00 when finished" % world.first_day.boxes_stacked(),16,MUTED)
+		elif world.first_day.suggest_doormat():
+			var id: int = world.FirstDay.DOORMAT
+			var price: int = Catalog.PRODUCTS[id][1]
+			var doormat := action(page_content,"Buy striped doormat  ·  $%.2f" % (price/100.0),38)
+			doormat.disabled = world.cash_cents()<price
+			doormat.pressed.connect(choose_product.bind(id))
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation",7)
 	page_content.add_child(head)
@@ -139,7 +150,8 @@ func claim_starter_package():
 	active_section = 0
 	group = 0
 	rebuild()
-	feedback.text = "Tent and computer set up at your lot."
+	feedback.text = "Your tent is set up. Ellis has a quick job if you want it." if world.first_day.available() \
+		else "Tent and computer set up at your lot."
 
 func section(index: int):
 	active_section = index
@@ -154,6 +166,8 @@ func choose_product(id: int):
 	if world.buy_house_product(id):
 		rebuild()
 		feedback.text = Catalog.PRODUCTS[id][0]+" installed."
+		if id==world.FirstDay.DOORMAT and world.first_day.progress==world.FirstDay.ALL_BOXES:
+			feedback.text += " Say hi when a neighbor waves."
 
 func build_salvage():
 	var home: HomeLot = world.lot

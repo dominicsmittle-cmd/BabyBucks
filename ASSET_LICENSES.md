@@ -24,3 +24,9 @@ The active roster in `godot/gobkit_roster.json` uses rigged humanoids from 16 nu
 URLs are pinned in `scripts/gobkit_sources.json`. The build checks the CC0 1.0 license in
 each archive and retains a copy beside the imported models. The six player models are adapted with
 held props removed and recolorable wardrobe regions. The original character packs are CC0.
+
+## Soundtrack and environmental audio
+
+All 29 music excerpts and five environmental recordings by Eric Matyas are free for commercial game use under the [Soundimage International Public License](https://soundimage.org/sample-page/). In-game credits follow the [author's attribution instructions](https://soundimage.org/attribution-info/). Swamp Environment Audio by LokiF is [CC0 1.0](https://opengameart.org/content/swamp-environment-audio).
+
+The [audio catalog](godot/audio/catalog.json) records the exact author-provided download, source page, and bundled file checksum for each asset. The credits screen is in **Options → Audio credits**. Audio files were level-adjusted and encoded as 24 kHz mono Ogg Vorbis, with music excerpts up to 72 seconds and ambience up to 28 seconds.

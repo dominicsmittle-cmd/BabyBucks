@@ -243,6 +243,7 @@ func brief(part: int):
 	ui.add_choice("Close",ui.close_panel)
 
 func start_from_encounter(case_index: int):
+	if not encounters.available(case_index): return
 	var goals = world.technology.goals
 	var id: int = goals.case_objective(case_index)
 	var begin_tracking: bool = goals.discover(id,true)

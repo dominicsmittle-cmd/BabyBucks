@@ -200,7 +200,6 @@ func visitor(title: String, site: Vector3, tint: Color) -> Node3D:
 	return person
 
 func updates(delta: float):
-	wildlife.update(delta)
 	if visitor_day!=world.day: reset_visitors()
 	if world.day_time>=LEAVE_TIME:
 		for i in range(visitors.size()):

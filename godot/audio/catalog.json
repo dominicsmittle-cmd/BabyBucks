@@ -1,0 +1,322 @@
+{
+  "artist": "Eric Matyas",
+  "website": "https://soundimage.org/",
+  "license": "Soundimage International Public License",
+  "license_url": "https://soundimage.org/sample-page/",
+  "attribution_url": "https://soundimage.org/attribution-info/",
+  "verified": "2026-12-05",
+  "changes": "Re-encoded to 24 kHz mono Ogg Vorbis and adjusted levels. Music excerpts are up to 72 seconds and fade out. Environmental recordings are up to 28 seconds.",
+  "music": {
+    "intro": [
+      {
+        "id": "intro-1",
+        "title": "Game Menu",
+        "source": "https://soundimage.org/fantasywonder/",
+        "download": "https://soundimage.org/wp-content/uploads/2023/12/Game-Menu.mp3",
+        "sha256": "9b4011d8055ed29f7ffebdf9a09ccfdbe2f4818ca5bf9ea7acfbd9459152896a",
+        "copyright": "2014"
+      },
+      {
+        "id": "intro-2",
+        "title": "Our Mountain v003",
+        "source": "https://soundimage.org/fantasywonder/",
+        "download": "https://soundimage.org/wp-content/uploads/2014/09/Our-Mountain_v003.mp3",
+        "sha256": "8eefc9d8f00f8e661bfaf81dcccc788cf78201091c1f953cf02e2267e65edf45",
+        "copyright": "2014"
+      }
+    ],
+    "town": [
+      {
+        "id": "town-1",
+        "title": "Shufflin Around Town",
+        "source": "https://soundimage.org/positive-upbeat/",
+        "download": "https://soundimage.org/wp-content/uploads/2025/09/Shufflin-Around-Town.mp3",
+        "sha256": "d5858afe02bc59ca063d93a17455488ba52e9d97efd2a65c54ecb48142d0e5ff",
+        "copyright": "2025"
+      },
+      {
+        "id": "town-2",
+        "title": "Adventures in Suburbia",
+        "source": "https://soundimage.org/positive-upbeat/",
+        "download": "https://soundimage.org/wp-content/uploads/2020/12/Adventures-in-Suburbia.mp3",
+        "sha256": "ab14721a456d16946a15418ad0624c5f3e62fb92aaada6e2c897af0ce05fdd5e",
+        "copyright": "2020"
+      },
+      {
+        "id": "town-3",
+        "title": "Cutie Patootie",
+        "source": "https://soundimage.org/positive-upbeat/",
+        "download": "https://soundimage.org/wp-content/uploads/2025/07/Cutie-Patootie.mp3",
+        "sha256": "246560d3ff567e1dcc616107b532f711bb26a6c40476e0189e71bfdeda2cbd1c",
+        "copyright": "2025"
+      }
+    ],
+    "plaza": [
+      {
+        "id": "plaza-1",
+        "title": "Town Square",
+        "source": "https://soundimage.org/positive-upbeat/",
+        "download": "https://soundimage.org/wp-content/uploads/2018/04/Town-Square.mp3",
+        "sha256": "e0d05880e9cb452b936e3a12996fa307be1ae091d0463415a0e645b58991167d",
+        "copyright": "2018"
+      },
+      {
+        "id": "plaza-2",
+        "title": "The Dixieland Band",
+        "source": "https://soundimage.org/jazz/",
+        "download": "https://soundimage.org/wp-content/uploads/2025/12/The-Dixieland-Band.mp3",
+        "sha256": "c3c82241c1a05319d3820ebe4b7a46101e72e2930fbae54dec4a697702002fa8",
+        "copyright": "2025"
+      }
+    ],
+    "home": [
+      {
+        "id": "home-1",
+        "title": "Mellow Mind",
+        "source": "https://soundimage.org/jazz/",
+        "download": "https://soundimage.org/wp-content/uploads/2021/09/Mellow-Mind.mp3",
+        "sha256": "63cb8d657780215eb0f9ee3c52906dd475a36967aa65ff415596f1683404f19f",
+        "copyright": "2021"
+      },
+      {
+        "id": "home-2",
+        "title": "Winding Down",
+        "source": "https://soundimage.org/fantasywonder/",
+        "download": "https://soundimage.org/wp-content/uploads/2023/12/Winding-Down.mp3",
+        "sha256": "ab68127c20a3491ff82ea36d28d9a1769fa2651d67224bb80061aff0fb7ab7c2",
+        "copyright": "2013"
+      }
+    ],
+    "lake": [
+      {
+        "id": "lake-1",
+        "title": "Picnic By the River",
+        "source": "https://soundimage.org/positive-upbeat/",
+        "download": "https://soundimage.org/wp-content/uploads/2022/03/Picnic-By-the-River.mp3",
+        "sha256": "6e07c41dd4d20fc32ba9bdeca4a78a74c4137c4567171f344c2b5ceb90d444c5",
+        "copyright": "2022"
+      },
+      {
+        "id": "lake-2",
+        "title": "Key West Sunset",
+        "source": "https://soundimage.org/quiet-peaceful-mellow/",
+        "download": "https://soundimage.org/wp-content/uploads/2014/08/Key-West-Sunset.mp3",
+        "sha256": "cc45f77ce9fff51b5e939be459e6f09661ec3634239cfdaef46adf75b140bec1",
+        "copyright": "2014"
+      }
+    ],
+    "forest": [
+      {
+        "id": "forest-1",
+        "title": "Netherplace",
+        "source": "https://soundimage.org/fantasywonder/",
+        "download": "https://soundimage.org/wp-content/uploads/2014/08/Netherplace.mp3",
+        "sha256": "a250aeb4ad3a70019ea8d2832183684de0ddb5c78891f3941663052237d2443d",
+        "copyright": "2014"
+      },
+      {
+        "id": "forest-2",
+        "title": "Valley Sunrise",
+        "source": "https://soundimage.org/quiet-peaceful-mellow/",
+        "download": "https://soundimage.org/wp-content/uploads/2015/03/Valley-Sunrise.mp3",
+        "sha256": "7859fe65b66f8f6e9019d842d9c48791777c596e9dbfd2d5e12c4a66080fd3a9",
+        "copyright": "2015"
+      }
+    ],
+    "westwood": [
+      {
+        "id": "westwood-1",
+        "title": "Shufflin’",
+        "source": "https://soundimage.org/jazz/",
+        "download": "https://soundimage.org/wp-content/uploads/2026/06/Shufflin.ogg",
+        "sha256": "a13f1767b1ae8a712b231119aadd155be5c438f8c1e92038e4293c62a2a7f0da"
+      },
+      {
+        "id": "westwood-2",
+        "title": "Big Band Swingin’",
+        "source": "https://soundimage.org/jazz/",
+        "download": "https://soundimage.org/wp-content/uploads/2021/09/Big-Band-Swingin.mp3",
+        "sha256": "0c5c56cdc538d865d1308a033877f49269d58c4be5a45ab93240284a1bb56281",
+        "copyright": "2021"
+      }
+    ],
+    "bog": [
+      {
+        "id": "bog-1",
+        "title": "Misty Bog",
+        "source": "https://soundimage.org/fantasywonder/",
+        "download": "https://soundimage.org/wp-content/uploads/2020/06/Misty-Bog_remixed.mp3",
+        "sha256": "fb6c19adc56a23947e748bd62a62c3763ef705c42ee4a1c2a0f3b79308ec75fc",
+        "copyright": "2014"
+      },
+      {
+        "id": "bog-2",
+        "title": "Bog Creatures On the Move",
+        "source": "https://soundimage.org/fantasywonder/",
+        "download": "https://soundimage.org/wp-content/uploads/2023/12/Bog-Creatures-On-the-Move.mp3",
+        "sha256": "40f7287f4181f54ac47ebc405ed1187becfc4f27cbeb2bf7e26ec11f6b1569a8",
+        "copyright": "2014"
+      }
+    ],
+    "southside": [
+      {
+        "id": "southside-1",
+        "title": "Sneaky Cat",
+        "source": "https://soundimage.org/funnyquirky/",
+        "download": "https://soundimage.org/wp-content/uploads/2021/08/Sneaky-Cat.mp3",
+        "sha256": "cc3e82c9ba3c03ffd1da052aa1a34d6f50c667f481a1e11f4423b710a91d18e2",
+        "copyright": "2014"
+      },
+      {
+        "id": "southside-2",
+        "title": "Mister Sneakypants",
+        "source": "https://soundimage.org/funnyquirky/",
+        "download": "https://soundimage.org/wp-content/uploads/2021/08/Mister-Sneakypants.mp3",
+        "sha256": "1405cd06fafbc7cdad78ff2fd81fe424a659042ae94a04622f9d75f0ac10fb32",
+        "copyright": "2014"
+      }
+    ],
+    "pod": [
+      {
+        "id": "pod-1",
+        "title": "Light Years v001",
+        "source": "https://soundimage.org/sci-fi/",
+        "download": "https://soundimage.org/wp-content/uploads/2014/10/Light-Years_v001.mp3",
+        "sha256": "154ce26e2b0afddab9acb1b8a39a130033b68cb28cf6fcecb4398c708e9f0086",
+        "copyright": "2014"
+      },
+      {
+        "id": "pod-2",
+        "title": "Far Away Technology",
+        "source": "https://soundimage.org/sci-fi-2/",
+        "download": "https://soundimage.org/wp-content/uploads/2014/08/Far-Away-Technology.mp3",
+        "sha256": "ebeb6686ae621c73e1231d285df3eeaff1ea59dbc12a1c3ceeb489687149b796",
+        "copyright": "2014"
+      }
+    ],
+    "containment": [
+      {
+        "id": "containment-1",
+        "title": "Sector Off Limits",
+        "source": "https://soundimage.org/sci-fi-2/",
+        "download": "https://soundimage.org/wp-content/uploads/2014/10/Sector-Off-Limits.mp3",
+        "sha256": "4fe8141041bfc3a6ed33c906fd513d2300a4178afdc14b0ba3baf33235141165",
+        "copyright": "2014"
+      },
+      {
+        "id": "containment-2",
+        "title": "Restricted Zone",
+        "source": "https://soundimage.org/sci-fi-2/",
+        "download": "https://soundimage.org/wp-content/uploads/2014/09/Restricted-Zone.mp3",
+        "sha256": "ace8c13aafae7e81a5cd57e7c73e67ce987f793b6079d4bd6216f1b846f57913",
+        "copyright": "2014"
+      }
+    ],
+    "chase": [
+      {
+        "id": "chase-1",
+        "title": "Surreal Chase",
+        "source": "https://soundimage.org/fantasywonder/",
+        "download": "https://soundimage.org/wp-content/uploads/2023/12/Surreal-Chase.mp3",
+        "sha256": "97d963ae4add739ad97cfa98d27a8d8a23278a557d4632558a75e35862cbae2a",
+        "copyright": "2014"
+      },
+      {
+        "id": "chase-2",
+        "title": "Security Breach",
+        "source": "https://soundimage.org/sci-fi/",
+        "download": "https://soundimage.org/wp-content/uploads/2014/02/Security-Breach.mp3",
+        "sha256": "097f698c860caa37f395fe7b10758538e2bda4319add59671f9a70b8f329983c",
+        "copyright": "2013"
+      }
+    ],
+    "jail": [
+      {
+        "id": "jail-1",
+        "title": "Goofy Mischief",
+        "source": "https://soundimage.org/funnyquirky/",
+        "download": "https://soundimage.org/wp-content/uploads/2021/08/Goofy-Mischief.mp3",
+        "sha256": "46a32d4d3ea64450bb6fef5b4e3a908ffe6b2a01e0c3bfd67bd537226e68fa12",
+        "copyright": "2013"
+      },
+      {
+        "id": "jail-2",
+        "title": "Farty Crooks",
+        "source": "https://soundimage.org/funnyquirky/",
+        "download": "https://soundimage.org/wp-content/uploads/2021/08/Farty-Crooks.mp3",
+        "sha256": "2f559e226a9f1a249a7c6f356d90e5d9005e30850984bf5120d4ea0ab17939db",
+        "copyright": "2014"
+      }
+    ],
+    "night": [
+      {
+        "id": "night-1",
+        "title": "Pond at Twilight",
+        "source": "https://soundimage.org/quiet-peaceful-mellow/",
+        "download": "https://soundimage.org/wp-content/uploads/2015/03/Pond-at-Twilight.mp3",
+        "sha256": "da8201fd224e5d41fdfb587ea0f42cb21f02918d8a5c23f33809f1dc9d779c26",
+        "copyright": "2015"
+      },
+      {
+        "id": "night-2",
+        "title": "Peaceful Evening",
+        "source": "https://soundimage.org/quiet-peaceful-mellow/",
+        "download": "https://soundimage.org/wp-content/uploads/2014/03/Peaceful-Evening.mp3",
+        "sha256": "ad6223b58a02a48fe69395f93f473b0c37a393db1250e9effb815de4ff456df8",
+        "copyright": "2014"
+      }
+    ]
+  },
+  "ambience": {
+    "rain": {
+      "id": "rain",
+      "title": "Gentle Rain (Looping)",
+      "source": "https://soundimage.org/sfx-weather/",
+      "download": "https://soundimage.org/wp-content/uploads/2016/05/Gentle-Rain_Looping.mp3",
+      "sha256": "52909a91145e9c2c691c7698590dc488c9a98e91c0e78d136915af3522cfc223",
+      "copyright": "2016"
+    },
+    "shore": {
+      "id": "shore",
+      "title": "Edge of Ocean (Looping)",
+      "source": "https://soundimage.org/sfx-environments/",
+      "download": "https://soundimage.org/wp-content/uploads/2016/05/Edge-of-Ocean_Looping.mp3",
+      "sha256": "cbb3eb4c3e2d663077137afc221039b725ae7d9794462e84780c521a3f35079b",
+      "copyright": "2016"
+    },
+    "wind": {
+      "id": "wind",
+      "title": "Blizzard Wind",
+      "source": "https://soundimage.org/sfx-weather/",
+      "download": "https://soundimage.org/wp-content/uploads/2016/04/Blizzard-Wind.mp3",
+      "sha256": "16416af18e5ad0b5c76ffaf076b167c88efd0a3970632910b305434a4c87f921"
+    },
+    "traffic": {
+      "id": "traffic",
+      "title": "Garbage Truck",
+      "source": "https://soundimage.org/sfx-vehicles/",
+      "download": "https://soundimage.org/wp-content/uploads/2021/06/Garbage-Truck.mp3",
+      "sha256": "3ba72be2ee59b97b29845acd6c2129c21308f28f69fb89a3ffd0be083aed82d6",
+      "copyright": "2021"
+    },
+    "hum": {
+      "id": "hum",
+      "title": "Force Field",
+      "source": "https://soundimage.org/sfx-scifi/",
+      "download": "https://soundimage.org/wp-content/uploads/2016/08/Force-Field.mp3",
+      "sha256": "57878ccfe9d473c63923a6d65a64172a11b90a9567d2138bdaeb049e15057841",
+      "copyright": "2016"
+    },
+    "swamp": {
+      "id": "swamp",
+      "title": "Swamp Environment Audio",
+      "artist": "LokiF",
+      "license": "CC0 1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source": "https://opengameart.org/content/swamp-environment-audio",
+      "download": "https://opengameart.org/sites/default/files/swamp.ogg",
+      "sha256": "f80b5d3804b6422625b3ce4322ef679d08d70145d5f4c5c87838b581a7e9df96"
+    }
+  },
+  "additional_credit": "Swamp Environment Audio by LokiF · CC0 1.0"
+}

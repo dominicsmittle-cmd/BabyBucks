@@ -42,6 +42,6 @@ func make_label(parent: Control, font_size: int, tint: Color) -> Label:
 	parent.add_child(label)
 	return label
 
-func show_day(day: int, phase: String, fraction: float):
-	day_heading.text = "DAY %d  •  %s" % [day,phase.to_upper()]
+func show_day(day: int, phase: String, fraction: float, season: String):
+	day_heading.text = "DAY %d  •  %s  •  %s" % [day,season.to_upper(),phase.to_upper()]
 	meter.set_time(fraction)

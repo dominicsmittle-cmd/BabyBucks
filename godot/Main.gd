@@ -1,6 +1,11 @@
 extends Node3D
 
 var walkers: Array[Node3D] = []
+const ResidentLife := preload("res://ResidentLife.gd")
+const ResidentMotion := preload("res://ResidentMotion.gd")
+var resident_life := ResidentLife.new()
+var street_scenes := preload("res://TownStreetScenes.gd").new()
+var pod_link := preload("res://PartnerPodQuest.gd").new()
 var traffic: Array[Node3D] = []
 var side_route := Curve3D.new()
 var clock := 0.0
@@ -43,9 +48,13 @@ const NeithMarket := preload("res://NeithMarket.gd")
 var neith := preload("res://NeithNetwork.gd").new()
 const Area51 := preload("res://Area51.gd")
 var area51 := Area51.new()
+const WorldCutscenes := preload("res://WorldCutscenes.gd")
+var world_cutscenes := WorldCutscenes.new()
 const CommunityPlaza := preload("res://CommunityPlaza.gd")
 const WeeklyMarket := preload("res://WeeklyMarket.gd")
 var weekly_market := WeeklyMarket.new()
+const PlazaMarketStory := preload("res://PlazaMarketStory.gd")
+var plaza_market_story := PlazaMarketStory.new()
 const PlazaMerchant := preload("res://PlazaMerchant.gd")
 var plaza_merchant := PlazaMerchant.new()
 const HomeLot := preload("res://HomeLot.gd")
@@ -61,6 +70,9 @@ const CROSSWALK_BRAKE_RANGE := 6.0
 const CROSSWALK_TAIL_CLEARANCE := 2.0
 var traffic_spawn_timer := 9.0
 const WestDistricts := preload("res://WestDistricts.gd")
+const OldTownArt := preload("res://OldTownArt.gd")
+const HistoricOldTown := preload("res://HistoricOldTown.gd")
+var old_town := HistoricOldTown.new()
 const BRIDGES := [WestDistricts.OLD_BRIDGE_X,-145.0,-53.0,60.0,145.0,OuterAreas.EAST_FOOTBRIDGE]
 var office_door_user: Node3D
 var day := 1
@@ -123,9 +135,11 @@ var roof_damage: Node3D
 var rain_today := false
 var rain_mesh: MultiMeshInstance3D
 var rain_time := 0.0
+var rain_streak: BoxMesh
+var rain_material: StandardMaterial3D
 
 func choose_weather():
-	rain_today = randf() < .25 or day%AlienTechnology.STORM_INTERVAL==0
+	rain_today = randf() < TownCalendar.RAIN_CHANCE[TownCalendar.season(day)] or day%AlienTechnology.STORM_INTERVAL==0
 	rain_mesh.visible = rain_today
 
 func management_button(label_text: String, parent: Control) -> Button:
@@ -288,6 +302,8 @@ func _ready():
 	rain_mat.albedo_color = Color("#a5c7dc")
 	rain_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	streak.material = rain_mat
+	rain_streak = streak
+	rain_material = rain_mat
 	drops.mesh = streak
 	drops.instance_count = 720
 	rain_mesh.multimesh = drops
@@ -375,6 +391,7 @@ func _ready():
 	var old_tent := tent.get_children()
 	if imported_prop("tent-detailedopen",Vector3(-2,0,-4),3.2,tent):
 		for child in old_tent:
+			child.hide()
 			child.queue_free()
 		var model := tent.get_child(-1)
 		exterior_canvas = model.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
@@ -458,6 +475,15 @@ func _ready():
 		if i%3==0:
 			ball(Vector3(0,.86,-.28),Vector3(.48,.58,.28),hat_color,person)
 	setup_alien()
+	setup_ambient_wildlife()
+	resident_life.setup(self)
+	street_scenes.setup(self)
+	pod_link.setup(self)
+	plaza_market_story.setup(self)
+	soundscape = Soundscape.new()
+	add_child(soundscape)
+	soundscape.setup(self)
+	options_menu.set_audio_credits(soundscape.catalog)
 	save_defaults = capture_progress()
 	if not load_progress(): escape_pod.start_crash()
 	spawn_litter()
@@ -465,21 +491,51 @@ func _ready():
 
 func _process(delta):
 	lan_coop.tick(delta)
-	town_activities.hide_prompt()
+	southside.hide_action()
+	town_activities.begin_prompt_frame()
+	street_scenes.hide_cues()
+	pod_link.hide_cues()
+	resident_life.overheard.hide()
 	if lan_coop.controls_game():
+		town_activities.hide_prompt()
 		town_activities.hide_outdoor_actors()
+		resident_life.hide_request_items()
 		technology.robot.toggle_button.hide()
 		technology.robot.hide_cards()
 		return
+	if world_cutscenes.active():
+		world_cutscenes.advance(delta)
+		return
 	technology.robot.tick(delta)
 	if area51.cutscene.active():
+		town_activities.hide_prompt()
+		resident_life.invitation.hide()
 		area51.cutscene.advance(delta)
 		return
 	if area51.emergence>0.0:
+		town_activities.hide_prompt()
+		resident_life.invitation.hide()
 		area51.step_emergence(delta)
 		return
+	if lan_coop.playing(): lan_coop.restore_plaza_residents()
 	update_alien(delta)
+	if lan_coop.playing(): lan_coop.hide_solo_plaza_residents()
+	if adventure.event_scenes.update(delta):
+		resident_life.invitation.hide()
+		return
+	plaza_market_story.update_view()
 	town_activities.tick(delta)
+	soundscape.offer_tower()
+	pod_link.update_view()
+	lan_coop.offline_resident.offer_visit()
+	resident_life.update_overheard()
+	resident_life.offer_dialogue()
+	street_scenes.update_cues()
+	town_activities.finish_prompt_frame()
+	odd_jobs.animate(delta)
+	yard_sales.update_sign()
+	auction.sync_day()
+	town_purchases.sync_day()
 	area51.tick(delta)
 	disguise.tick(delta)
 	discover_visible_bus_stops()
@@ -503,7 +559,7 @@ func prop_scene(path: String) -> PackedScene:
 func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -> bool:
 	var tree := asset.begins_with("tree")
 	var site := parent.to_global(pos) if tree else pos
-	if tree and park_road_clearance(site): return false
+	if tree and (park_road_clearance(site) or LanCoop.Lots.reserves_tree(site,extent*.5)): return false
 	if tree and OuterAreas.EAST_FOREST.grow(7.0).has_point(Vector2(site.x,site.z)) and not cover_is_clear(site,extent*.4):
 		return false
 	var path := "res://visuals/" + asset + ".glb"
@@ -545,7 +601,8 @@ func imported_prop(asset: String, pos: Vector3, extent: float, parent: Node3D) -
 	holder.position = pos - Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z) * factor
 	if tree:
 		var radius := maxf(bounds.size.x,bounds.size.z)*factor*.5
-		register_cover(site,radius,maxf(.22,radius*.26))
+		var cover := register_cover(site,radius,maxf(.22,radius*.26))
+		track_yard_tree(LanCoop.Lots.yard_at(site),[holder],[cover])
 	return true
 
 func build_backyards():
@@ -621,10 +678,22 @@ func seed_frontage_traffic():
 		var dir := 1.0 if i%2==0 else -1.0
 		spawn_civilian_car(dir,[-87.0,72.0,-42.0,143.0][i],i,i%3)
 
-func spawn_civilian_car(dir: float, x: float, model: int, purpose: int) -> Node3D:
+func spawn_civilian_car(dir: float, x: float, model: int, purpose: int, unmarked: bool = false) -> Node3D:
 	var car := Node3D.new()
 	add_child(car)
-	if not imported_prop(TRAFFIC_MODELS[model],Vector3.ZERO,3.1,car):
+	if unmarked:
+		var paint := Color("#2e343b")
+		room_piece(car,Vector3(0,.62,0),Vector3(1.52,.90,3.1),paint)
+		room_piece(car,Vector3(0,1.14,-.15),Vector3(1.45,.66,2.65),paint)
+		room_piece(car,Vector3(0,1.22,1.18),Vector3(1.26,.37,.045),Color("#54666d"))
+		room_piece(car,Vector3(.73,1.19,.70),Vector3(.055,.33,.84),Color("#394951"))
+		room_piece(car,Vector3(-.73,1.19,.70),Vector3(.055,.33,.84),Color("#394951"))
+		for side in [-1.0,1.0]:
+			room_piece(car,Vector3(side*.54,.63,1.56),Vector3(.27,.16,.06),Color("#eee2bd"))
+			room_piece(car,Vector3(side*.59,.70,-1.56),Vector3(.17,.25,.06),Color("#943a3e"))
+			for axle in [-1.0,1.0]:
+				ball(Vector3(side*.75,.23,axle),Vector3(.26,.54,.54),Color("#1d2125"),car)
+	elif not imported_prop(TRAFFIC_MODELS[model],Vector3.ZERO,3.1,car):
 		room_piece(car,Vector3(0,.46,0),Vector3(1.40,.65,2.88),Color("#a57351"))
 		room_piece(car,Vector3(0,.91,-.12),Vector3(1.11,.44,1.32),Color("#81999a"))
 	car.position = Vector3(x,.18,5.8 if dir>0 else 3.6)
@@ -645,16 +714,20 @@ func update_civilian_traffic(delta: float):
 	if traffic_spawn_timer>0 or traffic.size()>=9: return
 	var dir := 1.0 if randf()<.5 else -1.0
 	var x := -dir*TRAFFIC_PORTAL
-	for car in traffic:
-		if absf(car.position.x-x)<13 and float(car.get_meta("dir"))==dir:
-			traffic_spawn_timer = 2.0
-			return
+	if not traffic_entry_clear(dir,x):
+		traffic_spawn_timer = 2.0
+		return
 	var purpose := 0
 	var roll := randf()
 	if roll>.58: purpose = 1
 	if roll>.84: purpose = 2
 	spawn_civilian_car(dir,x,randi_range(0,TRAFFIC_MODELS.size()-1),purpose)
 	traffic_spawn_timer = randf_range(9.0,16.0)
+
+func traffic_entry_clear(direction: float, x: float) -> bool:
+	for car in traffic:
+		if absf(car.position.x-x)<13.0 and float(car.get_meta("dir"))==direction: return false
+	return true
 
 func build_town_exits():
 	for side in [-1.0,1.0]:
@@ -725,9 +798,8 @@ func map_offset() -> Vector3:
 	return Vector3(36,90,132)*(3.7 if wall_map_open else 1.0)
 
 func _input(event: InputEvent):
-	if area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
+	if world_cutscenes.active() or area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or (is_instance_valid(adventure.launch) and adventure.launch.visible): return
 	if lan_coop.controls_game():
-		if lan_coop.accepts_movement(): joystick_touch(event)
 		return
 	if not wall_map_open and is_instance_valid(alien) and (not at_home_mode or inside_mode):
 		alien_touch(event)
@@ -736,7 +808,7 @@ func _input(event: InputEvent):
 		fingers.erase(event.index)
 
 func _unhandled_input(event: InputEvent):
-	if lan_coop.controls_game() or adventure.launch.visible or area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or forced_player_motion(): return
+	if world_cutscenes.active() or lan_coop.controls_game() or adventure.launch.visible or area51.cutscene.active() or area51.emergence>0.0 or disguise.charging() or forced_player_motion(): return
 	if is_instance_valid(options_menu) and options_menu.visible: return
 	if is_instance_valid(bus_picker) and bus_picker.visible: return
 	if is_instance_valid(appearance_menu) and appearance_menu.visible: return
@@ -1219,7 +1291,7 @@ func final_neighborhood():
 var local_residents: Array[Node3D] = []
 var local_routes: Array[PackedVector3Array] = []
 
-func town_strip(points: PackedVector3Array, width: float, height: float, tint: Color, elevation: Callable = Callable()) -> MeshInstance3D:
+func town_strip(points: PackedVector3Array, width: float, height: float, tint: Color, elevation: Callable = Callable(), width_at: Callable = Callable()) -> MeshInstance3D:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var divisions := 4 if elevation.is_valid() else 1
@@ -1227,7 +1299,8 @@ func town_strip(points: PackedVector3Array, width: float, height: float, tint: C
 	var edges := PackedVector3Array()
 	for i in range(points.size()):
 		var tangent := points[mini(i+1,points.size()-1)]-points[maxi(i-1,0)]
-		var side := Vector3(-tangent.z,0,tangent.x).normalized()*width
+		var half_width: float = width_at.call(points[i]) if width_at.is_valid() else width
+		var side := Vector3(-tangent.z,0,tangent.x).normalized()*half_width
 		for j in range(columns):
 			var vertex := points[i]+side*lerpf(-1.0,1.0,float(j)/divisions)
 			if elevation.is_valid(): vertex.y = elevation.call(vertex)
@@ -1396,21 +1469,27 @@ var household_names := ["Miller","Parker","Garcia","Bennett","Wilson","Brooks","
 var household_first := ["James","Henry","Miguel","Jack","Robert","Daniel","Evan","Alex","Min","Ravi","Luis","Sam","Theo","Leo"]
 var household_partner := ["Sarah","Margaret","Elena","Emily","Noah","Ashley","June","Robin","Hana","Priya","Rosa","Taylor","Grace","Anna"]
 
-func add_household(route: PackedVector3Array, tint: Color):
+func add_household(route: PackedVector3Array, tint: Color, heritage: int = -1, work_route: PackedVector3Array = PackedVector3Array()):
 	var index := household_count
 	household_count += 1
 	var surname: String = household_names[index % household_names.size()]
 	for member in range(2):
-		add_local_resident(route,tint.lightened(float(member)*.18))
+		var assigned_route := work_route if member==0 and heritage>=0 else route
+		add_local_resident(assigned_route,tint.lightened(float(member)*.18))
 		var p := local_residents.back() as Node3D
 		var first_index := index+int(index/household_names.size())
 		var first: String = household_first[first_index % household_first.size()] if member==0 else household_partner[first_index % household_partner.size()]
-		p.set_meta("resident_name",first+" "+surname)
+		var resident_name := first+" "+surname
+		if member==0 and heritage>=0:
+			p.set_meta("old_town_role",heritage)
+			resident_name = OldTownArt.RESIDENTS[heritage]
+		p.set_meta("resident_name",resident_name)
 		p.set_meta("household",index)
+		resident_life.register(p,index,member,assigned_route)
 		p.set_meta("wait",float(index%5)*3.0+member*9.0)
 		p.set_meta("home_wait",12.0+float(index%4)*4.0+member*5.0)
 		var label := Label3D.new()
-		label.text = first+" "+surname
+		label.text = resident_name
 		label.font_size = 32
 		label.pixel_size = .009
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -1471,22 +1550,33 @@ func update_travelers(delta: float):
 
 func update_local_residents(delta: float):
 	update_travelers(delta)
+	resident_life.update_choices(day,day_time,rain_today,delta)
 	for i in range(local_residents.size()):
 		var p := local_residents[i]
 		var route := local_routes[i]
-		var evening := 88.0+float(i%7)*.8
-		if day_time>=evening:
+		var citizen := resident_life.resident_for(p)
+		var evening := resident_life.evening(citizen) if citizen else 88.0+float(i%7)*.8
+		var head_home := day_time>=evening or (citizen!=null and resident_life.wants_home(citizen))
+		if citizen and resident_life.update_outing(citizen,delta,head_home): continue
+		if head_home:
+			if citizen and resident_life.paused(citizen,delta): continue
 			update_resident_return(p,route,delta)
 			continue
-		var departure := 1.0+float(i%7)*.72
+		if p.has_meta("night_step"):
+			var return_step: int = p.get_meta("night_step")
+			p.set_meta("waypoint",return_step%route.size())
+			p.remove_meta("night_step")
+		var departure := resident_life.departure(citizen) if citizen else 1.0+float(i%7)*.72
 		if day_time<departure and (p.has_meta("night_home") or p.position.distance_to(route[0])<.12):
 			if not p.has_meta("night_home"): put_resident_home(p,route[0])
 			continue
 		if p.has_meta("night_home"):
 			p.remove_meta("night_home")
 			p.show()
+		if citizen and resident_life.paused(citizen,delta): continue
 		var wait: float = p.get_meta("wait")
 		if wait > 0:
+			animate_walking_pose(p,0.0)
 			p.set_meta("wait",wait-delta)
 			continue
 		var j: int = p.get_meta("waypoint")
@@ -1503,15 +1593,15 @@ func update_local_residents(delta: float):
 		target = pedestrian_target(p.position,target)
 		var movement := target-p.position
 		if movement.length() < .08:
+			animate_walking_pose(p,0.0)
 			if p.position.distance_to(route[j])>.15: continue
 			p.set_meta("waypoint",(j+1)%route.size())
 			p.set_meta("wait",1.5+float(i%5)*.5 if j==0 else .6)
+			if citizen: resident_life.pause_at(citizen,route,j)
 			continue
-		p.rotation.y = lerp_angle(p.rotation.y,atan2(movement.x,movement.z),minf(delta*7.0,1.0))
-		p.position = p.position.move_toward(target,delta*(4.0 if float(p.get_meta("flee_until",0.0))>clock else 2.2))
-		p.get_node("LeftLeg").rotation.x = sin(clock*9+i)*.5
-		p.get_node("RightLeg").rotation.x = -sin(clock*9+i)*.5
-		sync_cozy_arms(p)
+		var pace := resident_life.pace(citizen) if citizen else 2.2
+		if float(p.get_meta("flee_until",0.0))>clock: pace = 4.0
+		walk_npc(p,target,delta,pace,.075)
 
 func update_resident_return(person: Node3D, route: PackedVector3Array, delta: float, pace: float = 3.5):
 	if not person.visible: return
@@ -1531,6 +1621,7 @@ func update_resident_return(person: Node3D, route: PackedVector3Array, delta: fl
 		person.set_meta("night_step",step+int(person.get_meta("night_direction")))
 
 func put_resident_home(person: Node3D, home: Vector3):
+	resident_life.reset_motion(person)
 	person.position = home
 	person.hide()
 	person.set_meta("night_home",true)
@@ -1539,10 +1630,9 @@ func put_resident_home(person: Node3D, home: Vector3):
 	person.set_meta("shop_checked",-1)
 	if person.has_meta("night_step"): person.remove_meta("night_step")
 
-var wild_animals: Array[Node3D] = []
+const LandWildlife := preload("res://LandWildlife.gd")
+var wild_animals: Array[LandWildlife] = []
 var wild_rng := RandomNumberGenerator.new()
-var wildlife_queue: Array[Dictionary] = []
-var wildlife_loading := ""
 var visual_files := PackedStringArray()
 
 func visual_models() -> PackedStringArray:
@@ -1573,169 +1663,125 @@ func build_wild_edges():
 	for p in forest:
 		sizes.append(wild_rng.randf_range(.8,1.5))
 	build_tree_grove(forest,sizes)
-	var extra_species: Array[String] = []
-	for file in visual_models():
-		if file.begins_with("wild-extra-") and file.ends_with(".glb"):
-			var animal_name := file.trim_prefix("wild-extra-").trim_suffix(".glb")
-			if animal_name in ["rabbit","fox","deer","hedgehog","squirrel","raccoon","badger","wolf","bear","cat","sheep","pig","cow","horse","chicken","frog","turtle"]: extra_species.append(animal_name)
-	extra_species.shuffle()
-	for i in range(12+mini(6,extra_species.size())):
-		var duck := i < 4
-		var species: String = "duck" if duck else ["corgi","goat","boar","marmot","beaver"][i%5]
-		var extent: float = {"duck":.7,"corgi":.95,"goat":1.25,"boar":1.15,"marmot":.55,"beaver":.75}[species]
-		var asset := "gobkit-"+species
-		if i >= 12:
-			species = extra_species[i-12]
-			asset = "wild-extra-"+species
-			extent = float({"rabbit":.55,"fox":1.05,"deer":1.65,"hedgehog":.35,"squirrel":.4,"raccoon":.7,"badger":.8,"wolf":1.4,"bear":1.8,"cat":.65,"sheep":1.2,"pig":1.1,"cow":1.7,"horse":1.8,"chicken":.5,"frog":.3,"turtle":.4}.get(species,.8))
-		wildlife_queue.append({"asset":asset,"extent":extent,"species":species,"duck":duck})
 
-func stream_wildlife():
-	if wildlife_queue.is_empty(): return
-	var entry := wildlife_queue[0]
-	var path := "res://visuals/"+str(entry.asset)+".glb"
-	if wildlife_loading==path:
-		var status := ResourceLoader.load_threaded_get_status(path)
-		if status==ResourceLoader.THREAD_LOAD_IN_PROGRESS: return
-		prop_scenes[path] = ResourceLoader.load_threaded_get(path) as PackedScene if status==ResourceLoader.THREAD_LOAD_LOADED else null
-		wildlife_loading = ""
-	elif not prop_scenes.has(path):
-		if ResourceLoader.exists(path,"PackedScene") and ResourceLoader.load_threaded_request(path)==OK:
-			wildlife_loading = path
-			return
-		prop_scenes[path] = null
-	wildlife_queue.pop_front()
-	var animal := Node3D.new()
+func setup_ambient_wildlife():
+	for i in range(4):
+		var x := -70.0+i*46.0
+		spawn_wildlife("duck",Vector3(x,0,river_z(x)),8.5,31+i)
+	spawn_wildlife("deer",Vector3(111,0,132),13.0,92)
+	spawn_wildlife("deer",Vector3(140,0,144),12.0,93)
+	spawn_wildlife("deer",Vector3(-132,0,61),14.0,94)
+	spawn_wildlife("fox",Vector3(191,0,109),13.5,76)
+	spawn_wildlife("fox",Vector3(-81,0,51),9.0,77)
+	spawn_wildlife("rabbit",Vector3(70,0,126),8.0,431)
+	spawn_wildlife("rabbit",Vector3(-30,0,123),8.0,432)
+	spawn_wildlife("rabbit",Vector3(100,0,83),9.0,433)
+
+func spawn_wildlife(kind: String, home: Vector3, territory: float, seed_value: int, route: Array = []):
+	var animal := LandWildlife.new()
 	add_child(animal)
-	if safe_static_model(entry.asset,entry.extent,animal):
-		animal.set_meta("gobkit",true)
-	else:
-		ball(Vector3(0,.24,0),Vector3(.62,.38,.38),Color("#9a8067"),animal)
-	animal.set_meta("species",entry.species)
-	animal.set_meta("duck",entry.duck)
-	animal.hide()
+	animal.setup(self,kind,home,territory,seed_value,route)
 	wild_animals.append(animal)
+	return animal
 
-func update_wild_edges(delta: float):
-	stream_wildlife()
-	for a in wild_animals:
-		var duck: bool = a.get_meta("duck")
-		if not a.visible:
-			var idx := wild_animals.find(a)
-			var x := -72.0+idx*46.0 if duck else (-74.0 if idx%2==0 else 74.0)
-			var z := -27+sin(x*.065)*2 if duck else 8.0+float(idx%6)*5.0
-			if a.get_meta("species") == "corgi":
-				x = -18.0 + float(idx)*3.0
-				z = -42.0
-			a.position = Vector3(x,.06,z)
-			a.set_meta("home",a.position)
-			a.set_meta("target",a.position)
-			a.set_meta("rest",float(idx)*.7)
-			a.show()
-		var rest := float(a.get_meta("rest",0.0))
-		if rest>0:
-			a.rotation.z = 0.0
-			a.position.y = .06
-			play_wild_animation(a,"idle")
-			a.set_meta("rest",rest-delta)
-			continue
-		var target: Vector3 = a.get_meta("target")
-		var home: Vector3 = a.get_meta("home")
-		var pos := Vector3(a.position.x,.06,a.position.z)
-		if pos.distance_to(target)<.15:
-			var x := clampf(home.x+wild_rng.randf_range(-8,8),-80,80)
-			var z := -27+sin(x*.065)*2 if duck else home.z+wild_rng.randf_range(-3,3)
-			a.set_meta("target",Vector3(x,.06,z))
-			a.set_meta("rest",wild_rng.randf_range(.8,4.5))
-			continue
-		play_wild_animation(a,"walk")
-		var motion := target-pos
-		a.rotation.y = lerp_angle(a.rotation.y,atan2(motion.x,motion.z),minf(delta*5,1))
-		a.position = pos.move_toward(target,delta*(.65 if duck else .95))
-		if a.get_meta("gobkit",false):
-			a.position.y = .06 + absf(sin(clock*8.0+float(a.get_instance_id()%19)))*.045
-			a.rotation.z = sin(clock*8.0+float(a.get_instance_id()%19))*.055
-			continue
-		a.position.y = .06+sin(clock*3+a.get_instance_id()%19)*.025 if duck else .06+pow(maxf(0.0,sin(clock*6+a.get_instance_id()%19)),2.0)*.18
+func update_wildlife(delta: float, focus: Vector3, observing: bool = false):
+	var exposed := not observing and not at_home_mode and not emergency_active and not police_escort and not jailed
+	var can_attack := exposed and recovery_time<=0.0 and collision_cooldown<=0.0 and not water.wet()
+	var sight_range := (view_camera.size*.85+24.0) if observing else 76.0
+	for animal in wild_animals:
+		if animal.gap(animal.position,focus)>sight_range: continue
+		if animal.think(delta,alien.position,exposed if not LandWildlife.WARNINGS.has(animal.kind) else can_attack):
+			wildlife_notice({
+				"bear": "A bear knocked you down.",
+				"lion": "A mountain lion pounced on you.",
+				"snake": "A snake struck your ankle.",
+			}[animal.kind],true)
+			close_fishing()
+			begin_emergency()
+			can_attack = false
+	if is_instance_valid(outer_areas.cave_roof):
+		outer_areas.cave_roof.visible = observing or not OuterAreas.BEAR_CAVE_ROOM.has_point(Vector2(alien.position.x,alien.position.z))
+	water.update_alligators(delta,focus,sight_range,exposed and not emergency_active and recovery_time<=0 and collision_cooldown<=0)
+	if exposed and not emergency_active and not water.in_recovery() and not water.wet():
+		northside.wildlife.update(delta)
 
+func wildlife_notice(words: String, urgent: bool = false):
+	if urgent or recycle_notice_time<=.3:
+		recycle_notice = words
+		recycle_notice_time = 3.8
 
-func prepare_wild_animation(a: Node3D):
-	var players := a.find_children("*","AnimationPlayer",true,false)
-	if players.is_empty():
-		return
-	var player := players[0] as AnimationPlayer
-	var names := player.get_animation_list()
-	var library := AnimationLibrary.new()
-	for clip in ["idle","walk"]:
-		var anim: Animation
-		for n in names:
-			if String(n).to_lower().get_file() == clip:
-				anim = player.get_animation(n).duplicate() as Animation
-				break
-		if anim == null and not names.is_empty():
-			var source := player.get_animation(names[0])
-			var offset := 0.0 if clip == "idle" else 90.0/24.0
-			if source.length < offset+1.0:
-				continue
-			anim = Animation.new()
-			anim.length = 29.0/24.0
-			for k in range(source.get_track_count()):
-				var track := anim.add_track(source.track_get_type(k))
-				anim.track_set_path(track,source.track_get_path(k))
-				for key in range(source.track_get_key_count(k)):
-					var time := source.track_get_key_time(k,key)
-					if time >= offset-.001 and time <= offset+anim.length+.001:
-						anim.track_insert_key(track,maxf(0,time-offset),source.track_get_key_value(k,key))
-		if anim != null:
-			anim.loop_mode = Animation.LOOP_LINEAR
-			library.add_animation(clip,anim)
-	player.add_animation_library("wild",library)
-	a.set_meta("wild_player",player)
-	play_wild_animation(a,"idle")
+func wildlife_step_allowed(from: Vector3, to: Vector3) -> bool:
+	if absf(to.x)>MAP_HALF_WIDTH or absf(to.z)>MAP_HALF_DEPTH: return false
+	if NorthsideCliffs.crossed_ledge(from,to) or water.river_channel(to) or OuterAreas.in_district_water(to):
+		return false
+	return can_step_on_land(from,to)
 
-func play_wild_animation(a: Node3D, clip: String):
-	var player := a.get_meta("wild_player",null) as AnimationPlayer if a.has_meta("wild_player") else null
-	if player != null and player.has_animation("wild/"+clip) and player.current_animation != "wild/"+clip:
-		player.play("wild/"+clip,.12)
+func wildlife_clear_between(from: Vector3, to: Vector3) -> bool:
+	var samples := maxi(1,ceili(Vector2(to.x-from.x,to.z-from.z).length()/.6))
+	var previous := from
+	for i in range(1,samples+1):
+		var next := from.lerp(to,float(i)/samples)
+		if world_blocked(next,previous) or OuterAreas.on_bog_boardwalk(next): return false
+		previous = next
+	return true
 
 func build_tree_grove(candidates: Array[Vector3], heights: Array[float], pine: bool = false):
 	var positions: Array[Vector3] = []
 	var sizes: Array[float] = []
+	var yards := {}
 	for i in range(candidates.size()):
 		var at := candidates[i]
 		var h := heights[i]
 		var radius := h*(1.34 if pine else 1.25)
 		if not cover_is_clear(at,radius): continue
-		register_cover(at,radius,radius*.91 if pine else h*.23)
-		positions.append(at)
-		sizes.append(h)
+		var cover := register_cover(at,radius,radius*.91 if pine else h*.23)
+		var yard := LanCoop.Lots.yard_at(at)
+		if yard.is_finite():
+			if not yards.has(yard): yards[yard] = {"positions":[],"sizes":[],"covers":[]}
+			yards[yard].positions.append(at)
+			yards[yard].sizes.append(h)
+			yards[yard].covers.append(cover)
+		else:
+			positions.append(at)
+			sizes.append(h)
 	var trunk := CylinderMesh.new()
 	trunk.top_radius = .11
 	trunk.bottom_radius = .22
 	trunk.height = 1.7
 	trunk.radial_segments = 5
-	forest_batch(trunk,positions,sizes,Vector3.ONE,.85,false)
+	var canopy: Mesh
+	var crown_scale := Vector3(2.5,3.0,2.5)
+	var crown_height := 2.25
 	if pine:
-		var canopy := character_art.profile("conifer",[
+		canopy = character_art.profile("conifer",[
 			Vector4(-1.25,.12,.12,0),Vector4(-.91,.90,.86,0),Vector4(-.72,1.14,1.05,0),
 			Vector4(-.20,.64,.63,0),Vector4(-.07,.82,.82,0),Vector4(.48,.38,.40,0),
 			Vector4(.55,.54,.52,0),Vector4(1.13,.15,.14,0),Vector4(1.49,.015,.015,0)])
-		forest_batch(canopy,positions,sizes,Vector3(1.13,1.34,1.13),2.0,true)
+		crown_scale = Vector3(1.13,1.34,1.13)
+		crown_height = 2.0
 	else:
 		var crown := SphereMesh.new()
 		crown.radial_segments = 7
 		crown.rings = 4
-		forest_batch(crown,positions,sizes,Vector3(2.5,3.0,2.5),2.25,true)
+		canopy = crown
+	forest_batch(trunk,positions,sizes,Vector3.ONE,.85,false)
+	forest_batch(canopy,positions,sizes,crown_scale,crown_height,true)
+	for yard: Vector3 in yards:
+		var trees: Dictionary = yards[yard]
+		var trunks := forest_batch(trunk,trees.positions,trees.sizes,Vector3.ONE,.85,false)
+		var crowns := forest_batch(canopy,trees.positions,trees.sizes,crown_scale,crown_height,true)
+		track_yard_tree(yard,[trunks,crowns],trees.covers)
 
-func forest_batch(mesh: Mesh, positions: Array[Vector3], sizes: Array[float], dimensions: Vector3, height: float, foliage: bool):
-	if positions.is_empty(): return
+func forest_batch(mesh: Mesh, positions: Array, sizes: Array, dimensions: Vector3, height: float,
+		foliage: bool) -> MultiMeshInstance3D:
+	if positions.is_empty(): return null
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = mesh
 	mm.instance_count = positions.size()
 	for i in range(positions.size()):
-		var h := sizes[i]
+		var h: float = sizes[i]
 		var scale_vec := dimensions*h
 		var offset := Vector3(0,height*h,0)
 		mm.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(scale_vec),positions[i]+offset))
@@ -1748,6 +1794,7 @@ func forest_batch(mesh: Mesh, positions: Array[Vector3], sizes: Array[float], di
 	batch.material_override = mat
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(batch)
+	return batch
 
 func improve_business_access():
 	# Driveway aprons stop at the inner asphalt edge, not the traffic lane.
@@ -1931,7 +1978,7 @@ func update_shop_owners(delta: float):
 		if not is_instance_valid(p): continue
 		shop_labels[i].text = ["Tom","Larry"][i]
 		if i==0 and not shop_owned[i]:
-			update_tom(p,delta)
+			if not street_scenes.move_tom(p,delta): update_tom(p,delta)
 			continue
 		var target: Vector3 = shop_home[i]
 		if shop_owned[i]:
@@ -1973,10 +2020,18 @@ func update_tom(person: Node3D, delta: float):
 		person.show()
 	if tom_pause>0.0:
 		tom_pause -= delta
+		var pose := ResidentMotion.Pose.WORK if tom_waypoint in [1,5] else ResidentMotion.Pose.IDLE
+		if person.position.distance_squared_to(alien.position)<3.5*3.5 and tom_waypoint==5:
+			pose = ResidentMotion.Pose.WAVE
+		ResidentMotion.set_pose(person,pose)
+		sync_cozy_arms(person)
+		ResidentMotion.animate_mesh(person,clock,1.0)
 		return
+	ResidentMotion.set_pose(person,ResidentMotion.Pose.IDLE)
+	ResidentMotion.animate_mesh(person,clock,0.0)
 	if walk_npc(person,TOM_FORECOURT[tom_waypoint],delta,2.15):
 		tom_waypoint = (tom_waypoint+1)%TOM_FORECOURT.size()
-		tom_pause = 1.65 if tom_waypoint in [1,5] else .45
+		tom_pause = 2.8 if tom_waypoint in [1,5] else .65
 
 var laundry_crew: Array[Node3D] = []
 
@@ -2419,27 +2474,7 @@ func build_river_homes():
 		add_household(PackedVector3Array([front,entry[1],entry[2],Vector3(x,0,-46.3),entry[2],entry[1],front]),Color("#728b9c"))
 
 func build_south_district():
-	for side in [-1.0,1.0]:
-		var x: float = -72.0 if side<0 else 76.0
-		var junction: float = -53.0 if side<0 else 60.0
-		var access := Curve3D.new()
-		access.add_point(Vector3(junction,0,40),Vector3.ZERO,Vector3(side*5,0,0))
-		access.add_point(Vector3(x,0,49),Vector3(0,0,-5),Vector3(0,0,5))
-		access.add_point(Vector3(x,0,57))
-		road_branches.append(access)
-		town_strip(access.get_baked_points(),3.0,.14,Color("#b5ada0"))
-		town_strip(access.get_baked_points(),2.2,.20,Color("#515462"))
-		box(Vector3(x,.04,65),Vector3(18,.08,14),Color("#ad9878"))
-		for dx in [-8.5,8.5]:
-			box(Vector3(x+dx,.55,65),Vector3(.15,1.1,13),Color("#b7a58b"))
-		box(Vector3(x,.55,71.5),Vector3(17,1.1,.15),Color("#b7a58b"))
-		for j in range(5):
-			var px: float = x-7+j*3.5
-			box(Vector3(px,.45,59),Vector3(1.8,.9,.16),Color("#e4a34e"))
-			box(Vector3(px,.65,58.9),Vector3(1.8,.16,.06),Color("#f4e7d1"))
-		box(Vector3(x-4,.35,66),Vector3(3,.7,2),Color("#947653"))
-		box(Vector3(x+4,.25,68),Vector3(3,.5,2),Color("#aaa39a"))
-		destination_sign("CONSTRUCTION",Vector3(x,2.0,60),48)
+	build_west_construction()
 	box(Vector3(3,.095,57.4),Vector3(78,.08,1.4),Color("#c9c1b0"))
 	for i in range(4):
 		var x: float = [-31.0,-12.0,20.0,39.0][i]
@@ -2464,6 +2499,28 @@ func build_south_district():
 		town_strip(entry,.74,.096,Color("#c9c1b0"))
 		add_household(PackedVector3Array([front,entry[1],entry[2],Vector3(x+2,0,57.4),entry[2],entry[1],front]),Color("#728b9c"))
 	build_community_center()
+	TownPurchases.add_property_buildings(self)
+
+func build_west_construction():
+	var x := -72.0
+	var access := Curve3D.new()
+	access.add_point(Vector3(-53,0,40),Vector3.ZERO,Vector3(-5,0,0))
+	access.add_point(Vector3(x,0,49),Vector3(0,0,-5),Vector3(0,0,5))
+	access.add_point(Vector3(x,0,57))
+	road_branches.append(access)
+	town_strip(access.get_baked_points(),3.0,.14,Color("#b5ada0"))
+	town_strip(access.get_baked_points(),2.2,.20,Color("#515462"))
+	box(Vector3(x,.04,65),Vector3(18,.08,14),Color("#ad9878"))
+	for dx in [-8.5,8.5]:
+		box(Vector3(x+dx,.55,65),Vector3(.15,1.1,13),Color("#b7a58b"))
+	box(Vector3(x,.55,71.5),Vector3(17,1.1,.15),Color("#b7a58b"))
+	for j in range(5):
+		var px: float = x-7+j*3.5
+		box(Vector3(px,.45,59),Vector3(1.8,.9,.16),Color("#e4a34e"))
+		box(Vector3(px,.65,58.9),Vector3(1.8,.16,.06),Color("#f4e7d1"))
+	box(Vector3(x-4,.35,66),Vector3(3,.7,2),Color("#947653"))
+	box(Vector3(x+4,.25,68),Vector3(3,.5,2),Color("#aaa39a"))
+	destination_sign("CONSTRUCTION",Vector3(x,2.0,60),48)
 
 var district_spines: Array[Curve3D] = []
 var district_links: Array[Curve3D] = []
@@ -2705,42 +2762,6 @@ func update_sanitation(delta: float):
 		sanitation_done = true
 		sanitation_truck.hide()
 
-# Rebuild unskinned render meshes outside the imported skeleton and animation tree.
-func safe_static_model(asset: String, extent: float, parent: Node3D) -> bool:
-	var path := "res://visuals/"+asset+".glb"
-	var packed := prop_scene(path)
-	if packed == null: return false
-	var source := packed.instantiate() as Node3D
-	if source == null: return false
-	var holder := Node3D.new()
-	parent.add_child(holder)
-	var bounds := AABB()
-	var found := false
-	for child in source.find_children("*","MeshInstance3D",true,false):
-		var original := child as MeshInstance3D
-		if original.mesh == null: continue
-		var transform := original.transform
-		var ancestor := original.get_parent()
-		while ancestor is Node3D:
-			transform = ancestor.transform * transform
-			ancestor = ancestor.get_parent()
-		var copy := MeshInstance3D.new()
-		copy.mesh = original.mesh
-		holder.add_child(copy)
-		copy.transform = transform
-		var b: AABB = transform * copy.get_aabb()
-		bounds = bounds.merge(b) if found else b
-		found = true
-	source.free()
-	var span := maxf(bounds.size.x,maxf(bounds.size.y,bounds.size.z))
-	if not found or span < .00001 or not is_finite(span):
-		holder.queue_free()
-		return false
-	var factor := extent/span
-	holder.scale = Vector3.ONE*factor
-	holder.position = -Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*factor
-	return true
-
 func residential_mailbox(p: Vector3, facing: float):
 	var post := Node3D.new()
 	add_child(post)
@@ -2818,6 +2839,11 @@ var cemetery := preload("res://Cemetery.gd").new()
 const TownEconomy := preload("res://TownEconomy.gd")
 var town_economy := TownEconomy.new()
 const OptionsMenu := preload("res://OptionsMenu.gd")
+const Soundscape := preload("res://Soundscape.gd")
+const MIX_KEYS := ["master_volume", "music_volume", "ambience_volume", "sfx_volume"]
+var soundscape: Soundscape
+var mix_levels: Array[float] = []
+var mix_save_timer: Timer
 var options_menu: OptionsMenu
 var options_file := ConfigFile.new()
 const WaterHazards := preload("res://WaterHazards.gd")
@@ -2922,17 +2948,22 @@ func setup_alien():
 	save_menu.add_child(coop_button)
 	coop_button.pressed.connect(func():
 		settings_panel.hide()
-		lan_coop.open(can_start_coop()))
+		lan_coop.open(can_join_coop()))
 	var quit_button := Button.new()
 	quit_button.text = "Quit"
 	save_menu.add_child(quit_button)
 	quit_button.pressed.connect(func():
 		var confirm := ConfirmationDialog.new()
 		confirm.title = "Quit game?"
-		confirm.dialog_text = "Unsaved progress will be lost."
-		confirm.ok_button_text = "Quit without saving"
+		confirm.dialog_text = "Save both characters to the host’s world and quit?" if lan_coop.playing() else "Unsaved progress will be lost."
+		confirm.ok_button_text = "Save and quit" if lan_coop.playing() else "Quit without saving"
 		settings_panel.add_child(confirm)
 		confirm.confirmed.connect(func():
+			flush_mix_options()
+			if lan_coop.playing():
+				lan_coop.quit_after_leaving = true
+				lan_coop.leave_room()
+				return
 			save_ready = false
 			get_tree().quit())
 		confirm.canceled.connect(confirm.queue_free)
@@ -2946,13 +2977,11 @@ func setup_alien():
 	setup_home_mode(root)
 	setup_hat_cart(root)
 	setup_fishing_controls(root)
-	setup_bear_guard()
 	setup_interior(root)
 	setup_police(root)
 	shop_life.world = self
 	setup_business_rooms()
 	shop_life.setup(self,root)
-	setup_second_bear()
 	forest.setup(self)
 	bog_town.setup(self)
 	maple_park.setup(self)
@@ -2976,7 +3005,16 @@ func setup_alien():
 	disguise.setup(self,root)
 	lan_coop.setup(self,root)
 	house_co_owner.setup(self,root,shop_life.clerks[ShopLife.Venue.HOUSE_CO])
+	first_day.setup(self,mall_room)
 	town_activities.setup(self,root)
+	old_town.setup(self)
+	world_cutscenes.setup(self,root.theme)
+	town_legacy.setup(self)
+	odd_jobs.setup(self)
+	yard_sales.setup(self)
+	auction.setup(self)
+	town_purchases.setup(self)
+	refresh_season()
 	camera_focus = alien.position
 	follow_player(0.0)
 
@@ -2987,7 +3025,10 @@ func can_start_coop() -> bool:
 		or water.wet() or water.in_recovery() or bus_state in [BusState.BOARDING,BusState.RIDING]
 		or player_stun.stun_left>0 or shop_life.panel.visible
 		or technology.panel.visible or adventure.launch.visible or load_menu.visible or options_menu.visible or appearance_menu.visible
-		or bus_picker.visible or forced_player_motion() or disguise.charging() or area51.cutscene.active() or area51.emergence>0.0 or area51.pursuing() or not alien.visible)
+		or bus_picker.visible or forced_player_motion() or disguise.charging() or world_cutscenes.active() or area51.cutscene.active() or area51.emergence>0.0 or area51.pursuing() or not alien.visible)
+
+func can_join_coop() -> bool:
+	return can_start_coop() or (not starter_home and (escape_pod.crash_time>=0.0 or escape_pod.inside))
 
 func player_motion() -> Vector2:
 	if disguise.charging() or area51.cutscene.active(): return Vector2.ZERO
@@ -3092,12 +3133,18 @@ func update_alien(delta: float):
 	if house_co_owner.panel.visible: return
 	adventure.tick(delta)
 	if home_computer_open or technology.panel.visible or shop_life.panel.visible:
+		southside.animate_conversation(delta)
+		if shop_life.panel.visible and Southside.venue_site(active_business)>=0:
+			clock += delta
+			shop_life.indoors_update()
 		escape_pod.hide_actions()
 		return
 	if player_stun.stun_left>0:
 		player_stun.step_stun(delta)
 		return
 	player_stun.stun_cooldown = maxf(0.0,player_stun.stun_cooldown-delta)
+	if wall_map_open:
+		update_wildlife(delta,camera_focus,true)
 	if wall_map_open or load_menu.visible or options_menu.visible or bus_picker.visible or appearance_menu.visible:
 		escape_pod.hide_actions()
 		return
@@ -3124,14 +3171,17 @@ func update_alien(delta: float):
 		update_business_room(delta)
 		return
 	clock += delta
-	day_time += delta*DAY_CLOCK_RATE
-	if day_time >= 150:
-		advance_alien_day()
-	update_wild_edges(delta)
+	if not lan_coop.is_guest():
+		day_time += delta*DAY_CLOCK_RATE
+		if day_time >= 150: advance_alien_day()
+		plaza_market_story.advance(day,day_time)
 	update_civilian_traffic(delta)
+	southside.update(delta)
+	street_scenes.tick(delta)
 	update_sanitation(delta)
 	update_office(delta)
 	update_local_residents(delta)
+	if not pod_link.advance_visit(delta): lan_coop.offline_resident.advance(delta)
 	update_living_town(delta)
 	update_bike_patrol(delta)
 	patrols.step(delta)
@@ -3176,20 +3226,26 @@ func update_alien(delta: float):
 			return
 		alien.position.y = ground_height(alien.position)
 		alien.rotation.y = lerp_angle(alien.rotation.y,atan2(direction_3d.x,direction_3d.z),minf(delta*14,1))
-		var cadence := 5.2 if water.wet() else (7.5 if sneaking else (15.0 if alien_running else 9.0))
-		alien_stride += delta*cadence*motion.length()
-		animate_walking_pose(alien,sin(alien_stride)*.65)
+		var distance := Vector2(alien.position.x-previous_player_position.x,alien.position.z-previous_player_position.z).length()
+		alien_stride += distance*(2.7 if alien_running else 3.25)
+		var effort := minf(1.0,distance/maxf(.001,delta*speed))
+		animate_walking_pose(alien,sin(alien_stride)*.65*effort)
 	else:
 		animate_walking_pose(alien,0.0)
 	recovery_time = maxf(0,recovery_time-delta)
+	var emergency_before := emergency_active
+	var already_wet := water.wet()
+	var in_water := false
 	if not at_home_mode and not emergency_active and not police_escort:
-		var already_wet := water.wet()
-		var in_water := water.update_footing(delta,motion.length()>.08)
-		water.update_alligators(delta)
-		if in_water:
-			if not already_wet: enter_water()
-			update_water_view(delta)
-			return
+		in_water = water.update_footing(delta,motion.length()>.08)
+	if not water.in_recovery(): update_wildlife(delta,alien.position)
+	if water.in_recovery() or (emergency_active and not emergency_before):
+		update_water_view(delta)
+		return
+	if in_water:
+		if not already_wet: enter_water()
+		update_water_view(delta)
+		return
 	water.fade_splash(delta)
 	update_emergency(delta)
 	if traffic_impact.active(): return
@@ -3197,11 +3253,9 @@ func update_alien(delta: float):
 	if cemetery.player_locked(): return
 	update_danger(delta)
 	if player_stun.stun_left>0: return
-	forest.updates(delta)
 	bog_town.updates(delta)
 	maple_park.updates()
 	northside.updates(delta)
-	southside.update(delta)
 	westwood.step(delta)
 	update_night_police(delta,alien.position-previous_player_position)
 	if jailed:
@@ -3247,7 +3301,7 @@ func update_alien(delta: float):
 	update_daylight()
 	update_community()
 	weekly_market.update()
-	plaza_merchant.update()
+	plaza_merchant.update(delta)
 	update_fishing(delta)
 	check_business_door(delta,direction_3d)
 
@@ -3258,9 +3312,11 @@ func update_rain(delta: float):
 
 func animate_rain(delta: float):
 	if not rain_mesh.visible: return
-	rain_time = fposmod(rain_time + delta*8.0,14.0)
+	var snowy := TownCalendar.season(day)==3
+	rain_time = fposmod(rain_time + delta*(2.5 if snowy else 8.0),14.0)
 	for j in range(rain_mesh.multimesh.instance_count):
 		var pos := Vector3(camera_focus.x+float(j%36)*2-35,fposmod(float(j)*1.73-rain_time,14),camera_focus.z+floorf(j/36.0)*2.7-26)
+		if snowy: pos.x += sin(pos.y*.43+j*.79)*.66
 		rain_mesh.multimesh.set_instance_transform(j,Transform3D(Basis.IDENTITY,pos))
 
 func enter_water():
@@ -3380,6 +3436,18 @@ enum BusState { IDLE, COMING, WAITING, BOARDING, RIDING, LEAVING }
 const BusMenu := preload("res://BusMenu.gd")
 const TownActivities := preload("res://TownActivities.gd")
 var town_activities := TownActivities.new()
+const TownCalendar := preload("res://TownCalendar.gd")
+const TownLegacy := preload("res://TownLegacy.gd")
+var town_legacy := TownLegacy.new()
+const OddJobs := preload("res://OddJobs.gd")
+const YardSales := preload("res://YardSales.gd")
+var odd_jobs := OddJobs.new()
+var yard_sales := YardSales.new()
+const AuctionHouse := preload("res://AuctionHouse.gd")
+const AuctionDistrict := preload("res://AuctionDistrict.gd")
+const TownPurchases := preload("res://TownPurchases.gd")
+var auction := AuctionHouse.new()
+var town_purchases := TownPurchases.new()
 const BUS_DETOUR_CHANCE := .10
 
 enum BusBranch { WESTWOOD, FORGOTTEN_TOWN, SOUTHSIDE, PINEWATCH, MAPLE_LAKE, MARKET, CLIFFS, TACKLE, OLD_TOWN, QUARRY }
@@ -3735,8 +3803,11 @@ func cash_out_recycling():
 	recycling_cash += amount
 	collected_litter = [0,0,0,0]
 	wet_boots = 0
+	odd_jobs.boot_tags.clear()
 	wet_tires = 0
 	recycle_notice = "Recycled • +$%.2f" % amount
+	if resident_life.credit_recycling():
+		recycle_notice += " • Word spreads by tomorrow"
 	recycle_notice_time = 4.0
 
 func update_recycling(delta: float):
@@ -3773,6 +3844,8 @@ var at_home_mode := false
 var enter_home_button: Button
 const ShopComputer := preload("res://ShopComputer.gd")
 const HouseCatalog := preload("res://HouseCatalog.gd")
+const FirstDay := preload("res://FirstDay.gd")
+var first_day := FirstDay.new()
 
 func walking_pace(base: float, dry: bool = true) -> float:
 	return base*(1.0+shop_life.speed_shoe_tier*.10) if dry else base
@@ -4007,39 +4080,28 @@ func update_emergency(delta: float):
 			traffic_impact.begin(car.position,randf()<.5)
 			break
 
-func walk_npc(person: Node3D, target: Vector3, delta: float, pace: float = 2.8) -> bool:
+func walk_npc(person: Node3D, target: Vector3, delta: float, pace: float = 2.8, arrival: float = .12) -> bool:
 	var motion := target - person.position
-	if motion.length() <= .12:
-		person.get_node("LeftLeg").rotation.x = 0
-		person.get_node("RightLeg").rotation.x = 0
-		sync_cozy_arms(person)
+	if motion.length_squared()<=arrival*arrival:
+		animate_walking_pose(person,0.0)
 		return true
-	person.position = person.position.move_toward(target, delta * pace)
-	person.rotation.y = atan2(motion.x, motion.z)
-	var stride := sin(clock * 4.0 * pace) * .55
-	person.get_node("LeftLeg").rotation.x = stride
-	person.get_node("RightLeg").rotation.x = -stride
-	sync_cozy_arms(person)
+	var before := person.position
+	person.position = before.move_toward(target,delta*pace)
+	person.rotation.y = lerp_angle(person.rotation.y,atan2(motion.x,motion.z),minf(1.0,delta*9.0))
+	animate_npc_stride(person,before.distance_to(person.position),delta)
 	return false
+
+func animate_npc_stride(person: Node3D, distance: float, delta: float):
+	var speed := distance/maxf(.001,delta)
+	var run := smoothstep(3.1,5.2,speed)
+	var phase := fposmod(float(person.get_meta("foot_phase",0.0))+distance*lerpf(3.8,2.9,run),TAU)
+	person.set_meta("foot_phase",phase)
+	var swing := sin(phase)*lerpf(.52,.76,run)*smoothstep(.09,2.2,speed)
+	animate_walking_pose(person,swing)
 
 var mafia_chasing := false
 var mafia_loiter := 0.0
-var bear_guard: Node3D
-var bear_den := Vector3(77,0,39)
 var danger_cooldown := 0.0
-
-func setup_bear_guard():
-	bear_guard = Node3D.new()
-	add_child(bear_guard)
-	bear_guard.position = bear_den
-	if not safe_static_model("wild-extra-bear",1.8,bear_guard):
-		ball(Vector3(0,.65,0),Vector3(1.05,1.05,1.65),Color("#73523a"),bear_guard)
-		ball(Vector3(0,.9,.75),Vector3(.7,.7,.7),Color("#73523a"),bear_guard)
-		for x in [-.25,.25]:
-			ball(Vector3(x,1.2,.7),Vector3(.24,.24,.22),Color("#73523a"),bear_guard)
-		for x in [-.36,.36]:
-			for z in [-.48,.48]:
-				ball(Vector3(x,.25,z),Vector3(.34,.5,.35),Color("#60432e"),bear_guard)
 
 func update_danger(delta: float):
 	danger_cooldown = maxf(0,danger_cooldown-delta)
@@ -4062,21 +4124,6 @@ func update_danger(delta: float):
 				mafia_chasing = false
 				mafia_loiter = 0
 				return
-	update_second_bear(delta)
-	var bear_target := bear_den
-	if not at_home_mode and not emergency_active and alien.position.distance_to(bear_den)<9:
-		bear_target = alien.position
-		if alien.position.distance_to(bear_guard.position)<5 and danger_cooldown<=0:
-			recycle_notice = "Bear nearby! Run!"
-			recycle_notice_time = 2
-		if alien.position.distance_to(bear_guard.position)<1.2:
-			danger_cooldown = 5
-			begin_emergency()
-	var direction := bear_target-bear_guard.position
-	direction.y = 0
-	if direction.length()>.1:
-		bear_guard.rotation.y = atan2(direction.x,direction.z)
-		bear_guard.position = bear_guard.position.move_toward(bear_target,delta*3.8)
 
 var inside_mode := false
 var inside_button: Button
@@ -4308,7 +4355,7 @@ func night_patrol_active() -> bool:
 	return (day_time>=start or (disguise.report_alert>0.0 and disguise.at_night())) and day_time<150.0
 
 func refresh_day_hud():
-	town_hud.show_day(day,"Night patrol" if night_patrol_active() else community_period(),day_time/150.0)
+	town_hud.show_day(day,"Night patrol" if night_patrol_active() else community_period(),day_time/150.0,TownCalendar.SEASONS[TownCalendar.season(day)])
 
 func make_patrol_officer(at: Vector3, random_source: RandomNumberGenerator = null) -> Node3D:
 	var officer := Node3D.new()
@@ -4398,7 +4445,7 @@ func update_night_police(delta: float, player_step: Vector3 = Vector3.ZERO):
 		else:
 			alien.position = escort_vehicle.position
 		return
-	if not on_duty or at_home_mode or emergency_active or recovery_time>0 or alien.position.distance_to(alien_home)<4.0 or alien.position.distance_to(EscapePod.EXIT)<2.2:
+	if not on_duty or at_home_mode or emergency_active or recovery_time>0 or alien.position.distance_to(alien_home)<4.0 or alien.position.distance_to(escape_pod.surface_exit())<2.2:
 		if is_instance_valid(active_officer): end_police_contact()
 		return
 	if not is_instance_valid(active_officer):
@@ -4570,6 +4617,9 @@ const RUINS_VAULT := 23
 const AREA_51 := 24
 const NEITH_MARKET := 25
 const HISTORY_HALL := 26
+const AUCTION_HOUSE := 27
+const OLD_TOWN_FIRST := 34
+const OLD_TOWN_CELLAR := OLD_TOWN_FIRST+HistoricOldTown.Rooms.Room.CELLAR
 const HistoryHall := preload("res://HistoryHall.gd")
 const QuarryMine := preload("res://QuarryMine.gd")
 const RuinsInvestigation := preload("res://RuinsInvestigation.gd")
@@ -4578,12 +4628,12 @@ var mall_room: Node3D
 var business_names := ["Gas station","Laundromat","Hospital","Auto shop","Motel","Police station","Recycling center","Community center",
 	"Bait & tackle","Crooked Hook Tackle","Pippin’s Shoes","Trail Outfitters","","House Co",
 	"Convenience store","Post office","Flea Market Booth","Fire station",
-	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall"]
+	"Backlot Storage","No Refunds","Lost Property","Return to Sender","Quarry Mine","Watchtower Vault","Area 51","Neith Undermarket","History Hall","Auction House"] + Southside.EXTRA_NAMES + HistoricOldTown.Rooms.NAMES
 var business_doors := [Vector3(-8,0,17.95),Vector3(7,0,17.95),Vector3(-37,0,-59.8),Vector3(13,0,-59.8),Vector3(72,0,-60.45),
 	Vector3(44,0,-59.2),Vector3(-5,0,-62.1),CommunityPlaza.DOOR,Vector3(-76,0,-37.0),OuterAreas.BOG_TACKLE_DOOR,
 	WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,WestwoodMarket.DOOR,
 	Vector3(76,0,19.98),Vector3(48,0,32.44),Vector3(-76,0,18.32),Vector3(-68,0,-59.5),
-	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR]
+	Southside.BACKLOT_DOOR,Southside.NO_REFUNDS_DOOR,Southside.LOST_PROPERTY_DOOR,Southside.RETURN_DOOR,WestDistricts.MINE_DOOR,RuinsInvestigation.FRONT,Area51.HATCH,HistoryHall.DOOR,HistoryHall.DOOR,AuctionHouse.FRONT] + Southside.EXTRA_DOORS + OldTownArt.DOORS + [HistoryHall.DOOR]
 var business_rooms: Array[Node3D] = []
 var active_business := -1
 var door_delay := 0.0
@@ -4638,6 +4688,7 @@ func set_appearance_preset(index: int):
 	if not replace_player_character(index): return
 	appearance_preset = index
 	area51.clear_identity()
+	resident_life.clear_identity()
 	town_economy.outfit = -1
 	var colors: Array = AppearanceMenu.PRESET_COLORS[index]
 	disguise_indices = colors.slice(0,3)
@@ -4707,12 +4758,21 @@ func setup_business_rooms():
 			room.hide()
 			business_rooms.append(room)
 			continue
-		if i==HISTORY_HALL:
-			HistoryHall.build(self,room)
+		if i==HISTORY_HALL or i>=OLD_TOWN_FIRST:
+			if i==HISTORY_HALL:
+				HistoryHall.build(self,room)
+				old_town.build_hall_fixtures(self,room)
+			else:
+				old_town.rooms.build(self,room,i-OLD_TOWN_FIRST)
 			room.hide()
 			business_rooms.append(room)
 			continue
-		room.position = Vector3(i*18,0,250)
+		if i==AUCTION_HOUSE:
+			AuctionHouse.build_room(self,room)
+			room.hide()
+			business_rooms.append(room)
+			continue
+		room.position = Vector3(i*18,0,250) if i<Southside.FIRST_VENUE else Vector3((i-Southside.FIRST_VENUE)*18,0,312)
 		var width := CommunityPlaza.INSIDE_WIDTH if i==ShopLife.Venue.COMMUNITY else 10.0
 		var depth := CommunityPlaza.INSIDE_DEPTH if i==ShopLife.Venue.COMMUNITY else 8.0
 		room_piece(room,Vector3(0,-.05,0),Vector3(width,.1,depth),Color("#d2c7b5"))
@@ -4724,6 +4784,9 @@ func setup_business_rooms():
 			decorate_fishing_shop(room,i)
 		elif i==2:
 			decorate_hospital(room)
+		elif Southside.venue_site(i)>=0:
+			var site := Southside.venue_site(i)
+			Southside.Art.decorate(self,room,9 if site==0 else site-1)
 		elif i>=ShopLife.Venue.HOUSE_CO:
 			shop_life.decorate_new_room(i,room)
 		else:
@@ -4790,12 +4853,15 @@ func check_business_door(delta: float, direction: Vector3 = Vector3.ZERO):
 		direction = view_camera.global_transform.basis.x*stick_vector.x+view_camera.global_transform.basis.z*stick_vector.y
 	if direction.z>=-.12: return
 	for i in range(business_doors.size()):
-		if i in [ShopLife.Venue.RETIRED_BANK,RUINS_VAULT,AREA_51,NEITH_MARKET]: continue
+		if i in [ShopLife.Venue.RETIRED_BANK,RUINS_VAULT,AREA_51,NEITH_MARKET,OLD_TOWN_CELLAR]: continue
 		if i in WestwoodMarket.DEPARTMENTS and i!=ShopLife.Venue.HOUSE_CO: continue
 		if near_business_door(i):
 			if i==QUARRY_MINE and adventure.quarry.after_hours():
 				adventure.quarry.notice("Mine closed • Take the east service ladder")
 				door_delay = 1.0
+				return
+			if Southside.venue_site(i)>=0 and not southside.visit_allowed(i):
+				door_delay = .9
 				return
 			enter_business_room(i)
 			return
@@ -4809,7 +4875,7 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	southside.hide_action()
 	active_business = index
 	if index==ShopLife.Venue.HOUSE_CO: house_co_owner.return_to_shop()
-	if index not in [QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET,HISTORY_HALL]: shop_life.enter(index)
+	if index<OLD_TOWN_FIRST and index not in [QUARRY_MINE,RUINS_VAULT,AREA_51,NEITH_MARKET,HISTORY_HALL,AUCTION_HOUSE]: shop_life.enter(index)
 	if fishing_scales.has(index):
 		var parts: Array = fishing_scales[index]
 		scale_seller_arm = parts[0]
@@ -4824,7 +4890,8 @@ func enter_business_room(index: int, via_hatch: bool = false):
 	view_camera.size = 16.5 if at_mall or index==QUARRY_MINE else (14.2 if index==ShopLife.Venue.COMMUNITY else 10.0)
 	if index==QUARRY_MINE: quarry_mine.enter()
 	if index==AREA_51: area51.enter_room()
-	if index==HISTORY_HALL: view_camera.size = 13.0
+	if index in [HISTORY_HALL,AUCTION_HOUSE] or index>=OLD_TOWN_FIRST:
+		view_camera.size = 13.7 if index==OLD_TOWN_CELLAR else 13.0
 	if index==NEITH_MARKET:
 		teleport_player(room.position+NeithMarket.ARRIVAL)
 		view_camera.size = 15.5
@@ -4866,19 +4933,42 @@ func update_business_room(delta: float):
 		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.35 and direction.z>.12:
 			return_to_history_hall()
 		return
-	if active_business==HISTORY_HALL:
-		var local := HistoryHall.walk(alien.position-room.position,step)
+	if active_business==AUCTION_HOUSE:
+		var local := AuctionHouse.walk(alien.position-room.position,step)
 		alien.position = room.position+local
 		if motion.length()>.08: alien.rotation.y = atan2(direction.x,direction.z)
 		alien_stride += delta*9.0*motion.length()
 		animate_walking_pose(alien,sin(alien_stride)*.65*motion.length())
 		view_camera.position = room.position+Vector3(4,13,19)
 		view_camera.look_at(room.position)
-		alien_status.text = "History Hall"
-		apply_home_actions(HistoryHall.actions(local))
+		alien_status.text = "Auction House"
+		apply_home_actions(["Talk to the auction clerk" if auction.at_desk() else "","",""])
 		update_main_building_controls(room,delta)
 		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.28 and direction.z>.12:
 			leave_business_room()
+		return
+	if active_business==HISTORY_HALL or active_business>=OLD_TOWN_FIRST:
+		var local := alien.position-room.position
+		var heritage_room := old_town.room_index(active_business)
+		var cellar_open := old_town.has(HistoricOldTown.INNER_OPEN)
+		local = HistoryHall.walk(local,step) if active_business==HISTORY_HALL else old_town.rooms.walk(heritage_room,local,step,cellar_open)
+		if active_business==OLD_TOWN_CELLAR: old_town.rooms.gate.visible = not cellar_open
+		if heritage_room==HistoricOldTown.Rooms.Room.TOWER: old_town.rooms.gear.rotate_z(-delta*.34)
+		alien.position = room.position+local
+		if motion.length()>.08: alien.rotation.y = atan2(direction.x,direction.z)
+		alien_stride += delta*9.0*motion.length()
+		animate_walking_pose(alien,sin(alien_stride)*.65*motion.length())
+		var focus := room.position + (Vector3(0,0,-1.45) if active_business==OLD_TOWN_CELLAR else Vector3.ZERO)
+		view_camera.position = focus+Vector3(4,13,19)
+		view_camera.look_at(focus)
+		alien_status.text = business_names[active_business]
+		var actions := [old_town.room_action(heritage_room,local),"",""] if heritage_room>=0 else old_town.hall_actions(local)
+		if active_business==HISTORY_HALL and town_legacy.near_museum_desk(local): actions[0] = "Museum donations"
+		apply_home_actions(actions)
+		update_main_building_controls(room,delta)
+		if door_delay<=0.0 and absf(local.x)<1.1 and local.z>4.28 and direction.z>.12:
+			if active_business==OLD_TOWN_CELLAR: old_town.enter_cellar_return()
+			else: leave_business_room()
 		return
 	if in_mine:
 		alien.position = quarry_mine.clear_step(alien.position,alien.position+Vector3(step.x,0,0))
@@ -4893,6 +4983,9 @@ func update_business_room(delta: float):
 		local = WestwoodMarket.clear_hall_step(local,local+Vector3(step.x,0,0))
 		local = WestwoodMarket.clear_hall_step(local,local+Vector3(0,0,step.z))
 		alien.position = room.position+local
+	elif Southside.venue_site(active_business)>=0:
+		var local := alien.position-room.position
+		alien.position = room.position+Southside.Art.walk(Southside.venue_site(active_business),local,step)
 	else:
 		alien.position += step
 	var community := active_business==ShopLife.Venue.COMMUNITY
@@ -4935,6 +5028,8 @@ func update_business_room(delta: float):
 			shop_life.enter(department)
 		alien_status.text = "Westwood Mall • "+business_names[active_business]
 		shop_life.indoors_update()
+		apply_home_actions(["Stack box  %d/%d" % [first_day.boxes_stacked()+1,FirstDay.BOX_SPOTS.size()]
+			if first_day.nearby_box()>=0 else "","",""])
 	elif in_mine:
 		alien_status.text = "Quarry Mine • After closing" if adventure.quarry.after_hours() else "Quarry Mine • Day shift"
 		quarry_mine.update_controls()
@@ -4989,15 +5084,19 @@ func leave_business_room(via_service: bool = false):
 
 var day_environment: WorldEnvironment
 var ambulance_loaded := false
-var second_bear: Node3D
-var second_den := Vector3(-77,0,38)
+
+func refresh_season():
+	var season := TownCalendar.season(day)
+	landscape.set_season(season)
+	rain_streak.size = Vector3(.065,.065,.065) if season==3 else Vector3(.025,.35,.025)
+	rain_material.albedo_color = Color("#f4f8ff") if season==3 else Color("#a5c7dc")
 
 func update_daylight(at_time: float = -1.0):
 	var time := day_time if at_time<0.0 else at_time
 	var hour := fposmod(6.0+time/150.0*24.0,24.0)
 	var daylight := smoothstep(6.0,8.0,hour)*(1.0-smoothstep(21.0,23.5,hour))
 	var twilight := clampf(1.0-absf(hour-21.75)/.75,0,1)
-	var sky_color := Color("#273749").lerp(Color("#b6cfcc"),daylight)
+	var sky_color := Color("#273749").lerp(TownCalendar.SKY[TownCalendar.season(day)],daylight)
 	sky_color = sky_color.lerp(Color("#ca957d"),twilight*.48)
 	day_environment.environment.background_color = sky_color
 	day_environment.environment.ambient_light_color = Color("#e2e8ed").lerp(Color("#fff1df"),daylight)
@@ -5007,31 +5106,6 @@ func update_daylight(at_time: float = -1.0):
 	sunlight.shadow_opacity = lerpf(.20,.35,daylight)
 	sunlight.rotation_degrees.x = lerpf(-36.0,-65.0,daylight)
 	landscape.light_water(daylight)
-
-func setup_second_bear():
-	second_bear = Node3D.new()
-	add_child(second_bear)
-	second_bear.position = second_den
-	if not safe_static_model("wild-extra-bear",1.8,second_bear):
-		ball(Vector3(0,.65,0),Vector3(1.05,1.05,1.65),Color("#60432e"),second_bear)
-		ball(Vector3(0,.9,.75),Vector3(.7,.7,.7),Color("#60432e"),second_bear)
-		for x in [-.25,.25]:
-			ball(Vector3(x,1.2,.7),Vector3(.24,.24,.22),Color("#60432e"),second_bear)
-		for x in [-.36,.36]:
-			for z in [-.48,.48]:
-				ball(Vector3(x,.25,z),Vector3(.34,.5,.35),Color("#60432e"),second_bear)
-
-func update_second_bear(delta: float):
-	var target := second_den
-	if not at_home_mode and not emergency_active and not jailed and not police_escort and alien.position.distance_to(second_den)<9:
-		target = alien.position
-		if second_bear.position.distance_to(alien.position)<1.2:
-			begin_emergency()
-	var direction := target-second_bear.position
-	direction.y = 0
-	if direction.length()>.1:
-		second_bear.rotation.y = atan2(direction.x,direction.z)
-		second_bear.position = second_bear.position.move_toward(target,delta*3.8)
 
 enum SleepRoom { HOME, MOTEL, JAIL, CONTAINMENT }
 const SLEEP_APPROACH := 1.15
@@ -5090,9 +5164,25 @@ func wake_in_respawn_tube(message: String):
 	refresh_recycling_hud()
 
 func advance_alien_day():
+	if lan_coop.is_guest():
+		lan_coop.requested_day = day
+		return
+	apply_day_advance()
+
+func apply_day_advance():
 	var interrupted_day := day_time<CIVILIAN_EVENING
 	day_time = 0
 	day += 1
+	plaza_market_story.advance(day,day_time)
+	resident_life.new_day(day)
+	street_scenes.reset_chase()
+	plaza_merchant.update()
+	town_legacy.next_day()
+	auction.sync_day()
+	town_purchases.sync_day()
+	yard_sales.refresh()
+	odd_jobs.stop_horns()
+	refresh_season()
 	bog_town.refresh_porch()
 	adventure.next_day()
 	area51.task_force.next_day()
@@ -5130,8 +5220,11 @@ func setup_sleep_overlay(root: Control):
 	sleep_caption.add_theme_color_override("font_shadow_color",Color("#211c19"))
 	sleep_overlay.hide()
 
+var sleep_start_day := 0
+
 func begin_sleep(room: SleepRoom, pillow: Vector3, approach: Vector3):
 	sleep_room = room
+	sleep_start_day = day
 	if room==SleepRoom.HOME: lot.show_bed_canopy(false)
 	sleeping_transition = true
 	sleep_elapsed = 0.0
@@ -5196,7 +5289,7 @@ func update_sleep_transition(delta: float):
 		if sleep_elapsed<SLEEP_DAWN: return
 	if not sleep_advanced:
 		sleep_advanced = true
-		advance_alien_day()
+		if day==sleep_start_day: advance_alien_day()
 		if sleep_room==SleepRoom.HOME and house_installed.get(HouseCatalog.slot(HouseCatalog.TACKLE_TIN),-1)==HouseCatalog.TACKLE_TIN:
 			fishing_bait += 2
 		stick_base.hide()
@@ -5226,6 +5319,9 @@ func update_sleep_transition(delta: float):
 	stick_base.show()
 	stop_player_input()
 	apply_home_actions(["","",""])
+	adventure.event_scenes.sleep_finished(sleep_start_day,autosave_after_sleep)
+
+func autosave_after_sleep():
 	if autosave_enabled and save_ready:
 		recycle_notice = "Game saved" if save_progress(true) else "Autosave failed"
 		recycle_notice_time = 5
@@ -5322,7 +5418,7 @@ func build_community_update():
 func update_community():
 	var hour := fposmod(6.0+day_time/150.0*24.0,24.0)
 	for lamp in community_lights:
-		lamp.visible = hour>=21 or hour<6
+		lamp.visible = (hour>=21 or hour<6) and (not lamp.has_meta("southside_light") or southside.lamp_power())
 	if community_event_day != day:
 		community_event_day = day
 		for event in community_events:
@@ -5431,7 +5527,10 @@ func refresh_dock_odds():
 	if dock_day==day: return
 	dock_odds.clear()
 	for i in range(dock_positions.size()):
-		dock_odds.append(FishingCatch.daily_odds(day,i))
+		var odds := FishingCatch.daily_odds(day,i)
+		var lake := i>=FishingCatch.RIVER_DOCKS and i<FishingCatch.BOG_FIRST_DOCK
+		TownCalendar.adjust_fishing(odds,day,lake and town_legacy.project_finished(1))
+		dock_odds.append(odds)
 	dock_day = day
 
 func build_community_center():
@@ -5737,15 +5836,22 @@ Medium %d%%  Large %d%%  Trophy %d%%" % [
 	fishing_button(FishingAction.CAST,action,disabled)
 
 func land_fishing_catch() -> String:
+	if odd_jobs.trophy_hook(cast_dock): return odd_jobs.timed_pike()
+	var clue := odd_jobs.fish_line(cast_dock)
+	if not clue.is_empty(): return clue
 	var weights := dock_odds[cast_dock]
 	var outcome := FishingCatch.fish_only_outcome(weights,randi_range(0,FishingCatch.fish_weight(weights)-1)) if cast_uses_peanut else FishingCatch.outcome_at(weights,randi_range(0,99))
 	if outcome>=FishingCatch.FIRST_FISH and outcome<FishingCatch.TIRE:
-		fish_catch.append(FishingCatch.new_fish(outcome,cast_dock))
+		var fish := FishingCatch.new_fish(outcome,cast_dock)
+		fish_catch.append(fish)
+		if town_legacy.record_fish(fish,cast_dock):
+			return "New derby best • %.2f kg" % (FishingCatch.weight_of(fish)/1000.0)
 		return "Fish caught • Take it to the scale"
 	var item := "Old boot" if outcome==FishingCatch.BOOT else "Tire" if outcome==FishingCatch.TIRE else "Can"
 	if litter_count()>=30: return item+" went back in • Trash bag is full"
 	if outcome==FishingCatch.BOOT:
 		wet_boots += 1
+		return odd_jobs.add_boot(cast_dock)
 	elif outcome==FishingCatch.TIRE:
 		wet_tires += 1
 	else:
@@ -5869,8 +5975,18 @@ func setup_object_controls(root: Control):
 		b.pressed.connect(object_action.bind(i))
 
 func object_action(i: int):
-	if active_business==HISTORY_HALL:
-		HistoryHall.interact(self,i,alien.position-business_rooms[HISTORY_HALL].position)
+	if active_business==AUCTION_HOUSE:
+		if i==0: auction.show_counter()
+		return
+	if active_business in WestwoodMarket.DEPARTMENTS:
+		if i==0: first_day.stack_box()
+		return
+	if active_business==HISTORY_HALL or active_business>=OLD_TOWN_FIRST:
+		if i!=0 or not technology.field_safe() or technology.panel.visible: return
+		var local := alien.position-business_rooms[active_business].position
+		if active_business>=OLD_TOWN_FIRST: old_town.interact_room(old_town.room_index(active_business),local)
+		elif town_legacy.at_museum(): town_legacy.show_museum()
+		else: old_town.hall_interact(local)
 		return
 	if active_business==NEITH_MARKET:
 		neith.market_action(i)
@@ -6048,21 +6164,50 @@ const SOLID_CELL_SIZE := 8.0
 var cover_cells: Dictionary = {}
 var world_solids: Array[Rect2] = []
 
-func register_cover(at: Vector3, crown: float, collision: float):
-	var point := Vector2(at.x,at.z)
-	var area := Rect2(point-Vector2.ONE*crown,Vector2.ONE*crown*2.0).grow(.26)
-	var start := solid_cell(area.position)
-	var finish := solid_cell(area.end)
+# Only trees rooted inside a yard are toggled. Keep their collision and item
+# clearance in sync with the visible trunks and canopies on both clients.
+var yard_trees := {}
+var cleared_yards := {}
+
+func track_yard_tree(yard: Vector3, nodes: Array, covers: Array):
+	if not yard.is_finite(): return
+	if not yard_trees.has(yard): yard_trees[yard] = []
+	yard_trees[yard].append({"nodes":nodes,"covers":covers})
+
+func set_yard_cleared(yard: Vector3, cleared: bool):
+	if cleared == cleared_yards.has(yard): return
+	if cleared:
+		cleared_yards[yard] = true
+	else:
+		cleared_yards.erase(yard)
+	for trees: Dictionary in yard_trees.get(yard,[]):
+		for node: Node3D in trees.nodes: node.visible = not cleared
+		for cover: Vector4 in trees.covers: set_cover_registered(cover,not cleared)
+
+func register_cover(at: Vector3, crown: float, collision: float) -> Vector4:
 	var cover := Vector4(at.x,at.z,crown,collision)
+	set_cover_registered(cover,true)
+	return cover
+
+func set_cover_registered(cover: Vector4, registered: bool):
+	var point := Vector2(cover.x,cover.y)
+	var extent := Vector2.ONE*(cover.z+.26)
+	var start := solid_cell(point-extent)
+	var finish := solid_cell(point+extent)
 	for x in range(start.x,finish.x+1):
 		for z in range(start.y,finish.y+1):
 			var cell := Vector2i(x,z)
-			if not cover_cells.has(cell): cover_cells[cell] = []
-			cover_cells[cell].append(cover)
+			if registered:
+				if not cover_cells.has(cell): cover_cells[cell] = []
+				cover_cells[cell].append(cover)
+			elif cover_cells.has(cell):
+				cover_cells[cell].erase(cover)
+				if cover_cells[cell].is_empty(): cover_cells.erase(cell)
 
 func cover_is_clear(at: Vector3, radius: float) -> bool:
 	var point := Vector2(at.x,at.z)
-	if at.distance_to(EscapePod.HOLE)<radius+2.1: return false
+	if at.distance_to(EscapePod.HOLE)<radius+2.1 or LanCoop.Lots.reserves_tree(at,radius): return false
+	if AuctionDistrict.clears_vegetation(outer_areas.park_road,at,radius): return false
 	for spot: Vector3 in OuterAreas.FIND_CLEARINGS:
 		if point.distance_to(Vector2(spot.x,spot.z))<radius+1.85: return false
 	for spot: Vector3 in OuterAreas.FOREST_SIGN_SPOTS:
@@ -6087,7 +6232,7 @@ func clear_item_position(at: Vector3) -> Vector3:
 
 func item_ground_is_clear(at: Vector3) -> bool:
 	if absf(at.x)>MAP_HALF_WIDTH or absf(at.z)>MAP_HALF_DEPTH: return false
-	if at.distance_to(EscapePod.HOLE)<2.0 or OuterAreas.in_district_water(at) or absf(at.z-river_z(at.x))<3.5: return false
+	if at.distance_to(escape_pod.hole())<2.0 or OuterAreas.in_district_water(at) or absf(at.z-river_z(at.x))<3.5: return false
 	if world_blocked(at,Vector3.INF): return false
 	var point := Vector2(at.x,at.z)
 	for cover: Vector4 in cover_cells.get(solid_cell(point),[]):
@@ -6153,6 +6298,13 @@ func world_blocked(p: Vector3, previous: Vector3) -> bool:
 	var point := Vector2(p.x,p.z)
 	var old := Vector2(previous.x,previous.z)
 	if weekly_market.blocks_step(point,old): return true
+	if plaza_market_story.extra_counter_open() and WeeklyMarket.enters_counter(PlazaMarketStory.WEST_STALL,point,old): return true
+	if is_instance_valid(escape_pod.crater) and escape_pod.blocks_surface(point,old): return true
+	if (is_instance_valid(lot) and HomeLot.crosses_fence(lot.fences,point,old)) \
+		or HomeLot.crosses_fence(lan_coop.lots.other_fences,point,old):
+		return true
+	var partner_lot: Rect2 = lan_coop.lots.other_bounds
+	if partner_lot.has_point(point) and not partner_lot.has_point(old): return true
 	if starter_home and is_instance_valid(lot):
 		var footprint := lot.footprint().grow(.23)
 		if footprint.has_point(point) and not footprint.has_point(old): return true
@@ -6271,7 +6423,18 @@ func build_road_network():
 			connect_roads(spine,nodes,access.get_point_position(0))
 			road_nodes[access] = nodes
 
-	connect_roads(outer_nodes,add_road(outer_areas.park_road),outer_areas.park_road.get_point_position(0))
+	var park := outer_areas.park_road
+	var park_nodes := add_road(park)
+	for endpoint in [0,park.point_count-1]:
+		connect_roads(outer_nodes,park_nodes,park.get_point_position(endpoint))
+
+	var district := outer_areas.access_roads[2]
+	var district_loop: Array[Curve3D] = Southside.neighborhood_streets(district)
+	var west := add_road(district_loop[0])
+	var east := add_road(district_loop[1])
+	connect_roads(road_nodes[district],west,district_loop[0].get_point_position(0))
+	connect_roads(road_nodes[district],east,district_loop[1].get_point_position(0))
+	connect_roads(west,east,Southside.DELIVERY_BAY)
 
 	var market := outer_areas.market_road
 	var market_nodes := add_road(market)
@@ -6333,8 +6496,8 @@ func build_bus_routes():
 
 	var park := outer_areas.park_road
 	var park_lanes := bus_lane_pair(park,.91)
-	join_bus_lanes(circuit,park_lanes,park.get_point_position(0))
-	add_bus_turnaround(park,park_lanes,1)
+	for endpoint in [0,park.point_count-1]:
+		join_bus_lanes(circuit,park_lanes,park.get_point_position(endpoint))
 	branches[BusBranch.MAPLE_LAKE] = park_lanes
 
 	var market := outer_areas.market_road
@@ -6370,7 +6533,8 @@ func build_bus_routes():
 		var branch: int = stop.get("branch",-1)
 		var lanes: Array = branches[branch] if branch>=0 else (highway if on_main else circuit)
 		var width := 2.2 if on_main else 2.45
-		if branch in [BusBranch.MAPLE_LAKE,BusBranch.MARKET]: width = 1.90
+		if branch==BusBranch.MAPLE_LAKE: width = AuctionDistrict.ROAD_HALF_WIDTH
+		if branch==BusBranch.MARKET: width = 1.90
 		if branch in [BusBranch.CLIFFS,BusBranch.TACKLE,BusBranch.OLD_TOWN,BusBranch.QUARRY]: width = 2.25
 		add_bus_stop_route(stop,lanes,width)
 
@@ -6565,7 +6729,8 @@ func advance_vehicle_route(vehicle: Node3D, delta: float, speed: float) -> bool:
 	return index>=points.size()
 
 func park_road_clearance(p: Vector3) -> bool:
-	return p.x < -55 and p.x > -91 and p.z > -24 and p.z < 10
+	return (p.x < -55 and p.x > -91 and p.z > -24 and p.z < 10) \
+		or AuctionDistrict.clears_vegetation(outer_areas.park_road,p,1.25)
 
 func river_z(x: float) -> float:
 	return -27.0+sin(x*.065)*2.0
@@ -6611,8 +6776,8 @@ var hat_owned: Array[int] = []
 var hat_equipped := -1
 var hat_offer := 0
 var hat_price := 1.0
-var hat_names := ["Red baseball cap","Blue beanie","Straw sunhat","Green bucket hat","Black top hat","Purple cap"]
-var hat_colors := [Color("#b84e48"),Color("#386b9b"),Color("#d5b478"),Color("#466e50"),Color("#25252d"),Color("#78518c")]
+var hat_names := ["Red baseball cap","Blue beanie","Straw sunhat","Green bucket hat","Black top hat","Purple cap","Captain Quack Cap"]
+var hat_colors := [Color("#b84e48"),Color("#386b9b"),Color("#d5b478"),Color("#466e50"),Color("#25252d"),Color("#78518c"),Color("#275c68")]
 var hat_sites := [Vector3(-72,0,-7),Vector3(23.6,0,63.9),Vector3(-5.5,0,74.2),Vector3(-78,0,-19),Vector3(-67,0,-5),Vector3(24.7,0,66.85)]
 var hat_site := -1
 
@@ -6671,10 +6836,10 @@ func roll_hat_cart():
 		return
 	hat_cart.show()
 	var offers: Array[int] = []
-	for i in range(hat_names.size()):
+	for i in range(pod_link.HAT):
 		if i!=hat_offer and not hat_owned.has(i): offers.append(i)
 	if offers.is_empty():
-		for i in range(hat_names.size()):
+		for i in range(pod_link.HAT):
 			if i!=hat_offer: offers.append(i)
 	hat_offer = offers.pick_random()
 	hat_price = float(randi_range(2,10))*.25
@@ -6700,6 +6865,11 @@ func make_hat(parent: Node3D, kind: int):
 		4:
 			ball(Vector3(0,.03,0),Vector3(.95,.09,.95),tint,parent)
 			room_piece(parent,Vector3(0,.29,0),Vector3(.56,.52,.56),tint)
+		6:
+			ball(Vector3(0,.14,0),Vector3(.76,.32,.74),tint,parent)
+			ball(Vector3(0,.055,.35),Vector3(.66,.08,.52),Color("#f4b94d"),parent)
+			ball(Vector3(0,.16,.35),Vector3(.16,.15,.065),Color("#ffe0a2"),parent)
+			ball(Vector3(.035,.127,.386),Vector3(.10,.047,.038),Color("#e68139"),parent)
 
 func update_hat_controls():
 	if not is_instance_valid(hat_buy): return
@@ -6762,7 +6932,7 @@ func setup_wall_map(root: Control):
 	wall_map_close.hide()
 
 func open_wall_map(navigation: bool = false):
-	if wall_map_open or jailed or emergency_active or police_escort or active_business>=0 or escape_pod.crash_time>=0.0: return
+	if wall_map_open or jailed or emergency_active or police_escort or water.in_recovery() or active_business>=0 or escape_pod.crash_time>=0.0: return
 	for control in [enter_home_button,recycle_button,pickup_button,hat_buy]: control.hide()
 	wall_map_open = true
 	wall_map_route = navigation
@@ -6826,7 +6996,7 @@ func close_wall_map():
 		follow_player(0.0)
 
 const SaveSlots := preload("res://SaveSlots.gd")
-const LAND_LAYOUT := 7
+const LAND_LAYOUT := 8
 const PREVIOUS_NORTH_DOORS := {
 	ShopLife.Venue.COMMUNITY:Vector3(4,0,69.38),ShopLife.Venue.CONVENIENCE:Vector3(76,0,13.98),
 	ShopLife.Venue.POST:Vector3(48,0,25.58),ShopLife.Venue.FLEA:Vector3(-76,0,13.74),
@@ -6837,13 +7007,19 @@ var save_slots := SaveSlots.new()
 var autosave_enabled := true
 var save_ready := false
 var save_defaults := {}
+var coop_player_two := {}
 const SAVE_FIELDS := ["day","day_time","recycling_cash","collected_litter","fishing_pole","fishing_bait","fish_catch","wet_boots","hat_owned","hat_equipped","appearance_preset","disguise_indices","eye_color_index","shoe_color_index","bed_index","rug_index","canvas_index","postal_delivered","rain_today","hat_site","hat_offer","hat_price",
 	"jail_release_day","jail_losses","jail_cellmate","jail_escape_ready",
 	"wet_tires","peanut_butter_bait","discovered_bus_stops"]
 
 func capture_progress() -> Dictionary:
-	var progress := {"shop_life":shop_life.snapshot(),"lot_fixtures":lot.fixtures,
-		"town_activities":town_activities.snapshot(),
+	var progress := {"southside":southside.snapshot(),"shop_life":shop_life.snapshot(),"lot_fixtures":lot.fixtures,
+		"resident_life":resident_life.snapshot(),"street_scenes":street_scenes.snapshot(),"partner_pod_quest":pod_link.snapshot(),
+		"plaza_market_story":plaza_market_story.snapshot(),
+		"town_activities":town_activities.snapshot(),"town_legacy":town_legacy.snapshot(),
+		"old_town_flags":old_town.flags,"old_town_relic":old_town.relic,"old_town_inn":old_town.inn_job,"old_town_clock_job":old_town.clock_job,
+		"odd_jobs":odd_jobs.snapshot(),"yard_sales":yard_sales.snapshot(),
+		"auction":auction.snapshot(),"town_purchases":town_purchases.snapshot(),
 		"house_owned":house_owned.keys(),"house_installed":house_installed.duplicate(),
 		"town_economy":town_economy.snapshot(),"adventure":adventure.snapshot(),
 		"pda_goals":technology.goals.snapshot(),"graywater_witness":bog_town.witness_snapshot(),
@@ -6852,13 +7028,15 @@ func capture_progress() -> Dictionary:
 		"area51_hatch_known":area51.hatch_discovered,"area51_fog_known":area51.fog_known,
 		"area51_case":area51.task_force.snapshot_case(),"area51_custody":area51.custody_snapshot(),
 		"starter_home":starter_home,"inside_escape_pod":escape_pod.inside or escape_pod.crash_time>=0.0,
-		"house_co_intro":house_co_owner.introduction}
+		"house_co_intro":house_co_owner.introduction,"first_day_boxes":first_day.progress}
 	for field in SAVE_FIELDS:
 		progress[field] = get(field)
 	progress.position = alien_home if inside_mode or at_home_mode or active_business>=0 or emergency_active or police_escort or jailed else alien.position
 	if forced_player_motion():
 		progress.position.y = ground_height(progress.position)
-	if progress.inside_escape_pod: progress.position = EscapePod.EXIT
+	if progress.inside_escape_pod: progress.position = escape_pod.surface_exit()
+	if escape_pod.inside and escape_pod.visiting_partner and not lan_coop.is_guest() and pod_link.linked():
+		progress.visiting_linked_pod = true
 	if active_business>=0: progress.position = business_doorstep(active_business)
 	if active_business in WestwoodMarket.DEPARTMENTS: progress.position = WestwoodMarket.EXIT_AT
 	if active_business==QUARRY_MINE:
@@ -6870,14 +7048,17 @@ func capture_progress() -> Dictionary:
 	progress.land_layout = LAND_LAYOUT
 	if bus_state in [BusState.BOARDING,BusState.RIDING]:
 		progress.position = BUS_STOPS[bus_departure].shelter
+	if not coop_player_two.is_empty() and not lan_coop.is_guest():
+		progress.coop_player_two = coop_player_two
 	return progress.duplicate(true)
 
 func save_progress(autosave: bool = false, slot: int = -1) -> bool:
-	if not save_ready or lan_coop.controls_game() or area51.cutscene.active(): return false
+	if not save_ready or area51.cutscene.active(): return false
+	if lan_coop.is_guest(): return lan_coop.request_save()
 	if not autosave and slot not in range(SaveSlots.FIRST_MANUAL,SaveSlots.COUNT): return false
 	return save_slots.write(SaveSlots.AUTOSAVE if autosave else slot,capture_progress(),valid_saved_progress)
 
-func valid_saved_progress(progress: Variant) -> bool:
+func valid_saved_progress(progress: Variant, allow_partner: bool = true) -> bool:
 	if not progress is Dictionary or not progress.get("day") is int or progress.day < 1:
 		return false
 	var position: Variant = progress.get("position", alien_home)
@@ -6912,8 +7093,32 @@ func valid_saved_progress(progress: Variant) -> bool:
 	if not progress.get("starter_home",true):
 		if progress.get("lot_level",0)!=0 or progress.get("lot_fixtures",0)!=0: return false
 	if not valid_house_account(progress) or not town_economy.valid_snapshot(progress.get("town_economy",{})): return false
+	var first_boxes: Variant = progress.get("first_day_boxes",FirstDay.UNAVAILABLE)
+	if not first_boxes is int or first_boxes not in range(FirstDay.UNAVAILABLE,FirstDay.ALL_BOXES+1): return false
+	if first_boxes>=0 and not progress.get("starter_home",true): return false
+	if not southside.valid_snapshot(progress.get("southside",{}),progress.day): return false
 	if not shop_life.valid_snapshot(progress.get("shop_life",{}),progress.day): return false
 	if not town_activities.valid_snapshot(progress.get("town_activities",{}),progress.day): return false
+	if not resident_life.valid_snapshot(progress.get("resident_life",{}),progress.day): return false
+	if not street_scenes.valid_snapshot(progress.get("street_scenes",{}),progress.day): return false
+	var link_progress: Variant = progress.get("partner_pod_quest",{})
+	if not pod_link.valid_snapshot(link_progress,progress.get("coop_player_two")): return false
+	var visiting_pod: Variant = progress.get("visiting_linked_pod",false)
+	if not visiting_pod is bool or (visiting_pod and (not progress.get("inside_escape_pod",false)
+		or link_progress.get("step")!=pod_link.Step.LINKED)): return false
+	if not plaza_market_story.valid_snapshot(progress.get("plaza_market_story",{}),progress.day): return false
+	if not town_legacy.valid_snapshot(progress.get("town_legacy",{}),progress.day): return false
+	if not HistoricOldTown.valid_flags(progress.get("old_town_flags",0)): return false
+	var old_town_relic: Variant = progress.get("old_town_relic",0)
+	if not old_town_relic is int or old_town_relic not in HistoricOldTown.Relic.values(): return false
+	for field in ["old_town_inn","old_town_clock_job"]:
+		var step: Variant = progress.get(field,0)
+		if not step is int or step not in range(4): return false
+	if not odd_jobs.valid_snapshot(progress.get("odd_jobs",{}),progress.day,progress.get("wet_boots",0)): return false
+	if not yard_sales.valid_snapshot(progress.get("yard_sales",{}),progress.day): return false
+	var saved_auction: Variant = progress.get("auction",{})
+	if not auction.valid_snapshot(saved_auction,progress.day): return false
+	if not town_purchases.valid_snapshot(progress.get("town_purchases",{}),progress.day,saved_auction.get("deeds",0)): return false
 	if not adventure.valid_snapshot(progress.get("adventure",{})): return false
 	if not technology.goals.valid_snapshot(progress.get("pda_goals",{})): return false
 	if not bog_town.valid_witness(progress.get("graywater_witness",{}),progress.day): return false
@@ -6955,8 +7160,15 @@ func valid_saved_progress(progress: Variant) -> bool:
 	for field in ["bed_index", "rug_index", "canvas_index"]:
 		if progress.get(field, 0) < 0 or progress.get(field, 0) >= interior_palette.size():
 			return false
+	if progress.has("coop_player_two"):
+		var partner: Variant = progress.coop_player_two
+		if not allow_partner or not partner is Dictionary or not partner.get("lot") is int \
+			or partner.lot not in range(LanCoop.Lots.SITES.size()) or not partner.get("landed") is bool:
+			return false
+		if not valid_saved_progress(partner.get("character"),false) or partner.character.day>progress.day:
+			return false
 	var offer_index: int = progress.get("hat_offer", 0)
-	return offer_index >= 0 and offer_index < hat_names.size()
+	return offer_index >= 0 and offer_index < pod_link.HAT
 
 var load_menu: Control
 
@@ -6964,7 +7176,16 @@ func setup_options_menu(root: Control):
 	options_file.load(OPTIONS_PATH)
 	autosave_enabled = bool(options_file.get_value("options","sleep_autosave",true))
 	set_joystick_size(clampi(int(options_file.get_value("options","joystick_size",1)),0,STICK_SIZES.size()-1))
-	set_master_volume(clampf(float(options_file.get_value("options","master_volume",1.0)),0.0,1.0))
+	var defaults := [1.0] + Soundscape.DEFAULT_LEVELS
+	for i in range(MIX_KEYS.size()):
+		var level := float(options_file.get_value("options", MIX_KEYS[i], defaults[i]))
+		mix_levels.append(clampf(level, 0.0, 1.0) if is_finite(level) else defaults[i])
+		apply_mix_level(i)
+	mix_save_timer = Timer.new()
+	mix_save_timer.one_shot = true
+	mix_save_timer.wait_time = .35
+	mix_save_timer.timeout.connect(func(): options_file.save(OPTIONS_PATH))
+	add_child(mix_save_timer)
 	options_menu = OptionsMenu.new()
 	root.add_child(options_menu)
 	options_menu.build()
@@ -6975,16 +7196,19 @@ func setup_options_menu(root: Control):
 	options_menu.autosave_changed.connect(func(enabled: bool):
 		autosave_enabled = enabled
 		write_option("sleep_autosave",enabled))
-	options_menu.volume_changed.connect(func(value: float):
-		set_master_volume(value)
-		write_option("master_volume",value))
+	options_menu.volume_changed.connect(func(index: int, value: float):
+		mix_levels[index] = value
+		apply_mix_level(index)
+		options_file.set_value("options", MIX_KEYS[index], value)
+		mix_save_timer.start())
+	options_menu.station_changed.connect(func(index: int): soundscape.set_station(index))
 
-func show_options():
+func show_options(tab: String = "Game"):
 	stop_player_input()
 	settings_panel.hide()
 	bus_picker.hide()
 	appearance_menu.hide()
-	options_menu.open(stick_size_index,autosave_enabled,db_to_linear(AudioServer.get_bus_volume_db(0)))
+	options_menu.open(stick_size_index,autosave_enabled,mix_levels,tab)
 
 func set_joystick_size(index: int):
 	stick_size_index = index
@@ -6999,8 +7223,17 @@ func set_joystick_size(index: int):
 	stick_thumb.set_corner_radius_all(ceili(stick_knob.size.x/2.0))
 	stop_player_input()
 
-func set_master_volume(value: float):
-	AudioServer.set_bus_volume_db(0,linear_to_db(maxf(value,.0001)))
+func apply_mix_level(index: int):
+	if index == 0:
+		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(mix_levels[0], .0001)))
+		AudioServer.set_bus_mute(0, mix_levels[0] <= 0.0)
+	else:
+		Soundscape.set_level(index - 1, mix_levels[index])
+
+func flush_mix_options():
+	if is_instance_valid(mix_save_timer) and not mix_save_timer.is_stopped():
+		mix_save_timer.stop()
+		options_file.save(OPTIONS_PATH)
 
 func write_option(key: String, value: Variant):
 	options_file.set_value("options",key,value)
@@ -7016,9 +7249,17 @@ func setup_load_menu(root: Control):
 	load_menu.new_game_requested.connect(start_new_game)
 
 func show_load_history():
+	if lan_coop.is_guest():
+		settings_panel.hide()
+		show_notice("Leave co-op to load your solo game")
+		return
 	open_save_menu(false)
 
 func show_manual_save():
+	if lan_coop.is_guest():
+		settings_panel.hide()
+		lan_coop.request_save()
+		return
 	open_save_menu(true)
 
 func open_save_menu(writing: bool):
@@ -7038,6 +7279,8 @@ func apply_manual_save(slot: int):
 		load_menu.save_failed()
 
 func apply_save_menu_choice(progress: Dictionary):
+	if lan_coop.is_guest(): return
+	lan_coop.before_load()
 	load_menu.hide()
 	reset_for_load()
 	restore_progress(progress)
@@ -7056,6 +7299,7 @@ func load_progress() -> bool:
 
 # Leave active gameplay modes without replacing the neighborhood scene.
 func reset_for_load():
+	world_cutscenes.reset()
 	disguise.reset()
 	area51.reset()
 	escape_pod.reset()
@@ -7108,6 +7352,12 @@ func reset_for_load():
 	door_delay = 1.0
 
 func restore_progress(progress: Dictionary):
+	coop_player_two = progress.get("coop_player_two",{}).duplicate(true)
+	pod_link.restore(progress.get("partner_pod_quest",{}))
+	if not coop_player_two.is_empty():
+		lan_coop.lots.show_other(coop_player_two.lot,lan_coop.lots.property(coop_player_two.character))
+	else:
+		lan_coop.lots.hide_other()
 	var values := save_defaults.duplicate(true)
 	values.merge(progress.duplicate(true), true)
 	for field in SAVE_FIELDS:
@@ -7119,6 +7369,7 @@ func restore_progress(progress: Dictionary):
 			set(field, values[field])
 	discovered_bus_stops |= STARTER_BUS_STOPS
 	starter_home = progress.get("starter_home",true)
+	first_day.restore(progress.get("first_day_boxes",FirstDay.UNAVAILABLE if starter_home else FirstDay.AVAILABLE))
 	escape_pod.return_legacy_supplies(progress.get("pod_storage",{}))
 	escape_pod.sync_surface()
 	var introduction: int = progress.get("house_co_intro",HouseCoOwner.Introduction.NONE)
@@ -7128,7 +7379,8 @@ func restore_progress(progress: Dictionary):
 	town_economy.restore(progress.get("town_economy",{}))
 	adventure.restore(progress.get("adventure",{}))
 	technology.robot.reset()
-	technology.goals.restore(progress.get("pda_goals",{}))
+	var legacy_legend_ids := progress.has("town_legacy") and not progress.has("resident_life")
+	technology.goals.restore(progress.get("pda_goals",{}),legacy_legend_ids)
 	bog_town.restore_witness(progress.get("graywater_witness",{}),adventure.casebook.done(adventure.casebook.graywater_case))
 	neith.restore(progress.get("neith_network",{}))
 	area51.diversion_day = progress.get("area51_diversion_day",0)
@@ -7136,10 +7388,26 @@ func restore_progress(progress: Dictionary):
 	area51.fog_known = progress.get("area51_fog_known",false)
 	area51.task_force.grace = progress.get("area51_grace",0.0)
 	area51.task_force.restore_case(progress.get("area51_case",{}))
+	southside.restore(progress.get("southside",{}))
 	shop_life.restore(progress.get("shop_life",{}))
 	town_activities.restore(progress.get("town_activities",{}))
+	resident_life.restore(progress.get("resident_life",{}))
+	street_scenes.restore(progress.get("street_scenes",{}))
+	plaza_market_story.restore(progress.get("plaza_market_story",{}))
+	town_legacy.restore(progress.get("town_legacy",{}))
+	old_town.flags = progress.get("old_town_flags",0)
+	old_town.relic = progress.get("old_town_relic",0)
+	old_town.inn_job = progress.get("old_town_inn",0)
+	old_town.clock_job = progress.get("old_town_clock_job",0)
+	odd_jobs.restore(progress.get("odd_jobs",{}))
+	yard_sales.restore(progress.get("yard_sales",{}))
+	auction.restore(progress.get("auction",{}))
+	town_purchases.restore(progress.get("town_purchases",{}))
+	refresh_season()
+	dock_day = -1
 	restore_house_account(progress)
 	weekly_market.update()
+	plaza_market_story.update_view()
 	plaza_merchant.update()
 	lot.restore(progress.get("lot_fixtures",0))
 	northside.reset()
@@ -7175,7 +7443,7 @@ func restore_progress(progress: Dictionary):
 	if position.z<=NorthsideCliffs.DROP_LINE and absf(position.x)<55.0:
 		position.z = NorthsideCliffs.DROP_LINE+2.0
 	var home_bounds := lot.footprint()
-	if not starter_home and position.distance_to(EscapePod.HOLE)<1.5: position = EscapePod.EXIT
+	if not starter_home and position.distance_to(escape_pod.hole())<1.5: position = escape_pod.surface_exit()
 	if starter_home and home_bounds.grow(.15).has_point(Vector2(position.x,position.z)):
 		position = Vector3(home_bounds.get_center().x,0,home_bounds.end.y+1.25)
 	if OuterAreas.in_district_water(position):
@@ -7193,6 +7461,8 @@ func restore_progress(progress: Dictionary):
 	if CommunityPlaza.AREA.has_point(Vector2(position.x,position.z)) and world_blocked(position,Vector3.INF):
 		var clear_plaza := clear_item_position(position)
 		position = clear_plaza if clear_plaza.is_finite() else Vector3(4,0,67.8)
+	if AuctionDistrict.GROUNDS.has_point(Vector2(position.x,position.z)) and world_blocked(position,Vector3.INF):
+		position = business_doorstep(AUCTION_HOUSE)
 	if land_layout<5 and world_blocked(position,Vector3.INF):
 		if WestwoodMarket.AREA.has_point(Vector2(position.x,position.z)):
 			position = WestwoodMarket.EXIT_AT
@@ -7210,6 +7480,11 @@ func restore_progress(progress: Dictionary):
 			if position.distance_squared_to(old_doorstep)<.01:
 				position = business_doorstep(shop)
 				break
+	if Southside.AREA.has_point(Vector2(position.x,position.z)) and world_blocked(position,Vector3.INF):
+		position = southside.nav.get_point_position(southside.nav.get_closest_point(position))
+	if land_layout<8 and expansion_area==0 and world_blocked(position,Vector3.INF):
+		var clear_old_town := clear_item_position(position)
+		position = clear_old_town if clear_old_town.is_finite() else WestDistricts.HISTORY_DESK
 	if WestDistricts.in_quarry_cut(position): position.y = ground_height(position)
 	if OuterAreas.is_forest(position) and world_blocked(position,Vector3.INF):
 		var clearing := clear_item_position(position)
@@ -7224,7 +7499,7 @@ func restore_progress(progress: Dictionary):
 	elif jail_release_day>day:
 		enter_jail_room()
 	elif progress.get("inside_escape_pod",false):
-		escape_pod.enter()
+		escape_pod.enter(EscapePod.HATCH,progress.get("visiting_linked_pod",false))
 	else:
 		follow_player(0.0)
 	collision_cooldown = 10
@@ -7240,6 +7515,7 @@ func restore_progress(progress: Dictionary):
 	update_daylight()
 	recycle_notice = "Saved game loaded"
 	recycle_notice_time = 5
+	lan_coop.sync_offline_resident()
 
 func nearest_clear_bog_position(position: Vector3) -> Vector3:
 	for distance in [1.0,2.5,4.0,5.5,7.0]:
@@ -7251,14 +7527,16 @@ func nearest_clear_bog_position(position: Vector3) -> Vector3:
 				return spot
 	return Vector3(138,0,-90)
 
-func _exit_tree():
-	if not wildlife_loading.is_empty():
-		# Release a resource request when the window closes during background loading.
-		ResourceLoader.load_threaded_get(wildlife_loading)
-		wildlife_loading = ""
-
 func _notification(what: int):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:
+		flush_mix_options()
+		if save_ready and lan_coop.playing() and not lan_coop.is_guest(): save_progress(true)
 		save_ready = false
+	elif what==NOTIFICATION_APPLICATION_PAUSED:
+		flush_mix_options()
+		if is_instance_valid(soundscape): soundscape.set_backgrounded(true)
+		if save_ready and lan_coop.playing() and not lan_coop.is_guest(): save_progress(true)
+	elif what==NOTIFICATION_APPLICATION_RESUMED:
+		if is_instance_valid(soundscape): soundscape.set_backgrounded(false)
 	elif what==NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(stick_knob):
 		stop_player_input()

@@ -94,6 +94,10 @@ func setup(game: Node3D, root: Control):
 	photo_button = add_button(controls,"Photo",func(): world.town_activities.show_hunt())
 	quests_button = add_button(controls,"Quests",func(): world.technology.show_quest_routes())
 	firmware_button = add_button(controls,"Firmware",func(): world.technology.show_firmware())
+	var neighborhood := HBoxContainer.new()
+	quest.add_child(neighborhood)
+	add_button(neighborhood,"Town reputation",show_reputation)
+
 
 	var route_column := add_card_column(root,Control.PRESET_TOP_LEFT)
 	var hud: Control = world.town_hud
@@ -277,3 +281,16 @@ func map_next():
 	var goals = world.technology.goals
 	goals.map_objective(goals.current_objective())
 	clear()
+
+func show_reputation():
+	var ui = world.technology
+	var life = world.resident_life
+	var area: int = life.Reputation.area_at(world.alien.position)
+	var title: String = life.Reputation.area_name(area)
+	var score: int = life.reputation()
+	var pending: int = life.neighborhood_reputation.awaiting(area)
+	var standing := "Trusted neighbor" if score>=6 else ("Familiar face" if score>=2 else "New here")
+	var words := "Wave to say hello. When a neighbor stops, tap Talk. Try helping Ellis or recycling once a day. Word spreads overnight."
+	if pending>0: words += "\nWord about your help is spreading (+%d tomorrow)." % pending
+	ui.open_panel("Neighborhood reputation","%s • %s • %d / %d" % [title,standing,score,life.MAX_REPUTATION],words,true)
+	ui.add_choice("Close",ui.close_panel)

@@ -1,6 +1,7 @@
 extends RefCounted
 
-const OLD_TOWN := Rect2(-233,-116,79,75)
+const OldTownArt := preload("res://OldTownArt.gd")
+const OLD_TOWN := OldTownArt.AREA
 const RUINS := Rect2(-145,-179,70,54)
 const CEMETERY := Rect2(-246,18,66,50)
 const QUARRY := Rect2(-114,93,73,76)
@@ -16,7 +17,6 @@ const MINE_DOOR := Vector3(-72.5,-9.6,131.8)
 const MINE_EXIT := MINE_DOOR+Vector3(0,0,2.1)
 const SERVICE_HATCH := Vector3(-43.6,0,113.6)
 const HISTORY_DESK := Vector3(-227,0,-56.6)
-const HISTORY_STOPS := [Vector3(-233,0,-58.0),Vector3(-213.4,0,-61.8),Vector3(-201.0,0,-47.0)]
 const RUIN_COURTS := [Vector3(-131,0,-150),Vector3(-120,0,-173),Vector3(-82,0,-157)]
 const QUARRY_APPROACH := [
 	Vector3(-77,0,87.36), Vector3(-80.9,0,87.36), Vector3(-81.1,0,90.5),
@@ -33,9 +33,10 @@ const STONE := Color("#93897c")
 const IRON := Color("#414c49")
 const EARTH := Color("#bb986d")
 const NAMES := ["Historic Old Town","Overgrown Ruins","Cemetery","Quarry"]
-const MAP_POSITIONS := [Vector3(-196,8,-79),Vector3(-110,8,-153),Vector3(-213,8,40),Vector3(-77,8,132)]
+const MAP_POSITIONS := [Vector3(-216,8,-76),Vector3(-110,8,-153),Vector3(-213,8,40),Vector3(-77,8,132)]
 
 var streets: Dictionary = {}
+var old_town := OldTownArt.new()
 
 static func area_index(at: Vector3) -> int:
 	var point := Vector2(at.x,at.z)
@@ -93,80 +94,10 @@ func build(world: Node3D, westwood: Curve3D, market: Curve3D, southside: Curve3D
 		world.box(Vector3(x,.80,channel),Vector3(.16,.17,10.4),IRON)
 		for step in range(-4,5,2):
 			world.box(Vector3(x,.53,channel+step),Vector3(.16,.64,.16),STONE)
-	old_town(world)
+	old_town.build(world,streets.old_town)
 	ruins(world)
 	cemetery(world)
 	quarry(world)
-
-func old_town(world: Node3D):
-	var colors := [Color("#a97055"),Color("#d2b89b"),Color("#8a9990"),Color("#c39170"),Color("#aea080")]
-	var street_z := -79.0
-	world.landscape.walk(world,craft_street([Vector3(-229,0,-90.9),Vector3(-198,0,-90.9),Vector3(-188,0,-86),Vector3(-181,0,-84.7)]).get_baked_points(),.94,.100)
-	world.landscape.walk(world,PackedVector3Array([Vector3(-192,0,street_z-5.7),Vector3(-154,0,street_z-5.7)]),1.21,.099)
-	world.landscape.walk(world,PackedVector3Array([Vector3(-192,0,street_z+5.9),Vector3(-157,0,street_z+5.9)]),1.08,.097)
-	for i in range(5):
-		var x := -224.0+i*13.8
-		var z := -97.5 if i<3 else -94.5
-		var color: Color = colors[i]
-		var addr := Vector3(x,0,z)
-		world.box(addr+Vector3(0,.032,0),Vector3(12.5,.13,13.6),Color("#9eab82"))
-		var house := Vector3(x,0,z)
-		var wall: MeshInstance3D = world.box(house+Vector3(0,1.78,0),Vector3(8.7,3.56,6.4),color)
-		wall.material_override = world.district_art.surface("brick" if i%2==0 else "siding",color)
-		world.district_art.gable(world,world,house+Vector3(0,4.12,0),Vector3(7.2,1.58,9.35),Color("#5b5655")).rotation.y = PI*.5
-		world.district_art.door(world,world,house+Vector3(.0,1.10,3.20),Color("#53655b"))
-		world.box(house+Vector3(2.75,4.20,-1.65),Vector3(.69,2.06,.84),color.darkened(.18))
-		for side in [-1.0,1.0]:
-			world.district_art.window(world,world,house+Vector3(side*2.65,1.79,3.21),Vector2(1.32,1.49))
-		var walk := Vector3(x,0,-85.1 if x>-195.0 else -90.9)
-		world.landscape.walk(world,PackedVector3Array([house+Vector3(0,0,3.31),walk]),.67,.117)
-		world.add_household(PackedVector3Array([house+Vector3(0,0,3.47),walk,walk+Vector3(4.0,0,0),walk]),color.darkened(.17))
-
-	var square := Vector3(-222,0,-64)
-	world.box(square+Vector3(0,.060,0),Vector3(33, .18,26),Color("#b4a88c")).material_override = world.district_art.surface("concrete",Color("#b4a88c"))
-	for i in range(9):
-		world.box(square+Vector3(-15.0+i*3.75,.151,0),Vector3(.042,.010,24),Color("#9b9078")).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var hall := square+Vector3(-5,0,1)
-	world.box(hall+Vector3(0,2.25,0),Vector3(12.0,4.5,8.2),Color("#9c6450")).material_override = world.district_art.surface("brick",Color("#9c6450"))
-	world.district_art.gable(world,world,hall+Vector3(0,5.2,0),Vector3(9.0,1.57,12.6),Color("#586057")).rotation.y = PI*.5
-	world.box(hall+Vector3(0,5.71,1.2),Vector3(3.1,4.5,3.0),Color("#d6bd96"))
-	world.district_art.gable(world,world,hall+Vector3(0,8.41,1.2),Vector3(3.7,1.33,3.6),Color("#4a625d"))
-	world.district_art.door(world,world,hall+Vector3(0,1.10,4.13),Color("#6b4c40"))
-	for x in [-3.4,3.4]:
-		world.district_art.window(world,world,hall+Vector3(x,2.28,4.16),Vector2(1.76,2.80))
-	world.district_art.paint_sign(world,"HISTORY HALL",hall+Vector3(0,3.49,4.23),38,Color("#fbdfa6"))
-	world.district_art.paint_sign(world,"XII",hall+Vector3(0,6.89,2.73),46,Color("#544c46"))
-	var well := square+Vector3(7,0,1)
-	make_cylinder(world,well+Vector3(0,.37,0),1.14,.74,STONE)
-	make_cylinder(world,well+Vector3(0,.77,0),1.24,.11,Color("#c5bba2"))
-	make_cylinder(world,well+Vector3(0,.83,0),.88,.026,Color("#426f72"))
-	for corner in [Vector3(-233,0,-72),Vector3(-208,0,-73),Vector3(-208,0,-53),Vector3(-235,0,-54),Vector3(-182,0,-69)]:
-		world.community_lamp(corner)
-	world.landscape.walk(world,PackedVector3Array([Vector3(-207,0,-64),Vector3(-199.9,0,-64)]),1.12,.092)
-	world.landscape.walk(world,PackedVector3Array([Vector3(-193.5,0,-64),Vector3(-189,0,-68),Vector3(-178,0,-73.1)]),.88,.094)
-	world.destination_sign("HISTORIC OLD TOWN",Vector3(-202,1.85,-52),44)
-	world.destination_sign("HISTORY HALL & SQUARE ←",Vector3(-190,1.52,-71),34)
-	var archive_walk := craft_street([Vector3(-199.7,0,-64),Vector3(-206,0,-60),Vector3(-213,0,-55),
-		Vector3(-227,0,-54.3),Vector3(-233,0,-56.8)])
-	world.landscape.walk(world,archive_walk.get_baked_points(),1.02,.194)
-	world.landscape.walk(world,craft_street([Vector3(-206,0,-59.1),Vector3(-204,0,-53),HISTORY_STOPS[2]]).get_baked_points(),.88,.106)
-	wayfinding(world,Vector3(-207.8,0,-56.25),"Heritage trail")
-	wayfinding(world,Vector3(-202.2,0,-49.1),"Bridge overlook")
-	for x in [-231.8,-219.4]:
-		var booth := Vector3(x,0,-72.5)
-		world.box(booth+Vector3(0,.52,0),Vector3(2.46,.88,.72),Color("#8b634e"))
-		for side in [-1.0,1.0]:
-			world.box(booth+Vector3(side*1.02,1.31,-.31),Vector3(.15,1.90,.15),IRON)
-		for stripe in range(7):
-			world.box(booth+Vector3((stripe-3)*.36,2.22,0),Vector3(.37,.12,1.2),
-				Color("#b97d64") if stripe%2==0 else Color("#e5ceb0"))
-		world.imported_prop("survival-barrel-open",booth+Vector3(1.7,.13,.1),.69,world)
-	for at in [Vector3(-231,0,-54.9),Vector3(-216,0,-55.5),Vector3(-202.4,0,-45.2)]:
-		world.box(at+Vector3(0,.36,0),Vector3(2.11,.21,.65),Color("#ad8160"))
-		for side in [-1.0,1.0]:
-			world.box(at+Vector3(side*.73,.20,0),Vector3(.25,.40,.49),STONE)
-		world.community_lamp(at+Vector3(-1.8,0,0))
-
 
 func ruins(world: Node3D):
 	var path := craft_street(RUINS_TRAIL)

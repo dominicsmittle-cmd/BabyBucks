@@ -14,6 +14,10 @@ var water_surfaces: Array[ShaderMaterial] = []
 var last_light := 1.0
 var land_texture: ImageTexture
 var land_texture_extent := Vector2.ZERO
+var land_material: StandardMaterial3D
+var base_land_image: Image
+var season_textures: Dictionary = {}
+var last_season := -1
 
 func terrain_texture(width: float, depth: float) -> ImageTexture:
 	var extent := Vector2(width,depth)
@@ -40,9 +44,29 @@ func terrain_texture(width: float, depth: float) -> ImageTexture:
 			var light := wind*.065+grain*.037
 			tile.set_pixel(x,y,Color(grass.r+light,grass.g+light,grass.b+light))
 	tile.generate_mipmaps()
+	base_land_image = tile
+	season_textures.clear()
+	last_season = -1
 	land_texture = ImageTexture.create_from_image(tile)
 	land_texture_extent = extent
 	return land_texture
+
+func set_season(season: int):
+	if season==last_season: return
+	last_season = season
+	if season==0:
+		land_material.albedo_texture = land_texture
+		return
+	if not season_textures.has(season):
+		var image := base_land_image.duplicate() as Image
+		var tint: Color = [Color.WHITE,Color("#b1a06a"),Color("#bb8d57"),Color("#dce6e2")][season]
+		var amount: float = [0.0,.20,.53,.76][season]
+		for y in range(image.get_height()):
+			for x in range(image.get_width()):
+				image.set_pixel(x,y,image.get_pixel(x,y).lerp(tint,amount))
+		image.generate_mipmaps()
+		season_textures[season] = ImageTexture.create_from_image(image)
+	land_material.albedo_texture = season_textures[season]
 
 func paint_water(mesh: MeshInstance3D, shape: Vector4, marsh: bool = false, river: bool = false):
 	var material := ShaderMaterial.new()
@@ -104,8 +128,7 @@ func stitch_town(world: Node3D):
 	walk(world,OuterAreas.smooth_walk([Vector3(-88,0,1.8),Vector3(-89,0,-12),bank_trail_point(world,-89.0,1.0)]),.68)
 	walk(world,OuterAreas.smooth_walk([bank_trail_point(world,88.0,1.0),Vector3(91,0,-13),Vector3(91,0,-8),Vector3(92,0,1.6)]),.72)
 	walk(world,OuterAreas.smooth_walk([Vector3(-88,0,7.9),Vector3(-89,0,17),Vector3(-83,0,23),Vector3(-77,0,28)]),.87)
-	walk(world,OuterAreas.smooth_walk([Vector3(76,0,49),Vector3(80,0,64),Vector3(77,0,74),Vector3(72,0,76)]),.9)
-	for p in [bank_trail_point(world,-68.0,1.0)+Vector3(0,0,1.15),bank_trail_point(world,29.0,-1.0)+Vector3(0,0,-1.15),Vector3(-120,0,-62),Vector3(133,0,-78),Vector3(74,0,70),Vector3(-149,0,74)]:
+	for p in [bank_trail_point(world,-68.0,1.0)+Vector3(0,0,1.15),bank_trail_point(world,29.0,-1.0)+Vector3(0,0,-1.15),Vector3(-120,0,-62),Vector3(133,0,-78),Vector3(-149,0,74)]:
 		path_marker(world,p)
 	var patches: Array[Vector3] = []
 	for bank in [-1.0,1.0]:

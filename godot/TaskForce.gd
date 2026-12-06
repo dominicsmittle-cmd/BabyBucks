@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Motion := preload("res://ResidentMotion.gd")
+
 enum Role { INVESTIGATOR, FIELD_AGENT, SPECIALIST }
 
 class Unit:
@@ -319,6 +321,10 @@ func move_unit(unit: Unit, here: Vector3, delta: float):
 	if facing.length_squared()>.01:
 		unit.actor.rotation.y = lerp_angle(unit.actor.rotation.y,atan2(facing.x,facing.z),minf(delta*12.0,1.0))
 	world.animate_walking_pose(unit.actor,sin(world.clock*(12.0 if tracking else 7.0))*.62 if moved else 0.0)
+	var pose := Motion.Pose.IDLE
+	if not moved and unit.contact>.3: pose = Motion.Pose.RADIO if unit.role!=Role.FIELD_AGENT else Motion.Pose.LISTEN
+	Motion.set_pose(unit.actor,pose)
+	Motion.animate_mesh(unit.actor,world.clock,0.0 if moved else 1.0)
 	unit.lost_path = 0.0 if moved else unit.lost_path+delta
 	if not pursuing() and (heading.length()<.65 or unit.lost_path>1.5):
 		unit.wait += delta

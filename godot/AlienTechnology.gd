@@ -62,7 +62,7 @@ func setup(game: Node3D, root: Control):
 
 func field_safe() -> bool:
 	return (
-		not world.adventure.launch.visible and not world.disguise.charging() and not world.area51.cutscene.active() and world.area51.emergence<=0.0 and not world.area51.detained and not world.wall_map_open and not world.home_computer_open and not world.sleeping_transition and not world.forced_player_motion()
+		not world.world_cutscenes.active() and not world.adventure.launch.visible and not world.disguise.charging() and not world.area51.cutscene.active() and world.area51.emergence<=0.0 and not world.area51.detained and not world.wall_map_open and not world.home_computer_open and not world.sleeping_transition and not world.forced_player_motion()
 		and not world.jailed and not world.police_escort and not world.emergency_active
 		and not world.water.wet() and not world.water.in_recovery() and world.cliff_fall_elapsed<0.0
 		and world.player_stun.stun_left<=0.0
@@ -94,6 +94,7 @@ func show_quests():
 	var main := add_row()
 	add_choice("Ship parts",story.show_investigation,false,main)
 	add_choice("Side quests",story.show_side_stories,false,main)
+	add_choice("Southside jobs",world.southside.show_journal,false,main)
 	if world.area51.fog_known or world.neith.connected:
 		var stories := add_row()
 		if world.area51.fog_known:
@@ -155,6 +156,9 @@ func refresh_firmware_resources():
 func show_pack():
 	open_panel("Pack","","Fishing rod  %s\nFish  %d  •  Bait  %d\nPeanut butter bait  %d" %
 		["Packed" if world.fishing_pole else "None",world.fish_catch.size(),world.fishing_bait,world.peanut_butter_bait],true)
+	if world.pod_link.linked(): description.text += "\n"+world.pod_link.KEY_NAME
+	var relic: String = world.old_town.pack_item()
+	if not relic.is_empty(): description.text += "\n"+relic
 	if world.town_economy.outfits>0: add_choice("Owned outfits",world.town_economy.show_wardrobe)
 	add_choice("Back to Firmware",show_firmware)
 

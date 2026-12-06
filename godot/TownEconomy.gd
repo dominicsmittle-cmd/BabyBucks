@@ -4,6 +4,7 @@ const ROD_PRICE := 725
 const RETAIL_OUTFITS := 3
 const OUTFITS := [
 	["Dockworker blues",425,6,3],["Orchard workwear",525,2,7],["Old Town evening wear",700,4,4],["Harbor Signal Jacket",0,1,2],
+	["Nico’s brass-trim jacket",0,7,4],["Southside night shift",0,5,6],
 ]
 
 var world: Node3D
@@ -27,9 +28,12 @@ func spend(price: int) -> bool:
 	return true
 
 func outfit_colors(colors: Array) -> Array:
-	if outfit>=0:
-		colors[0] = OUTFITS[outfit][2]
-		colors[4] = OUTFITS[outfit][3]
+	return colors_for_outfit(colors,outfit)
+
+static func colors_for_outfit(colors: Array, equipped: int) -> Array:
+	if equipped in range(OUTFITS.size()):
+		colors[0] = OUTFITS[equipped][2]
+		colors[4] = OUTFITS[equipped][3]
 	return colors
 
 func show_wardrobe():

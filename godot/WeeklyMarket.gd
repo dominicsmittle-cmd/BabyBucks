@@ -13,23 +13,23 @@ const SHOPPER_START := [Vector3(17,0,62.8),Vector3(18,0,64.6),Vector3(19.4,0,66.
 
 var world: Node3D
 var stalls: Node3D
+var pavilion: Node3D
 var order_stall: Node3D
 var board_status: Label3D
 var shoppers: Array[Node3D] = []
-var coop_display := false
 
 func setup(game: Node3D):
 	world = game
 	board_status = Label3D.new()
 	world.add_child(board_status)
-	board_status.position = BOARD+Vector3(0,1.95,.86)
+	board_status.position = BOARD+Vector3(0,2.52,.86)
 	board_status.font_size = 32
 	board_status.pixel_size = .008
 	board_status.text = "COMMUNITY NOTICE BOARD"
 	stalls = Node3D.new()
 	stalls.name = "PlazaAwning"
 	world.add_child(stalls)
-	make_stall(BOOTH,Color("#347671"),"PLAZA PAVILION")
+	pavilion = make_stall(BOOTH,Color("#347671"),"PLAZA PAVILION")
 	order_stall = make_stall(ORDER_STALL,Color("#b46748"),"INFORMATION")
 	for i in range(SHOPPER_START.size()):
 		var person := Node3D.new()
@@ -70,6 +70,9 @@ func make_stall(at: Vector3, fabric: Color, words: String) -> Node3D:
 static func market_date(day: int) -> bool:
 	return day>=FIRST_DAY and posmod(day-FIRST_DAY,INTERVAL)==0
 
+static func first_market_on_or_after(day: int) -> int:
+	return maxi(FIRST_DAY,day+posmod(FIRST_DAY-day,INTERVAL))
+
 static func market_open_at(day: int, time: float) -> bool:
 	return market_date(day) and time>=OPEN and time<CLOSE
 
@@ -81,14 +84,13 @@ func booth_open() -> bool:
 
 func blocks_step(point: Vector2, previous: Vector2) -> bool:
 	if world==null or point.y<65.05 or point.y>66.65: return false
-	if not (stalls.visible if coop_display else booth_open()): return false
-	var has_order_stall := order_stall.visible if coop_display else is_open()
-	for at: Vector3 in [BOOTH,ORDER_STALL]:
-		if at==ORDER_STALL and not has_order_stall: continue
-		var center := Vector2(at.x,at.z+.06)
-		var counter := Rect2(center-COUNTER_HALF_SIZE,COUNTER_HALF_SIZE*2.0)
-		if counter.has_point(point) and not counter.has_point(previous): return true
-	return false
+	if not booth_open(): return false
+	return enters_counter(BOOTH,point,previous) or (is_open() and enters_counter(ORDER_STALL,point,previous))
+
+static func enters_counter(at: Vector3, point: Vector2, previous: Vector2) -> bool:
+	var center := Vector2(at.x,at.z+.06)
+	var counter := Rect2(center-COUNTER_HALF_SIZE,COUNTER_HALF_SIZE*2.0)
+	return counter.has_point(point) and not counter.has_point(previous)
 
 func update():
 	stalls.visible = booth_open()

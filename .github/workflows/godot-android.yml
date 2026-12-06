@@ -1,7 +1,9 @@
 name: Baby Bucks 3D Android APK
 on:
   push:
-    branches: [godot-3.0, living-neighborhood]
+    branches: [godot-3.0, living-neighborhood, feature/local-coop, feature/living-personalities, feature/dynamic-audio, integration/combined-town-preview]
+  pull_request:
+    branches: [living-neighborhood, integration/combined-town-preview]
   workflow_dispatch:
 jobs:
   export:
@@ -39,35 +41,10 @@ jobs:
           cp -R /tmp/city-kit/*/models/. godot/city_kit/
           cp /tmp/city-kit/*/LICENSE godot/city_kit/LICENSE.txt
           test "$(find godot/city_kit -name '*.glb' | wc -l)" -ge 129
-      - name: Extract uploaded Gobkit animated wildlife
-        run: |
-          command -v python3 >/dev/null 2>&1 || (apt-get update && apt-get install -y python3)
-          mkdir -p godot/visuals
-          python3 - <<'PY'
-          import pathlib, zipfile, re
-          wanted=set(['duck','corgi','goat','boar','marmot','beaver'])
-          for archive in pathlib.Path('.').glob('gobkit-*.zip'):
-              with zipfile.ZipFile(archive) as z:
-                  for entry in z.namelist():
-                      p=pathlib.PurePosixPath(entry)
-                      name=re.sub(r'[^a-z]', '', p.stem.lower())
-                      if p.suffix.lower()=='.glb' and name in wanted:
-                          data=z.read(entry)
-                          assert data[:4]==b'glTF'
-                          pathlib.Path('godot/visuals/gobkit-'+name+'.glb').write_bytes(data)
-                          wanted.remove(name)
-          assert not wanted, 'Missing models: '+str(wanted)
-          for archive in sorted(pathlib.Path(".").glob("gobkit-*animal*.zip")):
-              with zipfile.ZipFile(archive) as z:
-                  for entry in z.namelist():
-                      p=pathlib.PurePosixPath(entry)
-                      if p.suffix.lower() != ".glb": continue
-                      name=re.sub(r"[^a-z0-9]", "", p.stem.lower())
-                      dest=pathlib.Path("godot/visuals/wild-extra-"+name+".glb")
-                      if not dest.exists(): dest.write_bytes(z.read(entry))
-          PY
       - name: Prepare rigged Gobkit characters
-        run: python3 scripts/import_gobkit_characters.py
+        run: |
+          command -v python3 >/dev/null 2>&1 || (apt-get update && apt-get install -y python3) || exit 1
+          python3 scripts/import_gobkit_characters.py
       - name: Import furniture nature and survival props
         run: |
           python3 - <<'PY'
@@ -107,7 +84,7 @@ jobs:
           godot --headless --path godot --quit-after 120 > /tmp/baby-launch.log 2>&1 || { cat /tmp/baby-launch.log; exit 1; }
           cat /tmp/baby-launch.log
           if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/baby-launch.log; then exit 1; fi
-          for suite in gobkit_motion survival adventure local_coop; do
+          for suite in gobkit_motion survival adventure local_coop resident_life audio wildlife auction old_town; do
             log="/tmp/baby-$suite.log"
             timeout 120s godot --headless --path godot --script "$GITHUB_WORKSPACE/scripts/test_$suite.gd" > "$log" 2>&1 || { cat "$log"; exit 1; }
             cat "$log"

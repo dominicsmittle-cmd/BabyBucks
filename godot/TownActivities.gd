@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Motion := preload("res://ResidentMotion.gd")
+
 const Plaza := preload("res://CommunityPlaza.gd")
 const Catalog := preload("res://HouseCatalog.gd")
 const Fish := preload("res://FishingCatch.gd")
@@ -25,6 +27,7 @@ const MARKET_AT := [Vector3(-161,0,165.35),Vector3(-157,0,165.35)]
 const MARKET_NAMES := ["Bree’s Fish Swap","Wick’s Night Trades"]
 const MARKET_REWARDS := [[26,30,45],[55,60,70]]
 const KEYS := Vector3(3.4,.48,.9)
+const CUSTOMER_COUNTER := Vector3(1.16,0,.38)
 const COUNTER_STAND := Vector3(0,0,-.52)
 const CUSTOMER_NAMES := ["Ada","Cal","June"]
 const PORCH_NAMES := ["Mara","Eli"]
@@ -56,9 +59,14 @@ var world: Node3D
 var state := STATE_DEFAULTS.duplicate()
 var button: Button
 var action := Callable()
+var prompt_offered := false
+var prompt_key := ""
+var pressed_key := ""
+var press_started := false
 var owner: Node3D
 var dog: Node3D
-var dog_model: Node3D
+const WildlifeRig := preload("res://WildlifeRig.gd")
+var dog_model: WildlifeRig
 var grate: Node3D
 var relay_led: MeshInstance3D
 var bark: AudioStreamPlayer
@@ -85,22 +93,22 @@ func setup(game: Node3D, root: Control):
 	button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	button.position += Vector2(-271,-264)
 	button.size = Vector2(248,54)
+	button.button_down.connect(func():
+		press_started = true
+		pressed_key = prompt_key)
 	button.pressed.connect(func():
-		if button.visible and action.is_valid(): action.call())
+		var matches := not press_started or pressed_key == prompt_key
+		press_started = false
+		if matches and button.visible and action.is_valid(): action.call())
 	button.hide()
 
 	owner = person(world,OWNER,"Nora",Color("#b67f53"))
 	wave_target = label_at(owner,Vector3(0,2.7,0),"Over here!",32)
 	wave_target.hide()
 	dog = node_at(world,DOG_BANK)
-	dog_model = node_at(dog,Vector3.ZERO)
-	if not world.safe_static_model("gobkit-corgi",1.04,dog_model):
-		world.ball(Vector3(0,.35,0),Vector3(.49,.48,.82),Color("#c88349"),dog_model)
-		world.ball(Vector3(0,.55,.39),Vector3(.41,.41,.44),Color("#d99851"),dog_model)
-		for x in [-.16,.16]:
-			world.ball(Vector3(x,.75,.38),Vector3(.16,.31,.15),Color("#b97943"),dog_model)
-			for z in [-.28,.26]:
-				world.ball(Vector3(x,.15,z),Vector3(.13,.28,.14),Color("#f5e3c1"),dog_model)
+	dog_model = WildlifeRig.new()
+	dog.add_child(dog_model)
+	dog_model.build("corgi",0.0)
 	label_at(dog,Vector3(0,1.16,0),"Biscuit",30)
 	dog.hide()
 	grate = node_at(world,GRATE)
@@ -111,6 +119,7 @@ func setup(game: Node3D, root: Control):
 	relay_led = world.room_piece(grate,Vector3(.34,.17,.29),Vector3(.13,.06,.09),Color("#86ffe1"))
 	relay_led.hide()
 	bark = AudioStreamPlayer.new()
+	bark.bus = &"Sound Effects"
 	world.add_child(bark)
 	plain_bark = make_bark()
 	drain_echo = make_bark(true)
@@ -183,12 +192,22 @@ func town_ready() -> bool:
 		and not world.shop_life.panel.visible and not world.house_co_owner.panel.visible and not world.settings_panel.visible \
 		and world.escape_pod.crash_time<0.0
 
-func offer(words: String, callback: Callable):
+func offer(words: String, callback: Callable, key: String = ""):
+	prompt_offered = true
+	prompt_key = words if key.is_empty() else key
 	button.text = words
 	action = callback
 	button.show()
 
+func begin_prompt_frame():
+	prompt_offered = false
+
+func finish_prompt_frame():
+	if not prompt_offered: hide_prompt()
+
 func hide_prompt():
+	prompt_offered = false
+	press_started = false
 	button.hide()
 
 func hide_outdoor_actors():
@@ -197,10 +216,11 @@ func hide_outdoor_actors():
 	for stall in stalls: stall.hide()
 
 func tick(delta: float):
-	hide_prompt()
 	var outdoors: bool = world.technology.outdoor_safe() and world.alien.visible and world.escape_pod.crash_time<0.0
 	update_actors(delta,outdoors)
+	world.old_town.update_actors(delta,outdoors)
 	if not town_ready(): return
+	if world.town_purchases.offer_safe(self): return
 	if world.active_business==Shops.Venue.GAS:
 		tick_shift()
 	elif world.inside_mode:
@@ -210,6 +230,9 @@ func tick(delta: float):
 		tick_outdoors()
 
 func tick_outdoors():
+	if world.odd_jobs.offer_activity(self) or world.yard_sales.offer_activity(self) or world.town_legacy.offer_activity(self): return
+	if world.town_purchases.offer_activity(self): return
+	if world.old_town.offer_activity(self): return
 	if near(OWNER,2.4) and state.dog in [Dog.OFFER,Dog.REUNITE]:
 		offer("Talk to Nora" if state.dog==Dog.OFFER else "Bring Biscuit home",talk_to_owner)
 	elif state.dog==Dog.SEARCH and near(dog.position):
@@ -224,6 +247,8 @@ func tick_outdoors():
 		offer("Ask Casey about the compass",talk_to_casey)
 	elif near(hunt_board(),1.85):
 		offer("Weekly photo hunt",show_hunt)
+	elif world.plaza_market_story.offer_activity(self):
+		return
 	elif hunt_active() and near(hunt_target(),1.75):
 		offer("Check photo with robot",match_photo)
 	elif friend.visible and near(friend.position):
@@ -245,16 +270,17 @@ func update_actors(delta: float, outdoors: bool):
 	wave_target.visible = owner.visible and state.dog==Dog.OFFER and near(OWNER,8.5)
 	if wave_target.visible:
 		owner.rotation.y = atan2(world.alien.position.x-OWNER.x,world.alien.position.z-OWNER.z)
-		var arm := owner.get_node("RightArm") as Node3D
-		arm.rotation.x = -1.62+sin(world.clock*8.0)*.26
-	else:
-		owner.get_node("RightArm").rotation.x = 0.0
+	Motion.set_pose(owner,Motion.Pose.WAVE if wave_target.visible else Motion.Pose.IDLE)
+	world.sync_cozy_arms(owner)
+	Motion.animate_mesh(owner,world.clock,1.0 if wave_target.visible else 0.0)
 	neighbor.visible = outdoors and state.borrow!=Borrow.BORROWER
 	borrower.visible = outdoors and state.borrow==Borrow.BORROWER
 	dog.visible = outdoors and state.dog in [Dog.SEARCH,Dog.FOLLOW,Dog.REUNITE]
-	if dog.visible and state.dog in [Dog.FOLLOW,Dog.REUNITE]: follow_dog(delta)
+	if dog.visible and state.dog in [Dog.FOLLOW,Dog.REUNITE] and world.lan_coop.follows_local_dog():
+		follow_dog(delta)
 	elif state.dog==Dog.SEARCH:
 		dog.position = DOG_BANK
+		if dog.visible: dog_model.pose(delta,0.0,.30,0.0,0.0,false)
 	relay_led.visible = state.dog>=Dog.ECHO
 	for stall in stalls: stall.visible = outdoors and world.disguise.at_night()
 	var visitor_index := posmod(floori(float(world.day-1)/2.0),PORCH_NAMES.size())
@@ -275,14 +301,13 @@ func follow_dog(delta: float):
 		if regroup.is_finite(): dog.position = regroup
 		return
 	if direction.length()<1.25:
-		dog_model.position.y = 0.0
-		dog_model.rotation.z = 0.0
+		dog_model.pose(delta,0.0,0.0,0.0,0.0,false)
 		return
+	var before := dog.position
 	dog.position = world.solid_walk(dog.position,direction.limit_length(delta*5.25))
 	dog.position.y = world.ground_height(dog.position)
 	dog.rotation.y = lerp_angle(dog.rotation.y,atan2(direction.x,direction.z),minf(delta*12.0,1.0))
-	dog_model.position.y = absf(sin(world.clock*16.0))*.09
-	dog_model.rotation.z = sin(world.clock*16.0)*.09
+	dog_model.pose(delta,before.distance_to(dog.position)/maxf(.001,delta),0.0,0.0,0.0,false)
 
 func note(title: String, detail: String, words: String):
 	hide_prompt()
@@ -311,15 +336,19 @@ func talk_to_owner():
 			close())
 	elif state.dog==Dog.REUNITE and dog.position.distance_to(OWNER)<4.6:
 		state.dog = Dog.ECHO
-		world.recycling_cash += 4.0
-		note("Biscuit is home","Nora • +$4.00","Thank you! He’s been barking at that drain all week. Someone heard it bark back last night, too.")
-		choice("Check the drain after dusk",func():
-			state.echo_follow = true
-			world.technology.goals.track_quest(world.technology.goals.DOG_CASE)
-			close())
-		choice("Maybe later",close)
+		if not world.lan_coop.is_guest(): world.recycling_cash += 4.0
+		world.resident_life.credit_neighborhood(OWNER,2)
+		world.world_cutscenes.reunion(owner,show_drain_lead)
 	else:
 		world.show_notice("Give Biscuit a moment to catch up.")
+
+func show_drain_lead():
+	note("Biscuit is home","Nora • +$4.00","Someone heard the drain bark back last night. Try listening there after dusk.")
+	choice("Check the drain after dusk",func():
+		state.echo_follow = true
+		world.technology.goals.track_quest(world.technology.goals.DOG_CASE)
+		close())
+	choice("Maybe later",close)
 
 func find_dog():
 	if state.dog!=Dog.SEARCH or not near(dog.position): return
@@ -398,7 +427,7 @@ func update_shift_actors(delta: float):
 		if show_customer and not customer.visible: customer.position = Vector3(.8,0,3.45)
 		customer.visible = show_customer
 		if show_customer:
-			world.walk_npc(customer,Vector3(1.16,0,.38),delta,2.8)
+			world.walk_npc(customer,CUSTOMER_COUNTER,delta,2.8)
 	keys.visible = inside and state.shift==Shift.RETURN_KEYS
 
 func tick_shift():
@@ -441,8 +470,8 @@ func serve_coffee(correct: bool):
 	if state.shift!=Shift.COFFEE: return
 	state.coffee_tip = 75 if correct else 0
 	state.shift = Shift.KEYS
-	note("Ada","Order served","Perfect. Keep the change!" if correct else "I’ll take it this time, but I usually drink it plain.")
-	close_choice()
+	var line := "Ada: Perfect. Keep the change!" if correct else "Ada: I’ll take it this time, but I usually drink it plain."
+	world.world_cutscenes.handoff(world.WorldCutscenes.Prop.COFFEE,customers[0],line,CUSTOMER_COUNTER)
 
 func return_keys():
 	if state.shift!=Shift.RETURN_KEYS: return
@@ -456,7 +485,8 @@ func finish_shift(tab: bool):
 	state.shift = Shift.PAID
 	state.shift_day = world.day
 	var pay: float = (500+int(state.coffee_tip))/100.0
-	world.recycling_cash += pay
+	if not world.lan_coop.is_guest(): world.recycling_cash += pay
+	world.resident_life.credit_neighborhood(world.shop_home[0],2)
 	note("Tom","Shift complete • +$%.2f" % pay,"I’m back. Thanks for handling the counter. Here’s your pay and Ada’s tip." if state.coffee_tip>0 else "I’m back. Thanks for handling the counter. Here’s your pay.")
 	close_choice()
 
@@ -492,9 +522,13 @@ func finish_borrow(clear_up: bool):
 	if state.borrow!=Borrow.RETURN: return
 	state.borrow = Borrow.DONE
 	state.borrow_truth = clear_up
-	world.recycling_cash += 2.0
-	note("Mae","Compass returned • +$2.00","I’ll tell Casey I got it back. Now I know whose hello I missed, too." if clear_up else "I’m just glad it found its way home. I’ll put this toward your next bus fare.")
-	close_choice()
+	if not world.lan_coop.is_guest(): world.recycling_cash += 2.0
+	world.resident_life.credit_neighborhood(BORROW_START,2)
+	if world.technology.outdoor_safe() and near(BORROW_START):
+		var line := "Mae: I’ll tell Casey I got it back. Now I know whose hello I missed, too." if clear_up else "Mae: I’m glad it found its way home. Here’s $2 for your next bus fare."
+		world.world_cutscenes.handoff(world.WorldCutscenes.Prop.COMPASS,neighbor,line)
+	else:
+		close()
 
 func porch_position() -> Vector3:
 	return world.lot.center+Vector3(-1.24,0,world.tent_footprint.end.y-world.lot.center.z+1.05)
@@ -760,8 +794,10 @@ func match_photo():
 	if state.hunt_step<3:
 		show_hunt()
 		return
-	state.hunt_prizes += 1
-	state.hunt_display = true
+	if not world.lan_coop.is_guest():
+		state.hunt_prizes += 1
+		state.hunt_display = true
+		world.resident_life.credit_neighborhood(hunt_board(),1)
 	world.lot.rebuild()
 	note("Photo set complete","Souvenir earned","Your robot made a little landmark plaque from this week’s photos. It’s on display inside your tent.")
 	close_choice()

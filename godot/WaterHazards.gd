@@ -8,13 +8,26 @@ const PADDLE_SPEED := 1.85
 const SWIM_TIME := 8.0
 const LAKE_DROP := 2.45
 const RECOVERY_FADE := 1.50
+const GATOR_ROUTES := [
+	[Vector3(108,0,-121),Vector3(103,0,-119),Vector3(96,0,-120),Vector3(103,0,-123)],
+	[Vector3(157,0,-124),Vector3(164,0,-127),Vector3(163,0,-135),Vector3(154,0,-130)],
+	[Vector3(187,0,-168),Vector3(193,0,-175),Vector3(193,0,-183.4),Vector3(185,0,-173)],
+	[Vector3(219,0,-163),Vector3(224,0,-162),Vector3(232,0,-160),Vector3(224,0,-167)],
+	[Vector3(96,0,-164),Vector3(92,0,-163),Vector3(86,0,-166),Vector3(93,0,-167)],
+]
+# Swim pace, crawl pace, basking time, and the distance each will investigate.
+const GATOR_TEMPERAMENTS := [
+	Vector4(1.32,.59,5.8,10.5), Vector4(1.16,.49,9.4,8.5),
+	Vector4(1.44,.66,3.8,11.5), Vector4(1.04,.52,12.4,7.5), Vector4(1.22,.56,7.1,9.1),
+]
 
 enum Phase { DRY, BOG, LAKE_SHALLOWS, RIVER_SLIP, CURRENT, SINKING, RESPAWNING }
-enum Cause { CURRENT, LAKE, ALLIGATOR }
+enum Cause { CURRENT, LAKE, ALLIGATOR, ALLIGATOR_BANK }
 const RECOVERY_MESSAGES := [
 	"You ran out of strength in the river.",
 	"You lost your footing past Maple Lake's shallows.",
 	"You were pulled under by an alligator in the bog.",
+	"An alligator caught you on the bank.",
 ]
 
 var world: Node3D
@@ -39,10 +52,10 @@ var sink_origin := Vector3.ZERO
 
 func setup(game: Node3D, hud: Control):
 	world = game
-	for config in [[1,3.45],[3,1.05]]:
+	for i in range(GATOR_ROUTES.size()):
 		var gator := Alligator.new()
 		world.add_child(gator)
-		gator.setup(world,Areas.BOG_POOLS[config[0]],config[1])
+		gator.setup(world,GATOR_ROUTES[i],GATOR_TEMPERAMENTS[i],float(i)*.20)
 		alligators.append(gator)
 
 	var ring := TorusMesh.new()
@@ -109,7 +122,7 @@ func in_recovery() -> bool:
 
 func location_label() -> String:
 	if in_current() or (phase==Phase.SINKING and cause==Cause.CURRENT): return "River current"
-	if phase==Phase.BOG or (phase==Phase.SINKING and cause==Cause.ALLIGATOR): return "Eastbank Bog"
+	if phase==Phase.BOG or (phase==Phase.SINKING and cause in [Cause.ALLIGATOR,Cause.ALLIGATOR_BANK]): return "Eastbank Bog"
 	return "Maple Lake"
 
 func walk_speed(base: float) -> float:
@@ -121,7 +134,8 @@ func river_channel(p: Vector3) -> bool:
 	return absf(p.z-world.river_z(p.x))<RIVER_WIDTH
 
 func river_entry(p: Vector3) -> bool:
-	return river_channel(p) and not world.bridge_lane(p,3.1) and not world.on_fishing_dock(p)
+	return river_channel(p) and not world.bridge_lane(p,3.1) and not world.on_fishing_dock(p) \
+		and not preload("res://OldTownArt.gd").FERRY_PIER.has_point(Vector2(p.x,p.z))
 
 func dry_river_bank(p: Vector3, side: float) -> Vector3:
 	var exit := Vector3(p.x,0,world.river_z(p.x)+side*(RIVER_WIDTH+.33))
@@ -143,17 +157,20 @@ func stage(next: Phase, text: String):
 	warning.show()
 	stamina.visible = next==Phase.CURRENT
 
-func update_alligators(delta: float):
+func update_alligators(delta: float, focus: Vector3, sight_range: float, players_exposed: bool):
 	var player: Vector3 = world.alien.position
 	gator_near = false
+	var vulnerable := players_exposed and not in_recovery() and not in_current() and not Areas.on_bog_boardwalk(player)
 	for gator in alligators:
-		if gator.position.distance_squared_to(player)>68.0*68.0: continue
-		var chasing := phase==Phase.BOG and Areas.in_bog_water(player)
-		if gator.step(delta,player,chasing):
+		if gator.gap(gator.position,focus)>sight_range: continue
+		if gator.step(delta,player,vulnerable):
 			attacker = gator
-			start_sinking(Cause.ALLIGATOR,"An alligator grabbed you!")
+			var reason := Cause.ALLIGATOR_BANK if gator.grab_on_land else Cause.ALLIGATOR
+			start_sinking(reason,"An alligator grabbed you on the bank!" if gator.grab_on_land else "An alligator grabbed you!")
 			return
-		gator_near = gator_near or (chasing and Areas.ellipse_contains(player,gator.pool) and gator.position.distance_squared_to(player)<Alligator.SIGHT_RANGE*Alligator.SIGHT_RANGE)
+		if gator.marked_player:
+			gator_near = true
+			if not Areas.in_bog_water(player): world.wildlife_notice("An alligator is watching you. Back away.")
 
 func update_footing(delta: float, walking: bool) -> bool:
 	var player: Node3D = world.alien
@@ -181,7 +198,7 @@ func update_footing(delta: float, walking: bool) -> bool:
 	phase_time += delta
 	player.position.y = -(.36 if bog else lerpf(.12,.40,depth/LAKE_DROP))*smoothstep(0.0,.27,phase_time)
 	if bog:
-		warning.text = "Alligator! Get to dry land!" if gator_near else "Bog • Wade to the boardwalk"
+		warning.text = "Alligator! Get to the boardwalk!" if gator_near else "Bog • Wade to the boardwalk"
 	else:
 		warning.text = "Maple Lake • Deep water ahead"
 	step_timer -= delta
@@ -245,9 +262,10 @@ func start_sinking(reason: Cause, message: String):
 	overlay_caption.text = ""
 	world.sleep_overlay.color.a = 0.0
 	world.sleep_overlay.show()
-	splash_at(sink_origin,1.48 if cause==Cause.ALLIGATOR else 1.25)
+	if cause!=Cause.ALLIGATOR_BANK: splash_at(sink_origin,1.48 if cause==Cause.ALLIGATOR else 1.25)
 
 func step_recovery(delta: float):
+	if not in_recovery(): return
 	phase_time += delta
 	if phase==Phase.RESPAWNING:
 		world.sleep_overlay.color.a = 1.0-smoothstep(.62,1.42,phase_time)
@@ -268,15 +286,16 @@ func step_recovery(delta: float):
 			player.rotation.z = -.36*sin(t*TAU)
 			pose_arms(-2.0+.59*sin(t*TAU*2.5),-2.0-.59*sin(t*TAU*2.5))
 			pose_legs(.73*sin(stumble*PI),-.52*sin(stumble*PI))
-		Cause.ALLIGATOR:
+		Cause.ALLIGATOR, Cause.ALLIGATOR_BANK:
+			var on_bank := cause==Cause.ALLIGATOR_BANK
 			var pull := smoothstep(.12,.72,t)
-			var away := Vector3(sin(attacker.rotation.y),0,cos(attacker.rotation.y))
-			player.position = sink_origin-away*pull*.92+Vector3(0,-.30*pull-1.74*under,0)
-			player.rotation.x = .43*sin(t*TAU*1.3)
-			player.rotation.z = .77*sin(t*PI*1.52)+.46*under
+			var roll := smoothstep(.12,.79,t)*TAU
+			var drop := -.08+sin(roll*.5)*.24 if on_bank else -.30*pull-1.74*under
+			player.position = sink_origin-attacker.heading*pull*(.49 if on_bank else .92)+Vector3(0,drop,0)
+			player.rotation.x = lerpf(0.0,PI*.5,smoothstep(0.0,.27,t)) if on_bank else .43*sin(t*TAU*1.3)
+			player.rotation.z = roll
 			pose_arms(-1.38-.82*sin(t*TAU*2.0),-1.38+.82*sin(t*TAU*2.0))
 			pose_legs(.48*sin(t*TAU*2.6),-.38*sin(t*TAU*2.6))
-			attacker.position -= away*delta*.69
 			attacker.animate_grab(t)
 		Cause.CURRENT:
 			var x: float = minf(sink_origin.x+phase_time*CURRENT_SPEED,world.MAP_HALF_WIDTH)
@@ -287,10 +306,10 @@ func step_recovery(delta: float):
 			var fade_stroke := sin(t*TAU*1.7)*(1.0-t)*.55
 			pose_arms(-1.34+fade_stroke,-1.34-fade_stroke)
 			pose_legs(fade_stroke*.3,-fade_stroke*.3)
-	if phase_time>=.64 and splash_time>=.54: splash_at(player.position,.65)
+	if cause!=Cause.ALLIGATOR_BANK and phase_time>=.64 and splash_time>=.54: splash_at(player.position,.65)
 	fade_splash(delta)
 	world.follow_player(delta)
-	world.sleep_overlay.color.a = smoothstep(.64,1.0,t)
+	world.sleep_overlay.color.a = smoothstep(.82 if cause==Cause.ALLIGATOR_BANK else .64,1.0,t)
 	if t>=1.0:
 		world.sleep_overlay.color.a = 1.0
 		reset()

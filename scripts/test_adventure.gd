@@ -11,6 +11,11 @@ const Signals := preload("res://SignalInvestigations.gd")
 const Cases := preload("res://FieldCases.gd")
 const Encounters := preload("res://QuestEncounters.gd")
 const Activities := preload("res://TownActivities.gd")
+const Calendar := preload("res://TownCalendar.gd")
+const Legacy := preload("res://TownLegacy.gd")
+const OddJobs := preload("res://OddJobs.gd")
+const WorldScenes := preload("res://WorldCutscenes.gd")
+const YardSales := preload("res://YardSales.gd")
 const Site := Adventure.Site
 const Part := Adventure.Part
 
@@ -33,6 +38,23 @@ func choose(label: String):
 			if check(not button.disabled,"Disabled story option: "+label): button.pressed.emit()
 			return
 	check(false,"Missing story option: "+label)
+
+func recover_with_scene(label: String, let_play: bool = false):
+	var camera_before: Transform3D = town.view_camera.transform
+	var zoom_before: float = town.view_camera.size
+	choose(label)
+	var scene: WorldScenes = town.world_cutscenes
+	if not check(scene.active() and scene.prop!=null,"Recovery did not stage a ship part: "+label): return
+	var at := scene.prop.position
+	town._process(.92)
+	check(scene.prop.position.distance_to(at)>.1 and town.view_camera.size<zoom_before,
+		"Recovery did not lift the part and move the camera")
+	if let_play:
+		town._process(4.0)
+	else:
+		scene.skip.pressed.emit()
+	check(not scene.active() and town.alien_hud.visible and town.view_camera.transform.is_equal_approx(camera_before)
+		and is_equal_approx(town.view_camera.size,zoom_before),"Recovery did not restore gameplay framing")
 
 func close_panel():
 	town.technology.close_panel()
@@ -67,12 +89,15 @@ func run():
 	town.set_process(false)
 	town.save_ready = false
 	town.escape_pod.reset()
+	town.alien.show()
 	town.starter_home = true
 	town.lot.rebuild()
 	town.day_time = 30.0
 	story = town.adventure
 
 	check_sites()
+	check_ship_lead_events()
+	check_event_cutscenes()
 	check_encounter_availability()
 	check_field_cases()
 	check_quarry_routes()
@@ -86,8 +111,13 @@ func run():
 	check_town_activities()
 	check_optional_stories()
 	check_ship_in_any_order()
+	check_extra_ship_parts()
 	check_orbit()
-	if failures==0: print("Ship investigations, town quests, Neith’s Undermarket, legacy saves, and playable orbit passed.")
+	check_ship_endings()
+	check_town_legacy()
+	check_odd_jobs()
+	check_yard_sales()
+	if failures==0: print("Ship event cutscenes, six components, launch, save migration, and town quests passed.")
 	quit(0 if failures==0 else 1)
 
 func check_sites():
@@ -135,8 +165,15 @@ func check_town_activities():
 	use_town_activity(Activities.GRATE,"Listen at the drain")
 	close_panel()
 	use_town_activity(Activities.OWNER,"Bring Biscuit home")
+	var scene: WorldScenes = town.world_cutscenes
+	check(scene.active() and not town.alien_hud.visible and not town.technology.panel.visible,
+		"Returning Biscuit skipped the reunion or left controls over the scene")
+	town._process(.85)
+	check(activities.dog.visible and scene.barked,"The reunion did not show Biscuit and play the bark")
+	scene.skip.pressed.emit()
+	scene.skip.pressed.emit()
 	choose("Check the drain after dusk")
-	check(town.recycling_cash==24.0,"Returning the dog did not pay Nora’s reward")
+	check(town.recycling_cash==24.0 and not scene.active(),"Skipping the reunion lost or duplicated Nora’s reward")
 	use_town_activity(Activities.GRATE,"Inspect the drain")
 	check(town.technology.title.text=="Come back after dusk","The echo was available before dusk")
 	close_panel()
@@ -187,7 +224,10 @@ func check_town_activities():
 	choose("Take the compass")
 	use_town_activity(Activities.BORROW_START,"Talk to Mae")
 	choose("Explain the mix-up")
-	check(goals.finished(goals.BORROWED_FACE) and activities.state.borrow_truth,"Mae did not remember the honest handoff")
+	check(scene.active() and scene.prop!=null,"Returning the compass did not stage a handoff")
+	town._process(4.0)
+	check(goals.finished(goals.BORROWED_FACE) and activities.state.borrow_truth and not town.technology.panel.visible,
+		"Mae forgot the honest handoff or opened an extra confirmation")
 	close_panel()
 
 	use_town_activity(activities.hunt_board(),"Weekly photo hunt")
@@ -211,10 +251,12 @@ func check_town_activities():
 	choose("Cover the counter")
 	use_town_activity(counter,"Serve Ada")
 	choose("Serve plain coffee")
-	close_panel()
+	check(scene.active() and scene.prop!=null,"Serving coffee did not stage a handoff")
 	var saved_shift: Dictionary = town.capture_progress()
 	check(town.valid_saved_progress(saved_shift),"The in-progress shift could not be saved")
 	restore_game(saved_shift)
+	check(not scene.active() and scene.prop==null and town.alien_hud.visible,
+		"Loading during the coffee handoff left the scene running")
 	town.enter_business_room(fuel)
 	use_town_activity(counter,"Serve Cal")
 	choose("Look by the seat")
@@ -618,8 +660,12 @@ func approach_main_mine():
 func start_field_case(index: int):
 	var scenes := story.casebook.encounters
 	if scenes.accepted(index): return
+	var day: int = town.day
 	var time: float = town.day_time
 	var rain: bool = town.rain_today
+	# Route tests enter the investigation after its town event.
+	if Adventure.LEAD_EVENTS.has(index) and not story.lead_available(index):
+		town.day = Adventure.LEAD_EVENTS[index].day+1
 	if index in [Encounters.BELL,Encounters.PAINTER]: town.day_time = 111.0
 	if index==Encounters.PICNIC: town.rain_today = true
 	if index==Encounters.RUNNER:
@@ -632,11 +678,123 @@ func start_field_case(index: int):
 		story.tick(3.0 if index==Encounters.FOG else .016)
 	if check(scenes.offered==index and story.action.visible,"Case opening was unreachable: "+str(index)):
 		story.action.pressed.emit()
+		story.tick(.05)
 		check(not scenes.accepted(index),"Viewing the opener started the quest before acceptance")
 		choose("I’ll help" if Encounters.STARTS[index].kind in ["person","runner"] else "Follow this lead")
 		check(scenes.accepted(index) and story.casebook.state(index).evidence==1,"The opening did not record the quest and its first clue")
+	town.day = day
 	town.day_time = time
 	town.rain_today = rain
+
+func check_ship_lead_events():
+	var fresh: Dictionary = town.capture_progress()
+	var scenes := story.casebook.encounters
+	var goals = town.technology.goals
+	var approach := [Site.CLIFF_RELAY,Site.BOG_PILINGS,Site.RUINS_VAULT]
+	var parts := [Part.ANTENNA,Part.RADIATOR,Part.COMPUTER]
+	check(scenes.available(Encounters.MARA),"The quarry starter disappeared behind the calendar")
+	town.teleport_player(town.PlazaMarketStory.BOARD_FRONT)
+	town._process(.016)
+	check(town.town_activities.button.text=="Read town notices","The event schedule was missing from the plaza board")
+	town.town_activities.button.pressed.emit()
+	check(town.technology.description.text.contains("Day 8") and town.technology.description.text.contains("Day 17"),
+		"The board did not post the opening dates")
+	choose("More town events")
+	check(town.technology.description.text.contains("Day 22") and town.technology.description.text.contains("Day 28"),
+		"The salvage and search events are missing from the calendar")
+	choose("Earlier events")
+	close_panel()
+	for i in range(parts.size()):
+		var part: int = parts[i]
+		var event: Dictionary = Adventure.LEAD_EVENTS[part]
+		town.day = event.day
+		town.day_time = event.time-.1
+		town.teleport_player(scenes.endpoint(part)+Vector3(.53,0,0))
+		story.tick(3.0)
+		check(not scenes.available(part) and scenes.offered!=part and not story.site_context(approach[i]),
+			"A lead or recovery route opened before its event: "+Adventure.PARTS[part])
+		story.casebook.start_from_encounter(part)
+		check(not goals.known(part),"A closed lead appeared on the quest table")
+		match part:
+			Part.ANTENNA: check(not scenes.actors[part].visible and not story.signals.relay_lamp.visible,"The ridge test appeared early")
+			Part.RADIATOR: check(not scenes.board_props[part].visible,"The ferry lantern lit early")
+			Part.COMPUTER: check(not scenes.anchors[part].visible,"The missing survey poster went up early")
+		town.day_time = event.time
+		story.tick(.016)
+		check(scenes.available(part) and story.site_context(approach[i]) and not goals.known(part),
+			"The event did not open an undiscovered route: "+Adventure.PARTS[part])
+		match part:
+			Part.ANTENNA: check(scenes.actors[part].visible and story.signals.relay_lamp.visible,"The ridge test left no visible lead")
+			Part.RADIATOR: check(scenes.board_props[part].visible and scenes.offered!=part,"The lantern skipped the fog approach")
+			Part.COMPUTER: check(scenes.anchors[part].visible,"The archive failed to post the survey lead")
+		town.apply_day_advance()
+		var after_event: Dictionary = town.capture_progress()
+		restore_game(after_event)
+		check(scenes.available(part) and not goals.known(part),"Missing an event or reloading hid the lead or started it automatically")
+		start_field_case(part)
+		close_panel()
+		check(goals.known(part),"The late event could not be initiated the next day")
+		restore_game(fresh)
+	var old: Dictionary = fresh.duplicate(true)
+	old.pda_goals.discovered = 1<<Part.COMPUTER
+	old.adventure.recovered = 1<<Part.ANTENNA
+	old.adventure.installed = 1<<Part.ANTENNA
+	old.adventure.clues = 1<<Site.BOG_FIRST_TAG
+	check(town.valid_saved_progress(old),"Earlier saves with part progress became invalid")
+	restore_game(old)
+	check(story.lead_available(Part.COMPUTER) and story.lead_available(Part.RADIATOR)
+		and story.installed==1<<Part.ANTENNA,"An existing lead, clue, or installation was lost before its new event date")
+	restore_game(fresh)
+
+func check_event_cutscenes():
+	var fresh: Dictionary = town.capture_progress()
+	var events := story.event_scenes
+	var camera := town.view_camera as Camera3D
+	var scene: WorldScenes = town.world_cutscenes
+	for part: int in Adventure.LEAD_EVENTS:
+		var event: Dictionary = Adventure.LEAD_EVENTS[part]
+		town.day = event.day
+		town.day_time = event.time-1.0
+		town.teleport_player(events.event_position(part,false))
+		town._process(.016)
+		check(not scene.active(),"A town event cutscene played before it opened")
+		town.day_time = event.time
+		town._process(.016)
+		if not check(scene.active() and scene.kind==WorldScenes.Scene.EVENT and scene.caption.text==event.name,
+			"Approaching an open event did not play its cutscene: "+event.name):
+			restore_game(fresh)
+			continue
+		var prior: Transform3D = scene.camera_start
+		var position: Vector3 = town.alien.position
+		var item_start := events.item.position
+		town._process(1.4)
+		check(not camera.transform.is_equal_approx(prior) and events.item.position.distance_to(item_start)>.2,
+			"The event did not animate its prop and stage a camera shot")
+		if part==Part.ANTENNA:
+			town._process(4.2)
+		else:
+			scene.skip.pressed.emit()
+		check(not scene.active() and events.stage_root==null and camera.transform.is_equal_approx(prior)
+			and town.alien.position==position,"The event did not restore gameplay after finishing")
+		var watched: Dictionary = town.capture_progress()
+		check(town.valid_saved_progress(watched),"A watched event failed save validation")
+		restore_game(watched)
+		check(events.seen&story.bit(part) and not events.try_play(false),"Reloading allowed a watched event to replay")
+		check(not town.technology.goals.known(town.technology.goals.part_quest(part)),
+			"Watching an event started a quest without inspecting the lead")
+		restore_game(fresh)
+	town.day = Adventure.LEAD_EVENTS[Part.ANTENNA].day
+	town.day_time = Adventure.LEAD_EVENTS[Part.ANTENNA].time-1.0
+	town.open_interior()
+	town.rest_at_home()
+	for i in range(60):
+		town._process(.1)
+		if scene.active(): break
+	check(scene.active() and not town.sleeping_transition and not town.sleep_overlay.visible
+		and scene.caption.text.begins_with("Town bulletin"),"Sleeping past the relay test did not play the fallback cutaway")
+	if scene.active(): scene.skip.pressed.emit()
+	check(events.seen&story.bit(Part.ANTENNA) and town.inside_mode,"The sleep cutaway moved the player or lost the watched event")
+	restore_game(fresh)
 
 func check_encounter_availability():
 	var fresh: Dictionary = town.capture_progress()
@@ -649,6 +807,7 @@ func check_encounter_availability():
 		story.tick(.02)
 		check(scenes.offered!=index and not scenes.accepted(index),"A conditional encounter appeared early: "+str(index))
 	var case_index := Encounters.FOG
+	town.day = Adventure.LEAD_EVENTS[Part.RADIATOR].day+1
 	town.teleport_player(scenes.endpoint(case_index)+Vector3(.53,0,0))
 	story.tick(.2)
 	check(scenes.offered!=case_index and not scenes.accepted(case_index),"The ferry lamp appeared before entering the mist")
@@ -685,6 +844,7 @@ func check_field_cases():
 	restore_game(legacy)
 	check(story.recovered==story.bit(Part.ANTENNA) and not story.casebook.done(Part.ANTENNA),"Previously recovered part was relocked")
 	restore_game(fresh)
+	town.day = Adventure.LEAD_EVENTS[Part.ANTENNA].day+1
 	inspect(Site.CLIFF_RELAY)
 	check(town.technology.panel.heading.text=="Recovery interlock","The easy relay skipped the new field investigation")
 	check(town.technology.description.text.contains("running near the cliffs"),"The interlock did not hint at the in-world encounter")
@@ -809,7 +969,7 @@ func check_night_service_route():
 	choose("Bypass feed")
 	close_panel()
 	inspect(Site.MINE_CORE)
-	choose("Slide out fuel regulator")
+	recover_with_scene("Slide out fuel regulator")
 	close_panel()
 	check((story.recovered&story.bit(Part.REGULATOR))!=0 and story.installed==0 and story.attention==0 and not story.saw(Site.MINE_FEED) and not story.saw(Site.MINE_COOLANT),
 		"The service route used the maintenance valves or raised suspicion")
@@ -838,7 +998,7 @@ func check_day_maintenance_route():
 	quarry.mara.position = Vector3(2.5,0,-14.8)
 	quarry.mara.rotation.y = -PI/2.0
 	inspect(Site.MINE_CORE)
-	choose("Slide out fuel regulator")
+	recover_with_scene("Slide out fuel regulator")
 	check(quarry.report==Quarry.Report.SEARCHING and story.attention==1,"The visible regulator recovery did not start Mara’s search")
 	check(town.technology.description.text.contains("repair console") and not town.technology.description.text.contains("lockbox"),
 		"The regulator recovery still directed players to the retired lockbox")
@@ -920,7 +1080,7 @@ func check_ruins_routes():
 	var exit_from_hatch := story.vault_surface_exit()
 	check(town.capture_progress().position==exit_from_hatch,"Saving in the vault did not use the correct surface exit")
 	inspect(Site.RUINS_COMPUTER)
-	choose("Recover computer and play recording")
+	recover_with_scene("Recover computer and play recording",true)
 	check(town.technology.title.text.contains("two days before impact") and story.ruins.playback.playing,"The recovered computer did not play its dated voice recording")
 	close_panel()
 	story.tick()
@@ -1099,7 +1259,7 @@ func check_signals_routes():
 			check(story.signals.knock_step==3,"Loading lost the active knock trail")
 	check(story.signals.dock_found(),"The walkable knock route did not uncover the maintenance dock")
 	inspect(Site.BOG_MAINTENANCE)
-	choose("Open the service compartment")
+	recover_with_scene("Open the service compartment")
 	check(story.recovered==story.bit(Part.RADIATOR) and not story.saw(Site.BOG_FIRST_TAG),"The maintenance route depended on cargo tags")
 	check(town.technology.description.text.contains("before your crash"),"Radiator recovery omitted the repair stamp")
 	close_panel()
@@ -1116,7 +1276,7 @@ func check_signals_routes():
 	choose("Sample with handheld receiver")
 	close_panel()
 	inspect(Site.CLIFF_WINCH)
-	choose("Tune relay and reel in antenna")
+	recover_with_scene("Tune relay and reel in antenna")
 	check(story.both_cliff_readings() and story.recovered==story.bit(Part.ANTENNA),"The two-overlook route could not recover the antenna from the winch")
 	close_panel()
 	restore_game(fresh)
@@ -1144,7 +1304,7 @@ func check_ship_in_any_order():
 	check(town.technology.description.text.contains("● ● ●"),"The direct relay did not show the audible pulse count")
 	choose("Choose a different band")
 	choose("Test middle band")
-	choose("Lock signal and detach antenna")
+	recover_with_scene("Lock signal and detach antenna")
 	check(story.recovered==story.bit(Part.ANTENNA) and story.attention==1,"A first lead or witness did not register")
 	close_panel()
 	bystander.position = original
@@ -1157,7 +1317,7 @@ func check_ship_in_any_order():
 	inspect(Site.BOG_FIRST_TAG)
 	close_panel()
 	inspect(Site.BOG_PILINGS)
-	choose("Lift the false front")
+	recover_with_scene("Lift the false front")
 	close_panel()
 	check(story.recovered&story.bit(Part.RADIATOR)!=0,"The bog recovery depended on another part")
 	town.collected_litter[3] = 3
@@ -1180,7 +1340,7 @@ func check_ship_in_any_order():
 	choose("Shut off feed")
 	close_panel()
 	inspect(Site.MINE_CORE)
-	choose("Slide out fuel regulator")
+	recover_with_scene("Slide out fuel regulator")
 	close_panel()
 	town.leave_business_room()
 	inspect(Site.RUINS_GARDEN)
@@ -1190,10 +1350,53 @@ func check_ship_in_any_order():
 	inspect(Site.RUINS_VAULT)
 	choose("Wave, then star")
 	inspect(Site.RUINS_COMPUTER)
-	choose("Recover computer and play recording")
+	recover_with_scene("Recover computer and play recording")
 	close_panel()
 	town.leave_business_room()
-	check(story.recovered==Adventure.PART_MASK,"The four paths did not converge on a full set of components")
+	check(story.recovered==Adventure.ORIGINAL_PART_MASK,"The original four investigations no longer supplied their parts")
+
+func check_extra_ship_parts():
+	var goals = town.technology.goals
+	var original: Dictionary = town.capture_progress()
+	var legacy := original.duplicate(true)
+	legacy.adventure.installed = Adventure.ORIGINAL_PART_MASK
+	legacy.adventure.orbit = true
+	legacy.adventure.erase("event_scenes")
+	check(town.valid_saved_progress(legacy),"A four-system save that reached orbit could not load")
+	restore_game(legacy)
+	check(story.flight_ready() and story.orbit_complete and story.installed==Adventure.ORIGINAL_PART_MASK,
+		"Adding new systems relocked an existing flight")
+	restore_game(original)
+	for part: int in Adventure.FIELD_ROUTES:
+		var route: Array = Adventure.FIELD_ROUTES[part]
+		var id: int = goals.part_quest(part)
+		var event: Dictionary = Adventure.LEAD_EVENTS[part]
+		town.day = event.day
+		town.day_time = event.time-1.0
+		check(not story.site_context(route[0]) and not goals.known(id),"A new component appeared before its event")
+		town.day_time = event.time+.1
+		check(not story.site_context(route[1]) and not story.site_context(route[2]),"The log could be skipped")
+		inspect(route[0])
+		close_panel()
+		check(goals.known(id) and goals.track_quest(id) and story.casebook.waypoint_target==story.sites[route[1]].global_position,
+			"The extra lead could not be tracked to its first clue")
+		inspect(route[2])
+		story.recover_part(route[2],part)
+		check(not story.recovered&story.bit(part),"A component could be recovered before its marker")
+		close_panel()
+		inspect(route[1])
+		close_panel()
+		goals.update_tracked_route()
+		check(story.casebook.waypoint_target==story.sites[route[2]].global_position,"Reading the marker did not advance the route")
+		var half_done: Dictionary = town.capture_progress()
+		check(town.valid_saved_progress(half_done),"The new route could not be saved in progress")
+		restore_game(half_done)
+		inspect(route[2])
+		recover_with_scene("Open the crate" if part==Part.STABILIZER else "Release the coupler")
+		close_panel()
+		var next: Dictionary = goals.objective_details(id)
+		check(story.recovered&story.bit(part) and next.at==town.escape_pod.hole(),"The new part did not route back to the ship")
+	check(story.recovered==Adventure.PART_MASK,"The pod cannot recover all six parts")
 
 func check_orbit():
 	var saved: Dictionary = town.capture_progress()
@@ -1208,7 +1411,13 @@ func check_orbit():
 	choose("Install high-gain antenna")
 	choose("Fuel regulator · Ready")
 	choose("Install fuel regulator")
-	check(story.installed==Adventure.PART_MASK,"The ship did not accept parts in a different order")
+	check(story.installed==Adventure.ORIGINAL_PART_MASK and not story.flight_ready(),"The original four systems launched a new flight")
+	choose("Power coupler · Ready")
+	choose("Install power coupler")
+	check(not story.flight_ready(),"Five systems enabled the launch")
+	choose("Inertial stabilizer · Ready")
+	choose("Install inertial stabilizer")
+	check(story.installed==Adventure.PART_MASK and story.flight_ready(),"Installing all six systems did not unlock flight")
 	story.attention = 2
 	town.day_time = 108.0
 	check(town.night_patrol_active(),"High attention did not bring the patrol out earlier")
@@ -1269,3 +1478,314 @@ func check_orbit():
 	check(town.valid_saved_progress(answered),"The finished follow-up could not be saved")
 	restore_game(answered)
 	check(story.signals.answer_found and story.signals.message_read,"Loading lost the finished follow-up")
+
+
+func check_ship_endings():
+	var original: Dictionary = town.capture_progress()
+	var repaired := original.duplicate(true)
+	repaired.adventure.orbit = false
+	repaired.adventure.erase("signals")
+	repaired.adventure.erase("ending")
+	check(town.valid_saved_progress(repaired),"A repaired ship from an older save failed validation")
+	for finale in [Adventure.Ending.EARTH,Adventure.Ending.HOMECOMING,Adventure.Ending.BRIDGE]:
+		var prior := repaired if finale==Adventure.Ending.EARTH else original
+		restore_game(prior)
+		enter_workstation()
+		choose("Choose an ending")
+		choose(Adventure.ENDINGS[finale][0])
+		choose("Back")
+		check(story.ending==Adventure.Ending.NONE,"Previewing an ending wrote it to the save")
+		choose(Adventure.ENDINGS[finale][0])
+		choose("Choose this ending")
+		check(story.ending==finale and not story.launch.visible,"The ship ending choice did not enter the epilogue")
+		choose("Continue in town")
+		leave_workstation()
+		var saved: Dictionary = town.capture_progress()
+		check(town.valid_saved_progress(saved),"The completed story produced an invalid save")
+		restore_game(saved)
+		var previous_day: int = town.day
+		town.advance_alien_day()
+		check(story.ending==finale and town.day==previous_day+1 and not town.escape_pod.inside,"The ending failed to persist through another day of town play")
+	restore_game(repaired)
+	enter_workstation()
+	choose("Choose an ending")
+	choose("Stay on Earth")
+	choose("Choose this ending")
+	choose("Continue in town")
+	leave_workstation()
+
+func check_town_legacy():
+	var fallback: Dictionary = town.save_defaults.duplicate(true)
+	fallback.erase("town_legacy")
+	check(town.valid_saved_progress(fallback),"An old town save could not load the new systems")
+	var legacy: Legacy = town.town_legacy
+	var goals = town.technology.goals
+	var baseline: Dictionary = town.capture_progress()
+	var seasons_save := baseline.duplicate(true)
+	seasons_save.erase("resident_life")
+	seasons_save.town_legacy.legend_steps[0] = 1
+	seasons_save.town_legacy.legend_due[0] = seasons_save.day
+	seasons_save.pda_goals.objective = goals.NEIGHBOR_FAVOR
+	seasons_save.pda_goals.discovered = 1<<goals.NEIGHBOR_FAVOR
+	check(town.valid_saved_progress(seasons_save),"A standalone seasons save failed validation")
+	restore_game(seasons_save)
+	check(goals.objective==goals.LEGEND_START and goals.discovered==1<<goals.LEGEND_START
+		and goals.known(goals.LEGEND_START),"A standalone seasons save lost its tracked legendary quest")
+	restore_game(baseline)
+	var first_day: int = town.day
+	town.day = 12
+	town.plaza_market_story.restore({}) # This fixture jumps backwards from the late-game story tests.
+	legacy.refresh_world()
+	check(Calendar.season(1)==0 and Calendar.season(29)==1 and Calendar.season(57)==2 and Calendar.season(85)==3 and Calendar.year(113)==2,
+		"The calendar failed to step through all four seasons or wrap to a new year")
+	for i in range(town.dock_positions.size()):
+		var odds: Array = town.FishingCatch.daily_odds(85,i)
+		Calendar.adjust_fishing(odds,85,i==town.FishingCatch.RIVER_DOCKS)
+		check(odds.reduce(func(a,b): return a+b,0)==100 and odds.min()>0,"Seasonal fishing changed the total odds or removed an outcome")
+	check(not Calendar.derby_open(11) and Calendar.derby_open(12) and not Calendar.derby_open(15),"The monthly derby opened on the wrong days")
+	for at: Vector3 in [Legacy.COMMUNITY_DESK,Legacy.DERBY_DESK]:
+		check(not town.world_blocked(at,Vector3.INF),"A new town desk was blocked: %s" % at)
+	town.fishing_pole = true
+	use_town_activity(Legacy.DERBY_DESK,"Maple Lake fishing derby")
+	choose("Enter competition")
+	close_panel()
+	check(not legacy.record_fish(3500,0),"A catch outside Maple Lake was entered in the derby")
+	town.cast_dock = town.FishingCatch.RIVER_DOCKS
+	town.refresh_dock_odds()
+	town.dock_odds[town.cast_dock] = [0,0,0,0,0,0,100]
+	check(town.land_fishing_catch().begins_with("New derby best") and legacy.state.derby_best>0,"A Maple catch never reached the derby scoreboard")
+	legacy.record_fish(3800,town.cast_dock)
+	var entered: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(entered),"An entered derby save was invalid")
+	restore_game(entered)
+	for i in range(3): town.advance_alien_day()
+	check(legacy.state.derby_wins==1 and legacy.state.derby_prize==900,"The monthly derby did not settle when the month rolled over")
+	town.advance_alien_day()
+	check(legacy.state.derby_prize==900,"A monthly prize was paid twice")
+	var cash: int = town.cash_cents()
+	use_town_activity(Legacy.DERBY_DESK,"Maple Lake fishing derby")
+	choose("Collect  $9.00")
+	check(town.cash_cents()==cash+900 and legacy.state.derby_prize==0,"Collecting derby winnings did not update cash")
+	close_panel()
+	town.day = 112
+	legacy.refresh_world()
+	town.refresh_season()
+	check(town.rain_streak.size.x==town.rain_streak.size.y and town.landscape.last_season==3,"Winter did not change ground and snowfall")
+	use_town_activity(Legacy.DERBY_DESK,"Maple Lake fishing derby")
+	check(town.technology.panel.heading.text=="Maple Lake Championship","The annual competition was unavailable")
+	choose("Enter competition")
+	legacy.record_fish(3800,town.FishingCatch.RIVER_DOCKS)
+	close_panel()
+	town.advance_alien_day()
+	check(legacy.state.championships==1 and legacy.state.derby_prize==1800 and town.landscape.last_season==0,
+		"The annual event or spring reset failed across the year boundary")
+
+	town.recycling_cash = 100.0
+	use_town_activity(Legacy.COMMUNITY_DESK,"Town projects & legends")
+	choose("Fund town projects")
+	choose("Maple Lake pier upgrades")
+	choose("Fund project  •  $45")
+	check(town.cash_cents()==5500 and not legacy.project_props[1].visible,"Funding charged incorrectly or skipped construction")
+	close_panel()
+	town.advance_alien_day()
+	check(not legacy.project_finished(1),"A funded project finished early")
+	var construction: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(construction),"A pending town project failed save validation")
+	restore_game(construction)
+	town.advance_alien_day()
+	check(legacy.project_finished(1) and legacy.project_props[1].visible,"A funded project did not finish after reloading")
+
+	for i in range(Legacy.ARTIFACTS.size()):
+		var marker: Node3D = legacy.artifact_sites[i]
+		check(town.item_ground_is_clear(marker.position),"A museum artifact was blocked: %s" % marker.position)
+		use_town_activity(marker.position,"Inspect a rare find")
+		close_panel()
+	town.enter_business_room(town.HISTORY_HALL)
+	town.teleport_player(Hall.ROOM+Legacy.MUSEUM_DESK)
+	town.update_business_room(0.0)
+	check(town.object_buttons[0].visible and town.object_buttons[0].text=="Museum donations","History Hall has no donation desk prompt")
+	town.object_buttons[0].pressed.emit()
+	for i in range(Legacy.ARTIFACTS.size()):
+		choose("Donate "+str(Legacy.ARTIFACTS[i][0]))
+		check(legacy.exhibits[i].visible and not legacy.artifact_sites[i].visible,"The donated discovery did not move to its museum exhibit")
+	close_panel()
+	town.leave_business_room()
+	var donated: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(donated),"Museum progress produced an invalid save")
+	restore_game(donated)
+	check(legacy.state.donated==7 and legacy.exhibits[0].visible,"Reloading erased an exhibit")
+
+	for legend_id in range(Legacy.LEGENDS.size()):
+		var quest: int = goals.LEGEND_START+legend_id
+		check(not goals.known(quest),"A legendary quest appeared before it was accepted")
+		use_town_activity(Legacy.COMMUNITY_DESK,"Town projects & legends")
+		choose("Legendary quests")
+		choose(Legacy.LEGENDS[legend_id].name)
+		choose("Start quest")
+		close_panel()
+		check(goals.known(quest),"The accepted legend never appeared on the quest chart")
+		var accepted: int = town.day
+		for step in range(3):
+			var marker: Node3D = legacy.legend_sites[legend_id][step]
+			check(town.item_ground_is_clear(marker.position),"A legendary quest marker was blocked: %s" % marker.position)
+			if step>0:
+				legacy.finish_chapter(legend_id)
+				check(not marker.visible and not goals.objective_details(quest).has("at"),"A weekly chapter became available too early")
+				var waiting: Dictionary = town.capture_progress()
+				check(town.valid_saved_progress(waiting),"A legendary quest cooldown failed save validation")
+				restore_game(waiting)
+				for i in range(Legacy.CHAPTER_WAIT): town.advance_alien_day()
+			use_town_activity(marker.position,Legacy.LEGENDS[legend_id].sites[step][0])
+			close_panel()
+		check(goals.finished(quest) and legacy.legend_rewards[legend_id].visible and town.day==accepted+14,"The legendary quest did not finish in its third week")
+	var completed: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(completed),"The post-story town progress could not be saved")
+	restore_game(completed)
+	check(story.ending==Adventure.Ending.EARTH and legacy.legend_finished(0) and legacy.legend_finished(1) and town.day>first_day,"Post-story town progress did not survive reloading")
+
+
+func check_odd_jobs():
+	var clean: Dictionary = town.save_defaults.duplicate(true)
+	clean.erase("odd_jobs")
+	clean.erase("yard_sales")
+	clean.day = 2
+	clean.day_time = 30.0
+	clean.starter_home = true
+	clean.recycling_cash = 20.0
+	clean.fishing_pole = true
+	check(town.valid_saved_progress(clean),"A save without the odd jobs failed validation")
+	restore_game(clean)
+	var jobs: OddJobs = town.odd_jobs
+	for at: Vector3 in [OddJobs.FUNERAL,OddJobs.RIVAL,OddJobs.GARAGE,OddJobs.COLLECTOR]:
+		check(town.item_ground_is_clear(at),"An odd job entrance is blocked: %s" % at)
+	use_town_activity(OddJobs.FUNERAL,"The wrong fish funeral")
+	choose("Take the job")
+	choose("Keep reading")
+	var in_service: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(in_service),"A funeral in progress was not valid on its save")
+	restore_game(in_service)
+	use_town_activity(OddJobs.FUNERAL,"The wrong fish funeral")
+	choose("Save the fish")
+	var cash: int = town.cash_cents()
+	check(jobs.funeral_result==1 and cash==2500 and not jobs.funeral_fish.visible,"The funeral outcome did not resolve")
+	jobs.finish_funeral(0)
+	check(town.cash_cents()==cash,"Replaying the funeral duplicated a payment")
+	close_panel()
+
+	use_town_activity(OddJobs.GARAGE,"Car alarm choir")
+	var tune := jobs.choir_pattern(town.day)
+	jobs.honk((tune[0]+1)%3)
+	check(jobs.choir_input.is_empty() and town.cash_cents()==cash,"An incorrect horn advanced the job")
+	for note in tune: choose(jobs.HORN_NAMES[note])
+	check(jobs.choir_day==town.day and town.cash_cents()==cash+375,"Playing the correct ringtone did not pay")
+	jobs.honk(tune[0])
+	check(town.cash_cents()==cash+375,"The mechanic paid twice in one day")
+	close_panel()
+
+	town.wet_boots = 1
+	town.cast_dock = 0
+	town.refresh_dock_odds()
+	town.dock_odds[0] = [100,0,0,0,0,0,0]
+	check(town.land_fishing_catch().contains("boot") and jobs.boot_tags.size()==1 and town.wet_boots==2,"Fishing did not record the boot’s tag")
+	# Left river boot, right Maple boot, plus one unmarked boot from an older save.
+	town.wet_boots = 3
+	jobs.boot_tags = [0,4]
+	use_town_activity(OddJobs.COLLECTOR,"Trade fishing boots")
+	choose("Sell best pair  •  $2.25")
+	check(town.wet_boots==1 and jobs.boot_tags.is_empty() and town.cash_cents()==cash+600,"The cross-district boot trade did not consume the correct pair")
+	choose("Choose a single boot")
+	choose("Unmarked boot")
+	check(town.wet_boots==0 and town.cash_cents()==cash+650,"An older unmarked boot could not be traded")
+	close_panel()
+	town.wet_boots = 1
+	jobs.boot_tags = [0]
+	town.cash_out_recycling()
+	check(town.wet_boots==0 and jobs.boot_tags.is_empty(),"Recycling left behind a tradable boot tag")
+
+	use_town_activity(OddJobs.RIVAL,"Talk to the fishing rival")
+	choose("Follow the fishing line")
+	close_panel()
+	town.day = 12
+	var legacy: Legacy = town.town_legacy
+	legacy.refresh_world()
+	use_town_activity(Legacy.DERBY_DESK,"Maple Lake fishing derby")
+	choose("Enter competition")
+	close_panel()
+	town.cast_dock = town.FishingCatch.RIVER_DOCKS
+	town.refresh_dock_odds()
+	check(town.land_fishing_catch().contains("Line clue"),"The first trophy clue did not appear while fishing in the derby")
+	town.land_fishing_catch()
+	check(jobs.trophy_stage==2,"A second clue appeared in the same derby")
+	for i in range(14): town.advance_alien_day()
+	use_town_activity(Legacy.DERBY_DESK,"Maple Lake fishing derby")
+	choose("Enter competition")
+	close_panel()
+	town.cast_dock = town.FishingCatch.RIVER_DOCKS
+	town.refresh_dock_odds()
+	check(town.land_fishing_catch().contains("East pier") and jobs.trophy_stage==3,"The second trophy clue did not reveal the window")
+	var on_trail: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(on_trail),"Trophy clue progress could not be saved")
+	restore_game(on_trail)
+	for i in range(14): town.advance_alien_day()
+	use_town_activity(Legacy.DERBY_DESK,"Maple Lake fishing derby")
+	choose("Enter competition")
+	close_panel()
+	check(not jobs.trophy_hook(OddJobs.TROPHY_DOCK),"Trophy pike appeared before its time window")
+	town.day_time = 72.0
+	check(not jobs.trophy_hook(OddJobs.TROPHY_DOCK-1),"Trophy pike appeared at the wrong pier")
+	town.cast_dock = OddJobs.TROPHY_DOCK
+	check(town.land_fishing_catch().contains("trophy pike") and legacy.state.derby_best==3800,"The trophy catch did not count at the derby")
+	cash = town.cash_cents()
+	use_town_activity(OddJobs.RIVAL,"Talk to the fishing rival")
+	choose("Report your catch  •  $8.50")
+	check(jobs.trophy_stage==5 and town.cash_cents()==cash+850,"The rival did not pay for the trophy catch")
+	close_panel()
+
+func check_yard_sales():
+	var yard: YardSales = town.yard_sales
+	for at: Vector3 in YardSales.SALE_SITES+[YardSales.DEALER,YardSales.GOOSE_OWNER,YardSales.GOOSE_BUYER,YardSales.GOOSE_YARD]:
+		check(town.item_ground_is_clear(at),"A yard sale location is blocked: %s" % at)
+	for item in range(YardSales.GOODS.size()):
+		var category: int = YardSales.GOODS[item][3]
+		check(yard.offer_price(item,category+1)>yard.offer_price(item,(category+1)%3+1),"Dealer demand had no effect on the item’s resale value")
+	town.day = 41
+	yard.refresh()
+	town.day_time = 0.0
+	var site: Vector3 = YardSales.SALE_SITES[yard.sale_site(town.day)]
+	use_town_activity(site,"Browse yard sale")
+	check(not yard.is_open() and yard.pack.is_empty(),"The sale let someone shop through a closed stall")
+	close_panel()
+	town.day_time = 30.0
+	town.recycling_cash = 20.0
+	use_town_activity(site,"Browse yard sale")
+	var stock := yard.stock(town.day)
+	var price := yard.asking_price(stock[0],0,town.day)
+	check(stock[0]>=9 and stock.size()==3,"Weekly yard sale stock did not include a rare item")
+	choose("%s  •  $%.2f" % [YardSales.GOODS[stock[0]][0],price/100.0])
+	yard.buy(0)
+	check(yard.pack.size()==1 and yard.sale_taken(0) and town.cash_cents()==2000-price,"The yard sale didn't consume its stock or charged twice")
+	close_panel()
+	var stocked: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(stocked),"A purchased yard sale item could not be saved")
+	restore_game(stocked)
+	check(yard.sale_taken(0) and yard.pack.size()==1,"Reloading lost yard sale stock or inventory")
+	use_town_activity(YardSales.DEALER,"Sell yard-sale finds")
+	var offer := yard.offer_price(stock[0],town.day)
+	choose("%s  •  $%.2f (paid $%.2f)" % [YardSales.GOODS[stock[0]][0],offer/100.0,price/100.0])
+	check(town.cash_cents()==2000-price+offer and yard.pack.is_empty(),"The dealer did not buy the item at the stated price")
+	close_panel()
+
+	var cash: int = town.cash_cents()
+	use_town_activity(YardSales.GOOSE_OWNER,"Reverse yard sale")
+	choose("Take the goose  •  +$5")
+	check(yard.geese[YardSales.Goose.HOME].visible and town.cash_cents()==cash+500,"The reverse sale didn't display the goose at home")
+	close_panel()
+	var goose_save: Dictionary = town.capture_progress()
+	check(town.valid_saved_progress(goose_save),"Taking the goose produced an invalid save")
+	restore_game(goose_save)
+	use_town_activity(YardSales.GOOSE_BUYER,"Offer Milo the goose")
+	choose("Keep it")
+	check(yard.goose==YardSales.Goose.HOME and town.cash_cents()==cash+500,"Declining the goose offer sold it anyway")
+	use_town_activity(YardSales.GOOSE_BUYER,"Offer Milo the goose")
+	choose("Sell the goose  •  $6.50")
+	check(yard.goose==YardSales.Goose.SOLD and town.cash_cents()==cash+1150 and not yard.geese[YardSales.Goose.HOME].visible,"The goose did not move to Milo after the second sale")

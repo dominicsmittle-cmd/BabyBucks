@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Motion := preload("res://ResidentMotion.gd")
 const Menu := preload("res://MenuCard.gd")
 const Owner := preload("res://HouseCoOwner.gd")
 
@@ -113,6 +114,11 @@ func enter(index: int):
 	active = index
 
 func leave():
+	var clerk: Node3D = clerks.get(active)
+	if is_instance_valid(clerk):
+		Motion.set_pose(clerk,Motion.Pose.IDLE)
+		world.sync_cozy_arms(clerk)
+		Motion.animate_mesh(clerk,world.clock,0.0)
 	active = -1
 	if is_instance_valid(panel):
 		close_menu()
@@ -124,10 +130,22 @@ func near_counter() -> bool:
 	return world.alien.position.distance_to(point)<2.4
 
 func indoors_update():
-	counter_button.visible = near_counter() and not GOODS[active].is_empty() and not panel.visible and not world.home_computer_open
+	var clerk: Node3D = clerks.get(active)
+	if is_instance_valid(clerk):
+		var pose := Motion.Pose.TALK if panel.visible else (Motion.Pose.LISTEN if near_counter() else Motion.Pose.WORK)
+		Motion.set_pose(clerk,pose)
+		world.sync_cozy_arms(clerk)
+		Motion.animate_mesh(clerk,world.clock,1.0)
+	counter_button.visible = near_counter() and (world.Southside.venue_site(active)>=0 or not GOODS[active].is_empty()) \
+		and not panel.visible and not world.home_computer_open
 	counter_button.text = "Browse House Co catalog" if active==Venue.HOUSE_CO else "Use counter"
 
 func activate_menu(message: String):
+	var clerk: Node3D = clerks.get(active)
+	if is_instance_valid(clerk):
+		Motion.set_pose(clerk,Motion.Pose.TALK)
+		world.sync_cozy_arms(clerk)
+		Motion.animate_mesh(clerk,world.clock,1.0)
 	for button in choices.get_children():
 		choices.remove_child(button)
 		button.queue_free()
@@ -166,7 +184,7 @@ func show_catalog(message: String = ""):
 	if not near_counter(): return
 	var funds := "Cash $%.2f" % (world.cash_cents()/100.0)
 	activate_menu(funds if message.is_empty() else message+"\n"+funds)
-	for row in GOODS[active]:
+	for row in (GOODS[active] if active<GOODS.size() else []):
 		var title: String = row[0]
 		var effect: String = row[2]
 		var cost := price_at_counter(effect,row[1])
@@ -174,6 +192,7 @@ func show_catalog(message: String = ""):
 		if effect.begins_with("hat_") and cost==0: label = "Equip "+title
 		add_choice(label,buy.bind(effect,row[1]),not available(effect) or world.cash_cents()<cost)
 	if active==Venue.OUTFITTER: add_choice("Outfits",show_outfits)
+	if world.Southside.venue_site(active)>=0: world.southside.counters(active,self)
 
 func show_outfits():
 	if not counter_open() or active!=Venue.OUTFITTER: return

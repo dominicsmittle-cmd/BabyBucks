@@ -32,10 +32,18 @@ const EAST_FOOTBRIDGE := 234.0
 const EAST_FOREST := Rect2(92,-19,158,212)
 const WEST_WOODS := Rect2(-246,16,125,177)
 const FOREST_GLADE := Vector3(153,0,171)
-const BEAR_DENS := [
-	Vector3(100,0,95),Vector3(112,0,78),Vector3(121,0,105),
-	Vector3(140,0,87),Vector3(199,0,133),Vector3(228,0,161),
+const BEAR_TERRITORIES := [Vector3(109,0,113),Vector3(142,0,128),Vector3(226,0,159),Vector3(202,0,85)]
+const BEAR_CAVE := Vector3(179,0,154)
+const BEAR_CAVE_ROOM := Rect2(173,146,12,13.1)
+const BEAR_CAVE_ROUTES := [
+	[Vector3(175,0,149),Vector3(175,0,155),Vector3(176,0,158)],
+	[Vector3(182,0,149),Vector3(183,0,153),Vector3(182,0,157)],
+	[Vector3(178,0,150),Vector3(180,0,155),Vector3(179,0,159.6)],
+	[Vector3(173,0,161),Vector3(171,0,158),Vector3(174,0,163.5)],
+	[Vector3(184,0,162),Vector3(186,0,159.5),Vector3(185,0,165)],
+	[Vector3(178.9,0,163.5),Vector3(182,0,161),Vector3(180,0,157.7),Vector3(176,0,160)],
 ]
+var cave_roof: Node3D
 const Westwood := preload("res://Westwood.gd")
 const NorthsideCliffs := preload("res://NorthsideCliffs.gd")
 const Southside := preload("res://Southside.gd")
@@ -87,18 +95,22 @@ static func maple_depth(p: Vector3) -> float:
 	var edge := Vector2((p.x-LAKE.x)/LAKE.z,(p.z-LAKE.y)/LAKE.w).length()
 	return maxf(0.0,(1.0-edge)*LAKE.w)
 
-static func in_bog_water(p: Vector3) -> bool:
-	if p.x<84.0 or p.z> -96.0: return false
+static func on_bog_boardwalk(p: Vector3) -> bool:
 	var point := Vector2(p.x,p.z)
 	for crossing in BOG_BOARDWALKS:
-		if crossing.has_point(point): return false
+		if crossing.has_point(point): return true
+	return false
+
+static func in_bog_water(p: Vector3) -> bool:
+	if p.x<84.0 or p.z> -96.0 or on_bog_boardwalk(p): return false
 	for pool in BOG_POOLS:
 		if ellipse_contains(p,pool): return true
 	return false
 
 var map_labels: Array[Label3D] = []
 var access_roads: Array[Curve3D] = []
-var park_road: Curve3D
+const AuctionDistrict := preload("res://AuctionDistrict.gd")
+var park_road := AuctionDistrict.road()
 var market_road: Curve3D
 
 static func relocate_old_position(p: Vector3) -> Vector3:
@@ -166,6 +178,7 @@ static func build_land(world: Node3D, half_width: float, half_depth: float):
 		land_face(surface,[rim[i],slopes[i],slopes[next],rim[i],slopes[next],rim[next]],half_width,half_depth)
 	var terrain: MeshInstance3D = world.mesh_at(surface.commit(),Vector3.ZERO,Color.WHITE)
 	var material := terrain.material_override as StandardMaterial3D
+	world.landscape.land_material = material
 	material.albedo_texture = world.landscape.terrain_texture(half_width,half_depth)
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -224,13 +237,8 @@ func build(world: Node3D):
 	for x in [-230.0,-218.0,-207.0,-193.0,-182.0]:
 		world.imported_prop("tree-oak-dark",Vector3(x,0,-134.5+sin(x)*2.2),4.4,world)
 		world.imported_prop("tree-oak",Vector3(x-2.8,0,-153+cos(x)*2.0),3.7,world)
-	park_road = Curve3D.new()
-	park_road.add_point(Vector3(29.5,0,53))
-	park_road.add_point(Vector3(29.5,0,72.8),Vector3(0,0,-3),Vector3(0,0,3))
-	park_road.add_point(Vector3(36.8,0,75),Vector3(-3,0,0),Vector3(5,0,0))
-	park_road.add_point(Vector3(74,0,75))
-	world.town_strip(park_road.get_baked_points(),2.08,.095,Color("#b5ada0"))
-	world.town_strip(park_road.get_baked_points(),1.90,.16,Color("#515462"))
+	AuctionDistrict.build_road(world,park_road)
+	AuctionDistrict.build_exterior(world)
 	build_forgotten_town(world)
 	build_maple_lake(world)
 	build_forest(world)
@@ -241,6 +249,8 @@ func build(world: Node3D):
 	positions.append_array(WestDistricts.MAP_POSITIONS)
 	var names := AREA_NAMES+["Westwood Mall • House Co"]
 	positions.append(Vector3(-111,7,-103))
+	positions.append(AuctionDistrict.FRONT+Vector3(0,4.5,0))
+	names.append("Auction House")
 	for i in range(names.size()):
 		var label := Label3D.new()
 		label.text = names[i].to_upper()
@@ -338,7 +348,7 @@ func woodland(world: Node3D, zone: Rect2, spacing: float, paths: Array, west: bo
 				if site.x> -142 and site.z<80 or site.x> -228 and site.x< -142 and site.z>91 and site.z<166: continue
 			else:
 				if site.x<175.0 and site.z<70.0 or site.x<99.0 and site.z<138.0: continue
-				if site.distance_to(FIELD_KIT)<7.0 or site.distance_to(FOREST_GLADE)<14.0: continue
+				if site.distance_to(FIELD_KIT)<7.0 or site.distance_to(FOREST_GLADE)<14.0 or site.distance_to(BEAR_CAVE)<17.0: continue
 				if absf(site.z-4.7)<8.2 or absf(site.z-world.river_z(site.x))<6.8: continue
 			var clear := true
 			for path in paths:
@@ -494,6 +504,7 @@ func build_maple_lake(world: Node3D):
 		trail_bench(world,seat)
 		var title: String = ["HERON HIDE","MAPLE GROVE","WILDFLOWER HILL"][i]
 		world.destination_sign(title,seat+Vector3(0,1.46,-.68),37)
+		if i==1: world.TownPurchases.mark_sign(world.get_child(-1),0)
 	world.box(Vector3(63,.064,81),Vector3(14,.13,7.8),Color("#c9b691"))
 	world.box(PARK_DESK+Vector3(0,.55,-.73),Vector3(3.3,1.08,.83),Color("#937153"))
 	world.box(PARK_DESK+Vector3(0,1.12,-.73),Vector3(3.52,.13,1.01),Color("#bf9861"))
@@ -512,6 +523,7 @@ func build_maple_lake(world: Node3D):
 			for offset in [-.65,-length*.57]:
 				world.box(tip+Vector3(side*1.32,.35,offset),Vector3(.16,.71,.15),Color("#785b46"))
 		world.destination_sign("LAKE PIER %d" % (i+1),Vector3(tip.x,1.1,84),30)
+		if i==0: world.TownPurchases.mark_sign(world.get_child(-1),1)
 	for p in PARK_PICNICS:
 		ground_tint(world,p+Vector3(0,.035,0),Vector2(2.43,1.91),Color("#a79c75ac"))
 		world.box(p+Vector3(0,.81,0),Vector3(2.15,.14,1.22),Color("#a87956"))
@@ -602,14 +614,36 @@ func build_forest(world: Node3D):
 	world.destination_sign("PINEWATCH LOOP ↗",Vector3(196,1.7,88),37)
 	for site in [Vector3(108,0,143),Vector3(128,0,185),Vector3(192,0,90),Vector3(234,0,70),Vector3(210,0,28),Vector3(205,0,-9)]:
 		ground_tint(world,site+Vector3(0,.023,0),Vector2(13,10),Color("#47695450"))
-	for den in BEAR_DENS:
-		for i in range(2):
-			var rock: Vector3 = den+[Vector3(-1.7,.53,.6),Vector3(1.35,.23,-1.1)][i]
-			var size: Vector3 = [Vector3(2.2,1.1,1.9),Vector3(1.2,.60,.92)][i]
-			if world.cover_is_clear(rock,size.x*.5) and not on_path(rock,forest_loop,2.7) and not on_path(rock,main_trail,2.7):
-				world.register_cover(rock,size.x*.5,size.x*.47 if size.y>.7 else 0.0)
-				world.ball(rock,size,Color("#6d7569") if i==0 else Color("#7b8273"))
+	build_bear_cave(world)
 	woodland(world,EAST_FOREST,8.2,[main_trail,ridge,forest_loop,east_trail,bridge_walk,access_roads[3].get_baked_points(),smooth_walk(PARK_TO_FOREST),north_walk],false)
+
+func build_bear_cave(world: Node3D):
+	var spur := smooth_walk([Vector3(180,0,167.5),Vector3(179.4,0,164),Vector3(179,0,158.5)])
+	world.town_strip(spur,1.25,.091,Color("#9d8b70"))
+	ground_tint(world,BEAR_CAVE+Vector3(0,.031,0),Vector2(12.1,14.8),Color("#5d594c"))
+	world.destination_sign("PINEWATCH BEAR CAVE • KEEP YOUR DISTANCE",Vector3(174,1.84,165),34)
+	var stone := Color("#686d63")
+	for side in [-1.0,1.0]:
+		var x: float = BEAR_CAVE.x+side*7.0
+		world.register_world_solid(Rect2(x-1.15,146.3,2.3,13.0),true)
+		for i in range(4):
+			var wall: MeshInstance3D = world.ball(Vector3(x+side*sin(i*2.7)*.48,1.42,147.4+i*3.35),
+				Vector3(3.8,4.0+cos(i*1.7)*.55,5.3),stone.darkened(float(i)*.042))
+			wall.rotation.y = side*.26
+	world.register_world_solid(Rect2(172,144.2,14,2.1),true)
+	world.box(Vector3(179,1.55,145.2),Vector3(13.4,3.1,1.8),Color("#454842"))
+	cave_roof = Node3D.new()
+	world.add_child(cave_roof)
+	for i in range(5):
+		var cap: MeshInstance3D = world.ball(Vector3(172.8+i*3.1,3.53+sin(i*.72)*.72,151.6+cos(i)*.55),
+			Vector3(6.5,3.2+sin(i)*.55,14.9),stone.lightened(float(i%3)*.035),cave_roof)
+		cap.rotation.y = .10*sin(i)
+	for i in range(6):
+		var at := Vector3(178.1+float(i%2)*.72,.113,164.5-i*.82)
+		var paw := Color("#796950")
+		world.ball(at,Vector3(.30,.04,.25),paw)
+		for toe in range(3):
+			world.ball(at+Vector3((toe-1)*.104,0,-.16),Vector3(.077,.035,.105),paw)
 
 func path_join(world: Node3D, at: Vector3, radius: float, height: float):
 	var pad := CylinderMesh.new()

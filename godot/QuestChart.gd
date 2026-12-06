@@ -163,7 +163,8 @@ func clue_entries() -> Array[Dictionary]:
 	var story = world.adventure
 	for site in [story.Site.RANGER_STATION,story.Site.RANGER_POST,story.Site.GRAVE_LEDGER,story.Site.GRAVE_STONE,
 		story.Site.RUINS_PUMP,story.Site.RUINS_GARDEN,story.Site.BOG_FIRST_TAG,story.Site.BOG_SECOND_TAG,
-		story.Site.CLIFF_SURVEY,story.Site.CLIFF_VALLEY]:
+		story.Site.CLIFF_SURVEY,story.Site.CLIFF_VALLEY,story.Site.LAKE_SALVAGE,story.Site.LAKE_TAG,
+		story.Site.FOREST_SURVEY,story.Site.FOREST_MARKER]:
 		if not story.saw(site): continue
 		entries.append({"id":-1,"at":story.sites[site].global_position,"label":story.site_name(site),"text":story.recorded_clue_text(site)})
 	return entries

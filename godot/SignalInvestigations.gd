@@ -20,6 +20,7 @@ var hear_knock: AudioStreamPlayer3D
 var radio: AudioStreamPlayer
 var tones: Array[AudioStreamWAV] = []
 var rings: Array[MeshInstance3D] = []
+var relay_lamp: MeshInstance3D
 var knock_step := -1
 var knock_wait := 0.0
 var message_read := false
@@ -28,12 +29,14 @@ var answer_found := false
 func setup(game: Node3D):
 	world = game
 	hear_knock = AudioStreamPlayer3D.new()
+	hear_knock.bus = &"Sound Effects"
 	world.add_child(hear_knock)
 	hear_knock.stream = sound(3,141.0,true)
 	hear_knock.unit_size = 8.0
 	hear_knock.max_distance = 31.0
 	hear_knock.volume_db = -8.0
 	radio = AudioStreamPlayer.new()
+	radio.bus = &"Sound Effects"
 	world.add_child(radio)
 	radio.volume_db = -9.0
 	for i in range(BANDS.size()): tones.append(sound(PULSE_COUNTS[i],280.0+154.0*i,false))
@@ -93,6 +96,10 @@ func decorate_relay(marker: Node3D):
 		aerial.rotation.z = -.12
 	world.room_piece(marker,Vector3(0,.41,-.37),Vector3(.77,.81,.67),WORN.darkened(.16))
 	world.room_piece(marker,Vector3(0,.59,-.018),Vector3(.39,.19,.051),PULSE_COLOR.darkened(.43))
+	relay_lamp = world.room_piece(marker,Vector3(0,.59,.01),Vector3(.32,.12,.035),PULSE_COLOR)
+	relay_lamp.material_override.emission_enabled = true
+	relay_lamp.material_override.emission = PULSE_COLOR
+	relay_lamp.hide()
 
 func decorate_winch(marker: Node3D):
 	world.room_piece(marker,Vector3(0,.16,0),Vector3(1.30,.32,1.0),WORN)

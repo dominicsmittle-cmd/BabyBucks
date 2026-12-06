@@ -3,6 +3,8 @@ extends RefCounted
 const DOOR := Vector3(-227,0,-58.35)
 const ROOM := Vector3(-62,0,345)
 const HATCH := Vector3(0,0,-3.62)
+const DONATION_DESK := Vector3(3.38,0,4.06)
+const DONATION_CASES := [Vector3(4.38,0,-3.66),Vector3(4.38,0,-2.35),Vector3(4.38,0,-1.04)]
 const DISPLAYS := [Vector3(-2.73,0,-1.36),Vector3(2.73,0,-1.36),Vector3(-2.73,0,1.26),Vector3(2.73,0,1.26)]
 const NAMES := ["Ferry keeper","Town surveyor","Original ferry bell","Old Town time capsule"]
 const STORIES := [
@@ -100,9 +102,16 @@ static func walk(local: Vector3, step: Vector3) -> Vector3:
 	return next if floor_clear(next) else local
 
 static func floor_clear(local: Vector3) -> bool:
+	var point := Vector2(local.x,local.z)
+	if Rect2(2.05,-4.26,1.46,.78).has_point(point): return false
+	var desk := Vector2(DONATION_DESK.x,DONATION_DESK.z)
+	if Rect2(desk-Vector2(.96,.39),Vector2(1.92,.78)).has_point(point): return false
+	for display: Vector3 in DONATION_CASES:
+		var center := Vector2(display.x,display.z)
+		if Rect2(center-Vector2(.52,.45),Vector2(1.04,.9)).has_point(point): return false
 	for stand: Vector3 in DISPLAYS:
 		var footprint := Rect2(stand.x-.97,stand.z-.84,1.94,1.68)
-		if footprint.has_point(Vector2(local.x,local.z)): return false
+		if footprint.has_point(point): return false
 	return true
 
 static func nearby_display(local: Vector3) -> int:
