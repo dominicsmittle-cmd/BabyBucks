@@ -292,7 +292,7 @@ func check_district_upgrade():
 	var wildlife: RefCounted = town.northside.wildlife
 	var lion_start: Vector3 = wildlife.lion.position
 	town.teleport_player(wildlife.ground(wildlife.TUMBLE_START))
-	wildlife.update(.3)
+	town.update_wildlife(.3,lion_start,true)
 	check(lion_start.distance_to(wildlife.lion.position)>.1,"The mountain lion did not wander")
 	wildlife.event_day = town.day
 	wildlife.tumble_state = 0

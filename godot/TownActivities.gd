@@ -65,7 +65,8 @@ var pressed_key := ""
 var press_started := false
 var owner: Node3D
 var dog: Node3D
-var dog_model: Node3D
+const WildlifeRig := preload("res://WildlifeRig.gd")
+var dog_model: WildlifeRig
 var grate: Node3D
 var relay_led: MeshInstance3D
 var bark: AudioStreamPlayer
@@ -105,14 +106,9 @@ func setup(game: Node3D, root: Control):
 	wave_target = label_at(owner,Vector3(0,2.7,0),"Over here!",32)
 	wave_target.hide()
 	dog = node_at(world,DOG_BANK)
-	dog_model = node_at(dog,Vector3.ZERO)
-	if not world.safe_static_model("gobkit-corgi",1.04,dog_model):
-		world.ball(Vector3(0,.35,0),Vector3(.49,.48,.82),Color("#c88349"),dog_model)
-		world.ball(Vector3(0,.55,.39),Vector3(.41,.41,.44),Color("#d99851"),dog_model)
-		for x in [-.16,.16]:
-			world.ball(Vector3(x,.75,.38),Vector3(.16,.31,.15),Color("#b97943"),dog_model)
-			for z in [-.28,.26]:
-				world.ball(Vector3(x,.15,z),Vector3(.13,.28,.14),Color("#f5e3c1"),dog_model)
+	dog_model = WildlifeRig.new()
+	dog.add_child(dog_model)
+	dog_model.build("corgi",0.0)
 	label_at(dog,Vector3(0,1.16,0),"Biscuit",30)
 	dog.hide()
 	grate = node_at(world,GRATE)
@@ -280,6 +276,7 @@ func update_actors(delta: float, outdoors: bool):
 		follow_dog(delta)
 	elif state.dog==Dog.SEARCH:
 		dog.position = DOG_BANK
+		if dog.visible: dog_model.pose(delta,0.0,.30,0.0,0.0,false)
 	relay_led.visible = state.dog>=Dog.ECHO
 	for stall in stalls: stall.visible = outdoors and world.disguise.at_night()
 	var visitor_index := posmod(floori(float(world.day-1)/2.0),PORCH_NAMES.size())
@@ -300,14 +297,13 @@ func follow_dog(delta: float):
 		if regroup.is_finite(): dog.position = regroup
 		return
 	if direction.length()<1.25:
-		dog_model.position.y = 0.0
-		dog_model.rotation.z = 0.0
+		dog_model.pose(delta,0.0,0.0,0.0,0.0,false)
 		return
+	var before := dog.position
 	dog.position = world.solid_walk(dog.position,direction.limit_length(delta*5.25))
 	dog.position.y = world.ground_height(dog.position)
 	dog.rotation.y = lerp_angle(dog.rotation.y,atan2(direction.x,direction.z),minf(delta*12.0,1.0))
-	dog_model.position.y = absf(sin(world.clock*16.0))*.09
-	dog_model.rotation.z = sin(world.clock*16.0)*.09
+	dog_model.pose(delta,before.distance_to(dog.position)/maxf(.001,delta),0.0,0.0,0.0,false)
 
 func note(title: String, detail: String, words: String):
 	hide_prompt()

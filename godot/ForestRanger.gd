@@ -8,7 +8,6 @@ enum Rescue { NONE, SEARCHING, FIRST_AID, CARRYING }
 
 var world: Node3D
 var ranger: Node3D
-var bears: Array[Node3D] = []
 var rescue_phase := Rescue.NONE
 var rescue_route := PackedVector3Array()
 var rescue_index := 0
@@ -29,14 +28,11 @@ func setup(game: Node3D):
 	for p in Areas.FOREST_SIGN_SPOTS:
 		world.box(p+Vector3(0,.51,0),Vector3(.16,1.02,.19),Color("#956c4b"))
 		world.box(p+Vector3(0,1.02,0),Vector3(.49,.33,.18),Color("#deb670"))
-	for i in range(Areas.BEAR_DENS.size()):
-		var bear := Node3D.new()
-		world.add_child(bear)
-		bear.position = Areas.BEAR_DENS[i]
-		var extent := 1.68+float(i%3)*.16
-		if not world.safe_static_model("wild-extra-bear",extent,bear):
-			build_bear(bear)
-		bears.append(bear)
+	for i in range(Areas.BEAR_TERRITORIES.size()):
+		world.spawn_wildlife("bear",Areas.BEAR_TERRITORIES[i],13.5,804+i)
+	for i in range(Areas.BEAR_CAVE_ROUTES.size()):
+		var route: Array = Areas.BEAR_CAVE_ROUTES[i]
+		world.spawn_wildlife("bear",route[0],10.0,176+i,route)
 
 func marker(words: String, tint: Color, font: int, scale: float) -> Label3D:
 	var sign := Label3D.new()
@@ -48,43 +44,6 @@ func marker(words: String, tint: Color, font: int, scale: float) -> Label3D:
 	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	return sign
 
-func build_bear(bear: Node3D):
-	var fur := Color("#634639")
-	world.ball(Vector3(0,.64,-.12),Vector3(.94,.93,1.62),fur,bear)
-	world.ball(Vector3(0,.87,.61),Vector3(.65,.64,.66),fur,bear)
-	world.ball(Vector3(0,.7,.89),Vector3(.43,.34,.29),Color("#a47b5e"),bear)
-	for side in [-1.0,1.0]:
-		world.ball(Vector3(side*.22,1.17,.63),Vector3(.28,.28,.21),fur,bear)
-		for z in [-.54,.43]:
-			world.ball(Vector3(side*.30,.28,z),Vector3(.29,.55,.39),Color("#51392e"),bear)
-
-func can_interact() -> bool:
-	return not world.at_home_mode and not world.emergency_active and not world.jailed and not world.police_escort and world.active_business<0
-
-func updates(delta: float):
-	for i in range(bears.size()):
-		var bear := bears[i]
-		var den: Vector3 = Areas.BEAR_DENS[i]
-		var player: Vector3 = world.alien.position
-		if absf(player.x-den.x)>44.0 or absf(player.z-den.z)>44.0: continue
-		var angle: float = world.clock*.36+i*1.13
-		var idle := den+Vector3(cos(angle)*2.6,0,sin(angle)*2.4)
-		var pursuing: bool = can_interact() and world.recovery_time<=0.0 and player.distance_to(den)<10.0
-		var target := player if pursuing else idle
-		target.y = 0
-		var motion := target-bear.position
-		if motion.length()>.08:
-			bear.position = bear.position.move_toward(target,delta*(4.05 if pursuing else 1.28))
-			bear.rotation.y = lerp_angle(bear.rotation.y,atan2(motion.x,motion.z),minf(1.0,delta*7.0))
-			bear.rotation.z = sin(world.clock*(9.0 if pursuing else 4.0))*.04
-		if not pursuing: continue
-		var gap := bear.position.distance_to(player)
-		if gap<4.6 and world.danger_cooldown<=0.0:
-			world.danger_cooldown = 2.7
-			notice("Bear nearby • Head back to the trail")
-		if gap<1.10:
-			world.begin_emergency()
-			break
 func notice(words: String):
 	world.recycle_notice = words
 	world.recycle_notice_time = 6.0

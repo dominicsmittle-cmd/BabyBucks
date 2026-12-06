@@ -472,6 +472,7 @@ func _ready():
 		if i%3==0:
 			ball(Vector3(0,.86,-.28),Vector3(.48,.58,.28),hat_color,person)
 	setup_alien()
+	setup_ambient_wildlife()
 	resident_life.setup(self)
 	street_scenes.setup(self)
 	pod_link.setup(self)
@@ -1617,10 +1618,9 @@ func put_resident_home(person: Node3D, home: Vector3):
 	person.set_meta("shop_checked",-1)
 	if person.has_meta("night_step"): person.remove_meta("night_step")
 
-var wild_animals: Array[Node3D] = []
+const LandWildlife := preload("res://LandWildlife.gd")
+var wild_animals: Array[LandWildlife] = []
 var wild_rng := RandomNumberGenerator.new()
-var wildlife_queue: Array[Dictionary] = []
-var wildlife_loading := ""
 var visual_files := PackedStringArray()
 
 func visual_models() -> PackedStringArray:
@@ -1651,130 +1651,67 @@ func build_wild_edges():
 	for p in forest:
 		sizes.append(wild_rng.randf_range(.8,1.5))
 	build_tree_grove(forest,sizes)
-	var extra_species: Array[String] = []
-	for file in visual_models():
-		if file.begins_with("wild-extra-") and file.ends_with(".glb"):
-			var animal_name := file.trim_prefix("wild-extra-").trim_suffix(".glb")
-			if animal_name in ["rabbit","fox","deer","hedgehog","squirrel","raccoon","badger","wolf","bear","cat","sheep","pig","cow","horse","chicken","frog","turtle"]: extra_species.append(animal_name)
-	extra_species.shuffle()
-	for i in range(12+mini(6,extra_species.size())):
-		var duck := i < 4
-		var species: String = "duck" if duck else ["corgi","goat","boar","marmot","beaver"][i%5]
-		var extent: float = {"duck":.7,"corgi":.95,"goat":1.25,"boar":1.15,"marmot":.55,"beaver":.75}[species]
-		var asset := "gobkit-"+species
-		if i >= 12:
-			species = extra_species[i-12]
-			asset = "wild-extra-"+species
-			extent = float({"rabbit":.55,"fox":1.05,"deer":1.65,"hedgehog":.35,"squirrel":.4,"raccoon":.7,"badger":.8,"wolf":1.4,"bear":1.8,"cat":.65,"sheep":1.2,"pig":1.1,"cow":1.7,"horse":1.8,"chicken":.5,"frog":.3,"turtle":.4}.get(species,.8))
-		wildlife_queue.append({"asset":asset,"extent":extent,"species":species,"duck":duck})
 
-func stream_wildlife():
-	if wildlife_queue.is_empty(): return
-	var entry := wildlife_queue[0]
-	var path := "res://visuals/"+str(entry.asset)+".glb"
-	if wildlife_loading==path:
-		var status := ResourceLoader.load_threaded_get_status(path)
-		if status==ResourceLoader.THREAD_LOAD_IN_PROGRESS: return
-		prop_scenes[path] = ResourceLoader.load_threaded_get(path) as PackedScene if status==ResourceLoader.THREAD_LOAD_LOADED else null
-		wildlife_loading = ""
-	elif not prop_scenes.has(path):
-		if ResourceLoader.exists(path,"PackedScene") and ResourceLoader.load_threaded_request(path)==OK:
-			wildlife_loading = path
-			return
-		prop_scenes[path] = null
-	wildlife_queue.pop_front()
-	var animal := Node3D.new()
+func setup_ambient_wildlife():
+	for i in range(4):
+		var x := -70.0+i*46.0
+		spawn_wildlife("duck",Vector3(x,0,river_z(x)),8.5,31+i)
+	spawn_wildlife("deer",Vector3(111,0,132),13.0,92)
+	spawn_wildlife("deer",Vector3(140,0,144),12.0,93)
+	spawn_wildlife("deer",Vector3(-132,0,61),14.0,94)
+	spawn_wildlife("fox",Vector3(191,0,109),13.5,76)
+	spawn_wildlife("fox",Vector3(-81,0,51),9.0,77)
+	spawn_wildlife("rabbit",Vector3(70,0,126),8.0,431)
+	spawn_wildlife("rabbit",Vector3(-30,0,123),8.0,432)
+	spawn_wildlife("rabbit",Vector3(100,0,83),9.0,433)
+
+func spawn_wildlife(kind: String, home: Vector3, territory: float, seed_value: int, route: Array = []):
+	var animal := LandWildlife.new()
 	add_child(animal)
-	if safe_static_model(entry.asset,entry.extent,animal):
-		animal.set_meta("gobkit",true)
-	else:
-		ball(Vector3(0,.24,0),Vector3(.62,.38,.38),Color("#9a8067"),animal)
-	animal.set_meta("species",entry.species)
-	animal.set_meta("duck",entry.duck)
-	animal.hide()
+	animal.setup(self,kind,home,territory,seed_value,route)
 	wild_animals.append(animal)
+	return animal
 
-func update_wild_edges(delta: float):
-	stream_wildlife()
-	for a in wild_animals:
-		var duck: bool = a.get_meta("duck")
-		if not a.visible:
-			var idx := wild_animals.find(a)
-			var x := -72.0+idx*46.0 if duck else (-74.0 if idx%2==0 else 74.0)
-			var z := -27+sin(x*.065)*2 if duck else 8.0+float(idx%6)*5.0
-			if a.get_meta("species") == "corgi":
-				x = -18.0 + float(idx)*3.0
-				z = -42.0
-			a.position = Vector3(x,.06,z)
-			a.set_meta("home",a.position)
-			a.set_meta("target",a.position)
-			a.set_meta("rest",float(idx)*.7)
-			a.show()
-		var rest := float(a.get_meta("rest",0.0))
-		if rest>0:
-			a.rotation.z = 0.0
-			a.position.y = .06
-			play_wild_animation(a,"idle")
-			a.set_meta("rest",rest-delta)
-			continue
-		var target: Vector3 = a.get_meta("target")
-		var home: Vector3 = a.get_meta("home")
-		var pos := Vector3(a.position.x,.06,a.position.z)
-		if pos.distance_to(target)<.15:
-			var x := clampf(home.x+wild_rng.randf_range(-8,8),-80,80)
-			var z := -27+sin(x*.065)*2 if duck else home.z+wild_rng.randf_range(-3,3)
-			a.set_meta("target",Vector3(x,.06,z))
-			a.set_meta("rest",wild_rng.randf_range(.8,4.5))
-			continue
-		play_wild_animation(a,"walk")
-		var motion := target-pos
-		a.rotation.y = lerp_angle(a.rotation.y,atan2(motion.x,motion.z),minf(delta*5,1))
-		a.position = pos.move_toward(target,delta*(.65 if duck else .95))
-		if a.get_meta("gobkit",false):
-			a.position.y = .06 + absf(sin(clock*8.0+float(a.get_instance_id()%19)))*.045
-			a.rotation.z = sin(clock*8.0+float(a.get_instance_id()%19))*.055
-			continue
-		a.position.y = .06+sin(clock*3+a.get_instance_id()%19)*.025 if duck else .06+pow(maxf(0.0,sin(clock*6+a.get_instance_id()%19)),2.0)*.18
+func update_wildlife(delta: float, focus: Vector3, observing: bool = false):
+	var exposed := not observing and not at_home_mode and not emergency_active and not police_escort and not jailed
+	var can_attack := exposed and recovery_time<=0.0 and collision_cooldown<=0.0 and not water.wet()
+	var sight_range := (view_camera.size*.85+24.0) if observing else 76.0
+	for animal in wild_animals:
+		if animal.gap(animal.position,focus)>sight_range: continue
+		if animal.think(delta,alien.position,exposed if not LandWildlife.WARNINGS.has(animal.kind) else can_attack):
+			wildlife_notice({
+				"bear": "A bear knocked you down.",
+				"lion": "A mountain lion pounced on you.",
+				"snake": "A snake struck your ankle.",
+			}[animal.kind],true)
+			close_fishing()
+			begin_emergency()
+			can_attack = false
+	if is_instance_valid(outer_areas.cave_roof):
+		outer_areas.cave_roof.visible = observing or not OuterAreas.BEAR_CAVE_ROOM.has_point(Vector2(alien.position.x,alien.position.z))
+	water.update_alligators(delta,focus,sight_range,exposed and not emergency_active and recovery_time<=0 and collision_cooldown<=0)
+	if exposed and not emergency_active and not water.in_recovery() and not water.wet():
+		northside.wildlife.update(delta)
 
+func wildlife_notice(words: String, urgent: bool = false):
+	if urgent or recycle_notice_time<=.3:
+		recycle_notice = words
+		recycle_notice_time = 3.8
 
-func prepare_wild_animation(a: Node3D):
-	var players := a.find_children("*","AnimationPlayer",true,false)
-	if players.is_empty():
-		return
-	var player := players[0] as AnimationPlayer
-	var names := player.get_animation_list()
-	var library := AnimationLibrary.new()
-	for clip in ["idle","walk"]:
-		var anim: Animation
-		for n in names:
-			if String(n).to_lower().get_file() == clip:
-				anim = player.get_animation(n).duplicate() as Animation
-				break
-		if anim == null and not names.is_empty():
-			var source := player.get_animation(names[0])
-			var offset := 0.0 if clip == "idle" else 90.0/24.0
-			if source.length < offset+1.0:
-				continue
-			anim = Animation.new()
-			anim.length = 29.0/24.0
-			for k in range(source.get_track_count()):
-				var track := anim.add_track(source.track_get_type(k))
-				anim.track_set_path(track,source.track_get_path(k))
-				for key in range(source.track_get_key_count(k)):
-					var time := source.track_get_key_time(k,key)
-					if time >= offset-.001 and time <= offset+anim.length+.001:
-						anim.track_insert_key(track,maxf(0,time-offset),source.track_get_key_value(k,key))
-		if anim != null:
-			anim.loop_mode = Animation.LOOP_LINEAR
-			library.add_animation(clip,anim)
-	player.add_animation_library("wild",library)
-	a.set_meta("wild_player",player)
-	play_wild_animation(a,"idle")
+func wildlife_step_allowed(from: Vector3, to: Vector3) -> bool:
+	if absf(to.x)>MAP_HALF_WIDTH or absf(to.z)>MAP_HALF_DEPTH: return false
+	if NorthsideCliffs.crossed_ledge(from,to) or water.river_channel(to) or OuterAreas.in_district_water(to):
+		return false
+	return can_step_on_land(from,to)
 
-func play_wild_animation(a: Node3D, clip: String):
-	var player := a.get_meta("wild_player",null) as AnimationPlayer if a.has_meta("wild_player") else null
-	if player != null and player.has_animation("wild/"+clip) and player.current_animation != "wild/"+clip:
-		player.play("wild/"+clip,.12)
+func wildlife_clear_between(from: Vector3, to: Vector3) -> bool:
+	var samples := maxi(1,ceili(Vector2(to.x-from.x,to.z-from.z).length()/.6))
+	var previous := from
+	for i in range(1,samples+1):
+		var next := from.lerp(to,float(i)/samples)
+		if world_blocked(next,previous) or OuterAreas.on_bog_boardwalk(next): return false
+		previous = next
+	return true
 
 func build_tree_grove(candidates: Array[Vector3], heights: Array[float], pine: bool = false):
 	var positions: Array[Vector3] = []
@@ -2811,42 +2748,6 @@ func update_sanitation(delta: float):
 		sanitation_done = true
 		sanitation_truck.hide()
 
-# Rebuild unskinned render meshes outside the imported skeleton and animation tree.
-func safe_static_model(asset: String, extent: float, parent: Node3D) -> bool:
-	var path := "res://visuals/"+asset+".glb"
-	var packed := prop_scene(path)
-	if packed == null: return false
-	var source := packed.instantiate() as Node3D
-	if source == null: return false
-	var holder := Node3D.new()
-	parent.add_child(holder)
-	var bounds := AABB()
-	var found := false
-	for child in source.find_children("*","MeshInstance3D",true,false):
-		var original := child as MeshInstance3D
-		if original.mesh == null: continue
-		var transform := original.transform
-		var ancestor := original.get_parent()
-		while ancestor is Node3D:
-			transform = ancestor.transform * transform
-			ancestor = ancestor.get_parent()
-		var copy := MeshInstance3D.new()
-		copy.mesh = original.mesh
-		holder.add_child(copy)
-		copy.transform = transform
-		var b: AABB = transform * copy.get_aabb()
-		bounds = bounds.merge(b) if found else b
-		found = true
-	source.free()
-	var span := maxf(bounds.size.x,maxf(bounds.size.y,bounds.size.z))
-	if not found or span < .00001 or not is_finite(span):
-		holder.queue_free()
-		return false
-	var factor := extent/span
-	holder.scale = Vector3.ONE*factor
-	holder.position = -Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)*factor
-	return true
-
 func residential_mailbox(p: Vector3, facing: float):
 	var post := Node3D.new()
 	add_child(post)
@@ -3062,13 +2963,11 @@ func setup_alien():
 	setup_home_mode(root)
 	setup_hat_cart(root)
 	setup_fishing_controls(root)
-	setup_bear_guard()
 	setup_interior(root)
 	setup_police(root)
 	shop_life.world = self
 	setup_business_rooms()
 	shop_life.setup(self,root)
-	setup_second_bear()
 	forest.setup(self)
 	bog_town.setup(self)
 	maple_park.setup(self)
@@ -3223,6 +3122,8 @@ func update_alien(delta: float):
 		player_stun.step_stun(delta)
 		return
 	player_stun.stun_cooldown = maxf(0.0,player_stun.stun_cooldown-delta)
+	if wall_map_open:
+		update_wildlife(delta,camera_focus,true)
 	if wall_map_open or load_menu.visible or options_menu.visible or bus_picker.visible or appearance_menu.visible:
 		escape_pod.hide_actions()
 		return
@@ -3253,7 +3154,6 @@ func update_alien(delta: float):
 		day_time += delta*DAY_CLOCK_RATE
 		if day_time >= 150: advance_alien_day()
 		plaza_market_story.advance(day,day_time)
-	update_wild_edges(delta)
 	update_civilian_traffic(delta)
 	street_scenes.tick(delta)
 	update_sanitation(delta)
@@ -3311,14 +3211,19 @@ func update_alien(delta: float):
 	else:
 		animate_walking_pose(alien,0.0)
 	recovery_time = maxf(0,recovery_time-delta)
+	var emergency_before := emergency_active
+	var already_wet := water.wet()
+	var in_water := false
 	if not at_home_mode and not emergency_active and not police_escort:
-		var already_wet := water.wet()
-		var in_water := water.update_footing(delta,motion.length()>.08)
-		water.update_alligators(delta)
-		if in_water:
-			if not already_wet: enter_water()
-			update_water_view(delta)
-			return
+		in_water = water.update_footing(delta,motion.length()>.08)
+	if not water.in_recovery(): update_wildlife(delta,alien.position)
+	if water.in_recovery() or (emergency_active and not emergency_before):
+		update_water_view(delta)
+		return
+	if in_water:
+		if not already_wet: enter_water()
+		update_water_view(delta)
+		return
 	water.fade_splash(delta)
 	update_emergency(delta)
 	if traffic_impact.active(): return
@@ -3326,7 +3231,6 @@ func update_alien(delta: float):
 	if cemetery.player_locked(): return
 	update_danger(delta)
 	if player_stun.stun_left>0: return
-	forest.updates(delta)
 	bog_town.updates(delta)
 	maple_park.updates()
 	northside.updates(delta)
@@ -4171,22 +4075,7 @@ func animate_npc_stride(person: Node3D, distance: float, delta: float):
 
 var mafia_chasing := false
 var mafia_loiter := 0.0
-var bear_guard: Node3D
-var bear_den := Vector3(77,0,39)
 var danger_cooldown := 0.0
-
-func setup_bear_guard():
-	bear_guard = Node3D.new()
-	add_child(bear_guard)
-	bear_guard.position = bear_den
-	if not safe_static_model("wild-extra-bear",1.8,bear_guard):
-		ball(Vector3(0,.65,0),Vector3(1.05,1.05,1.65),Color("#73523a"),bear_guard)
-		ball(Vector3(0,.9,.75),Vector3(.7,.7,.7),Color("#73523a"),bear_guard)
-		for x in [-.25,.25]:
-			ball(Vector3(x,1.2,.7),Vector3(.24,.24,.22),Color("#73523a"),bear_guard)
-		for x in [-.36,.36]:
-			for z in [-.48,.48]:
-				ball(Vector3(x,.25,z),Vector3(.34,.5,.35),Color("#60432e"),bear_guard)
 
 func update_danger(delta: float):
 	danger_cooldown = maxf(0,danger_cooldown-delta)
@@ -4209,21 +4098,6 @@ func update_danger(delta: float):
 				mafia_chasing = false
 				mafia_loiter = 0
 				return
-	update_second_bear(delta)
-	var bear_target := bear_den
-	if not at_home_mode and not emergency_active and alien.position.distance_to(bear_den)<9:
-		bear_target = alien.position
-		if alien.position.distance_to(bear_guard.position)<5 and danger_cooldown<=0:
-			recycle_notice = "Bear nearby! Run!"
-			recycle_notice_time = 2
-		if alien.position.distance_to(bear_guard.position)<1.2:
-			danger_cooldown = 5
-			begin_emergency()
-	var direction := bear_target-bear_guard.position
-	direction.y = 0
-	if direction.length()>.1:
-		bear_guard.rotation.y = atan2(direction.x,direction.z)
-		bear_guard.position = bear_guard.position.move_toward(bear_target,delta*3.8)
 
 var inside_mode := false
 var inside_button: Button
@@ -5141,8 +5015,6 @@ func leave_business_room(via_service: bool = false):
 
 var day_environment: WorldEnvironment
 var ambulance_loaded := false
-var second_bear: Node3D
-var second_den := Vector3(-77,0,38)
 
 func refresh_season():
 	var season := TownCalendar.season(day)
@@ -5165,31 +5037,6 @@ func update_daylight(at_time: float = -1.0):
 	sunlight.shadow_opacity = lerpf(.20,.35,daylight)
 	sunlight.rotation_degrees.x = lerpf(-36.0,-65.0,daylight)
 	landscape.light_water(daylight)
-
-func setup_second_bear():
-	second_bear = Node3D.new()
-	add_child(second_bear)
-	second_bear.position = second_den
-	if not safe_static_model("wild-extra-bear",1.8,second_bear):
-		ball(Vector3(0,.65,0),Vector3(1.05,1.05,1.65),Color("#60432e"),second_bear)
-		ball(Vector3(0,.9,.75),Vector3(.7,.7,.7),Color("#60432e"),second_bear)
-		for x in [-.25,.25]:
-			ball(Vector3(x,1.2,.7),Vector3(.24,.24,.22),Color("#60432e"),second_bear)
-		for x in [-.36,.36]:
-			for z in [-.48,.48]:
-				ball(Vector3(x,.25,z),Vector3(.34,.5,.35),Color("#60432e"),second_bear)
-
-func update_second_bear(delta: float):
-	var target := second_den
-	if not at_home_mode and not emergency_active and not jailed and not police_escort and alien.position.distance_to(second_den)<9:
-		target = alien.position
-		if second_bear.position.distance_to(alien.position)<1.2:
-			begin_emergency()
-	var direction := target-second_bear.position
-	direction.y = 0
-	if direction.length()>.1:
-		second_bear.rotation.y = atan2(direction.x,direction.z)
-		second_bear.position = second_bear.position.move_toward(target,delta*3.8)
 
 enum SleepRoom { HOME, MOTEL, JAIL, CONTAINMENT }
 const SLEEP_APPROACH := 1.15
@@ -6994,7 +6841,7 @@ func setup_wall_map(root: Control):
 	wall_map_close.hide()
 
 func open_wall_map(navigation: bool = false):
-	if wall_map_open or jailed or emergency_active or police_escort or active_business>=0 or escape_pod.crash_time>=0.0: return
+	if wall_map_open or jailed or emergency_active or police_escort or water.in_recovery() or active_business>=0 or escape_pod.crash_time>=0.0: return
 	for control in [enter_home_button,recycle_button,pickup_button,hat_buy]: control.hide()
 	wall_map_open = true
 	wall_map_route = navigation
@@ -7562,12 +7409,6 @@ func nearest_clear_bog_position(position: Vector3) -> Vector3:
 			if not world_blocked(spot,Vector3(-1000,0,-1000)) and not OuterAreas.in_bog_water(spot):
 				return spot
 	return Vector3(138,0,-90)
-
-func _exit_tree():
-	if not wildlife_loading.is_empty():
-		# Release a resource request when the window closes during background loading.
-		ResourceLoader.load_threaded_get(wildlife_loading)
-		wildlife_loading = ""
 
 func _notification(what: int):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:
